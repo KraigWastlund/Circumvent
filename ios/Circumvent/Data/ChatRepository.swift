@@ -5,6 +5,7 @@ enum ChatRepositoryError: LocalizedError {
     case noRecipients
     case selfOnly
     case chatMissing
+    case chatListUnavailable
 
     var errorDescription: String? {
         switch self {
@@ -14,6 +15,8 @@ enum ChatRepositoryError: LocalizedError {
             return "Choose someone other than yourself."
         case .chatMissing:
             return "That conversation is no longer available."
+        case .chatListUnavailable:
+            return "Your chats couldn't be loaded."
         }
     }
 }
@@ -21,14 +24,29 @@ enum ChatRepositoryError: LocalizedError {
 final class ChatRepository {
     private var db: Firestore { Firestore.firestore() }
 
-    func listenToChats(uid: String, onChange: @escaping ([Chat]) -> Void) -> ListenerRegistration {
+    func listenToChats(
+        uid: String,
+        onChange: @escaping ([Chat]) -> Void,
+        onError: @escaping (Error) -> Void = { _ in }
+    ) -> ListenerRegistration {
         db.collection("chats")
             .whereField("memberIds", arrayContains: uid)
             .order(by: "updatedAt", descending: true)
-            .addSnapshotListener { snapshot, _ in
-                let chats = snapshot?.documents.compactMap { document in
+            .addSnapshotListener { snapshot, error in
+                // A listener error (missing index, offline, permission) is not
+                // "no chats". Firestore stops the listener after an error, so
+                // report it and let the session re-attach.
+                if let error {
+                    onError(error)
+                    return
+                }
+                guard let snapshot else {
+                    onError(ChatRepositoryError.chatListUnavailable)
+                    return
+                }
+                let chats = snapshot.documents.compactMap { document in
                     FirestoreMapper.chat(id: document.documentID, data: document.data(with: .estimate))
-                } ?? []
+                }
                 onChange(ChatIdentity.sortedChats(chats))
             }
     }

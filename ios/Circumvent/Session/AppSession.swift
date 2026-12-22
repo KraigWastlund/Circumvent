@@ -11,12 +11,26 @@ final class AppSession {
     private(set) var profile: UserProfile?
     private(set) var profileLoaded = false
     private(set) var chatList: [Chat] = []
+    /// Set when the chat list listener fails, so the list isn't mistaken for
+    /// "no chats". Cleared when the listener delivers chats again.
+    private(set) var chatListError: String?
+    /// True once the chat list listener has delivered a snapshot this sign-in.
+    private(set) var chatListLoaded = false
     private(set) var publicProfiles: [String: PublicProfile] = [:]
     var bannerError: String?
     var pendingChatId: String?
 
     private var profileListener: ListenerRegistration?
     private var chatsListener: ListenerRegistration?
+    private var chatListenerUid: String?
+    /// Bumped whenever the chat listener is (re)started or stopped, so callbacks
+    /// from an older listener are ignored.
+    private var chatListenerGeneration = 0
+    private var chatListenerFailed = false
+    private var chatRetryAttempt = 0
+    private var chatRetryTask: Task<Void, Never>?
+    private var chatRefreshWaiters: [CheckedContinuation<Void, Never>] = []
+    private var chatRefreshTimeoutTask: Task<Void, Never>?
     private var didRegisterForPush = false
 
     init(auth: AuthSession) {
@@ -39,6 +53,12 @@ final class AppSession {
         profile = nil
         profileLoaded = false
         chatList = []
+        chatListError = nil
+        chatListLoaded = false
+        chatListenerUid = nil
+        chatListenerFailed = false
+        cancelChatRetry()
+        chatRetryAttempt = 0
         publicProfiles = [:]
         bannerError = nil
         didRegisterForPush = false
@@ -121,16 +141,94 @@ final class AppSession {
     }
 
     private func startChatListener(uid: String) {
+        cancelChatRetry()
+        attachChatListener(uid: uid)
+    }
+
+    private func attachChatListener(uid: String) {
         chatsListener?.remove()
-        chatsListener = chats.listenToChats(uid: uid) { [weak self] chats in
-            guard let self else { return }
+        chatListenerUid = uid
+        chatListenerGeneration += 1
+        let generation = chatListenerGeneration
+        chatsListener = chats.listenToChats(uid: uid, onChange: { [weak self] chats in
+            guard let self, generation == self.chatListenerGeneration else { return }
             self.chatList = chats
+            self.chatListLoaded = true
+            self.chatListError = nil
+            self.chatListenerFailed = false
+            self.chatRetryAttempt = 0
+            self.cancelChatRetry()
+            self.finishChatRefresh()
             let uid = self.auth.userId ?? ""
             PushNotificationService.shared.updateBadge(
                 count: ReadReceiptLogic.unreadChatCount(chats: chats, currentUid: uid)
             )
             Task { await self.prefetchProfiles(for: chats) }
+        }, onError: { [weak self] error in
+            guard let self, generation == self.chatListenerGeneration else { return }
+            // Keep whatever chats we already have; just record the failure.
+            self.chatListenerFailed = true
+            self.chatListError = error.localizedDescription
+            self.chatsListener?.remove()
+            self.chatsListener = nil
+            self.finishChatRefresh()
+            self.scheduleChatRetry(uid: uid)
+        })
+    }
+
+    /// Pull to refresh: re-attach the chat list listener and wait until it
+    /// delivers chats or fails (or a timeout passes, so the spinner can't hang).
+    func refreshChatList() async {
+        guard let uid = auth.userId, profile != nil else { return }
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            chatRefreshWaiters.append(continuation)
+            cancelChatRetry()
+            attachChatListener(uid: uid)
+            if chatRefreshWaiters.count == 1 {
+                // Only the first waiter arms the timeout, so a second pull
+                // can't extend how long the first one waits.
+                chatRefreshTimeoutTask = Task { [weak self] in
+                    try? await Task.sleep(nanoseconds: 15_000_000_000)
+                    guard !Task.isCancelled else { return }
+                    self?.finishChatRefresh()
+                }
+            }
         }
+    }
+
+    /// Called when the app returns to the foreground. If the chat list listener
+    /// failed earlier, try again right away instead of waiting for the backoff.
+    func retryChatListIfFailed() {
+        guard chatListenerFailed, let uid = chatListenerUid, auth.userId == uid else { return }
+        cancelChatRetry()
+        attachChatListener(uid: uid)
+    }
+
+    private func scheduleChatRetry(uid: String) {
+        chatRetryTask?.cancel()
+        let delay = min(2.0 * pow(2.0, Double(chatRetryAttempt)), 30.0)
+        chatRetryAttempt += 1
+        chatRetryTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+            guard !Task.isCancelled, let self else { return }
+            guard self.chatListenerFailed,
+                  self.chatListenerUid == uid,
+                  self.auth.userId == uid else { return }
+            self.attachChatListener(uid: uid)
+        }
+    }
+
+    private func cancelChatRetry() {
+        chatRetryTask?.cancel()
+        chatRetryTask = nil
+    }
+
+    private func finishChatRefresh() {
+        chatRefreshTimeoutTask?.cancel()
+        chatRefreshTimeoutTask = nil
+        let waiters = chatRefreshWaiters
+        chatRefreshWaiters = []
+        waiters.forEach { $0.resume() }
     }
 
     private func stopListeners() {
@@ -138,5 +236,9 @@ final class AppSession {
         chatsListener?.remove()
         profileListener = nil
         chatsListener = nil
+        chatListenerGeneration += 1
+        chatListenerUid = nil
+        cancelChatRetry()
+        finishChatRefresh()
     }
 }

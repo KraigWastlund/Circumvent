@@ -10,11 +10,16 @@ struct ChatListView: View {
         NavigationStack(path: $path) {
             Group {
                 if appSession.chatList.isEmpty {
-                    ContentUnavailableView(
-                        "No chats yet",
-                        systemImage: "bubble.left.and.bubble.right",
-                        description: Text("Start a conversation with a family member's phone number.")
-                    )
+                    // ContentUnavailableView isn't scrollable, so wrap it in a
+                    // ScrollView to make pull to refresh work on the empty screen.
+                    ScrollView {
+                        emptyState
+                            .containerRelativeFrame([.horizontal, .vertical])
+                    }
+                    .scrollBounceBehavior(.always)
+                    .refreshable {
+                        await appSession.refreshChatList()
+                    }
                 } else {
                     List(appSession.chatList) { chat in
                         NavigationLink(value: chat.id) {
@@ -22,6 +27,14 @@ struct ChatListView: View {
                         }
                     }
                     .listStyle(.plain)
+                    .refreshable {
+                        await appSession.refreshChatList()
+                    }
+                    .safeAreaInset(edge: .top, spacing: 0) {
+                        if appSession.chatListError != nil {
+                            chatListErrorBanner
+                        }
+                    }
                 }
             }
             .navigationTitle("Chats")
@@ -60,6 +73,43 @@ struct ChatListView: View {
                 openPendingChat(appSession.pendingChatId)
             }
         }
+    }
+
+    @ViewBuilder
+    private var emptyState: some View {
+        if let error = appSession.chatListError {
+            ContentUnavailableView {
+                Label("Couldn't load chats", systemImage: "exclamationmark.triangle")
+            } description: {
+                Text("Pull down to try again. The app will also keep retrying on its own.\n\n\(error)")
+            } actions: {
+                Button("Try Again") {
+                    Task { await appSession.refreshChatList() }
+                }
+                .buttonStyle(.bordered)
+            }
+        } else if !appSession.chatListLoaded {
+            ProgressView("Loading chats…")
+        } else {
+            ContentUnavailableView(
+                "No chats yet",
+                systemImage: "bubble.left.and.bubble.right",
+                description: Text("Start a conversation with a family member's phone number.")
+            )
+        }
+    }
+
+    private var chatListErrorBanner: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "exclamationmark.triangle.fill")
+            Text("Couldn't refresh chats. Retrying…")
+                .font(.footnote)
+            Spacer()
+        }
+        .foregroundStyle(.secondary)
+        .padding(.horizontal)
+        .padding(.vertical, 8)
+        .background(.bar)
     }
 
     private func openPendingChat(_ chatId: String?) {
