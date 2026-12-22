@@ -1,4 +1,5 @@
 import SwiftUI
+import FirebaseFirestore
 
 struct ChatInfoView: View {
     @Environment(AppSession.self) private var appSession
@@ -19,6 +20,7 @@ struct ChatInfoView: View {
     @State private var nameSave = NameSaveState()
     /// Style this device saved before styles were shared; shown until a shared one is set.
     @State private var localThreadStyle: ThreadStyle?
+    @State private var chatListener: ListenerRegistration?
 
     private let users = UserRepository()
     private let chats = ChatRepository()
@@ -83,7 +85,12 @@ struct ChatInfoView: View {
                 }
 
                 if chat.isGroup {
-                    Section("Add member") {
+                    MemberNameSearchSection(
+                        chatId: chat.id,
+                        memberIds: chat.memberIds,
+                        onAdded: memberAddedByName
+                    )
+                    Section("Add by phone number") {
                         TextField("Phone number", text: $phoneInput)
                             .keyboardType(.phonePad)
                         Button("Add by phone number") { addMember() }
@@ -114,6 +121,11 @@ struct ChatInfoView: View {
                 title = chat.title ?? ""
                 localThreadStyle = ThreadStyleStore.load(chatId: chat.id, uid: appSession.auth.userId)
                 Task { await appSession.prefetchProfiles(for: [chat]) }
+                startListening()
+            }
+            .onDisappear {
+                chatListener?.remove()
+                chatListener = nil
             }
         }
         // On the whole sheet, so it runs when the sheet closes (swipe down included).
@@ -133,6 +145,27 @@ struct ChatInfoView: View {
                 errorMessage = error.localizedDescription
             }
         }
+    }
+
+    /// Keeps memberIds / memberPhones current while the sheet is open. Members
+    /// added by name are written server-side, so the local copy only learns their
+    /// memberPhones entry from here; the phone-number add and Leave group build
+    /// on that map.
+    private func startListening() {
+        guard chatListener == nil else { return }
+        chatListener = chats.listenToChat(chatId: chat.id) { updated in
+            // nil = gone or no longer readable (e.g. just left); keep the last copy.
+            guard let updated else { return }
+            chat = updated
+            Task { await appSession.prefetchProfiles(for: [updated]) }
+        }
+    }
+
+    private func memberAddedByName(_ person: DirectoryPerson) {
+        if !chat.memberIds.contains(person.uid) {
+            chat.memberIds.append(person.uid)
+        }
+        Task { await appSession.prefetchProfiles(for: [chat]) }
     }
 
     private var nameChanged: Bool {

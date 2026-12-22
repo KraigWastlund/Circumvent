@@ -3,6 +3,13 @@ import {FieldValue, getFirestore} from "firebase-admin/firestore";
 import {getMessaging} from "firebase-admin/messaging";
 import {logger} from "firebase-functions";
 import {onDocumentCreated, onDocumentUpdatedWithAuthContext} from "firebase-functions/firestore";
+import {onCall} from "firebase-functions/https";
+import {
+  applyRateLimit,
+  handleAddGroupMemberByUid,
+  handleSearchUsersByName,
+  type ProfileRecord,
+} from "./members";
 import {
   buildMulticastPayload,
   groupTokensByUid,
@@ -211,3 +218,81 @@ export const onChatMemberAdded = onDocumentUpdatedWithAuthContext(
     logger.info("onChatMemberAdded: posted", {chatId, messageId: messageRef.id, addedCount: addedIds.length});
   },
 );
+
+/**
+ * Server-only per-uid search counters. No rule matches this collection, so the
+ * catch-all deny keeps clients from reading or resetting it.
+ */
+const SEARCH_RATE_LIMIT_COLLECTION = "searchRateLimits";
+
+async function consumeSearchQuota(uid: string): Promise<boolean> {
+  const db = getFirestore();
+  const ref = db.collection(SEARCH_RATE_LIMIT_COLLECTION).doc(uid);
+  return db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    const decision = applyRateLimit(snap.data(), Date.now());
+    if (decision.allowed) {
+      tx.set(ref, {
+        windowStartMs: decision.next.windowStartMs,
+        count: decision.next.count,
+        updatedAt: FieldValue.serverTimestamp(),
+      });
+    }
+    return decision.allowed;
+  });
+}
+
+async function listDirectoryProfiles(): Promise<ProfileRecord[]> {
+  // Only the public card fields are read; the result is filtered and trimmed
+  // to {uid, displayName, avatarColor, photoURL} in members.ts.
+  const snap = await getFirestore()
+    .collection("publicProfiles")
+    .select("displayName", "avatarColor", "photoURL")
+    .get();
+  return snap.docs.map((doc) => ({id: doc.id, data: doc.data()}));
+}
+
+/**
+ * Case-insensitive display-name prefix search over publicProfiles for the
+ * Add member screen. Signed-in only, rate limited per uid, at most 10 results,
+ * never returns phone numbers.
+ */
+export const searchUsersByName = onCall(async (request) => {
+  const response = await handleSearchUsersByName(request, {
+    consumeSearchQuota,
+    listProfiles: listDirectoryProfiles,
+  });
+  logger.info("searchUsersByName", {
+    uid: request.auth?.uid,
+    resultCount: response.results.length,
+  });
+  return response;
+});
+
+/**
+ * Adds a person (chosen from name search) to a group the caller belongs to.
+ * The target's phone number is looked up and written to memberPhones on the
+ * server so the client never receives it from this call.
+ */
+export const addGroupMemberByUid = onCall(async (request) => {
+  const db = getFirestore();
+  const response = await handleAddGroupMemberByUid(request, {
+    runTransaction: (fn) => db.runTransaction((tx) => fn({
+      getChat: async (chatId) => (await tx.get(db.collection("chats").doc(chatId))).data(),
+      getUser: async (uid) => (await tx.get(db.collection("users").doc(uid))).data(),
+      updateChatMembers: (chatId, plan) => {
+        tx.update(db.collection("chats").doc(chatId), {
+          memberIds: plan.memberIds,
+          memberPhones: plan.memberPhones,
+          updatedAt: FieldValue.serverTimestamp(),
+        });
+      },
+    })),
+  });
+  logger.info("addGroupMemberByUid", {
+    uid: request.auth?.uid,
+    chatId: (request.data as {chatId?: unknown} | undefined)?.chatId,
+    added: response.uid,
+  });
+  return response;
+});
