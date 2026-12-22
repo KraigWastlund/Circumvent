@@ -6,6 +6,8 @@ import FirebaseFirestore
 struct ChatThreadView: View {
     @Environment(AppSession.self) private var appSession
     @Environment(MediaOutbox.self) private var mediaOutbox
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.openURL) private var openURL
     let chatId: String
 
     @State private var chat: Chat?
@@ -27,9 +29,22 @@ struct ChatThreadView: View {
     @State private var autoScroll = ChatAutoScrollTracker()
     /// Device-only, per user and chat. Changed from Chat info / Group info.
     @State private var threadStyle: ThreadStyle = .defaultStyle
+    /// Voice recording for this thread's composer.
+    @State private var recorder = VoiceRecorder()
+    /// Hold-to-record: the finger is down on the mic and a recording is running.
+    @State private var holdActive = false
+    @State private var holdOffset: CGFloat = 0
+    @State private var showMicDenied = false
+    @State private var voiceHint: String?
+    /// When this thread opened; only voice messages sent after this can auto-play.
+    @State private var openedAt = Date()
+    @AppStorage(VoiceSettings.recordingModeKey) private var recordingMode: VoiceRecordingMode = .defaultMode
+    @AppStorage(VoiceSettings.autoPlayInChatKey) private var autoPlayVoice = false
 
     private static let bottomAnchorId = "chat-thread-bottom"
     private static let scrollSpace = "chat-thread-scroll"
+    /// Hold-to-record: drag the mic this far left to cancel.
+    private static let slideToCancelDistance: CGFloat = 110
 
     private let repository = ChatRepository()
     private let typingTicker = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
@@ -101,6 +116,7 @@ struct ChatThreadView: View {
                 }
                 .onChange(of: messages) { oldValue, newValue in
                     rowsChanged(ChatAutoScroll.changedIds(old: oldValue, new: newValue), proxy: proxy)
+                    voiceMessagesChanged(old: oldValue, new: newValue)
                 }
                 .onChange(of: messages.count) { _, _ in
                     markRead()
@@ -131,34 +147,75 @@ struct ChatThreadView: View {
                     .padding(.horizontal)
             }
 
+            if let voiceHint {
+                Text(voiceHint)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal)
+                    .transition(.opacity)
+            }
+
             HStack(alignment: .bottom, spacing: 8) {
-                PhotosPicker(
-                    selection: $pickerItems,
-                    maxSelectionCount: 10,
-                    matching: .any(of: [.images, .videos])
-                ) {
-                    Image(systemName: "photo.on.rectangle.angled")
-                        .font(.system(size: 22))
-                        .frame(width: 32, height: 36)
-                }
-                .accessibilityLabel("Add photo or video")
-                .onChange(of: pickerItems) { _, items in
-                    sendPicked(items)
-                }
-                TextField("iMessage", text: $draft, axis: .vertical)
-                    .textFieldStyle(.plain)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
-                    .background(Color(.secondarySystemBackground), in: Capsule())
-                    .lineLimit(1...5)
-                    .onChange(of: draft) { _, value in
-                        handleDraftChange(value)
+                ZStack(alignment: .bottom) {
+                    // Kept in place (just hidden) while recording so the keyboard and
+                    // layout don't jump under a held mic.
+                    HStack(alignment: .bottom, spacing: 8) {
+                        PhotosPicker(
+                            selection: $pickerItems,
+                            maxSelectionCount: 10,
+                            matching: .any(of: [.images, .videos])
+                        ) {
+                            Image(systemName: "photo.on.rectangle.angled")
+                                .font(.system(size: 22))
+                                .frame(width: 32, height: 36)
+                        }
+                        .accessibilityLabel("Add photo or video")
+                        .onChange(of: pickerItems) { _, items in
+                            sendPicked(items)
+                        }
+                        TextField("iMessage", text: $draft, axis: .vertical)
+                            .textFieldStyle(.plain)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 8)
+                            .background(Color(.secondarySystemBackground), in: Capsule())
+                            .lineLimit(1...5)
+                            .onChange(of: draft) { _, value in
+                                handleDraftChange(value)
+                            }
                     }
-                Button(action: send) {
+                    .opacity(recorder.isActive ? 0 : 1)
+                    .allowsHitTesting(!recorder.isActive)
+                    .accessibilityHidden(recorder.isActive)
+                    if recorder.isActive {
+                        VoiceRecordingBar(
+                            recorder: recorder,
+                            isHolding: holdActive,
+                            slideOffset: holdOffset,
+                            slideThreshold: Self.slideToCancelDistance,
+                            onCancel: cancelRecording,
+                            onResume: { recorder.resume() }
+                        )
+                    }
+                }
+                if !recorder.isActive || holdActive {
+                    VoiceMicButton(
+                        mode: recordingMode,
+                        isHolding: holdActive,
+                        onTap: { startRecording(hold: false) },
+                        onHoldBegan: { startRecording(hold: true) },
+                        onHoldChanged: holdChanged,
+                        onHoldEnded: holdEnded,
+                        onHoldInterrupted: holdInterrupted
+                    )
+                }
+                Button(action: recorder.isActive ? sendRecording : send) {
                     Image(systemName: "arrow.up.circle.fill")
                         .font(.system(size: 30))
                 }
-                .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .disabled(recorder.isActive
+                          ? holdActive
+                          : draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .accessibilityLabel(recorder.isActive ? "Send voice message" : "Send")
             }
             .padding(10)
         }
@@ -223,12 +280,20 @@ struct ChatThreadView: View {
             }
             Button("Cancel", role: .cancel) { deleteTarget = nil }
         } message: { message in
-            Text(message.isMedia
-                 ? "This removes the \(message.type == .video ? "video" : "photo") for everyone in this chat."
+            Text(message.isMedia || message.isVoice
+                 ? "This removes the \(deletionNoun(for: message)) for everyone in this chat."
                  : "This removes the message for everyone in this chat.")
         }
         .fullScreenCover(item: $viewerTarget) { target in
             MediaViewer(target: target)
+        }
+        .alert("Microphone Access Needed", isPresented: $showMicDenied) {
+            Button("Open Settings") {
+                if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("To record voice messages, allow Chatterific to use the microphone in Settings.")
         }
         .alert(inspector?.tapback.emoji ?? "Reactions", isPresented: Binding(
             get: { inspector != nil },
@@ -247,17 +312,23 @@ struct ChatThreadView: View {
         }
         .task {
             loadThreadStyle()
+            VoicePlayer.shared.setThread(chatId: chatId, messages: messages, currentUid: appSession.auth.userId ?? "")
             startListening()
             markRead()
         }
         .onAppear {
             ActiveChatTracker.shared.viewingChatId = chatId
+            openedAt = Date()
         }
         .onDisappear {
             chatListener?.remove()
             messageListener?.remove()
             ActiveChatTracker.shared.viewingChatId = nil
             clearTyping()
+            // Leaving the chat discards an unsent recording and stops its playback.
+            holdActive = false
+            recorder.cancel()
+            VoicePlayer.shared.leaveThread(chatId: chatId)
         }
         .onReceive(typingTicker) { date in
             typingNow = date
@@ -279,7 +350,10 @@ struct ChatThreadView: View {
             reactionTarget = message
         }
         let onInspect: (TapbackAggregate) -> Void = { inspector = $0 }
-        let onOpenMedia = { viewerTarget = MediaViewerTarget(message: message) }
+        let onOpenMedia = {
+            VoicePlayer.shared.pause()
+            viewerTarget = MediaViewerTarget(message: message)
+        }
         if threadStyle == .bubbles {
             MessageBubbleView(
                 message: message,
@@ -480,6 +554,141 @@ struct ChatThreadView: View {
                 proxy.scrollTo(Self.bottomAnchorId, anchor: .bottom)
             }
         }
+    }
+
+    // MARK: Voice messages
+
+    private func deletionNoun(for message: Message) -> String {
+        switch message.type {
+        case .video: return "video"
+        case .audio: return "voice message"
+        default: return "photo"
+        }
+    }
+
+    /// Mic tapped (tap mode) or pressed (hold mode). Asks for the microphone the first time.
+    private func startRecording(hold: Bool) {
+        guard !recorder.isActive, appSession.auth.userId != nil else { return }
+        voiceHint = nil
+        switch MicrophonePermission.current {
+        case .granted:
+            beginRecording(hold: hold)
+        case .denied:
+            showMicDenied = true
+        case .undetermined:
+            Task {
+                guard await MicrophonePermission.request() else {
+                    showMicDenied = true
+                    return
+                }
+                // The permission prompt ended the press; start fresh on the next one.
+                if hold {
+                    showVoiceHint("Hold the mic to record, release to send.")
+                } else {
+                    beginRecording(hold: false)
+                }
+            }
+        }
+    }
+
+    private func beginRecording(hold: Bool) {
+        do {
+            try recorder.start()
+            holdActive = hold
+            holdOffset = 0
+            errorMessage = nil
+            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        } catch {
+            holdActive = false
+            errorMessage = "Couldn't start recording."
+        }
+    }
+
+    private func holdChanged(_ translation: CGFloat) {
+        guard holdActive else { return }
+        holdOffset = min(0, translation)
+        guard translation <= -Self.slideToCancelDistance else { return }
+        holdActive = false
+        holdOffset = 0
+        recorder.cancel()
+        UINotificationFeedbackGenerator().notificationOccurred(.warning)
+        showVoiceHint("Recording cancelled")
+    }
+
+    /// Finger lifted normally: send (unless the slide already cancelled it).
+    private func holdEnded() {
+        guard holdActive else { return }
+        holdActive = false
+        holdOffset = 0
+        sendRecording()
+    }
+
+    /// The system cancelled the press (call, app switch, Control Center…). Keep what was
+    /// recorded, paused, so the person can still Send or Cancel it.
+    private func holdInterrupted() {
+        guard holdActive else { return }
+        holdActive = false
+        holdOffset = 0
+        recorder.pause(reason: "Recording paused")
+    }
+
+    private func sendRecording() {
+        holdActive = false
+        guard let uid = appSession.auth.userId else {
+            recorder.cancel()
+            return
+        }
+        guard let recording = recorder.finish() else {
+            showVoiceHint(recordingMode == .holdToRecord
+                          ? "Hold the mic to record, release to send."
+                          : "Too short to send.")
+            return
+        }
+        errorMessage = nil
+        mediaOutbox.sendVoice(recording, chatId: chatId, senderId: uid)
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+    }
+
+    private func cancelRecording() {
+        holdActive = false
+        recorder.cancel()
+    }
+
+    private func showVoiceHint(_ text: String) {
+        withAnimation { voiceHint = text }
+        Task {
+            try? await Task.sleep(for: .seconds(2.5))
+            if voiceHint == text { withAnimation { voiceHint = nil } }
+        }
+    }
+
+    /// Keeps the player's queue current, stops and forgets deleted voice messages, and
+    /// auto-plays a newly arrived one when that setting is on.
+    private func voiceMessagesChanged(old: [Message], new: [Message]) {
+        let uid = appSession.auth.userId ?? ""
+        let player = VoicePlayer.shared
+        player.setThread(chatId: chatId, messages: new, currentUid: uid)
+
+        let wasDeleted = Set(old.lazy.filter(\.isDeleted).map(\.id))
+        let newlyDeleted = Set(new.lazy.filter { $0.isDeleted && $0.type == .audio && !wasDeleted.contains($0.id) }.map(\.id))
+        if !newlyDeleted.isEmpty {
+            player.stop(ifCurrentIn: newlyDeleted)
+            for id in newlyDeleted { VoiceAudioCache.remove(chatId: chatId, messageId: id) }
+        }
+
+        guard autoPlayVoice,
+              scenePhase == .active,
+              !recorder.isActive,
+              viewerTarget == nil,
+              player.currentId == nil,
+              let arrival = VoiceQueue.newArrivals(
+                old: old,
+                new: new,
+                openedAt: openedAt,
+                currentUid: uid,
+                playedIds: player.playedIds
+              ).first else { return }
+        player.play(arrival)
     }
 
     private func sendPicked(_ items: [PhotosPickerItem]) {
@@ -777,6 +986,14 @@ struct MessageBubbleView: View {
                     )
                 } else if message.isMedia {
                     MediaBubbleContent(message: message, onOpen: onOpenMedia, onLongPress: onLongPress)
+                } else if message.isVoice {
+                    VoiceMessageBubble(
+                        message: message,
+                        currentUid: currentUid,
+                        background: profileColors?.background ?? (isOutgoing ? Color.accentColor : Color(.secondarySystemBackground)),
+                        foreground: profileColors?.foreground ?? (isOutgoing ? .white : .primary),
+                        onLongPress: onLongPress
+                    )
                 } else {
                     Text(MessageHelpers.previewText(for: message))
                         .padding(.horizontal, 12)

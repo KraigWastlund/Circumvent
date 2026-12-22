@@ -11,6 +11,8 @@ enum MessageHelpers {
             return "Photo"
         case .video:
             return "Video"
+        case .audio:
+            return "Voice message"
         }
     }
 

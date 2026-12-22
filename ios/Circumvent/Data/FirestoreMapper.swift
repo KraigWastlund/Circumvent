@@ -142,6 +142,7 @@ enum FirestoreMapper {
             height: int(from: data["height"]),
             durationSeconds: double(from: data["durationSeconds"]),
             sizeBytes: int(from: data["sizeBytes"]),
+            waveform: type == .audio ? VoiceWaveform.decode(data["waveform"] as? String) : nil,
             createdAt: createdAt,
             tapbacks: tapbacks,
             readReceipts: readReceipts

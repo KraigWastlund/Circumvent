@@ -10,7 +10,7 @@ final class DomainModelTests: XCTestCase {
     }
 
     func testMessageTypeCases() {
-        XCTAssertEqual(Set(MessageType.allCases.map(\.rawValue)), ["text", "image", "video"])
+        XCTAssertEqual(Set(MessageType.allCases.map(\.rawValue)), ["text", "image", "video", "audio"])
     }
 
     func testChatMembershipAndTitle() {
@@ -46,6 +46,7 @@ final class DomainModelTests: XCTestCase {
 
         XCTAssertEqual(MessageHelpers.previewText(for: sampleMessage(type: .image)), "Photo")
         XCTAssertEqual(MessageHelpers.previewText(for: sampleMessage(type: .video)), "Video")
+        XCTAssertEqual(MessageHelpers.previewText(for: sampleMessage(type: .audio)), "Voice message")
     }
 
     func testTapbackAndReadReceiptHelpers() {

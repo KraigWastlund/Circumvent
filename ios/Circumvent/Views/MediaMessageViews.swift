@@ -19,7 +19,7 @@ enum MediaViewerTarget: Identifiable, Equatable {
         switch message.type {
         case .image: self = .image(path: path, previewPath: message.thumbnailPath)
         case .video: self = .video(path: path)
-        case .text: return nil
+        case .text, .audio: return nil
         }
     }
 }
@@ -111,7 +111,7 @@ struct VideoBadgeOverlay: View {
     }
 }
 
-/// Outgoing bubble for a photo/video that is still uploading or failed to send.
+/// Outgoing bubble for a photo/video/voice message that is still uploading or failed to send.
 struct PendingMediaBubble: View {
     let item: PendingMedia
     let onRetry: () -> Void
@@ -124,15 +124,23 @@ struct PendingMediaBubble: View {
         HStack {
             if leadingInset == nil { Spacer(minLength: 48) }
             VStack(alignment: leadingInset == nil ? .trailing : .leading, spacing: 4) {
-                let size = ImageSizing.bubbleSize(width: item.width, height: item.height)
-                ZStack {
-                    preview
-                        .frame(width: size.width, height: size.height)
-                        .opacity(item.isFailed ? 0.5 : 0.75)
-                    overlay
+                if item.kind == .audio {
+                    if leadingInset == nil {
+                        PendingVoiceContent(item: item)
+                    } else {
+                        PendingVoiceContent(item: item, background: Color(.secondarySystemBackground), foreground: .primary)
+                    }
+                } else {
+                    let size = ImageSizing.bubbleSize(width: item.width, height: item.height)
+                    ZStack {
+                        preview
+                            .frame(width: size.width, height: size.height)
+                            .opacity(item.isFailed ? 0.5 : 0.75)
+                        overlay
+                    }
+                    .frame(width: size.width, height: size.height)
+                    .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
                 }
-                .frame(width: size.width, height: size.height)
-                .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
 
                 if item.isFailed {
                     Text(item.failureMessage ?? "Not delivered")
@@ -198,7 +206,7 @@ struct PendingMediaBubble: View {
     }
 
     private var statusText: String {
-        let noun = item.kind == .video ? "video" : "photo"
+        let noun = item.kind.noun
         switch item.phase {
         case .preparing: return "Preparing \(noun)…"
         case .uploading(let value): return "Uploading \(Int((value * 100).rounded()))%"

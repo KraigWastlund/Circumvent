@@ -1,6 +1,6 @@
 import Foundation
 
-/// A photo or video the current user is sending that has not landed in Firestore yet.
+/// A photo, video or voice message the current user is sending that has not landed in Firestore yet.
 struct PendingMedia: Identifiable, Equatable {
     enum Phase: Equatable {
         case preparing
@@ -19,6 +19,9 @@ struct PendingMedia: Identifiable, Equatable {
     var previewJPEG: Data?
     var width: Int?
     var height: Int?
+    /// Voice messages: length and bars for the pending voice bubble.
+    var durationSeconds: Double?
+    var waveform: [Float]?
     /// False when retrying cannot help (e.g. the file is over the size cap).
     var canRetry = true
 

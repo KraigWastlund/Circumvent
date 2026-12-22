@@ -1,4 +1,4 @@
-export type MessageType = "text" | "image" | "video";
+export type MessageType = "text" | "image" | "video" | "audio";
 
 export type Tapback = "thumbsUp" | "heart" | "laugh";
 
@@ -53,7 +53,7 @@ const STALE_TOKEN_CODES = new Set([
 ]);
 
 export function isMessageType(value: unknown): value is MessageType {
-  return value === "text" || value === "image" || value === "video";
+  return value === "text" || value === "image" || value === "video" || value === "audio";
 }
 
 export function isTapback(value: unknown): value is Tapback {
@@ -107,6 +107,9 @@ export function notificationBody(message: ChatMessagePayload): string {
   }
   if (type === "video") {
     return "Sent a video";
+  }
+  if (type === "audio") {
+    return "Sent a voice message";
   }
   if (typeof message.text === "string" && message.text.trim().length > 0) {
     const trimmed = message.text.trim();

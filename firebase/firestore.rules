@@ -54,16 +54,20 @@ rules_version = '2';
 // Document ID: auto-id
 // Fields:
 //   - senderId: uid string (required, immutable, must equal auth uid)
-//   - type: string (required, 'text' | 'image' | 'video')
+//   - type: string (required, 'text' | 'image' | 'video' | 'audio')
 //   - text: string (optional, max 4000 chars; required for type == text)
-//   - mediaPath: string (required for image/video, forbidden for text)
-//       `chats/{chatId}/media/{senderId}/{objectId}.jpg` (image) or `.mp4` (video)
+//   - mediaPath: string (required for image/video/audio, forbidden for text)
+//       `chats/{chatId}/media/{senderId}/{objectId}.jpg` (image), `.mp4` (video)
+//       or `.m4a` (audio = voice message)
 //   - thumbnailPath: string (optional, image/video only)
 //       `chats/{chatId}/media/{senderId}/{objectId}.jpg` — downscaled JPEG / poster frame
-//   - contentType: string (optional; 'image/jpeg' for image, 'video/mp4' for video)
+//   - contentType: string (optional; 'image/jpeg' for image, 'video/mp4' for video,
+//       'audio/mp4' | 'audio/m4a' | 'audio/x-m4a' for audio)
 //   - width, height: int (optional, 1-20000 pixels, image/video only)
-//   - durationSeconds: number (optional, 0-3600, video only)
-//   - sizeBytes: int (optional; image < 15 MB, video < 50 MB)
+//   - durationSeconds: number (optional, 0-3600, video/audio only)
+//   - sizeBytes: int (optional; image < 15 MB, video < 50 MB, audio < 10 MB)
+//   - waveform: string (optional, audio only; up to 128 lowercase hex digits,
+//       one per bar, 0 = silent .. f = loudest)
 //   - createdAt: timestamp (required, immutable)
 //   - reactions: map of uid -> 'thumbsUp' | 'heart' | 'laugh' | '👍' | '❤️' | '😂'
 //   - tapbacks: legacy alias of reactions (optional)
@@ -359,8 +363,18 @@ service cloud.firestore {
       return readBy is map && readBy.keys().size() <= 16;
     }
 
+    // Visual media (may carry a thumbnail and pixel size).
     function isMediaType(data) {
       return data.type in ['image', 'video'];
+    }
+
+    // Any message whose content is a Storage object.
+    function hasMediaObject(data) {
+      return data.type in ['image', 'video', 'audio'];
+    }
+
+    function mediaExtension(type) {
+      return type == 'image' ? 'jpg' : (type == 'video' ? 'mp4' : 'm4a');
     }
 
     function isValidDimension(value) {
@@ -378,11 +392,12 @@ service cloud.firestore {
         && (!('contentType' in data) || (
           (data.type == 'image' && data.contentType == 'image/jpeg')
           || (data.type == 'video' && data.contentType == 'video/mp4')
+          || (data.type == 'audio' && data.contentType in ['audio/mp4', 'audio/m4a', 'audio/x-m4a'])
         ))
         && (!('width' in data) || (isMediaType(data) && isValidDimension(data.width)))
         && (!('height' in data) || (isMediaType(data) && isValidDimension(data.height)))
         && (!('durationSeconds' in data) || (
-          data.type == 'video'
+          data.type in ['video', 'audio']
           && (data.durationSeconds is int || data.durationSeconds is float)
           && data.durationSeconds >= 0
           && data.durationSeconds <= 3600
@@ -393,17 +408,24 @@ service cloud.firestore {
           && (
             (data.type == 'image' && data.sizeBytes < 15 * 1024 * 1024)
             || (data.type == 'video' && data.sizeBytes < 50 * 1024 * 1024)
+            || (data.type == 'audio' && data.sizeBytes < 10 * 1024 * 1024)
           )
+        ))
+        && (!('waveform' in data) || (
+          data.type == 'audio'
+          && data.waveform is string
+          && data.waveform.size() <= 128
+          && data.waveform.matches('^[0-9a-f]*$')
         ));
     }
 
     // On create, media objects must live in this chat's folder under the sender's uid,
-    // matching the Storage layout chats/{chatId}/media/{uid}/{objectId}.{jpg|mp4}.
+    // matching the Storage layout chats/{chatId}/media/{uid}/{objectId}.{jpg|mp4|m4a}.
     function isOwnMediaLocation(chatId, data) {
       let prefix = '^chats/' + chatId + '/media/' + request.auth.uid + '/[A-Za-z0-9_-]{1,128}';
-      return !isMediaType(data)
+      return !hasMediaObject(data)
         || (
-          data.mediaPath.matches(prefix + (data.type == 'image' ? '[.]jpg$' : '[.]mp4$'))
+          data.mediaPath.matches(prefix + '[.]' + mediaExtension(data.type) + '$')
           && (!('thumbnailPath' in data) || data.thumbnailPath.matches(prefix + '[.]jpg$'))
         );
     }
@@ -412,11 +434,12 @@ service cloud.firestore {
       return data.keys().hasOnly([
           'senderId', 'type', 'text', 'mediaPath', 'createdAt',
           'reactions', 'tapbacks', 'readBy',
-          'thumbnailPath', 'contentType', 'width', 'height', 'durationSeconds', 'sizeBytes'
+          'thumbnailPath', 'contentType', 'width', 'height', 'durationSeconds', 'sizeBytes',
+          'waveform'
         ])
         && data.keys().hasAll(['senderId', 'type', 'createdAt'])
         && isValidUid(data.senderId)
-        && data.type in ['text', 'image', 'video']
+        && data.type in ['text', 'image', 'video', 'audio']
         && isValidTimestamp(data.createdAt)
         && (
           (data.type == 'text'
@@ -424,11 +447,11 @@ service cloud.firestore {
             && data.text.size() >= 1
             && data.text.size() <= 4000
             && !('mediaPath' in data))
-          || (data.type in ['image', 'video']
+          || (data.type in ['image', 'video', 'audio']
             && data.mediaPath is string
             && data.mediaPath.size() >= 1
             && data.mediaPath.size() <= 500
-            && data.mediaPath.matches('^chats/[^/]+/media/[^/]+/[A-Za-z0-9_-]{1,128}[.](jpg|mp4)$')
+            && data.mediaPath.matches('^chats/[^/]+/media/[^/]+/[A-Za-z0-9_-]{1,128}[.](jpg|mp4|m4a)$')
             && (!('text' in data) || (
               data.text is string && data.text.size() <= 4000
             )))

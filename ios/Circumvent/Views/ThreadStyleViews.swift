@@ -218,9 +218,27 @@ struct StyledMessageRow: View {
                 text: tombstoneText ?? MessageDeletion.deletedLabel,
                 timeText: MessageDeletion.tombstoneTimeText(for: message)
             )
+        } else if message.isVoice {
+            VoiceMessageBubble(
+                message: message,
+                currentUid: currentUid,
+                background: voiceBackground,
+                compact: style == .compact,
+                onLongPress: onLongPress
+            )
         } else {
             MediaBubbleContent(message: message, onOpen: onOpenMedia, onLongPress: onLongPress)
         }
+    }
+
+    /// Notes cards are already tinted, so the voice pill sits on a lighter card color there.
+    private var voiceBackground: Color {
+        style == .notes ? Color(.systemBackground).opacity(0.7) : Color(.secondarySystemBackground)
+    }
+
+    /// Rows whose content is not plain text: tombstones, photos/videos, voice messages.
+    private var hasNonTextContent: Bool {
+        message.isDeleted || message.isMedia || message.isVoice
     }
 
     private var bodyText: String {
@@ -248,7 +266,7 @@ struct StyledMessageRow: View {
                     }
                     .accessibilityElement(children: .combine)
                 }
-                if message.isDeleted || message.isMedia {
+                if hasNonTextContent {
                     nonTextContent
                 } else {
                     Text(bodyText)
@@ -270,7 +288,7 @@ struct StyledMessageRow: View {
         HStack(alignment: .top, spacing: 6) {
             avatar
             VStack(alignment: .leading, spacing: 2) {
-                if message.isDeleted || message.isMedia {
+                if hasNonTextContent {
                     Text(senderName)
                         .font(.footnote.weight(.semibold))
                         .lineLimit(1)
@@ -321,7 +339,7 @@ struct StyledMessageRow: View {
                 }
             }
             .accessibilityElement(children: .combine)
-            if message.isDeleted || message.isMedia {
+            if hasNonTextContent {
                 nonTextContent
             } else {
                 Text(bodyText)

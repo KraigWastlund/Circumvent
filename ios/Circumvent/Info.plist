@@ -41,6 +41,8 @@
 	<true/>
 	<key>NSCameraUsageDescription</key>
 	<string>Chatterific uses the camera so you can take a profile photo.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Chatterific uses the microphone to record voice messages you send.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

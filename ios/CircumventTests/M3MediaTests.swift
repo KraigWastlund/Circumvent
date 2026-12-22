@@ -284,3 +284,123 @@ final class M3MediaTests: XCTestCase {
         data.count > 3 && data[data.startIndex] == 0xFF && data[data.startIndex + 1] == 0xD8
     }
 }
+
+final class VoiceMessageTests: XCTestCase {
+    private func voice(_ id: String, from sender: String, at seconds: TimeInterval = 0, deleted: Bool = false) -> Message {
+        Message(
+            id: id,
+            chatId: "c1",
+            senderId: sender,
+            type: .audio,
+            mediaPath: deleted ? nil : "chats/c1/media/\(sender)/\(id).m4a",
+            durationSeconds: deleted ? nil : 4,
+            createdAt: Date(timeIntervalSince1970: seconds),
+            isDeleted: deleted
+        )
+    }
+
+    private func text(_ id: String, from sender: String, at seconds: TimeInterval = 0) -> Message {
+        Message(id: id, chatId: "c1", senderId: sender, type: .text, text: "hi", createdAt: Date(timeIntervalSince1970: seconds))
+    }
+
+    func testAudioKindPathsAndPreview() {
+        XCTAssertEqual(
+            MediaPaths.objectPath(chatId: "c1", senderId: "alice", objectId: "a1", kind: .audio),
+            "chats/c1/media/alice/a1.m4a"
+        )
+        XCTAssertEqual(MediaPaths.contentType(for: .audio), "audio/mp4")
+        XCTAssertEqual(MediaKind.audio.messageType, .audio)
+        XCTAssertEqual(MediaKind.audio.previewText, "Voice message")
+        XCTAssertThrowsError(try MediaLimits.validate(byteCount: VoiceLimits.maxBytes, kind: .audio))
+        XCTAssertNoThrow(try MediaLimits.validate(byteCount: VoiceLimits.maxBytes - 1, kind: .audio))
+    }
+
+    func testAudioDraftFields() {
+        let draft = MediaMessageDraft(
+            chatId: "c1", senderId: "alice", objectId: "a1", kind: .audio,
+            width: nil, height: nil, durationSeconds: 7.5, sizeBytes: 30_000,
+            hasThumbnail: false, waveform: [0, 0.5, 1]
+        )
+        let fields = draft.messageFields()
+        XCTAssertEqual(fields["type"] as? String, "audio")
+        XCTAssertEqual(fields["mediaPath"] as? String, "chats/c1/media/alice/a1.m4a")
+        XCTAssertEqual(fields["contentType"] as? String, "audio/mp4")
+        XCTAssertEqual(fields["durationSeconds"] as? Double, 7.5)
+        XCTAssertEqual(fields["waveform"] as? String, "08f")
+        XCTAssertNil(fields["thumbnailPath"])
+        XCTAssertNil(fields["width"])
+        XCTAssertEqual(draft.chatPreview, "Voice message")
+    }
+
+    func testWaveformEncodeDecodeAndDownsample() {
+        XCTAssertEqual(VoiceWaveform.encode([0, 1, 0.5, 2, -1]), "0f8f0")
+        XCTAssertEqual(VoiceWaveform.decode("0f")!, [0, 1])
+        XCTAssertNil(VoiceWaveform.decode("zz"))
+        XCTAssertNil(VoiceWaveform.decode(""))
+        XCTAssertNil(VoiceWaveform.decode(String(repeating: "a", count: 129)))
+        let levels = (0..<480).map { Float($0 % 10) / 9 }
+        let bars = VoiceWaveform.downsample(levels, to: 48)
+        XCTAssertEqual(bars.count, 48)
+        XCTAssertTrue(bars.allSatisfy { $0 == 1 })
+        XCTAssertEqual(VoiceWaveform.downsample([0.2, 0.4], to: 48), [0.2, 0.4])
+        XCTAssertEqual(VoiceWaveform.level(fromDecibels: 0), 1)
+        XCTAssertEqual(VoiceWaveform.level(fromDecibels: -160), 0)
+        XCTAssertEqual(VoiceWaveform.resample([], to: 3), [0, 0, 0])
+    }
+
+    func testMapperReadsAudioAndTombstoneDropsIt() {
+        let live = FirestoreMapper.message(id: "a1", chatId: "c1", data: [
+            "senderId": "alice", "type": "audio", "createdAt": Date(),
+            "mediaPath": "chats/c1/media/alice/a1.m4a", "durationSeconds": 3.5, "waveform": "0f"
+        ])
+        XCTAssertEqual(live?.isVoice, true)
+        XCTAssertEqual(live?.waveform, [0, 1])
+        XCTAssertEqual(live?.durationSeconds, 3.5)
+        let dead = FirestoreMapper.message(id: "a1", chatId: "c1", data: [
+            "senderId": "alice", "type": "audio", "createdAt": Date(), "deleted": true, "waveform": "0f"
+        ])
+        XCTAssertEqual(dead?.isVoice, false)
+        XCTAssertNil(dead?.waveform)
+        XCTAssertNil(dead?.mediaPath)
+    }
+
+    func testNextUnplayedSkipsOwnPlayedDeletedAndText() {
+        let messages = [
+            voice("v1", from: "bob"),
+            text("t1", from: "bob"),
+            voice("v2", from: "alice"),
+            voice("v3", from: "bob", deleted: true),
+            voice("v4", from: "bob"),
+            voice("v5", from: "bob")
+        ]
+        XCTAssertEqual(VoiceQueue.nextUnplayed(after: "v1", in: messages, currentUid: "alice", playedIds: ["v1"])?.id, "v4")
+        XCTAssertEqual(VoiceQueue.nextUnplayed(after: "v1", in: messages, currentUid: "alice", playedIds: ["v4"])?.id, "v5")
+        XCTAssertNil(VoiceQueue.nextUnplayed(after: "v5", in: messages, currentUid: "alice", playedIds: []))
+        XCTAssertNil(VoiceQueue.nextUnplayed(after: "missing", in: messages, currentUid: "alice", playedIds: []))
+    }
+
+    func testNewArrivalsOnlyIncludesFreshIncomingVoice() {
+        let opened = Date(timeIntervalSince1970: 1000)
+        let old = [voice("v1", from: "bob", at: 900)]
+        let new = old + [
+            voice("v2", from: "bob", at: 980),   // history from before opening
+            voice("v3", from: "alice", at: 1005), // own
+            text("t1", from: "bob", at: 1006),
+            voice("v4", from: "bob", at: 1007)
+        ]
+        let arrivals = VoiceQueue.newArrivals(old: old, new: new, openedAt: opened, currentUid: "alice", playedIds: [])
+        XCTAssertEqual(arrivals.map(\.id), ["v4"])
+    }
+
+    func testRateCycleAndSettingsDefaults() {
+        XCTAssertEqual(VoicePlaybackRate.normal.next, .fast)
+        XCTAssertEqual(VoicePlaybackRate.fast.next, .fastest)
+        XCTAssertEqual(VoicePlaybackRate.fastest.next, .normal)
+        XCTAssertEqual(VoicePlaybackRate.fast.label, "1.5x")
+        let defaults = UserDefaults(suiteName: "voice-tests-\(UUID().uuidString)")!
+        XCTAssertEqual(VoiceSettings.recordingMode(defaults: defaults), .tapToggle)
+        XCTAssertFalse(VoiceSettings.autoPlayInChat(defaults: defaults))
+        defaults.set("holdToRecord", forKey: VoiceSettings.recordingModeKey)
+        XCTAssertEqual(VoiceSettings.recordingMode(defaults: defaults), .holdToRecord)
+    }
+}

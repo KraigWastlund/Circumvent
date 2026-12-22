@@ -113,7 +113,7 @@ final class MessageDeletionTests: XCTestCase {
     func testClearedFieldsCoverAllContentAndKeepTombstoneFields() {
         let cleared = Set(MessageDeletion.clearedFields)
         for field in ["text", "mediaPath", "thumbnailPath", "contentType", "width", "height",
-                      "durationSeconds", "sizeBytes", "reactions", "tapbacks", "readBy"] {
+                      "durationSeconds", "sizeBytes", "waveform", "reactions", "tapbacks", "readBy"] {
             XCTAssertTrue(cleared.contains(field), field)
         }
         XCTAssertTrue(cleared.isDisjoint(with: MessageDeletion.tombstoneFields))

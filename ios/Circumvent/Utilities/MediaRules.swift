@@ -1,15 +1,18 @@
 import Foundation
 import CoreGraphics
 
-/// The two v1 media kinds. Mirrors the `image` / `video` message types.
+/// Media kinds sent through the outbox. Mirrors the `image` / `video` / `audio` message types.
 enum MediaKind: String, Sendable, Equatable {
     case image
     case video
+    /// Voice message.
+    case audio
 
     var messageType: MessageType {
         switch self {
         case .image: return .image
         case .video: return .video
+        case .audio: return .audio
         }
     }
 
@@ -17,6 +20,7 @@ enum MediaKind: String, Sendable, Equatable {
         switch self {
         case .image: return "jpg"
         case .video: return "mp4"
+        case .audio: return "m4a"
         }
     }
 
@@ -25,6 +29,16 @@ enum MediaKind: String, Sendable, Equatable {
         switch self {
         case .image: return "Photo"
         case .video: return "Video"
+        case .audio: return "Voice message"
+        }
+    }
+
+    /// Lowercase noun for status lines ("Uploading voice message…").
+    var noun: String {
+        switch self {
+        case .image: return "photo"
+        case .video: return "video"
+        case .audio: return "voice message"
         }
     }
 }
@@ -42,6 +56,8 @@ enum MediaError: LocalizedError, Equatable {
             return "This photo is too large to send (max 15 MB)."
         case .tooLarge(.video):
             return "This video is too large to send (max 50 MB). Try a shorter clip."
+        case .tooLarge(.audio):
+            return "This voice message is too large to send (max 10 MB)."
         case .empty:
             return "That file is empty."
         case .unreadable:
@@ -67,6 +83,7 @@ enum MediaLimits {
         switch kind {
         case .image: return imageMaxBytes
         case .video: return videoMaxBytes
+        case .audio: return VoiceLimits.maxBytes
         }
     }
 
@@ -76,7 +93,7 @@ enum MediaLimits {
     }
 }
 
-/// Storage layout: `chats/{chatId}/media/{senderId}/{objectId}.{jpg|mp4}`.
+/// Storage layout: `chats/{chatId}/media/{senderId}/{objectId}.{jpg|mp4|m4a}`.
 /// The object ID is the Firestore message ID, so a message and its media share one key.
 enum MediaPaths {
     static func objectPath(chatId: String, senderId: String, objectId: String, kind: MediaKind) -> String {
@@ -91,6 +108,7 @@ enum MediaPaths {
         switch kind {
         case .image: return "image/jpeg"
         case .video: return "video/mp4"
+        case .audio: return VoiceLimits.contentType
         }
     }
 
@@ -142,7 +160,7 @@ enum UploadProgress {
     }
 }
 
-/// Everything needed to write an image/video message once its objects are uploaded.
+/// Everything needed to write an image/video/voice message once its objects are uploaded.
 struct MediaMessageDraft: Equatable {
     var chatId: String
     var senderId: String
@@ -153,6 +171,8 @@ struct MediaMessageDraft: Equatable {
     var durationSeconds: Double?
     var sizeBytes: Int
     var hasThumbnail: Bool
+    /// Voice messages only: 0...1 bar heights, stored as a hex string.
+    var waveform: [Float]? = nil
 
     var mediaPath: String {
         MediaPaths.objectPath(chatId: chatId, senderId: senderId, objectId: objectId, kind: kind)
@@ -176,8 +196,11 @@ struct MediaMessageDraft: Equatable {
         if let thumbnailPath { fields["thumbnailPath"] = thumbnailPath }
         if let width, (1...20000).contains(width) { fields["width"] = width }
         if let height, (1...20000).contains(height) { fields["height"] = height }
-        if kind == .video, let durationSeconds, durationSeconds >= 0 {
+        if kind == .video || kind == .audio, let durationSeconds, durationSeconds.isFinite, durationSeconds >= 0 {
             fields["durationSeconds"] = min(durationSeconds, 3600)
+        }
+        if kind == .audio, let waveform, !waveform.isEmpty {
+            fields["waveform"] = VoiceWaveform.encode(waveform)
         }
         return fields
     }

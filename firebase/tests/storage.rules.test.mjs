@@ -39,6 +39,7 @@ function bytes(size) {
 
 const JPEG = {contentType: "image/jpeg"};
 const MP4 = {contentType: "video/mp4"};
+const M4A = {contentType: "audio/mp4"};
 
 async function seedChats() {
   await testEnv.withSecurityRulesDisabled(async (context) => {
@@ -269,6 +270,53 @@ describe("deleted-for-everyone media", () => {
   it("still lets the sender upload before the message document exists", async () => {
     await assertSucceeds(uploadBytes(ref(storageFor(ALICE), thumb), bytes(32), JPEG));
     await assertSucceeds(uploadBytes(ref(storageFor(ALICE), photo), bytes(64), JPEG));
+  });
+});
+
+describe("voice messages", () => {
+  const voice = `chats/${DM}/media/${ALICE}/a1.m4a`;
+
+  it("lets a member upload an .m4a voice message into their own folder", async () => {
+    const alice = storageFor(ALICE);
+    const base = `chats/${DM}/media/${ALICE}`;
+    await assertSucceeds(uploadBytes(ref(alice, `${base}/a1.m4a`), bytes(2048), M4A));
+    await assertSucceeds(uploadBytes(ref(alice, `${base}/a2.m4a`), bytes(2048), {contentType: "audio/m4a"}));
+    await assertSucceeds(uploadBytes(ref(alice, `${base}/a3.m4a`), bytes(2048), {contentType: "audio/x-m4a"}));
+    await assertSucceeds(uploadBytes(ref(alice, `${base}/max.m4a`), bytes(10 * MB - 1), M4A));
+  });
+
+  it("denies oversize, empty, mistyped, and misplaced voice uploads", async () => {
+    const alice = storageFor(ALICE);
+    const base = `chats/${DM}/media/${ALICE}`;
+    await assertFails(uploadBytes(ref(alice, `${base}/big.m4a`), bytes(10 * MB), M4A));
+    await assertFails(uploadBytes(ref(alice, `${base}/empty.m4a`), bytes(0), M4A));
+    await assertFails(uploadBytes(ref(alice, `${base}/wrong.m4a`), bytes(100), MP4));
+    await assertFails(uploadBytes(ref(alice, `${base}/wrong.m4a`), bytes(100), {contentType: "audio/mpeg"}));
+    await assertFails(uploadBytes(ref(alice, `${base}/wrong.mp3`), bytes(100), {contentType: "audio/mpeg"}));
+    await assertFails(uploadBytes(ref(alice, `${base}/wrong.mp4`), bytes(100), M4A));
+    await assertFails(uploadBytes(ref(storageFor(BOB), voice), bytes(100), M4A));
+    await assertFails(uploadBytes(ref(storageFor(CARA), `chats/${DM}/media/${CARA}/a1.m4a`), bytes(100), M4A));
+  });
+
+  it("lets members play a live voice message and nobody play a deleted one", async () => {
+    await seedMessage(DM, "a1", ALICE, {type: "audio", mediaPath: voice, thumbnailPath: null});
+    await seedObject(voice, bytes(256), M4A);
+    await assertSucceeds(getBytes(ref(storageFor(BOB), voice)));
+    await assertFails(getBytes(ref(storageFor(CARA), voice)));
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      await setDoc(doc(context.firestore(), "chats", DM, "messages", "a1"), {
+        senderId: ALICE,
+        type: "audio",
+        createdAt: new Date(),
+        deleted: true,
+        deletedAt: new Date(),
+        deletedBy: ALICE,
+      });
+    });
+    await assertFails(getBytes(ref(storageFor(BOB), voice)));
+    await assertFails(getBytes(ref(storageFor(ALICE), voice)));
+    await assertFails(deleteObject(ref(storageFor(BOB), voice)));
+    await assertSucceeds(deleteObject(ref(storageFor(ALICE), voice)));
   });
 });
 

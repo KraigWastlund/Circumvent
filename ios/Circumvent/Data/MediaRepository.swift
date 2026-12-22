@@ -29,8 +29,8 @@ final class MediaRepository {
         try? await storage.reference(withPath: path).delete()
     }
 
-    func data(path: String) async throws -> Data {
-        try await storage.reference(withPath: path).data(maxSize: Int64(MediaLimits.imageMaxBytes))
+    func data(path: String, maxSize: Int = MediaLimits.imageMaxBytes) async throws -> Data {
+        try await storage.reference(withPath: path).data(maxSize: Int64(maxSize))
     }
 
     private func observe(_ task: StorageUploadTask, progress: @escaping (Double) -> Void) async throws {

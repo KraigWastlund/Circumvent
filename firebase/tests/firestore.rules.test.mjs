@@ -683,6 +683,114 @@ describe("M3 image and video messages", () => {
       updatedAt: serverTimestamp(),
     }));
   });
+
+  function audioMessage(sender, chat, id, extra = {}) {
+    return {
+      senderId: sender,
+      type: "audio",
+      mediaPath: `chats/${chat}/media/${sender}/${id}.m4a`,
+      contentType: "audio/mp4",
+      durationSeconds: 7.25,
+      sizeBytes: 31_000,
+      waveform: "0137fca8531000247bdfeb9631",
+      createdAt: serverTimestamp(),
+      ...extra,
+    };
+  }
+
+  it("lets a member send a voice message with duration and waveform", async () => {
+    await seedChats();
+    const alice = authed(ALICE, ALICE_PHONE);
+    await assertSucceeds(setDoc(
+      doc(alice, "chats", chatId, "messages", "aud1"),
+      audioMessage(ALICE, chatId, "aud1"),
+    ));
+    await assertSucceeds(setDoc(doc(alice, "chats", chatId, "messages", "aud2"), {
+      senderId: ALICE,
+      type: "audio",
+      mediaPath: `chats/${chatId}/media/${ALICE}/aud2.m4a`,
+      createdAt: serverTimestamp(),
+    }));
+    const bob = authed(BOB, BOB_PHONE);
+    await assertSucceeds(getDoc(doc(bob, "chats", chatId, "messages", "aud1")));
+    await assertSucceeds(updateDoc(doc(bob, "chats", chatId, "messages", "aud1"), {
+      [`reactions.${BOB}`]: "heart",
+    }));
+  });
+
+  it("denies malformed voice messages", async () => {
+    await seedChats();
+    const alice = authed(ALICE, ALICE_PHONE);
+    const messages = (id) => doc(alice, "chats", chatId, "messages", id);
+    await assertFails(setDoc(messages("a"), audioMessage(ALICE, chatId, "a", {
+      mediaPath: `chats/${chatId}/media/${ALICE}/a.mp4`,
+    })));
+    await assertFails(setDoc(messages("b"), audioMessage(ALICE, chatId, "b", {
+      mediaPath: `chats/${chatId}/media/${BOB}/b.m4a`,
+    })));
+    await assertFails(setDoc(messages("c"), audioMessage(ALICE, chatId, "c", {contentType: "video/mp4"})));
+    await assertFails(setDoc(messages("d"), audioMessage(ALICE, chatId, "d", {sizeBytes: 10 * 1024 * 1024})));
+    await assertFails(setDoc(messages("e"), audioMessage(ALICE, chatId, "e", {durationSeconds: 3601})));
+    await assertFails(setDoc(messages("f"), audioMessage(ALICE, chatId, "f", {waveform: "XYZ"})));
+    await assertFails(setDoc(messages("g"), audioMessage(ALICE, chatId, "g", {waveform: "a".repeat(129)})));
+    await assertFails(setDoc(messages("h"), audioMessage(ALICE, chatId, "h", {waveform: [1, 2, 3]})));
+    await assertFails(setDoc(messages("i"), audioMessage(ALICE, chatId, "i", {width: 100})));
+    await assertFails(setDoc(messages("j"), audioMessage(ALICE, chatId, "j", {
+      thumbnailPath: `chats/${chatId}/media/${ALICE}/j_thumb.jpg`,
+    })));
+    await assertFails(setDoc(messages("k"), {
+      senderId: ALICE,
+      type: "audio",
+      createdAt: serverTimestamp(),
+    }));
+    // Waveforms belong to voice messages only.
+    await assertFails(setDoc(messages("l"), imageMessage(ALICE, chatId, "l", {waveform: "0123"})));
+    await assertFails(setDoc(messages("m"), {
+      senderId: ALICE,
+      type: "text",
+      text: "hi",
+      waveform: "0123",
+      createdAt: serverTimestamp(),
+    }));
+  });
+
+  it("lets the sender delete a voice message for everyone, leaving a bare tombstone", async () => {
+    await seedChats();
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      await setDoc(doc(context.firestore(), "chats", chatId, "messages", "aud3"), {
+        ...audioMessage(ALICE, chatId, "aud3"),
+        createdAt: new Date(),
+      });
+    });
+    const bob = authed(BOB, BOB_PHONE);
+    await assertFails(updateDoc(doc(bob, "chats", chatId, "messages", "aud3"), {
+      deleted: true,
+      deletedAt: serverTimestamp(),
+      deletedBy: BOB,
+    }));
+    const alice = authed(ALICE, ALICE_PHONE);
+    const message = doc(alice, "chats", chatId, "messages", "aud3");
+    // Keeping the waveform is not a bare tombstone.
+    await assertFails(updateDoc(message, {
+      deleted: true,
+      deletedAt: serverTimestamp(),
+      deletedBy: ALICE,
+      mediaPath: deleteField(),
+      contentType: deleteField(),
+      durationSeconds: deleteField(),
+      sizeBytes: deleteField(),
+    }));
+    await assertSucceeds(updateDoc(message, {
+      deleted: true,
+      deletedAt: serverTimestamp(),
+      deletedBy: ALICE,
+      mediaPath: deleteField(),
+      contentType: deleteField(),
+      durationSeconds: deleteField(),
+      sizeBytes: deleteField(),
+      waveform: deleteField(),
+    }));
+  });
 });
 
 describe("delete for everyone (soft delete)", () => {

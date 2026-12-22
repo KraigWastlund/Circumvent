@@ -14,6 +14,8 @@ struct Message: Identifiable, Codable, Equatable, Hashable, Sendable {
     var height: Int?
     var durationSeconds: Double?
     var sizeBytes: Int?
+    /// Voice messages: bar heights 0...1 (decoded from the `waveform` hex string).
+    var waveform: [Float]?
     var createdAt: Date
     var tapbacks: [String: Tapback]
     var readReceipts: [ReadReceipt]
@@ -36,6 +38,7 @@ struct Message: Identifiable, Codable, Equatable, Hashable, Sendable {
         height: Int? = nil,
         durationSeconds: Double? = nil,
         sizeBytes: Int? = nil,
+        waveform: [Float]? = nil,
         createdAt: Date,
         tapbacks: [String: Tapback] = [:],
         readReceipts: [ReadReceipt] = [],
@@ -55,6 +58,7 @@ struct Message: Identifiable, Codable, Equatable, Hashable, Sendable {
         self.height = height
         self.durationSeconds = durationSeconds
         self.sizeBytes = sizeBytes
+        self.waveform = waveform
         self.createdAt = createdAt
         self.tapbacks = tapbacks
         self.readReceipts = readReceipts
@@ -65,6 +69,9 @@ struct Message: Identifiable, Codable, Equatable, Hashable, Sendable {
 
     /// Live photo/video. A deleted media message is a tombstone, not media.
     var isMedia: Bool { !isDeleted && (type == .image || type == .video) }
+
+    /// Live voice message. A deleted one is a tombstone and cannot be played.
+    var isVoice: Bool { !isDeleted && type == .audio }
 
     /// Storage path of the JPEG to show in the bubble: the thumbnail when present,
     /// else the full photo. Videos without a poster frame return nil (never decode MP4 as an image).

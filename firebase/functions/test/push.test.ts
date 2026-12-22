@@ -49,6 +49,7 @@ describe("notificationBody", () => {
   it("summarizes media messages", () => {
     assert.equal(notificationBody({type: "image"}), "Sent a photo");
     assert.equal(notificationBody({type: "video"}), "Sent a video");
+    assert.equal(notificationBody({type: "audio"}), "Sent a voice message");
   });
 
   it("uses trimmed text and truncates long previews", () => {
@@ -129,7 +130,8 @@ describe("tapbacks and helpers", () => {
 
   it("validates message types and tapbacks", () => {
     assert.equal(isMessageType("text"), true);
-    assert.equal(isMessageType("audio"), false);
+    assert.equal(isMessageType("audio"), true);
+    assert.equal(isMessageType("sticker"), false);
     assert.equal(isTapback("heart"), true);
     assert.equal(isTapback("fire"), false);
   });

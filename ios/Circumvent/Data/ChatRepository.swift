@@ -269,6 +269,9 @@ final class ChatRepository {
             ], forDocument: chatRef)
         }
         try await batch.commit()
+        if message.type == .audio {
+            VoiceAudioCache.remove(chatId: message.chatId, messageId: message.id)
+        }
 
         let storagePaths = MessageDeletion.storagePathsToDelete(for: message)
         guard !storagePaths.isEmpty else { return }

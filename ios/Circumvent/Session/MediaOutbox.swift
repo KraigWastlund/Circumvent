@@ -3,7 +3,7 @@ import Observation
 import PhotosUI
 import SwiftUI
 
-/// Drives photo/video sends: load from the picker → compress → upload to Storage with
+/// Drives photo/video/voice sends: load from the picker (or take a recording) → compress → upload to Storage with
 /// progress → write the Firestore message. Failures stay visible with Retry / Discard.
 /// Lives for the app session (in memory), so leaving a thread does not cancel a send.
 @MainActor
@@ -14,6 +14,7 @@ final class MediaOutbox {
     private enum Payload {
         case image(PreparedImage)
         case video(PreparedVideo)
+        case audio(VoiceRecording)
     }
 
     private struct Job {
@@ -43,6 +44,18 @@ final class MediaOutbox {
         run(id)
     }
 
+    /// Sends a finished voice recording. The outbox owns (and later removes or caches) its file.
+    func sendVoice(_ recording: VoiceRecording, chatId: String, senderId: String) {
+        let id = chats.newMessageId(chatId: chatId)
+        guard MediaPaths.isValidObjectId(id) else {
+            try? FileManager.default.removeItem(at: recording.fileURL)
+            return
+        }
+        state.enqueue(PendingMedia(id: id, chatId: chatId, kind: .audio, createdAt: Date()))
+        jobs[id] = Job(chatId: chatId, senderId: senderId, pickerItem: nil, payload: .audio(recording))
+        run(id)
+    }
+
     func retry(_ id: String) {
         guard state.item(id: id)?.isFailed == true, jobs[id] != nil else { return }
         state.setPhase(jobs[id]?.payload == nil ? .preparing : .uploading(0), for: id)
@@ -50,8 +63,13 @@ final class MediaOutbox {
     }
 
     func discard(_ id: String) {
-        if case .video(let video)? = jobs[id]?.payload {
+        switch jobs[id]?.payload {
+        case .video(let video)?:
             VideoProcessor.removeTemporaryFile(video.fileURL)
+        case .audio(let recording)?:
+            try? FileManager.default.removeItem(at: recording.fileURL)
+        default:
+            break
         }
         jobs[id] = nil
         state.remove(id: id)
@@ -108,6 +126,9 @@ final class MediaOutbox {
     private func prepare(job: Job, kind: MediaKind) async throws -> Payload {
         guard let pickerItem = job.pickerItem else { throw MediaError.unreadable }
         switch kind {
+        case .audio:
+            // Voice jobs are created with their payload; there is nothing to prepare.
+            throw MediaError.unreadable
         case .image:
             guard let data = try await pickerItem.loadTransferable(type: Data.self) else {
                 throw MediaError.unreadable
@@ -140,6 +161,9 @@ final class MediaOutbox {
                 item.previewJPEG = video.poster?.data
                 item.width = video.width
                 item.height = video.height
+            case .audio(let recording):
+                item.durationSeconds = recording.durationSeconds
+                item.waveform = recording.waveform
             }
         }
     }
@@ -188,10 +212,32 @@ final class MediaOutbox {
             )
             try await media.upload(fileURL: video.fileURL, to: draft.mediaPath, contentType: "video/mp4") { report(1, $0) }
             return draft
+
+        case .audio(let recording):
+            try MediaLimits.validate(byteCount: recording.sizeBytes, kind: .audio)
+            let draft = MediaMessageDraft(
+                chatId: job.chatId,
+                senderId: job.senderId,
+                objectId: id,
+                kind: .audio,
+                width: nil,
+                height: nil,
+                durationSeconds: recording.durationSeconds,
+                sizeBytes: recording.sizeBytes,
+                hasThumbnail: false,
+                waveform: recording.waveform
+            )
+            try await media.upload(
+                fileURL: recording.fileURL,
+                to: draft.mediaPath,
+                contentType: VoiceLimits.contentType
+            ) { report(1, $0) }
+            return draft
         }
     }
 
-    /// Seeds the image cache with our local JPEGs and cleans up temp files.
+    /// Seeds the image cache with our local JPEGs, keeps our voice recording as the
+    /// local copy for playback, and cleans up temp files.
     private func finish(_ id: String) {
         guard let job = jobs[id] else { return }
         let thumbnailPath = MediaPaths.thumbnailPath(chatId: job.chatId, senderId: job.senderId, objectId: id)
@@ -203,6 +249,8 @@ final class MediaOutbox {
                 MediaImageCache.shared.insert(poster.data, for: thumbnailPath)
             }
             VideoProcessor.removeTemporaryFile(video.fileURL)
+        case .audio(let recording)?:
+            VoiceAudioCache.adopt(recording.fileURL, chatId: job.chatId, messageId: id)
         case nil:
             break
         }

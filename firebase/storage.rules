@@ -3,10 +3,11 @@ rules_version = '2';
 // Chat media layout (M3):
 //   chats/{chatId}/media/{uid}/{objectId}.jpg   image/jpeg, < 15 MB (photos, thumbnails, video posters)
 //   chats/{chatId}/media/{uid}/{objectId}.mp4   video/mp4,  < 50 MB (basic video)
+//   chats/{chatId}/media/{uid}/{objectId}.m4a   audio/mp4 (or audio/m4a, audio/x-m4a), < 10 MB (voice messages)
 //
 // - Read: any current member of chats/{chatId} (checked against Firestore), only while
 //   the message that owns the object exists and is not deleted. The object id is the
-//   message id (`{messageId}.jpg|.mp4`, thumbnail `{messageId}_thumb.jpg`). When a
+//   message id (`{messageId}.jpg|.mp4|.m4a`, thumbnail `{messageId}_thumb.jpg`). When a
 //   message is deleted for everyone the app also deletes its objects; this check keeps
 //   them unreadable through the SDK if that cleanup fails. (Already-issued download
 //   URLs with tokens bypass rules, which is why the objects themselves are deleted.)
@@ -49,7 +50,7 @@ service firebase.storage {
     }
 
     function messagePath(chatId, fileName) {
-      return /databases/(default)/documents/chats/$(chatId)/messages/$(fileName.replace('(_thumb)?[.](jpg|mp4)$', ''));
+      return /databases/(default)/documents/chats/$(chatId)/messages/$(fileName.replace('(_thumb)?[.](jpg|mp4|m4a)$', ''));
     }
 
     function isLiveMessageMedia(chatId, fileName) {
@@ -74,11 +75,20 @@ service firebase.storage {
         && request.resource.size < 50 * 1024 * 1024;
     }
 
+    // Voice messages: AAC in an MPEG-4 container. iOS uploads audio/mp4; the other two
+    // names for the same format are accepted so other clients aren't rejected.
+    function isValidM4a(fileName) {
+      return fileName.matches('^[A-Za-z0-9_-]{1,128}[.]m4a$')
+        && request.resource.contentType in ['audio/mp4', 'audio/m4a', 'audio/x-m4a']
+        && request.resource.size > 0
+        && request.resource.size < 10 * 1024 * 1024;
+    }
+
     match /chats/{chatId}/media/{uid}/{fileName} {
       allow read: if isChatMemberForRead(chatId) && isLiveMessageMedia(chatId, fileName);
       allow create, update: if isOwnFolder(uid)
         && isChatMember(chatId)
-        && (isValidJpeg(fileName) || isValidMp4(fileName));
+        && (isValidJpeg(fileName) || isValidMp4(fileName) || isValidM4a(fileName));
       allow delete: if isOwnFolder(uid) && isChatMember(chatId);
     }
 
