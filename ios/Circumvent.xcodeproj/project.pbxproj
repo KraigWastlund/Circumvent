@@ -41,6 +41,10 @@
 		7C1A00000000000000000053 /* FirebaseStorage in Frameworks */ = {isa = PBXBuildFile; productRef = 7C1A00000000000000000043 /* FirebaseStorage */; };
 		7C1A00000000000000000054 /* FirebaseMessaging in Frameworks */ = {isa = PBXBuildFile; productRef = 7C1A00000000000000000044 /* FirebaseMessaging */; };
 		7C1A00000000000000000055 /* FirebaseCrashlytics in Frameworks */ = {isa = PBXBuildFile; productRef = 7C1A00000000000000000045 /* FirebaseCrashlytics */; };
+		7C1A00000000000000000056 /* FirebaseFunctions in Frameworks */ = {isa = PBXBuildFile; productRef = 7C1A00000000000000000047 /* FirebaseFunctions */; };
+		7C1A000000000000000BB001 /* MemberSearchLogic.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A000000000000000BB004 /* MemberSearchLogic.swift */; };
+		7C1A000000000000000BB002 /* MemberDirectoryRepository.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A000000000000000BB005 /* MemberDirectoryRepository.swift */; };
+		7C1A000000000000000BB003 /* MemberNameSearchViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A000000000000000BB006 /* MemberNameSearchViews.swift */; };
 		7C1A00000000000000000090 /* UserProfile.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A00000000000000000130 /* UserProfile.swift */; };
 		7C1A00000000000000000091 /* PhoneNumberNormalizer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A00000000000000000131 /* PhoneNumberNormalizer.swift */; };
 		7C1A00000000000000000092 /* ChatIdentity.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A00000000000000000132 /* ChatIdentity.swift */; };
@@ -143,6 +147,9 @@
 		7C1A0000000000000000013E /* NewChatView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NewChatView.swift; sourceTree = "<group>"; };
 		7C1A0000000000000000013F /* ChatThreadView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatThreadView.swift; sourceTree = "<group>"; };
 		7C1A00000000000000000140 /* ChatInfoView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatInfoView.swift; sourceTree = "<group>"; };
+		7C1A000000000000000BB004 /* MemberSearchLogic.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MemberSearchLogic.swift; sourceTree = "<group>"; };
+		7C1A000000000000000BB005 /* MemberDirectoryRepository.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MemberDirectoryRepository.swift; sourceTree = "<group>"; };
+		7C1A000000000000000BB006 /* MemberNameSearchViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MemberNameSearchViews.swift; sourceTree = "<group>"; };
 		7C1A0000000000000000019D /* ThreadStyleViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ThreadStyleViews.swift; sourceTree = "<group>"; };
 		7C1A00000000000000000141 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		7C1A00000000000000000170 /* ProfilePhotoViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProfilePhotoViews.swift; sourceTree = "<group>"; };
@@ -187,6 +194,7 @@
 				7C1A00000000000000000053 /* FirebaseStorage in Frameworks */,
 				7C1A00000000000000000054 /* FirebaseMessaging in Frameworks */,
 				7C1A00000000000000000055 /* FirebaseCrashlytics in Frameworks */,
+				7C1A00000000000000000056 /* FirebaseFunctions in Frameworks */,
 				7C1A00000000000000000191 /* KraigLogging in Frameworks */,
 				7C1A00000000000000000193 /* KraigCrashlytics in Frameworks */,
 				7C1A00000000000000000195 /* KraigFirebase in Frameworks */,
@@ -286,6 +294,7 @@
 				7C1A0000000000000000013E /* NewChatView.swift */,
 				7C1A0000000000000000013F /* ChatThreadView.swift */,
 				7C1A00000000000000000140 /* ChatInfoView.swift */,
+				7C1A000000000000000BB006 /* MemberNameSearchViews.swift */,
 				7C1A0000000000000000019D /* ThreadStyleViews.swift */,
 				7C1A00000000000000000141 /* SettingsView.swift */,
 				7D1E00000000000000260004 /* WhatsNewView.swift */,
@@ -337,6 +346,7 @@
 				7C1A00000000000000000138 /* ChatRepository.swift */,
 				7C1A00000000000000000162 /* MediaProcessor.swift */,
 				7C1A00000000000000000163 /* MediaRepository.swift */,
+				7C1A000000000000000BB005 /* MemberDirectoryRepository.swift */,
 			);
 			path = Data;
 			sourceTree = "<group>";
@@ -345,6 +355,7 @@
 			isa = PBXGroup;
 			children = (
 				7C1A00000000000000000131 /* PhoneNumberNormalizer.swift */,
+				7C1A000000000000000BB004 /* MemberSearchLogic.swift */,
 				7C1A00000000000000000132 /* ChatIdentity.swift */,
 				7C1A00000000000000000133 /* AvatarPalette.swift */,
 				7C1A00000000000000000134 /* RelativeTimestamp.swift */,
@@ -412,6 +423,7 @@
 				7C1A00000000000000000043 /* FirebaseStorage */,
 				7C1A00000000000000000044 /* FirebaseMessaging */,
 				7C1A00000000000000000045 /* FirebaseCrashlytics */,
+				7C1A00000000000000000047 /* FirebaseFunctions */,
 			);
 			productName = Circumvent;
 			productReference = 7C1A00000000000000000012 /* Circumvent.app */;
@@ -559,6 +571,9 @@
 				7C1A0000000000000000009E /* NewChatView.swift in Sources */,
 				7C1A0000000000000000009F /* ChatThreadView.swift in Sources */,
 				7C1A000000000000000000A0 /* ChatInfoView.swift in Sources */,
+				7C1A000000000000000BB001 /* MemberSearchLogic.swift in Sources */,
+				7C1A000000000000000BB002 /* MemberDirectoryRepository.swift in Sources */,
+				7C1A000000000000000BB003 /* MemberNameSearchViews.swift in Sources */,
 				7C1A0000000000000000019C /* ThreadStyleViews.swift in Sources */,
 				7C1A000000000000000000A1 /* SettingsView.swift in Sources */,
 				7C1A00000000000000000171 /* ProfilePhotoViews.swift in Sources */,
@@ -832,6 +847,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = 7C1A00000000000000000040 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
 			productName = FirebaseCrashlytics;
+		};
+		7C1A00000000000000000047 /* FirebaseFunctions */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 7C1A00000000000000000040 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
+			productName = FirebaseFunctions;
 		};
 		7C1A00000000000000000046 /* FirebaseCore */ = {
 			isa = XCSwiftPackageProductDependency;

@@ -3,6 +3,13 @@ import {FieldValue, getFirestore} from "firebase-admin/firestore";
 import {getMessaging} from "firebase-admin/messaging";
 import {logger} from "firebase-functions";
 import {onDocumentCreated, onDocumentUpdatedWithAuthContext} from "firebase-functions/firestore";
+import {onCall} from "firebase-functions/https";
+import {
+  applyRateLimit,
+  handleAddGroupMemberByUid,
+  handleSearchUsersByName,
+  type ProfileRecord,
+} from "./members";
 import {
   buildMulticastPayload,
   groupTokensByUid,
@@ -23,10 +30,19 @@ import {
   memberAddition,
   memberLabel,
   phoneFor,
+  recordedActor,
   SYSTEM_SENDER_ID,
 } from "./systemMessages";
 
 initializeApp();
+
+/**
+ * Server-only: who added a member through addGroupMemberByUid. No rule matches this
+ * collection, so the catch-all deny keeps clients out.
+ */
+function memberAdderRef(chatId: string, addedUid: string) {
+  return getFirestore().collection("memberAdders").doc(`${chatId}_${addedUid}`);
+}
 
 /** gRPC status of creating a document that already exists. */
 const ALREADY_EXISTS = 6;
@@ -158,7 +174,7 @@ export const onMessageCreated = onDocumentCreated(
  * Posts "Kraig added Logan" in the thread when a group gains a member, whichever app or
  * version added them. Written here rather than by the app so it can't be forged: the rules
  * reject this message type from clients, and the adder comes from Firestore's own record of
- * who made the write.
+ * who made the write, or from addGroupMemberByUid's record when the server made it.
  *
  * Runs on every chat update (typing and read markers too), so it returns early without
  * reading anything unless memberIds grew. It never writes the chat document: the list
@@ -169,12 +185,17 @@ export const onChatMemberAdded = onDocumentUpdatedWithAuthContext(
   async (event) => {
     const after = event.data?.after;
     const chat = after?.data();
-    const addition = memberAddition(event.data?.before.data(), chat, event.authId);
+    const before = event.data?.before.data();
+    let addition = memberAddition(before, chat, event.authId);
     if (!after || !chat || !addition) {
       return;
     }
 
     const {chatId} = event.params;
+    if (!addition.actorId) {
+      const record = await memberAdderRef(chatId, addition.addedIds[0]).get();
+      addition = memberAddition(before, chat, recordedActor(record.data(), chat.updatedAt)) ?? addition;
+    }
     const {addedIds, actorId} = addition;
     if (!actorId) {
       logger.warn("onChatMemberAdded: writer is not a known member, leaving the adder out", {
@@ -211,3 +232,85 @@ export const onChatMemberAdded = onDocumentUpdatedWithAuthContext(
     logger.info("onChatMemberAdded: posted", {chatId, messageId: messageRef.id, addedCount: addedIds.length});
   },
 );
+
+/**
+ * Server-only per-uid search counters. No rule matches this collection, so the
+ * catch-all deny keeps clients from reading or resetting it.
+ */
+const SEARCH_RATE_LIMIT_COLLECTION = "searchRateLimits";
+
+async function consumeSearchQuota(uid: string): Promise<boolean> {
+  const db = getFirestore();
+  const ref = db.collection(SEARCH_RATE_LIMIT_COLLECTION).doc(uid);
+  return db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    const decision = applyRateLimit(snap.data(), Date.now());
+    if (decision.allowed) {
+      tx.set(ref, {
+        windowStartMs: decision.next.windowStartMs,
+        count: decision.next.count,
+        updatedAt: FieldValue.serverTimestamp(),
+      });
+    }
+    return decision.allowed;
+  });
+}
+
+async function listDirectoryProfiles(): Promise<ProfileRecord[]> {
+  // Only the public card fields are read; the result is filtered and trimmed
+  // to {uid, displayName, avatarColor, photoURL} in members.ts.
+  const snap = await getFirestore()
+    .collection("publicProfiles")
+    .select("displayName", "avatarColor", "photoURL")
+    .get();
+  return snap.docs.map((doc) => ({id: doc.id, data: doc.data()}));
+}
+
+/**
+ * Case-insensitive display-name prefix search over publicProfiles for the
+ * Add member screen. Signed-in only, rate limited per uid, at most 10 results,
+ * never returns phone numbers.
+ */
+export const searchUsersByName = onCall(async (request) => {
+  const response = await handleSearchUsersByName(request, {
+    consumeSearchQuota,
+    listProfiles: listDirectoryProfiles,
+  });
+  logger.info("searchUsersByName", {
+    uid: request.auth?.uid,
+    resultCount: response.results.length,
+  });
+  return response;
+});
+
+/**
+ * Adds a person (chosen from name search) to a group the caller belongs to.
+ * The target's phone number is looked up and written to memberPhones on the
+ * server so the client never receives it from this call.
+ */
+export const addGroupMemberByUid = onCall(async (request) => {
+  const db = getFirestore();
+  const response = await handleAddGroupMemberByUid(request, {
+    runTransaction: (fn) => db.runTransaction((tx) => fn({
+      getChat: async (chatId) => (await tx.get(db.collection("chats").doc(chatId))).data(),
+      getUser: async (uid) => (await tx.get(db.collection("users").doc(uid))).data(),
+      updateChatMembers: (chatId, plan) => {
+        tx.update(db.collection("chats").doc(chatId), {
+          memberIds: plan.memberIds,
+          memberPhones: plan.memberPhones,
+          updatedAt: FieldValue.serverTimestamp(),
+        });
+      },
+      recordAdder: (chatId, addedUid, actorId) => {
+        // Same commit time as the chat's updatedAt above; see recordedActor.
+        tx.set(memberAdderRef(chatId, addedUid), {actorId, addedAt: FieldValue.serverTimestamp()});
+      },
+    })),
+  });
+  logger.info("addGroupMemberByUid", {
+    uid: request.auth?.uid,
+    chatId: (request.data as {chatId?: unknown} | undefined)?.chatId,
+    added: response.uid,
+  });
+  return response;
+});

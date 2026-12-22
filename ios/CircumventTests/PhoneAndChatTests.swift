@@ -118,6 +118,29 @@ final class PhoneAndChatTests: XCTestCase {
         XCTAssertTrue(ChatIdentity.groupTitleChanged(entered: "Family", current: nil))
     }
 
+    func testGroupTitleFieldFollowsRenamesButKeepsEdits() {
+        XCTAssertEqual(ChatIdentity.groupTitleField(entered: "Family", previous: "Family", updated: "Cousins"), "Cousins")
+        XCTAssertEqual(ChatIdentity.groupTitleField(entered: "", previous: nil, updated: "Cousins"), "Cousins")
+        XCTAssertEqual(ChatIdentity.groupTitleField(entered: "Fam", previous: "Family", updated: "Cousins"), "Fam")
+        XCTAssertEqual(ChatIdentity.groupTitleField(entered: "", previous: "Family", updated: "Cousins"), "")
+    }
+
+    func testMemberSearchQueryRules() {
+        XCTAssertNil(MemberSearchLogic.searchableQuery(" a "))
+        XCTAssertEqual(MemberSearchLogic.searchableQuery("  lo "), "lo")
+        XCTAssertEqual(MemberSearchLogic.searchableQuery(String(repeating: "x", count: 50))?.count, 40)
+    }
+
+    func testMemberSearchCopyUsesAppName() {
+        for text in [
+            MemberSearchLogic.noResultsMessage(for: "Lo"),
+            MemberDirectoryFailure.personNotFound.message,
+            MemberDirectoryFailure.unavailable.message
+        ] {
+            XCTAssertTrue(text.contains("Yak Yak"), text)
+        }
+    }
+
     func testMemberNamesForDefaultTitleListsCreatorFirst() {
         let chat = Chat(
             id: "group-2",

@@ -54,6 +54,21 @@ export function memberAddition(
   return {addedIds, actorId};
 }
 
+/**
+ * Who added someone through addGroupMemberByUid. That write is made by the server, so
+ * Firestore reports a service account rather than the person who asked for it.
+ *
+ * The record and the chat's updatedAt get the same commit time, so a record left over
+ * from an earlier add of the same person never matches.
+ */
+export function recordedActor(record: Record<string, unknown> | undefined, chatUpdatedAt: unknown): string | null {
+  const addedAt = record?.addedAt as {isEqual?: (other: unknown) => boolean} | null | undefined;
+  if (typeof record?.actorId !== "string" || !chatUpdatedAt || typeof addedAt?.isEqual !== "function") {
+    return null;
+  }
+  return addedAt.isEqual(chatUpdatedAt) ? record.actorId : null;
+}
+
 /** Display name, else phone number, else "Someone". Always a single line. */
 export function memberLabel(displayName: unknown, phone: unknown): string {
   for (const value of [displayName, phone]) {
