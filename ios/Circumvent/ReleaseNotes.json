@@ -1,0 +1,44 @@
+[
+  {
+    "build": 7,
+    "version": "0.1.0",
+    "date": "2026-12-22",
+    "notes": "The message box no longer cuts off long messages. It now has rounded corners that don't clip the text, grows up to 7 lines before scrolling, and the photo, mic, and send buttons line up along the bottom."
+  },
+  {
+    "build": 6,
+    "version": "0.1.0",
+    "date": "2026-12-22",
+    "notes": "Thread style is now shared: when anyone changes a chat's thread style, it changes for everyone in that chat."
+  },
+  {
+    "build": 5,
+    "version": "0.1.0",
+    "date": "2026-12-22",
+    "notes": "Voice messages: record, send, and play with seek, auto-next, and speed.\nChat auto-scrolls to new messages, with a 20-second pause when you've scrolled up.\nDelete for everyone.\nProfile photo cropping.\nThread styles: Bubbles, Left Aligned, Compact, and Notes, with bubbles in each sender's profile color.\nSettings fixes on iPad."
+  },
+  {
+    "build": 4,
+    "version": "0.1.0",
+    "date": "2026-12-22",
+    "notes": "Profile photos.\nGroup names are optional and default to the members' names.\nPull to refresh on the chat list.\nSettings now has Share, More Apps, Support, Send Feedback, and Crash Reports.\nFixed a crash on relaunch."
+  },
+  {
+    "build": 3,
+    "version": "0.1.0",
+    "date": "2026-12-22",
+    "notes": "The app is now called Chatterific."
+  },
+  {
+    "build": 2,
+    "version": "0.1.0",
+    "date": "2026-12-22",
+    "notes": "Photo and video sharing.\nTyping indicators, read receipts, tapbacks, and mute.\nFixed the profile setup loop and a loading screen that could get stuck."
+  },
+  {
+    "build": 1,
+    "version": "0.1.0",
+    "date": "2026-12-22",
+    "notes": "First TestFlight build. Sign in with your phone number, set up your profile, and start chats."
+  }
+]
