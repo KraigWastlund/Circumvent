@@ -6,6 +6,7 @@ struct CircumventApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @State private var authSession: AuthSession
     @State private var appSession: AppSession
+    @State private var mediaOutbox = MediaOutbox()
 
     init() {
         FirebaseBootstrap.configure()
@@ -19,6 +20,7 @@ struct CircumventApp: App {
             RootView()
                 .environment(authSession)
                 .environment(appSession)
+                .environment(mediaOutbox)
                 .onOpenURL { url in
                     _ = AuthURLHandler.handle(url)
                 }

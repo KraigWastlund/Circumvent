@@ -1,9 +1,11 @@
 import SwiftUI
 import Combine
+import PhotosUI
 import FirebaseFirestore
 
 struct ChatThreadView: View {
     @Environment(AppSession.self) private var appSession
+    @Environment(MediaOutbox.self) private var mediaOutbox
     let chatId: String
 
     @State private var chat: Chat?
@@ -17,6 +19,8 @@ struct ChatThreadView: View {
     @State private var typingNow = Date()
     @State private var reactionTarget: Message?
     @State private var inspector: TapbackAggregate?
+    @State private var pickerItems: [PhotosPickerItem] = []
+    @State private var viewerTarget: MediaViewerTarget?
 
     private let repository = ChatRepository()
     private let typingTicker = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
@@ -36,21 +40,29 @@ struct ChatThreadView: View {
                                 currentUid: appSession.auth.userId ?? "",
                                 names: memberNames,
                                 onLongPress: { reactionTarget = message },
-                                onInspect: { inspector = $0 }
+                                onInspect: { inspector = $0 },
+                                onOpenMedia: { viewerTarget = MediaViewerTarget(message: message) }
                             )
                             .id(message.id)
+                        }
+                        ForEach(pendingMedia) { item in
+                            PendingMediaBubble(
+                                item: item,
+                                onRetry: { mediaOutbox.retry(item.id) },
+                                onDiscard: { mediaOutbox.discard(item.id) }
+                            )
+                            .id(item.id)
                         }
                     }
                     .padding(.horizontal, 12)
                     .padding(.vertical, 8)
                 }
                 .onChange(of: messages.count) { _, _ in
-                    if let last = messages.last {
-                        withAnimation(.easeOut(duration: 0.2)) {
-                            proxy.scrollTo(last.id, anchor: .bottom)
-                        }
-                    }
+                    scrollToBottom(proxy)
                     markRead()
+                }
+                .onChange(of: pendingMedia.count) { _, _ in
+                    scrollToBottom(proxy)
                 }
             }
 
@@ -71,6 +83,19 @@ struct ChatThreadView: View {
             }
 
             HStack(alignment: .bottom, spacing: 8) {
+                PhotosPicker(
+                    selection: $pickerItems,
+                    maxSelectionCount: 10,
+                    matching: .any(of: [.images, .videos])
+                ) {
+                    Image(systemName: "photo.on.rectangle.angled")
+                        .font(.system(size: 22))
+                        .frame(width: 32, height: 36)
+                }
+                .accessibilityLabel("Add photo or video")
+                .onChange(of: pickerItems) { _, items in
+                    sendPicked(items)
+                }
                 TextField("iMessage", text: $draft, axis: .vertical)
                     .textFieldStyle(.plain)
                     .padding(.horizontal, 12)
@@ -111,6 +136,9 @@ struct ChatThreadView: View {
                     onDismiss: { self.reactionTarget = nil }
                 )
             }
+        }
+        .fullScreenCover(item: $viewerTarget) { target in
+            MediaViewer(target: target)
         }
         .alert(inspector?.tapback.emoji ?? "Reactions", isPresented: Binding(
             get: { inspector != nil },
@@ -154,6 +182,28 @@ struct ChatThreadView: View {
         return TypingPresence.indicatorText(names: ids.map { memberNames[$0] ?? "Someone" })
     }
 
+    private var pendingMedia: [PendingMedia] {
+        mediaOutbox.items(for: chatId)
+    }
+
+    private func scrollToBottom(_ proxy: ScrollViewProxy) {
+        let lastId = pendingMedia.last?.id ?? messages.last?.id
+        guard let lastId else { return }
+        withAnimation(.easeOut(duration: 0.2)) {
+            proxy.scrollTo(lastId, anchor: .bottom)
+        }
+    }
+
+    private func sendPicked(_ items: [PhotosPickerItem]) {
+        guard !items.isEmpty else { return }
+        pickerItems = []
+        guard let uid = appSession.auth.userId else { return }
+        errorMessage = nil
+        for item in items {
+            mediaOutbox.send(item, chatId: chatId, senderId: uid)
+        }
+    }
+
     private func senderName(for message: Message) -> String {
         appSession.profile(for: message.senderId)?.displayName ?? "Family"
     }
@@ -178,6 +228,7 @@ struct ChatThreadView: View {
         }
         messageListener = repository.listenToMessages(chatId: chatId) { messages in
             self.messages = messages
+            mediaOutbox.reconcile(chatId: chatId, messageIds: messages.map(\.id))
         }
     }
 
@@ -238,6 +289,7 @@ struct MessageBubbleView: View {
     var names: [String: String] = [:]
     var onLongPress: () -> Void = {}
     var onInspect: (TapbackAggregate) -> Void = { _ in }
+    var onOpenMedia: () -> Void = {}
 
     var body: some View {
         HStack {
@@ -249,12 +301,16 @@ struct MessageBubbleView: View {
                         .foregroundStyle(.secondary)
                         .padding(.horizontal, 4)
                 }
-                Text(MessageHelpers.previewText(for: message))
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
-                    .foregroundStyle(isOutgoing ? .white : .primary)
-                    .background(isOutgoing ? Color.accentColor : Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                    .onLongPressGesture(perform: onLongPress)
+                if message.isMedia {
+                    MediaBubbleContent(message: message, onOpen: onOpenMedia, onLongPress: onLongPress)
+                } else {
+                    Text(MessageHelpers.previewText(for: message))
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .foregroundStyle(isOutgoing ? .white : .primary)
+                        .background(isOutgoing ? Color.accentColor : Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                        .onLongPressGesture(perform: onLongPress)
+                }
                 let aggregates = TapbackLogic.aggregates(from: message.tapbacks, currentUid: currentUid)
                 if !aggregates.isEmpty {
                     HStack(spacing: 4) {

@@ -8,7 +8,7 @@ Circumvent v1 is a private family messaging app with native clients and a Fireba
 
 v1 covers Phone SMS Auth, Firestore, Storage, FCM/APNs, Crashlytics, text/image/basic video messages, typing indicators, read receipts, and tapbacks 👍 ❤️ 😂.
 
-This repository includes the M0 scaffold, **M1** (phone auth, profiles, 1:1/group chats, and real-time text messaging), and **M2** (typing indicators, read receipts, tapbacks, mute, and push notifications). Builds and tests run locally. There is no GitHub Actions CI.
+This repository includes the M0 scaffold, **M1** (phone auth, profiles, 1:1/group chats, and real-time text messaging), and **M2** (typing indicators, read receipts, tapbacks, mute, and push notifications), and **M3 on iOS** (photo and basic video sharing; Android media is paused). Builds and tests run locally. There is no GitHub Actions CI.
 
 ## Directory layout
 
@@ -25,7 +25,7 @@ This repository includes the M0 scaffold, **M1** (phone auth, profiles, 1:1/grou
     ├── firestore.rules
     ├── firestore.indexes.json
     ├── storage.rules
-    ├── tests/                Firestore Security Rules tests
+    ├── tests/                Firestore + Storage Security Rules tests
     └── functions/            TypeScript Cloud Functions v2
 ```
 
@@ -52,7 +52,16 @@ Firebase client config files are committed because this is a private repo and lo
 - After sign-in, iOS and Android register FCM tokens on `users/{uid}.fcmTokens` and remove the device token on Sign Out. Notification taps deep-link to `chatId`.
 - The `onMessageCreated` Cloud Function sends APNs/FCM payloads, excludes the sender and muted members, and prunes invalid tokens.
 
-Photo and video upload stay modeled for a later milestone.
+## M3 behavior (iOS)
+
+- The photo button next to the composer opens the system photo picker (up to 10 photos/videos at a time; no photo-library permission prompt is needed). There is no in-app camera in v1.
+- **Photos** are decoded with ImageIO (HEIC, JPEG, PNG, …), orientation-corrected, downscaled to 2048 px on the longest edge, and re-encoded as JPEG (quality steps down from 0.8 if needed). Metadata such as GPS location is not uploaded. A 480 px JPEG thumbnail is uploaded alongside.
+- **Videos** are re-exported to H.264 MP4 at up to 720p (falling back to 540p if the 720p file is over the cap). A 480 px poster frame is uploaded as the thumbnail. Roughly a minute or two of video fits the 50 MB cap.
+- Caps match the Storage rules: photos under 15 MB, videos under 50 MB. Over-cap media shows "This photo/video is too large to send …" with Discard.
+- Storage layout: `chats/{chatId}/media/{senderUid}/{messageId}.jpg|.mp4`, plus `{messageId}_thumb.jpg`. The Firestore message ID is reserved up front, so the message and its objects share a key.
+- Message documents add `mediaPath`, `thumbnailPath`, `contentType`, `width`, `height`, `durationSeconds` (video), and `sizeBytes`. The chat's `lastMessageText` becomes `Photo` or `Video`, and push notifications read "Sent a photo" / "Sent a video" (unchanged function text).
+- While sending, an outgoing bubble shows the local preview with Preparing / Uploading NN% / Sending… If something fails (offline, permission, timeout after about 60 seconds without network), the bubble stays with the reason, **Retry**, and **Discard**. Leaving the thread does not cancel a send. Pending sends live in memory only and are cleared on sign-out or app termination.
+- In the thread, photos render inline as thumbnails sized to their aspect ratio. Tap a photo to open a full-screen viewer (pinch to zoom, drag, double-tap to toggle zoom). Videos show the poster frame, a play button, and the duration. Tap one to play it full screen with AVKit. Long-press any media bubble for tapbacks, as with text.
 
 ## Local build and test
 
@@ -105,10 +114,17 @@ npm install
 npm run build
 npm test
 
-# Rules tests against the Firestore emulator
+# Rules tests against the local emulators (Firestore + Storage).
+# Storage rules read chat membership from Firestore, so run both emulators.
+# A demo- project ID keeps everything offline. firebase-tools needs JDK 25+.
 cd ..
 npm install
-npx -y firebase-tools@latest emulators:exec --only firestore "npm run test:rules"
+npx -y firebase-tools@latest --project demo-circumvent \
+  emulators:exec --only firestore,storage "npm run test:all-rules"
+
+# Or individually
+npx -y firebase-tools@latest --project demo-circumvent emulators:exec --only firestore "npm run test:rules"
+npx -y firebase-tools@latest --project demo-circumvent emulators:exec --only firestore,storage "npm run test:storage-rules"
 
 # Start local emulators
 npx -y firebase-tools@latest emulators:start
@@ -125,4 +141,4 @@ Enable the Phone sign-in provider in Firebase Authentication, and add Auth test 
 
 ## Security rules
 
-Firestore and Storage rules are a deny-by-default v1 prototype: private profiles stay owner-only, phone lookup requires the exact E.164 document ID, chat members only can read/write chats and messages, sender checks apply on messages, and members may update only their own `typingAt`, `lastReadAt`, `mutedBy`, and `reactions` keys. Reaction values are limited to 👍 ❤️ 😂 (or the matching `thumbsUp` / `heart` / `laugh` wire values). Media size caps remain 15 MB images / 50 MB video. Review and harden them before sharing the app beyond the family. I've set up prototype Security Rules to keep the data in Firestore safe. They are designed to be secure because members can only touch their own presence, mute, and reaction fields. However, you should review and verify them before broadly sharing your app. If you'd like, I can help you harden these rules.
+Firestore and Storage rules are a deny-by-default v1 prototype. For M3 media, Storage only accepts writes into `chats/{chatId}/media/{yourUid}/{id}.jpg` (`image/jpeg`, non-empty, under 15 MB) or `.mp4` (`video/mp4`, non-empty, under 50 MB) from current chat members. Reads are members-only, and only the uploader may delete. Firestore requires a media message's `mediaPath` and `thumbnailPath` to point into the same chat and the sender's own folder with a type-matching extension, and validates the optional metadata fields. Beyond media: private profiles stay owner-only, phone lookup requires the exact E.164 document ID, chat members only can read/write chats and messages, sender checks apply on messages, and members may update only their own `typingAt`, `lastReadAt`, `mutedBy`, and `reactions` keys. Reaction values are limited to 👍 ❤️ 😂 (or the matching `thumbsUp` / `heart` / `laugh` wire values). Media size caps remain 15 MB images / 50 MB video. Review and harden them before sharing the app beyond the family. I've set up prototype Security Rules to keep the data in Firestore safe. They are designed to be secure because members can only touch their own presence, mute, and reaction fields. However, you should review and verify them before broadly sharing your app. If you'd like, I can help you harden these rules.

@@ -12,6 +12,19 @@ enum FirestoreMapper {
         return nil
     }
 
+    static func int(from value: Any?) -> Int? {
+        if let int = value as? Int { return int }
+        if let number = value as? NSNumber { return number.intValue }
+        if let double = value as? Double, double.isFinite { return Int(double) }
+        return nil
+    }
+
+    static func double(from value: Any?) -> Double? {
+        if let double = value as? Double { return double }
+        if let number = value as? NSNumber { return number.doubleValue }
+        return nil
+    }
+
     static func stringMap(_ value: Any?) -> [String: String] {
         guard let raw = value as? [String: Any] else { return [:] }
         var result: [String: String] = [:]
@@ -109,6 +122,12 @@ enum FirestoreMapper {
             type: type,
             text: data["text"] as? String,
             mediaPath: data["mediaPath"] as? String,
+            thumbnailPath: data["thumbnailPath"] as? String,
+            contentType: data["contentType"] as? String,
+            width: int(from: data["width"]),
+            height: int(from: data["height"]),
+            durationSeconds: double(from: data["durationSeconds"]),
+            sizeBytes: int(from: data["sizeBytes"]),
             createdAt: createdAt,
             tapbacks: tapbacks,
             readReceipts: readReceipts

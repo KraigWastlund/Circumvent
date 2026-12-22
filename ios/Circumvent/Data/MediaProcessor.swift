@@ -1,0 +1,199 @@
+import Foundation
+import AVFoundation
+import CoreGraphics
+import CoreTransferable
+import ImageIO
+import UniformTypeIdentifiers
+
+struct ProcessedImage: Equatable, Sendable {
+    var data: Data
+    var pixelSize: CGSize
+}
+
+struct PreparedImage: Equatable, Sendable {
+    var full: ProcessedImage
+    var thumbnail: ProcessedImage
+}
+
+struct PreparedVideo: Equatable, Sendable {
+    var fileURL: URL
+    var sizeBytes: Int
+    var width: Int?
+    var height: Int?
+    var durationSeconds: Double
+    var poster: ProcessedImage?
+}
+
+/// Decodes any ImageIO-readable photo (HEIC, JPEG, PNG, …), applies EXIF orientation,
+/// downscales, and re-encodes as a metadata-free JPEG (no GPS/EXIF leaves the device).
+enum ImageProcessor {
+    static let qualitySteps: [CGFloat] = [0.8, 0.65, 0.5, 0.35]
+
+    static func prepareUpload(from data: Data) throws -> PreparedImage {
+        guard !data.isEmpty else { throw MediaError.empty }
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+              CGImageSourceGetCount(source) > 0 else {
+            throw MediaError.unreadable
+        }
+        let full = try jpeg(from: source, maxPixel: MediaLimits.imageMaxPixel, kind: .image)
+        let thumbnail = try jpeg(from: source, maxPixel: MediaLimits.thumbnailMaxPixel, kind: .image)
+        return PreparedImage(full: full, thumbnail: thumbnail)
+    }
+
+    /// JPEG from an already-decoded frame (used for video poster frames).
+    static func jpeg(from image: CGImage, quality: CGFloat = 0.75) throws -> ProcessedImage {
+        guard let data = encodeJPEG(image, quality: quality) else { throw MediaError.unreadable }
+        return ProcessedImage(data: data, pixelSize: CGSize(width: image.width, height: image.height))
+    }
+
+    private static func jpeg(from source: CGImageSource, maxPixel: CGFloat, kind: MediaKind) throws -> ProcessedImage {
+        let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
+        let pixelWidth = (properties?[kCGImagePropertyPixelWidth] as? NSNumber)?.doubleValue ?? 0
+        let pixelHeight = (properties?[kCGImagePropertyPixelHeight] as? NSNumber)?.doubleValue ?? 0
+        let longest = max(pixelWidth, pixelHeight)
+        let target = longest > 0 ? min(maxPixel, CGFloat(longest)) : maxPixel
+
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceShouldCacheImmediately: true,
+            kCGImageSourceThumbnailMaxPixelSize: target
+        ]
+        guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else {
+            throw MediaError.unreadable
+        }
+
+        for quality in qualitySteps {
+            guard let data = encodeJPEG(image, quality: quality) else { throw MediaError.unreadable }
+            if data.count < MediaLimits.maxBytes(for: kind) {
+                return ProcessedImage(data: data, pixelSize: CGSize(width: image.width, height: image.height))
+            }
+        }
+        throw MediaError.tooLarge(kind)
+    }
+
+    private static func encodeJPEG(_ image: CGImage, quality: CGFloat) -> Data? {
+        let output = NSMutableData()
+        guard let destination = CGImageDestinationCreateWithData(
+            output, UTType.jpeg.identifier as CFString, 1, nil
+        ) else {
+            return nil
+        }
+        let properties: [CFString: Any] = [kCGImageDestinationLossyCompressionQuality: quality]
+        CGImageDestinationAddImage(destination, image, properties as CFDictionary)
+        guard CGImageDestinationFinalize(destination) else { return nil }
+        return output as Data
+    }
+}
+
+/// Basic video: re-export to H.264 MP4 at up to 720p, enforce the 50 MB cap,
+/// and grab a poster frame for the bubble.
+enum VideoProcessor {
+    static let presets = [AVAssetExportPreset1280x720, AVAssetExportPreset960x540]
+
+    static func prepareUpload(from sourceURL: URL) async throws -> PreparedVideo {
+        let source = AVURLAsset(url: sourceURL)
+        guard try await source.load(.isExportable) else { throw MediaError.videoExportFailed }
+
+        var lastError: Error = MediaError.videoExportFailed
+        for preset in presets {
+            let output = FileManager.default.temporaryDirectory
+                .appendingPathComponent("circumvent-\(UUID().uuidString).mp4")
+            do {
+                try await export(source, preset: preset, to: output)
+            } catch {
+                lastError = error
+                try? FileManager.default.removeItem(at: output)
+                continue
+            }
+            let size = (try? output.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+            do {
+                try MediaLimits.validate(byteCount: size, kind: .video)
+            } catch {
+                lastError = error
+                try? FileManager.default.removeItem(at: output)
+                continue
+            }
+            return try await describe(exported: output, sizeBytes: size)
+        }
+        throw lastError
+    }
+
+    static func removeTemporaryFile(_ url: URL) {
+        guard url.path.hasPrefix(FileManager.default.temporaryDirectory.path) else { return }
+        try? FileManager.default.removeItem(at: url)
+    }
+
+    private static func export(_ asset: AVURLAsset, preset: String, to output: URL) async throws {
+        guard let session = AVAssetExportSession(asset: asset, presetName: preset) else {
+            throw MediaError.videoExportFailed
+        }
+        session.shouldOptimizeForNetworkUse = true
+        if #available(iOS 18.0, *) {
+            try await session.export(to: output, as: .mp4)
+        } else {
+            session.outputURL = output
+            session.outputFileType = .mp4
+            let box = ExportSessionBox(session)
+            await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+                box.session.exportAsynchronously {
+                    continuation.resume()
+                }
+            }
+            guard box.session.status == .completed else {
+                throw box.session.error ?? MediaError.videoExportFailed
+            }
+        }
+    }
+
+    private static func describe(exported url: URL, sizeBytes: Int) async throws -> PreparedVideo {
+        let asset = AVURLAsset(url: url)
+        let duration = try await asset.load(.duration).seconds
+        var width: Int?
+        var height: Int?
+        if let track = try await asset.loadTracks(withMediaType: .video).first {
+            let (natural, transform) = try await track.load(.naturalSize, .preferredTransform)
+            let rect = CGRect(origin: .zero, size: natural).applying(transform)
+            width = Int(abs(rect.width).rounded())
+            height = Int(abs(rect.height).rounded())
+        }
+
+        let generator = AVAssetImageGenerator(asset: asset)
+        generator.appliesPreferredTrackTransform = true
+        generator.maximumSize = CGSize(width: MediaLimits.thumbnailMaxPixel, height: MediaLimits.thumbnailMaxPixel)
+        let posterTime = CMTime(seconds: min(0.5, max(duration / 2, 0)), preferredTimescale: 600)
+        let poster = try? await ImageProcessor.jpeg(from: generator.image(at: posterTime).image)
+
+        return PreparedVideo(
+            fileURL: url,
+            sizeBytes: sizeBytes,
+            width: width,
+            height: height,
+            durationSeconds: duration.isFinite ? duration : 0,
+            poster: poster
+        )
+    }
+}
+
+/// Lets the pre-iOS 18 completion handler reference the session without a Sendable warning.
+private final class ExportSessionBox: @unchecked Sendable {
+    let session: AVAssetExportSession
+    init(_ session: AVAssetExportSession) { self.session = session }
+}
+
+/// A movie picked from the photo library, copied into our temporary directory.
+struct PickedMovie: Transferable {
+    let url: URL
+
+    static var transferRepresentation: some TransferRepresentation {
+        FileRepresentation(contentType: .movie) { movie in
+            SentTransferredFile(movie.url)
+        } importing: { received in
+            let ext = received.file.pathExtension.isEmpty ? "mov" : received.file.pathExtension
+            let copy = FileManager.default.temporaryDirectory
+                .appendingPathComponent("circumvent-pick-\(UUID().uuidString).\(ext)")
+            try FileManager.default.copyItem(at: received.file, to: copy)
+            return PickedMovie(url: copy)
+        }
+    }
+}

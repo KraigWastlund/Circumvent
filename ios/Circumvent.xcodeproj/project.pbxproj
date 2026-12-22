@@ -54,6 +54,13 @@
 		7C1A000000000000000000B3 /* NotificationRouting.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A00000000000000000153 /* NotificationRouting.swift */; };
 		7C1A000000000000000000B4 /* PushNotificationService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A00000000000000000154 /* PushNotificationService.swift */; };
 		7C1A000000000000000000B5 /* M2LogicTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A00000000000000000155 /* M2LogicTests.swift */; };
+		7C1A000000000000000000C0 /* MediaRules.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A00000000000000000160 /* MediaRules.swift */; };
+		7C1A000000000000000000C1 /* MediaOutboxState.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A00000000000000000161 /* MediaOutboxState.swift */; };
+		7C1A000000000000000000C2 /* MediaProcessor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A00000000000000000162 /* MediaProcessor.swift */; };
+		7C1A000000000000000000C3 /* MediaRepository.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A00000000000000000163 /* MediaRepository.swift */; };
+		7C1A000000000000000000C4 /* MediaOutbox.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A00000000000000000164 /* MediaOutbox.swift */; };
+		7C1A000000000000000000C5 /* MediaMessageViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A00000000000000000165 /* MediaMessageViews.swift */; };
+		7C1A000000000000000000C6 /* M3MediaTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A00000000000000000166 /* M3MediaTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -112,6 +119,13 @@
 		7C1A00000000000000000154 /* PushNotificationService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PushNotificationService.swift; sourceTree = "<group>"; };
 		7C1A00000000000000000155 /* M2LogicTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = M2LogicTests.swift; sourceTree = "<group>"; };
 		7C1A00000000000000000156 /* Circumvent.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Circumvent.entitlements; sourceTree = "<group>"; };
+		7C1A00000000000000000160 /* MediaRules.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaRules.swift; sourceTree = "<group>"; };
+		7C1A00000000000000000161 /* MediaOutboxState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaOutboxState.swift; sourceTree = "<group>"; };
+		7C1A00000000000000000162 /* MediaProcessor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaProcessor.swift; sourceTree = "<group>"; };
+		7C1A00000000000000000163 /* MediaRepository.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaRepository.swift; sourceTree = "<group>"; };
+		7C1A00000000000000000164 /* MediaOutbox.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaOutbox.swift; sourceTree = "<group>"; };
+		7C1A00000000000000000165 /* MediaMessageViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaMessageViews.swift; sourceTree = "<group>"; };
+		7C1A00000000000000000166 /* M3MediaTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = M3MediaTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -183,6 +197,7 @@
 				7C1A00000000000000000142 /* PhoneAndChatTests.swift */,
 				7C1A00000000000000000143 /* MappingAndSessionTests.swift */,
 				7C1A00000000000000000155 /* M2LogicTests.swift */,
+				7C1A00000000000000000166 /* M3MediaTests.swift */,
 			);
 			path = CircumventTests;
 			sourceTree = "<group>";
@@ -212,6 +227,7 @@
 				7C1A0000000000000000013F /* ChatThreadView.swift */,
 				7C1A00000000000000000140 /* ChatInfoView.swift */,
 				7C1A00000000000000000141 /* SettingsView.swift */,
+				7C1A00000000000000000165 /* MediaMessageViews.swift */,
 			);
 			path = Views;
 			sourceTree = "<group>";
@@ -240,6 +256,7 @@
 			isa = PBXGroup;
 			children = (
 				7C1A0000000000000000013C /* AppSession.swift */,
+				7C1A00000000000000000164 /* MediaOutbox.swift */,
 			);
 			path = Session;
 			sourceTree = "<group>";
@@ -251,6 +268,8 @@
 				7C1A00000000000000000136 /* FirebaseBootstrap.swift */,
 				7C1A00000000000000000137 /* UserRepository.swift */,
 				7C1A00000000000000000138 /* ChatRepository.swift */,
+				7C1A00000000000000000162 /* MediaProcessor.swift */,
+				7C1A00000000000000000163 /* MediaRepository.swift */,
 			);
 			path = Data;
 			sourceTree = "<group>";
@@ -266,6 +285,8 @@
 				7C1A00000000000000000151 /* ReadReceiptLogic.swift */,
 				7C1A00000000000000000152 /* TapbackLogic.swift */,
 				7C1A00000000000000000153 /* NotificationRouting.swift */,
+				7C1A00000000000000000160 /* MediaRules.swift */,
+				7C1A00000000000000000161 /* MediaOutboxState.swift */,
 			);
 			path = Utilities;
 			sourceTree = "<group>";
@@ -453,6 +474,12 @@
 				7C1A000000000000000000B2 /* TapbackLogic.swift in Sources */,
 				7C1A000000000000000000B3 /* NotificationRouting.swift in Sources */,
 				7C1A000000000000000000B4 /* PushNotificationService.swift in Sources */,
+				7C1A000000000000000000C0 /* MediaRules.swift in Sources */,
+				7C1A000000000000000000C1 /* MediaOutboxState.swift in Sources */,
+				7C1A000000000000000000C2 /* MediaProcessor.swift in Sources */,
+				7C1A000000000000000000C3 /* MediaRepository.swift in Sources */,
+				7C1A000000000000000000C4 /* MediaOutbox.swift in Sources */,
+				7C1A000000000000000000C5 /* MediaMessageViews.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -464,6 +491,7 @@
 				7C1A000000000000000000A2 /* PhoneAndChatTests.swift in Sources */,
 				7C1A000000000000000000A3 /* MappingAndSessionTests.swift in Sources */,
 				7C1A000000000000000000B5 /* M2LogicTests.swift in Sources */,
+				7C1A000000000000000000C6 /* M3MediaTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

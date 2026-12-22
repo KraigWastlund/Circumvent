@@ -165,6 +165,28 @@ final class ChatRepository {
         try await batch.commit()
     }
 
+    /// Pre-allocates a message ID so Storage objects and the message share one key.
+    func newMessageId(chatId: String) -> String {
+        db.collection("chats").document(chatId).collection("messages").document().documentID
+    }
+
+    /// Writes an image/video message after its Storage objects are uploaded.
+    func sendMedia(_ draft: MediaMessageDraft) async throws {
+        let chatRef = db.collection("chats").document(draft.chatId)
+        let messageRef = chatRef.collection("messages").document(draft.objectId)
+        var fields = draft.messageFields()
+        fields["createdAt"] = FieldValue.serverTimestamp()
+        let batch = db.batch()
+        batch.setData(fields, forDocument: messageRef)
+        batch.updateData([
+            "lastMessageText": draft.chatPreview,
+            "lastMessageSenderId": draft.senderId,
+            "lastMessageAt": FieldValue.serverTimestamp(),
+            "updatedAt": FieldValue.serverTimestamp()
+        ], forDocument: chatRef)
+        try await batch.commit()
+    }
+
     func setTyping(chatId: String, uid: String, isTyping: Bool) async throws {
         let chatRef = db.collection("chats").document(chatId)
         if isTyping {
@@ -207,7 +229,7 @@ final class ChatRepository {
     func addMember(chat: Chat, lookup: PhoneLookup) async throws {
         guard chat.isGroup else { return }
         if chat.memberIds.contains(lookup.uid) { return }
-        var memberIds = chat.memberIds + [lookup.uid]
+        let memberIds = chat.memberIds + [lookup.uid]
         var memberPhones = chat.memberPhones
         memberPhones[lookup.uid] = lookup.e164
         try await db.collection("chats").document(chat.id).updateData([

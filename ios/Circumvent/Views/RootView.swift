@@ -3,6 +3,7 @@ import SwiftUI
 struct RootView: View {
     @Environment(AuthSession.self) private var authSession
     @Environment(AppSession.self) private var appSession
+    @Environment(MediaOutbox.self) private var mediaOutbox
 
     var body: some View {
         Group {
@@ -18,6 +19,7 @@ struct RootView: View {
         }
         .onAppear { appSession.start() }
         .onChange(of: authSession.userId) { _, _ in
+            mediaOutbox.discardAll()
             appSession.refreshForAuthChange()
         }
     }
@@ -28,4 +30,5 @@ struct RootView: View {
     RootView()
         .environment(auth)
         .environment(AppSession(auth: auth))
+        .environment(MediaOutbox())
 }
