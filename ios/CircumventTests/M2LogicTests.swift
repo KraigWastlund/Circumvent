@@ -1,3 +1,4 @@
+import SwiftUI
 import XCTest
 @testable import Circumvent
 
@@ -101,5 +102,37 @@ final class M2LogicTests: XCTestCase {
         XCTAssertTrue(NotificationRouting.shouldSuppressForegroundBanner(viewingChatId: "c1", payloadChatId: "c1"))
         XCTAssertFalse(NotificationRouting.shouldSuppressForegroundBanner(viewingChatId: "c1", payloadChatId: "c2"))
         XCTAssertFalse(NotificationRouting.shouldSuppressForegroundBanner(viewingChatId: nil, payloadChatId: "c1"))
+    }
+}
+
+/// Issue #22: long drafts must not be cropped in the composer.
+@MainActor
+final class ComposerTextFieldTests: XCTestCase {
+    private func height(lines: Int) -> CGFloat {
+        let text = Array(repeating: "Line", count: lines).joined(separator: "\n")
+        let host = UIHostingController(
+            rootView: ComposerTextField(text: .constant(text))
+                .environment(\.verticalSizeClass, .regular)
+                .environment(\.dynamicTypeSize, .large)
+        )
+        return host.sizeThatFits(in: CGSize(width: 250, height: 2000)).height
+    }
+
+    func testFieldGrowsToSevenLinesThenStops() {
+        let one = height(lines: 1)
+        let seven = height(lines: 7)
+        XCTAssertGreaterThan(height(lines: 3), one)
+        XCTAssertGreaterThan(seven, height(lines: 6))
+        // Every one of the seven lines has its full height.
+        XCTAssertGreaterThanOrEqual(seven - one, 6 * 20)
+        XCTAssertEqual(height(lines: 8), seven, accuracy: 1)
+        XCTAssertEqual(height(lines: 60), seven, accuracy: 1)
+    }
+
+    func testFewerLinesWhereSevenWouldNotFit() {
+        XCTAssertEqual(ComposerTextField.maxLines(isShortScreen: false, isAccessibilitySize: false), 7)
+        XCTAssertEqual(ComposerTextField.maxLines(isShortScreen: false, isAccessibilitySize: true), 4)
+        XCTAssertEqual(ComposerTextField.maxLines(isShortScreen: true, isAccessibilitySize: false), 3)
+        XCTAssertEqual(ComposerTextField.maxLines(isShortScreen: true, isAccessibilitySize: true), 1)
     }
 }

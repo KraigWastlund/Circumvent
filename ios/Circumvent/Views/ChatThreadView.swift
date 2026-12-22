@@ -180,12 +180,7 @@ struct ChatThreadView: View {
                         .onChange(of: pickerItems) { _, items in
                             sendPicked(items)
                         }
-                        TextField("iMessage", text: $draft, axis: .vertical)
-                            .textFieldStyle(.plain)
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 8)
-                            .background(Color(.secondarySystemBackground), in: Capsule())
-                            .lineLimit(1...5)
+                        ComposerTextField(text: $draft)
                             .onChange(of: draft) { _, value in
                                 handleDraftChange(value)
                             }
@@ -218,6 +213,9 @@ struct ChatThreadView: View {
                 Button(action: recorder.isActive ? sendRecording : send) {
                     Image(systemName: "arrow.up.circle.fill")
                         .font(.system(size: 30))
+                        // Same height as the photo and mic icons, so all three line up
+                        // with the last line of a tall field.
+                        .frame(height: 36)
                 }
                 .disabled(recorder.isActive
                           ? holdActive
@@ -225,6 +223,8 @@ struct ChatThreadView: View {
                 .accessibilityLabel(recorder.isActive ? "Send voice message" : "Send")
             }
             .padding(10)
+            // The message list gives up space first, so a long draft gets its full height.
+            .layoutPriority(1)
         }
         .navigationTitle(chat.map { appSession.title(for: $0) } ?? "Chat")
         .navigationBarTitleDisplayMode(.inline)
@@ -830,6 +830,44 @@ struct ChatThreadView: View {
                 draft = text
                 errorMessage = error.localizedDescription
             }
+        }
+    }
+}
+
+/// The message field: a pill for one line, a rounded rectangle as it grows. Past the line
+/// limit it scrolls inside and follows the cursor.
+struct ComposerTextField: View {
+    @Binding var text: String
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    /// Half the one-line height at the default text size. Fixed (unlike a capsule), so the
+    /// corners never curve into the first and last lines of a tall field.
+    private static let cornerRadius: CGFloat = 18
+
+    var body: some View {
+        TextField("iMessage", text: $text, axis: .vertical)
+            .textFieldStyle(.plain)
+            .lineLimit(1...Self.maxLines(
+                isShortScreen: verticalSizeClass == .compact,
+                isAccessibilitySize: dynamicTypeSize.isAccessibilitySize
+            ))
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .background(
+                Color(.secondarySystemBackground),
+                in: RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous)
+            )
+    }
+
+    /// Fewer lines where seven wouldn't fit above the keyboard: iPhone landscape and the
+    /// accessibility text sizes.
+    static func maxLines(isShortScreen: Bool, isAccessibilitySize: Bool) -> Int {
+        switch (isShortScreen, isAccessibilitySize) {
+        case (false, false): return 7
+        case (false, true): return 4
+        case (true, false): return 3
+        case (true, true): return 1
         }
     }
 }
