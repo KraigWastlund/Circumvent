@@ -42,14 +42,14 @@ struct NewChatView: View {
                     }
                 }
 
-                if recipients.count > 1 || !groupName.isEmpty {
-                    Section("Group name") {
-                        TextField("Optional for 1:1, required only if you want a named group", text: $groupName)
-                    }
-                } else {
-                    Section("Group name") {
-                        TextField("Name this chat to make it a group", text: $groupName)
-                    }
+                Section {
+                    TextField("Group name (optional)", text: $groupName)
+                } header: {
+                    Text("Group name")
+                } footer: {
+                    Text(recipients.count > 1
+                         ? "Leave blank to name the group after its members."
+                         : "Leave blank for a one-on-one chat, or add a name to start a group.")
                 }
 
                 if let errorMessage {
@@ -109,7 +109,8 @@ struct NewChatView: View {
                     currentUid: uid,
                     currentPhone: phone,
                     recipients: recipients,
-                    groupTitle: groupName
+                    groupTitle: groupName,
+                    currentDisplayName: appSession.profile?.displayName
                 )
                 onCreated(chat)
             } catch {

@@ -58,6 +58,79 @@ final class PhoneAndChatTests: XCTestCase {
         XCTAssertEqual(ChatIdentity.otherMemberId(in: older, currentUid: "alice"), "bob")
     }
 
+    func testDefaultGroupTitleForSmallGroups() {
+        XCTAssertEqual(ChatIdentity.defaultGroupTitle(memberNames: ["Kraig", "Brenda"]), "Kraig, Brenda")
+        XCTAssertEqual(ChatIdentity.defaultGroupTitle(memberNames: ["Kraig", "Brenda", "Logan"]), "Kraig, Brenda & Logan")
+        // Four known names: show them all rather than "& 1 other".
+        XCTAssertEqual(
+            ChatIdentity.defaultGroupTitle(memberNames: ["Kraig", "Brenda", "Logan", "Mia"]),
+            "Kraig, Brenda, Logan & Mia"
+        )
+        XCTAssertEqual(ChatIdentity.defaultGroupTitle(memberNames: ["  Kraig  ", "Brenda\n"]), "Kraig, Brenda")
+    }
+
+    func testDefaultGroupTitleForManyMembers() {
+        let names: [String?] = ["Kraig", "Brenda", "Logan", "Mia", "Noah", "Ava"]
+        XCTAssertEqual(ChatIdentity.defaultGroupTitle(memberNames: names), "Kraig, Brenda, Logan & 3 others")
+        let sixteen: [String?] = (1...16).map { "Person \($0)" }
+        let title = ChatIdentity.defaultGroupTitle(memberNames: sixteen)
+        XCTAssertEqual(title, "Person 1, Person 2, Person 3 & 13 others")
+        XCTAssertLessThanOrEqual(title.count, ChatIdentity.maxTitleLength)
+    }
+
+    func testDefaultGroupTitleWithMissingNames() {
+        XCTAssertEqual(ChatIdentity.defaultGroupTitle(memberNames: ["Kraig", nil, "Logan"]), "Kraig, Logan & 1 other")
+        XCTAssertEqual(ChatIdentity.defaultGroupTitle(memberNames: [nil, "Brenda"]), "Brenda & 1 other")
+        XCTAssertEqual(ChatIdentity.defaultGroupTitle(memberNames: ["Kraig", "", "   ", nil]), "Kraig & 3 others")
+        XCTAssertEqual(ChatIdentity.defaultGroupTitle(memberNames: [nil, nil, ""]), ChatIdentity.genericGroupTitle)
+        XCTAssertEqual(ChatIdentity.defaultGroupTitle(memberNames: []), ChatIdentity.genericGroupTitle)
+    }
+
+    func testDefaultGroupTitleWithLongNamesStaysWithinLimit() {
+        let long = String(repeating: "A", count: 40)
+        let names: [String?] = [long + "1", long + "2", long + "3"]
+        let title = ChatIdentity.defaultGroupTitle(memberNames: names)
+        XCTAssertLessThanOrEqual(title.count, ChatIdentity.maxTitleLength)
+        XCTAssertFalse(title.isEmpty)
+        XCTAssertTrue(title.hasPrefix(long + "1"))
+        XCTAssertTrue(title.hasSuffix("& 2 others"))
+
+        let huge = String(repeating: "B", count: 200)
+        let single = ChatIdentity.defaultGroupTitle(memberNames: [huge, huge])
+        XCTAssertEqual(single.count, ChatIdentity.maxTitleLength)
+        XCTAssertTrue(single.hasSuffix("… & 1 other"))
+    }
+
+    func testResolvedGroupTitlePrefersEnteredName() {
+        XCTAssertEqual(ChatIdentity.resolvedGroupTitle(entered: "  Family  ", memberNames: ["Kraig", "Brenda"]), "Family")
+        XCTAssertEqual(ChatIdentity.resolvedGroupTitle(entered: "   ", memberNames: ["Kraig", "Brenda"]), "Kraig, Brenda")
+        XCTAssertEqual(ChatIdentity.resolvedGroupTitle(entered: nil, memberNames: ["Kraig", "Brenda", "Logan"]), "Kraig, Brenda & Logan")
+        let entered = String(repeating: "x", count: 120)
+        XCTAssertEqual(ChatIdentity.resolvedGroupTitle(entered: entered, memberNames: []).count, 80)
+    }
+
+    func testMemberNamesForDefaultTitleListsCreatorFirst() {
+        let chat = Chat(
+            id: "group-2",
+            memberIds: ["alice", "bob", "cara"],
+            isGroup: true,
+            createdBy: "bob",
+            createdAt: Date(),
+            updatedAt: Date()
+        )
+        let profiles = [
+            "alice": PublicProfile(uid: "alice", displayName: "Alice", avatarColor: "#2E6150", updatedAt: Date()),
+            "bob": PublicProfile(uid: "bob", displayName: "Bob", avatarColor: "#2E6150", updatedAt: Date())
+        ]
+        let names = ChatIdentity.memberNamesForDefaultTitle(in: chat, profiles: profiles)
+        XCTAssertEqual(names, ["Bob", "Alice", nil])
+        XCTAssertEqual(ChatIdentity.defaultGroupTitle(memberNames: names), "Bob, Alice & 1 other")
+        // Untitled legacy groups show the other members' names.
+        XCTAssertEqual(ChatIdentity.displayTitle(for: chat, currentUid: "cara", profiles: profiles), "Alice, Bob")
+        // Direct chats are unaffected by group naming.
+        XCTAssertTrue(ChatIdentity.isDirectChat(memberIds: ["alice", "bob"], title: "   "))
+    }
+
     func testAvatarInitials() {
         XCTAssertEqual(AvatarPalette.initials(from: "Kraig Wastlund"), "KW")
         XCTAssertEqual(AvatarPalette.initials(from: "Mom"), "M")

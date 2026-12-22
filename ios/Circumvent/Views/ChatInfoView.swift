@@ -17,7 +17,7 @@ struct ChatInfoView: View {
             List {
                 if chat.isGroup {
                     Section("Group name") {
-                        TextField("Group name", text: $title)
+                        TextField("Group name (optional)", text: $title)
                         Button("Save name") { rename() }
                             .disabled(isWorking)
                     }
@@ -92,11 +92,20 @@ struct ChatInfoView: View {
     }
 
     private func rename() {
+        errorMessage = nil
         isWorking = true
         Task {
             do {
-                try await chats.renameGroup(chatId: chat.id, title: title)
-                chat.title = title
+                let saved = try await chats.renameGroup(
+                    chatId: chat.id,
+                    title: title,
+                    memberNames: ChatIdentity.memberNamesForDefaultTitle(
+                        in: chat,
+                        profiles: appSession.publicProfiles
+                    )
+                )
+                chat.title = saved
+                title = saved
             } catch {
                 errorMessage = error.localizedDescription
             }
