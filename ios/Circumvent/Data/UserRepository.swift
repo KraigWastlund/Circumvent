@@ -23,23 +23,35 @@ final class UserRepository {
 
     func fetchProfile(uid: String) async throws -> UserProfile? {
         let snapshot = try await db.collection("users").document(uid).getDocument()
-        guard snapshot.exists, let data = snapshot.data() else { return nil }
+        guard snapshot.exists, let data = snapshot.data(with: .estimate) else { return nil }
         return FirestoreMapper.userProfile(id: uid, data: data)
     }
 
     func listenToProfile(uid: String, onChange: @escaping (UserProfile?) -> Void) -> ListenerRegistration {
-        db.collection("users").document(uid).addSnapshotListener { snapshot, _ in
-            guard let snapshot, snapshot.exists, let data = snapshot.data() else {
+        db.collection("users").document(uid).addSnapshotListener { snapshot, error in
+            // A listener error (offline, permission) is not "no profile". Reporting
+            // nil here would send a signed-in user back to profile setup.
+            if error != nil { return }
+            guard let snapshot else { return }
+            guard snapshot.exists else {
                 onChange(nil)
                 return
             }
-            onChange(FirestoreMapper.userProfile(id: uid, data: data))
+            // Right after a local write that uses serverTimestamp() (saving the
+            // profile, or storing the push token), the pending snapshot has NSNull
+            // for createdAt/updatedAt. The default .none behavior would make the
+            // mapper return nil and look like the profile does not exist.
+            guard let data = snapshot.data(with: .estimate),
+                  let profile = FirestoreMapper.userProfile(id: uid, data: data) else {
+                return
+            }
+            onChange(profile)
         }
     }
 
     func fetchPublicProfile(uid: String) async throws -> PublicProfile? {
         let snapshot = try await db.collection("publicProfiles").document(uid).getDocument()
-        guard snapshot.exists, let data = snapshot.data() else { return nil }
+        guard snapshot.exists, let data = snapshot.data(with: .estimate) else { return nil }
         return FirestoreMapper.publicProfile(id: uid, data: data)
     }
 

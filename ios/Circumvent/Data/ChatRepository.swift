@@ -27,7 +27,7 @@ final class ChatRepository {
             .order(by: "updatedAt", descending: true)
             .addSnapshotListener { snapshot, _ in
                 let chats = snapshot?.documents.compactMap { document in
-                    FirestoreMapper.chat(id: document.documentID, data: document.data())
+                    FirestoreMapper.chat(id: document.documentID, data: document.data(with: .estimate))
                 } ?? []
                 onChange(ChatIdentity.sortedChats(chats))
             }
@@ -35,7 +35,7 @@ final class ChatRepository {
 
     func listenToChat(chatId: String, onChange: @escaping (Chat?) -> Void) -> ListenerRegistration {
         db.collection("chats").document(chatId).addSnapshotListener { snapshot, _ in
-            guard let snapshot, snapshot.exists, let data = snapshot.data() else {
+            guard let snapshot, snapshot.exists, let data = snapshot.data(with: .estimate) else {
                 onChange(nil)
                 return
             }
@@ -48,7 +48,7 @@ final class ChatRepository {
             .order(by: "createdAt")
             .addSnapshotListener { snapshot, _ in
                 let messages = snapshot?.documents.compactMap { document in
-                    FirestoreMapper.message(id: document.documentID, chatId: chatId, data: document.data())
+                    FirestoreMapper.message(id: document.documentID, chatId: chatId, data: document.data(with: .estimate))
                 } ?? []
                 onChange(messages)
             }

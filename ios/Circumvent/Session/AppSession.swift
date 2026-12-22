@@ -17,6 +17,7 @@ final class AppSession {
 
     private var profileListener: ListenerRegistration?
     private var chatsListener: ListenerRegistration?
+    private var didRegisterForPush = false
 
     init(auth: AuthSession) {
         self.auth = auth
@@ -40,6 +41,7 @@ final class AppSession {
         chatList = []
         publicProfiles = [:]
         bannerError = nil
+        didRegisterForPush = false
 
         guard let uid = auth.userId else {
             profileLoaded = true
@@ -52,7 +54,13 @@ final class AppSession {
             self.profileLoaded = true
             if profile != nil {
                 self.startChatListener(uid: uid)
-                PushNotificationService.shared.registerAfterSignIn()
+                // Register once per sign-in. Doing it on every profile snapshot
+                // rewrote the push token (and updatedAt) each time the profile
+                // document changed, which fed back into this listener.
+                if !self.didRegisterForPush {
+                    self.didRegisterForPush = true
+                    PushNotificationService.shared.registerAfterSignIn()
+                }
             }
         }
     }
