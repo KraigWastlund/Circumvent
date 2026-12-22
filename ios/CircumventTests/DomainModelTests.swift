@@ -78,4 +78,17 @@ final class DomainModelTests: XCTestCase {
             createdAt: Date(timeIntervalSince1970: 10)
         )
     }
+
+    func testCopyableTextOnlyForLiveTextMessages() {
+        func message(_ type: MessageType, _ text: String?, deleted: Bool = false) -> Message {
+            Message(id: "m", chatId: "c", senderId: "a", type: type, text: text,
+                    createdAt: Date(timeIntervalSince1970: 0), isDeleted: deleted)
+        }
+        XCTAssertEqual(MessageHelpers.copyableText(for: message(.text, " Hi\nthere ")), "Hi\nthere")
+        XCTAssertNil(MessageHelpers.copyableText(for: message(.text, "  ")))
+        XCTAssertNil(MessageHelpers.copyableText(for: message(.text, "Hi", deleted: true)))
+        XCTAssertNil(MessageHelpers.copyableText(for: message(.image, nil)))
+        XCTAssertNil(MessageHelpers.copyableText(for: message(.audio, nil)))
+        XCTAssertNil(MessageHelpers.copyableText(for: message(.memberAdded, "Kraig added Logan")))
+    }
 }

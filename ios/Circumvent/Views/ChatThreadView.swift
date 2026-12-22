@@ -20,6 +20,8 @@ struct ChatThreadView: View {
     @State private var lastTypingPublish: Date?
     @State private var typingNow = Date()
     @State private var reactionTarget: Message?
+    /// Message open in the "Select Text" sheet.
+    @State private var selectTextTarget: Message?
     /// Own message waiting for the "Delete for everyone?" confirmation.
     @State private var deleteTarget: Message?
     @State private var inspector: TapbackAggregate?
@@ -258,11 +260,24 @@ struct ChatThreadView: View {
         }
         .overlay {
             if let reactionTarget {
+                let copyableText = MessageHelpers.copyableText(for: reactionTarget)
                 TapbackPickerOverlay(
                     current: reactionTarget.tapbacks[appSession.auth.userId ?? ""],
                     onPick: { tapback in
                         applyReaction(tapback, to: reactionTarget)
                         self.reactionTarget = nil
+                    },
+                    onCopy: copyableText.map { text in
+                        {
+                            UIPasteboard.general.string = text
+                            self.reactionTarget = nil
+                        }
+                    },
+                    onSelectText: copyableText.map { _ in
+                        {
+                            self.reactionTarget = nil
+                            selectTextTarget = reactionTarget
+                        }
                     },
                     onDelete: MessageDeletion.canDelete(reactionTarget, currentUid: appSession.auth.userId)
                         ? {
@@ -273,6 +288,9 @@ struct ChatThreadView: View {
                     onDismiss: { self.reactionTarget = nil }
                 )
             }
+        }
+        .sheet(item: $selectTextTarget) { message in
+            MessageTextSelectionView(text: MessageHelpers.copyableText(for: message) ?? "")
         }
         .confirmationDialog(
             "Delete for everyone?",
@@ -779,11 +797,12 @@ struct ChatThreadView: View {
     }
 
     /// A message deleted (by its sender, maybe on another device) while its reaction picker,
-    /// delete confirmation, or full-screen viewer is open: close them.
+    /// text selection sheet, delete confirmation, or full-screen viewer is open: close them.
     private func dropTargetsDeletedRemotely(_ messages: [Message]) {
         let deletedIds = Set(messages.filter(\.isDeleted).map(\.id))
         guard !deletedIds.isEmpty else { return }
         if let target = reactionTarget, deletedIds.contains(target.id) { reactionTarget = nil }
+        if let target = selectTextTarget, deletedIds.contains(target.id) { selectTextTarget = nil }
         if let target = deleteTarget, deletedIds.contains(target.id) { deleteTarget = nil }
         if let viewerTarget {
             let livePaths = Set(messages.filter { !$0.isDeleted }.compactMap(\.mediaPath))
@@ -1109,6 +1128,9 @@ struct DeletedMessageBubble: View {
 struct TapbackPickerOverlay: View {
     let current: Tapback?
     let onPick: (Tapback) -> Void
+    /// Only for text messages.
+    var onCopy: (() -> Void)? = nil
+    var onSelectText: (() -> Void)? = nil
     /// Only for the current user's own messages: shows a destructive Delete under the reactions.
     var onDelete: (() -> Void)? = nil
     let onDismiss: () -> Void
@@ -1136,20 +1158,36 @@ struct TapbackPickerOverlay: View {
                 .padding(.vertical, 10)
                 .background(.ultraThinMaterial, in: Capsule())
                 .shadow(radius: 12)
+                if let onCopy {
+                    actionButton("Copy", systemImage: "doc.on.doc", action: onCopy)
+                }
+                if let onSelectText {
+                    actionButton("Select Text", systemImage: "text.cursor", action: onSelectText)
+                        .accessibilityHint("Opens the message so you can copy part of it")
+                }
                 if let onDelete {
-                    Button(role: .destructive, action: onDelete) {
-                        Label("Delete", systemImage: "trash")
-                            .font(.body.weight(.semibold))
-                            .foregroundStyle(.red)
-                            .padding(.horizontal, 22)
-                            .padding(.vertical, 12)
-                            .background(.ultraThinMaterial, in: Capsule())
-                    }
-                    .buttonStyle(.plain)
-                    .shadow(radius: 12)
-                    .accessibilityHint("Deletes this message for everyone")
+                    actionButton("Delete", systemImage: "trash", role: .destructive, action: onDelete)
+                        .accessibilityHint("Deletes this message for everyone")
                 }
             }
         }
+    }
+
+    private func actionButton(
+        _ title: String,
+        systemImage: String,
+        role: ButtonRole? = nil,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(role: role, action: action) {
+            Label(title, systemImage: systemImage)
+                .font(.body.weight(.semibold))
+                .foregroundStyle(role == .destructive ? Color.red : Color.primary)
+                .padding(.horizontal, 22)
+                .padding(.vertical, 12)
+                .background(.ultraThinMaterial, in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .shadow(radius: 12)
     }
 }

@@ -19,6 +19,15 @@ enum MessageHelpers {
         }
     }
 
+    /// Text that Copy and Select Text work on, exactly as the bubble shows it; nil for
+    /// anything that isn't a text message with content.
+    static func copyableText(for message: Message) -> String? {
+        guard !message.isDeleted, message.type == .text,
+              let trimmed = message.text?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !trimmed.isEmpty else { return nil }
+        return trimmed
+    }
+
     static func applyingTapback(_ tapback: Tapback, from userId: String, to message: Message) -> Message {
         var updated = message
         updated.tapbacks[userId] = tapback

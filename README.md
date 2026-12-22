@@ -48,6 +48,7 @@ Firebase client config files are committed because this is a private repo and lo
 - Typing indicators write `chats/{chatId}.typingAt.{uid}` while composing, clear on send/empty/leave, and expire on readers after about 6 seconds.
 - Read receipts write `lastReadAt.{uid}` when a thread is open. The latest outgoing message shows Delivered/Read, unread chats get a list badge, and iOS syncs the app icon badge.
 - Long-press a bubble to tap back with 👍 ❤️ 😂. Reactions live on `messages/{messageId}.reactions.{uid}` and can be toggled or switched.
+- On iOS the same long-press menu has Copy and Select Text for text messages (Select Text opens the message with the iOS selection handles), and Delete on your own messages.
 - Chat Info includes Mute/Unmute via `mutedBy.{uid}`. Muted chats show a bell-slash icon and skip push fan-out.
 - After sign-in, iOS and Android register FCM tokens on `users/{uid}.fcmTokens` and remove the device token on Sign Out. Notification taps deep-link to `chatId`.
 - The `onMessageCreated` Cloud Function sends APNs/FCM payloads, excludes the sender and muted members, and prunes invalid tokens.
