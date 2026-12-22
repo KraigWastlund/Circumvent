@@ -55,7 +55,14 @@ rules_version = '2';
 //   - senderId: uid string (required, immutable, must equal auth uid)
 //   - type: string (required, 'text' | 'image' | 'video')
 //   - text: string (optional, max 4000 chars; required for type == text)
-//   - mediaPath: string (optional, max 500 chars; required for image/video)
+//   - mediaPath: string (required for image/video, forbidden for text)
+//       `chats/{chatId}/media/{senderId}/{objectId}.jpg` (image) or `.mp4` (video)
+//   - thumbnailPath: string (optional, image/video only)
+//       `chats/{chatId}/media/{senderId}/{objectId}.jpg` — downscaled JPEG / poster frame
+//   - contentType: string (optional; 'image/jpeg' for image, 'video/mp4' for video)
+//   - width, height: int (optional, 1-20000 pixels, image/video only)
+//   - durationSeconds: number (optional, 0-3600, video only)
+//   - sizeBytes: int (optional; image < 15 MB, video < 50 MB)
 //   - createdAt: timestamp (required, immutable)
 //   - reactions: map of uid -> 'thumbsUp' | 'heart' | 'laugh' | '👍' | '❤️' | '😂'
 //   - tapbacks: legacy alias of reactions (optional)
@@ -339,10 +346,60 @@ service cloud.firestore {
       return readBy is map && readBy.keys().size() <= 16;
     }
 
+    function isMediaType(data) {
+      return data.type in ['image', 'video'];
+    }
+
+    function isValidDimension(value) {
+      return value is int && value >= 1 && value <= 20000;
+    }
+
+    // Optional media metadata (M3). Text messages may not carry any of it.
+    function isValidMediaMetadata(data) {
+      return (!('thumbnailPath' in data) || (
+          isMediaType(data)
+          && data.thumbnailPath is string
+          && data.thumbnailPath.size() <= 500
+          && data.thumbnailPath.matches('^chats/[^/]+/media/[^/]+/[A-Za-z0-9_-]{1,128}[.]jpg$')
+        ))
+        && (!('contentType' in data) || (
+          (data.type == 'image' && data.contentType == 'image/jpeg')
+          || (data.type == 'video' && data.contentType == 'video/mp4')
+        ))
+        && (!('width' in data) || (isMediaType(data) && isValidDimension(data.width)))
+        && (!('height' in data) || (isMediaType(data) && isValidDimension(data.height)))
+        && (!('durationSeconds' in data) || (
+          data.type == 'video'
+          && (data.durationSeconds is int || data.durationSeconds is float)
+          && data.durationSeconds >= 0
+          && data.durationSeconds <= 3600
+        ))
+        && (!('sizeBytes' in data) || (
+          data.sizeBytes is int
+          && data.sizeBytes >= 1
+          && (
+            (data.type == 'image' && data.sizeBytes < 15 * 1024 * 1024)
+            || (data.type == 'video' && data.sizeBytes < 50 * 1024 * 1024)
+          )
+        ));
+    }
+
+    // On create, media objects must live in this chat's folder under the sender's uid,
+    // matching the Storage layout chats/{chatId}/media/{uid}/{objectId}.{jpg|mp4}.
+    function isOwnMediaLocation(chatId, data) {
+      let prefix = '^chats/' + chatId + '/media/' + request.auth.uid + '/[A-Za-z0-9_-]{1,128}';
+      return !isMediaType(data)
+        || (
+          data.mediaPath.matches(prefix + (data.type == 'image' ? '[.]jpg$' : '[.]mp4$'))
+          && (!('thumbnailPath' in data) || data.thumbnailPath.matches(prefix + '[.]jpg$'))
+        );
+    }
+
     function isValidMessage(data) {
       return data.keys().hasOnly([
           'senderId', 'type', 'text', 'mediaPath', 'createdAt',
-          'reactions', 'tapbacks', 'readBy'
+          'reactions', 'tapbacks', 'readBy',
+          'thumbnailPath', 'contentType', 'width', 'height', 'durationSeconds', 'sizeBytes'
         ])
         && data.keys().hasAll(['senderId', 'type', 'createdAt'])
         && isValidUid(data.senderId)
@@ -358,14 +415,15 @@ service cloud.firestore {
             && data.mediaPath is string
             && data.mediaPath.size() >= 1
             && data.mediaPath.size() <= 500
-            && data.mediaPath.matches('^chats/.+/media/.+')
+            && data.mediaPath.matches('^chats/[^/]+/media/[^/]+/[A-Za-z0-9_-]{1,128}[.](jpg|mp4)$')
             && (!('text' in data) || (
               data.text is string && data.text.size() <= 4000
             )))
         )
         && (!('reactions' in data) || isValidTapbacks(data.reactions))
         && (!('tapbacks' in data) || isValidTapbacks(data.tapbacks))
-        && (!('readBy' in data) || isValidReadBy(data.readBy));
+        && (!('readBy' in data) || isValidReadBy(data.readBy))
+        && isValidMediaMetadata(data);
     }
 
     function onlyOwnMessageMapEntryChanged(field) {
@@ -463,6 +521,7 @@ service cloud.firestore {
         allow create: if isChatMember(chatId)
           && isValidMessage(request.resource.data)
           && request.resource.data.senderId == request.auth.uid
+          && isOwnMediaLocation(chatId, request.resource.data)
           && request.resource.data.createdAt == request.time
           && (!('reactions' in request.resource.data) || request.resource.data.reactions.keys().size() == 0)
           && (!('tapbacks' in request.resource.data) || request.resource.data.tapbacks.keys().size() == 0)

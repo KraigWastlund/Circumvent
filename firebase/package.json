@@ -1,10 +1,12 @@
 {
   "name": "circumvent-firebase",
   "private": true,
-  "description": "Circumvent Firestore rules tests",
+  "description": "Circumvent Firestore and Storage rules tests",
   "type": "module",
   "scripts": {
-    "test:rules": "node --test tests/firestore.rules.test.mjs"
+    "test:rules": "node --test tests/firestore.rules.test.mjs",
+    "test:storage-rules": "node --test tests/storage.rules.test.mjs",
+    "test:all-rules": "node --test --test-concurrency=1 tests/firestore.rules.test.mjs tests/storage.rules.test.mjs"
   },
   "devDependencies": {
     "@firebase/rules-unit-testing": "^4.0.1",

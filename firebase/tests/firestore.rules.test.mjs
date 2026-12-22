@@ -439,3 +439,214 @@ describe("M2 typing, read receipts, mute, and reactions", () => {
     }));
   });
 });
+
+describe("M3 image and video messages", () => {
+  const chatId = `${ALICE}_${BOB}`;
+  const groupId = "group-1";
+
+  async function seedChats() {
+    await seedFamily();
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      await setDoc(doc(context.firestore(), "chats", chatId), {
+        ...dmChat(),
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      });
+      await setDoc(doc(context.firestore(), "chats", groupId), {
+        ...groupChat(),
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      });
+    });
+  }
+
+  function imageMessage(sender, chat, id, extra = {}) {
+    return {
+      senderId: sender,
+      type: "image",
+      mediaPath: `chats/${chat}/media/${sender}/${id}.jpg`,
+      thumbnailPath: `chats/${chat}/media/${sender}/${id}_thumb.jpg`,
+      contentType: "image/jpeg",
+      width: 2048,
+      height: 1536,
+      sizeBytes: 812345,
+      createdAt: serverTimestamp(),
+      ...extra,
+    };
+  }
+
+  function videoMessage(sender, chat, id, extra = {}) {
+    return {
+      senderId: sender,
+      type: "video",
+      mediaPath: `chats/${chat}/media/${sender}/${id}.mp4`,
+      thumbnailPath: `chats/${chat}/media/${sender}/${id}_thumb.jpg`,
+      contentType: "video/mp4",
+      width: 1280,
+      height: 720,
+      durationSeconds: 12.5,
+      sizeBytes: 9_000_000,
+      createdAt: serverTimestamp(),
+      ...extra,
+    };
+  }
+
+  it("lets a member send image and video messages with metadata", async () => {
+    await seedChats();
+    const alice = authed(ALICE, ALICE_PHONE);
+    await assertSucceeds(setDoc(
+      doc(alice, "chats", chatId, "messages", "img1"),
+      imageMessage(ALICE, chatId, "img1"),
+    ));
+    await assertSucceeds(setDoc(
+      doc(alice, "chats", chatId, "messages", "vid1"),
+      videoMessage(ALICE, chatId, "vid1"),
+    ));
+    const cara = authed(CARA, CARA_PHONE);
+    await assertSucceeds(setDoc(
+      doc(cara, "chats", groupId, "messages", "img2"),
+      imageMessage(CARA, groupId, "img2"),
+    ));
+    const bob = authed(BOB, BOB_PHONE);
+    await assertSucceeds(getDoc(doc(bob, "chats", chatId, "messages", "vid1")));
+  });
+
+  it("accepts a minimal media message with only mediaPath", async () => {
+    await seedChats();
+    const alice = authed(ALICE, ALICE_PHONE);
+    await assertSucceeds(setDoc(doc(alice, "chats", chatId, "messages", "img3"), {
+      senderId: ALICE,
+      type: "image",
+      mediaPath: `chats/${chatId}/media/${ALICE}/img3.jpg`,
+      createdAt: serverTimestamp(),
+    }));
+  });
+
+  it("denies non-members sending or reading media messages", async () => {
+    await seedChats();
+    const cara = authed(CARA, CARA_PHONE);
+    await assertFails(setDoc(
+      doc(cara, "chats", chatId, "messages", "img1"),
+      imageMessage(CARA, chatId, "img1"),
+    ));
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      await setDoc(doc(context.firestore(), "chats", chatId, "messages", "img9"), {
+        ...imageMessage(ALICE, chatId, "img9"),
+        createdAt: new Date(),
+      });
+    });
+    await assertFails(getDoc(doc(cara, "chats", chatId, "messages", "img9")));
+  });
+
+  it("denies media paths outside this chat or the sender's folder", async () => {
+    await seedChats();
+    const alice = authed(ALICE, ALICE_PHONE);
+    const messages = (id) => doc(alice, "chats", chatId, "messages", id);
+    await assertFails(setDoc(messages("a"), imageMessage(ALICE, chatId, "a", {
+      mediaPath: `chats/${groupId}/media/${ALICE}/a.jpg`,
+    })));
+    await assertFails(setDoc(messages("b"), imageMessage(ALICE, chatId, "b", {
+      mediaPath: `chats/${chatId}/media/${BOB}/b.jpg`,
+    })));
+    await assertFails(setDoc(messages("c"), imageMessage(ALICE, chatId, "c", {
+      thumbnailPath: `chats/${chatId}/media/${BOB}/c_thumb.jpg`,
+    })));
+    await assertFails(setDoc(messages("d"), imageMessage(ALICE, chatId, "d", {
+      mediaPath: `chats/${chatId}/media/${ALICE}/../d.jpg`,
+    })));
+    await assertFails(setDoc(messages("e"), imageMessage(ALICE, chatId, "e", {
+      mediaPath: `users/${ALICE}/e.jpg`,
+    })));
+  });
+
+  it("denies mismatched extensions and content types", async () => {
+    await seedChats();
+    const alice = authed(ALICE, ALICE_PHONE);
+    const messages = (id) => doc(alice, "chats", chatId, "messages", id);
+    await assertFails(setDoc(messages("a"), imageMessage(ALICE, chatId, "a", {
+      mediaPath: `chats/${chatId}/media/${ALICE}/a.mp4`,
+    })));
+    await assertFails(setDoc(messages("b"), videoMessage(ALICE, chatId, "b", {
+      mediaPath: `chats/${chatId}/media/${ALICE}/b.jpg`,
+    })));
+    await assertFails(setDoc(messages("c"), imageMessage(ALICE, chatId, "c", {
+      contentType: "image/gif",
+    })));
+    await assertFails(setDoc(messages("d"), videoMessage(ALICE, chatId, "d", {
+      contentType: "image/jpeg",
+    })));
+    await assertFails(setDoc(messages("e"), imageMessage(ALICE, chatId, "e", {
+      thumbnailPath: `chats/${chatId}/media/${ALICE}/e_thumb.png`,
+    })));
+  });
+
+  it("denies oversize or malformed media metadata", async () => {
+    await seedChats();
+    const alice = authed(ALICE, ALICE_PHONE);
+    const messages = (id) => doc(alice, "chats", chatId, "messages", id);
+    await assertFails(setDoc(messages("a"), imageMessage(ALICE, chatId, "a", {
+      sizeBytes: 15 * 1024 * 1024,
+    })));
+    await assertFails(setDoc(messages("b"), videoMessage(ALICE, chatId, "b", {
+      sizeBytes: 50 * 1024 * 1024,
+    })));
+    await assertFails(setDoc(messages("c"), imageMessage(ALICE, chatId, "c", {width: 0})));
+    await assertFails(setDoc(messages("d"), imageMessage(ALICE, chatId, "d", {height: "tall"})));
+    await assertFails(setDoc(messages("e"), imageMessage(ALICE, chatId, "e", {durationSeconds: 3})));
+    await assertFails(setDoc(messages("f"), videoMessage(ALICE, chatId, "f", {durationSeconds: -1})));
+    await assertFails(setDoc(messages("g"), imageMessage(ALICE, chatId, "g", {gifUrl: "https://x"})));
+    await assertFails(setDoc(messages("h"), {
+      senderId: ALICE,
+      type: "image",
+      createdAt: serverTimestamp(),
+    }));
+  });
+
+  it("denies media metadata on text messages", async () => {
+    await seedChats();
+    const alice = authed(ALICE, ALICE_PHONE);
+    await assertFails(setDoc(doc(alice, "chats", chatId, "messages", "t1"), {
+      senderId: ALICE,
+      type: "text",
+      text: "hi",
+      width: 100,
+      createdAt: serverTimestamp(),
+    }));
+    await assertFails(setDoc(doc(alice, "chats", chatId, "messages", "t2"), {
+      senderId: ALICE,
+      type: "text",
+      text: "hi",
+      thumbnailPath: `chats/${chatId}/media/${ALICE}/t2.jpg`,
+      createdAt: serverTimestamp(),
+    }));
+  });
+
+  it("lets members react to media but not rewrite its paths", async () => {
+    await seedChats();
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      await setDoc(doc(context.firestore(), "chats", chatId, "messages", "img1"), {
+        ...imageMessage(ALICE, chatId, "img1"),
+        createdAt: new Date(),
+      });
+    });
+    const bob = authed(BOB, BOB_PHONE);
+    const message = doc(bob, "chats", chatId, "messages", "img1");
+    await assertSucceeds(updateDoc(message, {[`reactions.${BOB}`]: "heart"}));
+    await assertFails(updateDoc(message, {mediaPath: `chats/${chatId}/media/${BOB}/x.jpg`}));
+    const alice = authed(ALICE, ALICE_PHONE);
+    await assertFails(updateDoc(doc(alice, "chats", chatId, "messages", "img1"), {
+      thumbnailPath: `chats/${chatId}/media/${ALICE}/other.jpg`,
+    }));
+  });
+
+  it("lets the sender update chat preview to Photo / Video", async () => {
+    await seedChats();
+    const alice = authed(ALICE, ALICE_PHONE);
+    await assertSucceeds(updateDoc(doc(alice, "chats", chatId), {
+      lastMessageText: "Photo",
+      lastMessageSenderId: ALICE,
+      lastMessageAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    }));
+  });
+});

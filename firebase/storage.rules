@@ -1,8 +1,15 @@
 rules_version = '2';
 
-// Chat media lives at chats/{chatId}/media/{allPaths=**}.
-// Reads and writes require Firebase Auth and chat membership in Firestore.
-// v1 caps: images 15 MB, basic video 50 MB.
+// Chat media layout (M3):
+//   chats/{chatId}/media/{uid}/{objectId}.jpg   image/jpeg, < 15 MB (photos, thumbnails, video posters)
+//   chats/{chatId}/media/{uid}/{objectId}.mp4   video/mp4,  < 50 MB (basic video)
+//
+// - Read: any current member of chats/{chatId} (checked against Firestore).
+// - Write: a current member, only inside their own {uid} folder, with a matching
+//   file extension, content type, and size cap. Overwrites by the owner are allowed
+//   so an interrupted upload can be retried at the same path.
+// - Delete: the uploader only, while still a member.
+// - Everything else is denied.
 
 service firebase.storage {
   match /b/{bucket}/o {
@@ -11,26 +18,40 @@ service firebase.storage {
       return request.auth != null;
     }
 
-    function isChatMember(chatId) {
-      return isAuthenticated()
-        && firestore.exists(/databases/(default)/documents/chats/$(chatId))
-        && request.auth.uid in firestore.get(/databases/(default)/documents/chats/$(chatId)).data.memberIds;
+    function chatPath(chatId) {
+      return /databases/(default)/documents/chats/$(chatId);
     }
 
-    function isImage() {
-      return request.resource.contentType.matches('image/.*')
+    function isChatMember(chatId) {
+      return isAuthenticated()
+        && firestore.exists(chatPath(chatId))
+        && request.auth.uid in firestore.get(chatPath(chatId)).data.memberIds;
+    }
+
+    function isOwnFolder(uid) {
+      return isAuthenticated() && request.auth.uid == uid;
+    }
+
+    function isValidJpeg(fileName) {
+      return fileName.matches('^[A-Za-z0-9_-]{1,128}[.]jpg$')
+        && request.resource.contentType == 'image/jpeg'
+        && request.resource.size > 0
         && request.resource.size < 15 * 1024 * 1024;
     }
 
-    function isVideo() {
-      return request.resource.contentType.matches('video/.*')
+    function isValidMp4(fileName) {
+      return fileName.matches('^[A-Za-z0-9_-]{1,128}[.]mp4$')
+        && request.resource.contentType == 'video/mp4'
+        && request.resource.size > 0
         && request.resource.size < 50 * 1024 * 1024;
     }
 
-    match /chats/{chatId}/media/{allPaths=**} {
+    match /chats/{chatId}/media/{uid}/{fileName} {
       allow read: if isChatMember(chatId);
-      allow create, update: if isChatMember(chatId) && (isImage() || isVideo());
-      allow delete: if isChatMember(chatId);
+      allow create, update: if isOwnFolder(uid)
+        && isChatMember(chatId)
+        && (isValidJpeg(fileName) || isValidMp4(fileName));
+      allow delete: if isOwnFolder(uid) && isChatMember(chatId);
     }
 
     match /{allPaths=**} {

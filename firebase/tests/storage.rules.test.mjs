@@ -1,0 +1,202 @@
+import {readFileSync} from "node:fs";
+import {dirname, resolve} from "node:path";
+import {fileURLToPath} from "node:url";
+import {after, before, beforeEach, describe, it} from "node:test";
+import {
+  assertFails,
+  assertSucceeds,
+  initializeTestEnvironment,
+} from "@firebase/rules-unit-testing";
+import {doc, setDoc} from "firebase/firestore";
+import {
+  deleteObject,
+  getBytes,
+  ref,
+  uploadBytes,
+} from "firebase/storage";
+
+// Storage rules read chat membership from Firestore, so both emulators must run
+// under the same project. `emulators:exec` exports GCLOUD_PROJECT for us.
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const PROJECT_ID = process.env.GCLOUD_PROJECT || "demo-circumvent";
+const ALICE = "alice";
+const BOB = "bob";
+const CARA = "cara";
+const DM = `${ALICE}_${BOB}`;
+const GROUP = "group-1";
+const MB = 1024 * 1024;
+
+/** @type {import('@firebase/rules-unit-testing').RulesTestEnvironment} */
+let testEnv;
+
+function storageFor(uid) {
+  return testEnv.authenticatedContext(uid).storage();
+}
+
+function bytes(size) {
+  return new Uint8Array(size);
+}
+
+const JPEG = {contentType: "image/jpeg"};
+const MP4 = {contentType: "video/mp4"};
+
+async function seedChats() {
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    const db = context.firestore();
+    await setDoc(doc(db, "chats", DM), {
+      memberIds: [ALICE, BOB],
+      memberPhones: {[ALICE]: "+15555550100", [BOB]: "+15555550101"},
+      isGroup: false,
+      dmKey: DM,
+      createdBy: ALICE,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+    await setDoc(doc(db, "chats", GROUP), {
+      memberIds: [ALICE, BOB, CARA],
+      memberPhones: {
+        [ALICE]: "+15555550100",
+        [BOB]: "+15555550101",
+        [CARA]: "+15555550102",
+      },
+      isGroup: true,
+      title: "Family",
+      createdBy: ALICE,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+  });
+}
+
+async function seedObject(path, data, metadata) {
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    await uploadBytes(ref(context.storage(), path), data, metadata);
+  });
+}
+
+before(async () => {
+  testEnv = await initializeTestEnvironment({
+    projectId: PROJECT_ID,
+    firestore: {
+      rules: readFileSync(resolve(__dirname, "../firestore.rules"), "utf8"),
+      host: "127.0.0.1",
+      port: 8080,
+    },
+    storage: {
+      rules: readFileSync(resolve(__dirname, "../storage.rules"), "utf8"),
+      host: "127.0.0.1",
+      port: 9199,
+    },
+  });
+});
+
+beforeEach(async () => {
+  await testEnv.clearFirestore();
+  await testEnv.clearStorage();
+  await seedChats();
+});
+
+after(async () => {
+  await testEnv.cleanup();
+});
+
+describe("chat media uploads", () => {
+  it("lets a member upload a JPEG and MP4 into their own folder", async () => {
+    const alice = storageFor(ALICE);
+    await assertSucceeds(uploadBytes(ref(alice, `chats/${DM}/media/${ALICE}/m1.jpg`), bytes(1024), JPEG));
+    await assertSucceeds(uploadBytes(ref(alice, `chats/${DM}/media/${ALICE}/m1_thumb.jpg`), bytes(512), JPEG));
+    await assertSucceeds(uploadBytes(ref(alice, `chats/${DM}/media/${ALICE}/m2.mp4`), bytes(4096), MP4));
+    const cara = storageFor(CARA);
+    await assertSucceeds(uploadBytes(ref(cara, `chats/${GROUP}/media/${CARA}/m3.jpg`), bytes(1024), JPEG));
+  });
+
+  it("lets the owner overwrite an object to retry an upload", async () => {
+    const alice = storageFor(ALICE);
+    const target = ref(alice, `chats/${DM}/media/${ALICE}/retry.jpg`);
+    await assertSucceeds(uploadBytes(target, bytes(100), JPEG));
+    await assertSucceeds(uploadBytes(target, bytes(200), JPEG));
+  });
+
+  it("denies non-members and unauthenticated uploads", async () => {
+    const cara = storageFor(CARA);
+    await assertFails(uploadBytes(ref(cara, `chats/${DM}/media/${CARA}/m1.jpg`), bytes(1024), JPEG));
+    const anon = testEnv.unauthenticatedContext().storage();
+    await assertFails(uploadBytes(ref(anon, `chats/${DM}/media/${ALICE}/m1.jpg`), bytes(1024), JPEG));
+  });
+
+  it("denies uploads into another member's folder", async () => {
+    const bob = storageFor(BOB);
+    await assertFails(uploadBytes(ref(bob, `chats/${DM}/media/${ALICE}/m1.jpg`), bytes(1024), JPEG));
+  });
+
+  it("denies uploads to a chat that does not exist", async () => {
+    const alice = storageFor(ALICE);
+    await assertFails(uploadBytes(ref(alice, `chats/missing/media/${ALICE}/m1.jpg`), bytes(1024), JPEG));
+  });
+
+  it("denies wrong content types and mismatched extensions", async () => {
+    const alice = storageFor(ALICE);
+    const base = `chats/${DM}/media/${ALICE}`;
+    await assertFails(uploadBytes(ref(alice, `${base}/a.jpg`), bytes(100), {contentType: "image/png"}));
+    await assertFails(uploadBytes(ref(alice, `${base}/b.jpg`), bytes(100), {contentType: "image/gif"}));
+    await assertFails(uploadBytes(ref(alice, `${base}/c.mp4`), bytes(100), JPEG));
+    await assertFails(uploadBytes(ref(alice, `${base}/d.jpg`), bytes(100), MP4));
+    await assertFails(uploadBytes(ref(alice, `${base}/e.gif`), bytes(100), {contentType: "image/gif"}));
+    await assertFails(uploadBytes(ref(alice, `${base}/f.html`), bytes(100), {contentType: "text/html"}));
+    await assertFails(uploadBytes(ref(alice, `${base}/g.bin`), bytes(100), {contentType: "application/octet-stream"}));
+  });
+
+  it("denies oversize and empty uploads", async () => {
+    const alice = storageFor(ALICE);
+    const base = `chats/${DM}/media/${ALICE}`;
+    await assertSucceeds(uploadBytes(ref(alice, `${base}/max.jpg`), bytes(15 * MB - 1), JPEG));
+    await assertFails(uploadBytes(ref(alice, `${base}/big.jpg`), bytes(15 * MB), JPEG));
+    await assertFails(uploadBytes(ref(alice, `${base}/big.mp4`), bytes(50 * MB), MP4));
+    await assertFails(uploadBytes(ref(alice, `${base}/empty.jpg`), bytes(0), JPEG));
+  });
+
+  it("denies writes outside the chats/{chatId}/media/{uid}/{file} layout", async () => {
+    const alice = storageFor(ALICE);
+    await assertFails(uploadBytes(ref(alice, `chats/${DM}/media/m1.jpg`), bytes(100), JPEG));
+    await assertFails(uploadBytes(ref(alice, `chats/${DM}/media/${ALICE}/nested/m1.jpg`), bytes(100), JPEG));
+    await assertFails(uploadBytes(ref(alice, `chats/${DM}/other/${ALICE}/m1.jpg`), bytes(100), JPEG));
+    await assertFails(uploadBytes(ref(alice, `users/${ALICE}/avatar.jpg`), bytes(100), JPEG));
+  });
+});
+
+describe("chat media reads and deletes", () => {
+  const path = `chats/${DM}/media/${ALICE}/m1.jpg`;
+
+  it("lets members read and denies non-members", async () => {
+    await seedObject(path, bytes(64), JPEG);
+    await assertSucceeds(getBytes(ref(storageFor(BOB), path)));
+    await assertSucceeds(getBytes(ref(storageFor(ALICE), path)));
+    await assertFails(getBytes(ref(storageFor(CARA), path)));
+    await assertFails(getBytes(ref(testEnv.unauthenticatedContext().storage(), path)));
+  });
+
+  it("lets only the uploader delete their object", async () => {
+    await seedObject(path, bytes(64), JPEG);
+    await assertFails(deleteObject(ref(storageFor(BOB), path)));
+    await assertFails(deleteObject(ref(storageFor(CARA), path)));
+    await assertSucceeds(deleteObject(ref(storageFor(ALICE), path)));
+  });
+
+  it("stops a member who left the group from reading media", async () => {
+    const groupPath = `chats/${GROUP}/media/${ALICE}/g1.jpg`;
+    await seedObject(groupPath, bytes(64), JPEG);
+    await assertSucceeds(getBytes(ref(storageFor(CARA), groupPath)));
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      await setDoc(doc(context.firestore(), "chats", GROUP), {
+        memberIds: [ALICE, BOB],
+        memberPhones: {[ALICE]: "+15555550100", [BOB]: "+15555550101"},
+        isGroup: true,
+        title: "Family",
+        createdBy: ALICE,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      });
+    });
+    await assertFails(getBytes(ref(storageFor(CARA), groupPath)));
+  });
+});
