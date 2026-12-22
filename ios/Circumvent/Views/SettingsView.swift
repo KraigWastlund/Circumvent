@@ -114,6 +114,20 @@ struct SettingsView: View {
                     .accessibilityIdentifier("voiceAutoPlay")
                 }
 
+                Section {
+                    NavigationLink {
+                        WhatsNewView()
+                    } label: {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Label("What's New", systemImage: "sparkles")
+                            Text(verbatim: "Version \(AppVersion.display)")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .accessibilityIdentifier("whatsNew")
+                }
+
                 // KraigKit settings, matching Boing, RideSpeed and Lost in Spacey.
                 Section {
                     Button {
@@ -205,18 +219,16 @@ struct SettingsView: View {
             .sheet(isPresented: $showMoreApps) {
                 ChatterificMoreAppsSheet()
             }
-            .onAppear {
-                displayName = appSession.profile?.displayName ?? ""
-                avatarColor = appSession.profile?.avatarColor ?? AvatarPalette.colors[0]
-                crashReportsEnabled = AppDiagnostics.crashReportsEnabled
-            }
+        }
+        // On the stack, not the form, so coming back from What's New keeps unsaved profile edits.
+        .onAppear {
+            displayName = appSession.profile?.displayName ?? ""
+            avatarColor = appSession.profile?.avatarColor ?? AvatarPalette.colors[0]
+            crashReportsEnabled = AppDiagnostics.crashReportsEnabled
         }
     }
 
     private var versionFooter: String {
-        let info = Bundle.main.infoDictionary
-        let version = info?["CFBundleShortVersionString"] as? String ?? ""
-        let build = info?["CFBundleVersion"] as? String ?? ""
-        return "Yak Yak \(version) (\(build))"
+        "Yak Yak \(AppVersion.display)"
     }
 }

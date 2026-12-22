@@ -64,6 +64,12 @@ Firebase client config files are committed because this is a private repo and lo
 - While sending, an outgoing bubble shows the local preview with Preparing / Uploading NN% / Sending… If something fails (offline, permission, timeout after about 60 seconds without network), the bubble stays with the reason, **Retry**, and **Discard**. Leaving the thread does not cancel a send. Pending sends live in memory only and are cleared on sign-out or app termination.
 - In the thread, photos render inline as thumbnails sized to their aspect ratio. Tap a photo to open a full-screen viewer (pinch to zoom, drag, double-tap to toggle zoom). Videos show the poster frame, a play button, and the duration. Tap one to play it full screen with AVKit. Long-press any media bubble for tapbacks, as with text.
 
+## Release notes (iOS)
+
+Settings > What's New lists every build's TestFlight notes, newest first. They come from `ios/Circumvent/ReleaseNotes.json`.
+
+When you bump the build number, add an entry for the new build at the top of that file in the same commit, **before archiving**, and use its `notes` text word for word as the build's TestFlight "What to Test". `ReleaseNotesTests` fails if the current build has no entry.
+
 ## Local build and test
 
 ### iOS (`ios/`)
