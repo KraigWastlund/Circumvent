@@ -13,6 +13,8 @@ struct ChatThreadView: View {
     @State private var chat: Chat?
     @State private var messages: [Message] = []
     @State private var draft = ""
+    /// Catches dictation writing sent text back into the cleared message box.
+    @State private var dictationEcho = DictationEcho()
     @State private var errorMessage: String?
     @State private var showInfo = false
     @State private var chatListener: ListenerRegistration?
@@ -774,6 +776,10 @@ struct ChatThreadView: View {
     }
 
     private func handleDraftChange(_ value: String) {
+        if dictationEcho.shouldClear(draft: value, now: Date()) {
+            draft = ""
+            return
+        }
         let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.isEmpty {
             clearTyping()
@@ -843,13 +849,17 @@ struct ChatThreadView: View {
 
     private func send() {
         guard let uid = appSession.auth.userId else { return }
+        // Before reading the draft: ending dictation can still add its last words.
+        let wasDictating = KeyboardDictation.endIfActive()
         let text = draft
+        dictationEcho.messageSent(text, wasDictating: wasDictating, now: Date())
         draft = ""
         lastTypingPublish = nil
         Task {
             do {
                 try await repository.sendText(chatId: chatId, senderId: uid, text: text)
             } catch {
+                dictationEcho.reset()
                 draft = text
                 errorMessage = error.localizedDescription
             }
