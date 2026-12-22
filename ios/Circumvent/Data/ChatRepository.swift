@@ -58,7 +58,8 @@ final class ChatRepository {
         currentUid: String,
         currentPhone: String,
         recipients: [PhoneLookup],
-        groupTitle: String?
+        groupTitle: String?,
+        currentDisplayName: String? = nil
     ) async throws -> Chat {
         let unique = Dictionary(grouping: recipients, by: \.uid).compactMap(\.value.first)
             .filter { $0.uid != currentUid }
@@ -126,16 +127,20 @@ final class ChatRepository {
             "createdAt": FieldValue.serverTimestamp(),
             "updatedAt": FieldValue.serverTimestamp()
         ]
-        if named, let trimmedTitle {
-            payload["title"] = String(trimmedTitle.prefix(80))
-        }
+        // Groups always get a title: the entered name, or a default built from
+        // everyone's display names (creator first).
+        let title = ChatIdentity.resolvedGroupTitle(
+            entered: trimmedTitle,
+            memberNames: [currentDisplayName] + unique.map { Optional($0.displayName) }
+        )
+        payload["title"] = title
         try await ref.setData(payload)
         return Chat(
             id: ref.documentID,
             memberIds: memberIds,
             memberPhones: memberPhones,
             isGroup: true,
-            title: named ? trimmedTitle : nil,
+            title: title,
             createdBy: currentUid,
             createdAt: Date(),
             updatedAt: Date()
@@ -217,13 +222,16 @@ final class ChatRepository {
         }
     }
 
-    func renameGroup(chatId: String, title: String) async throws {
-        let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
+    /// Renames a group. A blank `title` falls back to the default title built from
+    /// `memberNames`. Returns the title that was saved.
+    @discardableResult
+    func renameGroup(chatId: String, title: String, memberNames: [String?]) async throws -> String {
+        let resolved = ChatIdentity.resolvedGroupTitle(entered: title, memberNames: memberNames)
         try await db.collection("chats").document(chatId).updateData([
-            "title": String(trimmed.prefix(80)),
+            "title": resolved,
             "updatedAt": FieldValue.serverTimestamp()
         ])
+        return resolved
     }
 
     func addMember(chat: Chat, lookup: PhoneLookup) async throws {
