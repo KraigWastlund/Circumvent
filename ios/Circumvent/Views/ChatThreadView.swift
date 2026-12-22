@@ -23,7 +23,6 @@ struct ChatThreadView: View {
     @State private var viewerTarget: MediaViewerTarget?
     /// Per-frame scroll bookkeeping. A plain class so scrolling does not re-render the view.
     @State private var autoScroll = ChatAutoScrollTracker()
-    @State private var showJumpToLatest = false
 
     private static let bottomAnchorId = "chat-thread-bottom"
     private static let scrollSpace = "chat-thread-scroll"
@@ -52,6 +51,11 @@ struct ChatThreadView: View {
                                     onOpenMedia: { viewerTarget = MediaViewerTarget(message: message) }
                                 )
                                 .id(message.id)
+                                .modifier(ChatRowFoldTracking { fold in
+                                    rowGeometryChanged(id: message.id, fold: fold, proxy: proxy)
+                                } onDisappear: {
+                                    autoScroll.forgetRow(message.id)
+                                })
                             }
                             ForEach(pendingMedia) { item in
                                 PendingMediaBubble(
@@ -60,6 +64,11 @@ struct ChatThreadView: View {
                                     onDiscard: { mediaOutbox.discard(item.id) }
                                 )
                                 .id(item.id)
+                                .modifier(ChatRowFoldTracking { fold in
+                                    rowGeometryChanged(id: item.id, fold: fold, proxy: proxy)
+                                } onDisappear: {
+                                    autoScroll.forgetRow(item.id)
+                                })
                             }
                         }
                         .padding(.horizontal, 12)
@@ -85,43 +94,23 @@ struct ChatThreadView: View {
                     updateScrollGeometry(proxy)
                 }
                 .modifier(ChatScrollManipulationTracking { manipulating in
-                    let shouldScroll = autoScroll.state.setUserManipulating(manipulating)
-                    syncJumpToLatest()
-                    if shouldScroll { scrollToBottom(proxy) }
-                })
-                .overlay(alignment: .bottomTrailing) {
-                    if showJumpToLatest {
-                        Button {
-                            autoScroll.state.jumpToLatest()
-                            syncJumpToLatest()
-                            scrollToBottom(proxy)
-                        } label: {
-                            Label("New messages", systemImage: "arrow.down")
-                                .font(.footnote.weight(.semibold))
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 8)
-                                .background(.regularMaterial, in: Capsule())
-                                .shadow(radius: 4)
-                        }
-                        .buttonStyle(.plain)
-                        .padding(12)
-                        .transition(.opacity)
+                    if autoScroll.state.setUserManipulating(manipulating) {
+                        scrollToBottom(proxy)
                     }
-                }
+                })
                 .onChange(of: messages) { oldValue, newValue in
-                    let isNewMessage = newValue.last?.id != oldValue.last?.id
-                        && !oldValue.contains(where: { $0.id == newValue.last?.id })
-                    contentChanged(proxy, isNewMessage: isNewMessage)
+                    rowsChanged(ChatAutoScroll.changedIds(old: oldValue, new: newValue), proxy: proxy)
                 }
                 .onChange(of: messages.count) { _, _ in
                     markRead()
                 }
                 .onChange(of: pendingMedia) { oldValue, newValue in
-                    contentChanged(proxy, isNewMessage: newValue.count > oldValue.count)
+                    rowsChanged(ChatAutoScroll.changedIds(old: oldValue, new: newValue), proxy: proxy)
                 }
-                .onChange(of: chat) { _, _ in
+                .onChange(of: chat) { oldValue, newValue in
                     // Read receipts / delivery status live on the chat document.
-                    contentChanged(proxy, isNewMessage: false)
+                    // Typing updates also change it but show nothing new in the list.
+                    rowsChanged(statusChangedIds(oldChat: oldValue, newChat: newValue), proxy: proxy)
                 }
             }
 
@@ -270,20 +259,44 @@ struct ChatThreadView: View {
             viewportHeight: viewport,
             distanceFromBottom: frame.maxY - viewport
         )
-        syncJumpToLatest()
         if shouldScroll { scrollToBottom(proxy) }
     }
 
-    private func contentChanged(_ proxy: ScrollViewProxy, isNewMessage: Bool) {
-        let shouldScroll = autoScroll.state.contentChanged(isNewMessage: isNewMessage)
-        syncJumpToLatest()
-        if shouldScroll { scrollToBottom(proxy) }
+    /// New or changed rows: scroll if any of them is below the visible area.
+    private func rowsChanged(_ ids: [String], proxy: ScrollViewProxy) {
+        let orderedIds = messages.map(\.id) + pendingMedia.map(\.id)
+        guard ChatAutoScroll.hasChangesBelowFold(
+            changedIds: ids,
+            orderedIds: orderedIds,
+            rowBelowFold: autoScroll.rowBelowFold
+        ) else { return }
+        if autoScroll.state.newInformationBelowFold() {
+            scrollToBottom(proxy)
+        }
     }
 
-    private func syncJumpToLatest() {
-        let shows = autoScroll.state.showsJumpToLatest
-        if shows != showJumpToLatest {
-            withAnimation(.easeOut(duration: 0.15)) { showJumpToLatest = shows }
+    /// A laid-out row moved or resized. A row that grew while partly below the fold
+    /// (photo finished loading, reaction or status line added) is new information below the fold.
+    private func rowGeometryChanged(id: String, fold: ChatRowFold, proxy: ScrollViewProxy) {
+        let previousHeight = autoScroll.rowHeights[id]
+        autoScroll.rowBelowFold[id] = fold.belowFold
+        autoScroll.rowHeights[id] = fold.height
+        guard let previousHeight, fold.height > previousHeight + 1, fold.belowFold else { return }
+        if autoScroll.state.newInformationBelowFold() {
+            scrollToBottom(proxy)
+        }
+    }
+
+    /// Messages whose read-receipt / delivery line changed between two chat snapshots.
+    /// Only recent messages can show a status line, so only those are compared.
+    private func statusChangedIds(oldChat: Chat?, newChat: Chat?) -> [String] {
+        guard let oldChat, let newChat else { return [] }
+        let uid = appSession.auth.userId ?? ""
+        let names = memberNames
+        return messages.suffix(50).compactMap { message in
+            let before = ReadReceiptLogic.statusText(for: message, messages: messages, chat: oldChat, currentUid: uid, names: names)
+            let after = ReadReceiptLogic.statusText(for: message, messages: messages, chat: newChat, currentUid: uid, names: names)
+            return before == after ? nil : message.id
         }
     }
 
@@ -294,8 +307,8 @@ struct ChatThreadView: View {
         autoScroll.scrollScheduled = true
         DispatchQueue.main.async {
             autoScroll.scrollScheduled = false
-            // The user may have grabbed the list in the meantime.
-            guard !autoScroll.state.isUserManipulating else { return }
+            // The user may have grabbed the list in the meantime: hold it until they let go.
+            guard autoScroll.state.newInformationBelowFold() else { return }
             withAnimation(.easeOut(duration: 0.2)) {
                 proxy.scrollTo(Self.bottomAnchorId, anchor: .bottom)
             }
@@ -412,7 +425,41 @@ final class ChatAutoScrollTracker {
     var state = ChatAutoScroll()
     var contentFrame: CGRect = .zero
     var viewportHeight: CGFloat = 0
+    /// Laid-out rows only: true when part of the row is hidden below the visible area.
+    var rowBelowFold: [String: Bool] = [:]
+    var rowHeights: [String: CGFloat] = [:]
+
+    func forgetRow(_ id: String) {
+        rowBelowFold[id] = nil
+        rowHeights[id] = nil
+    }
     var scrollScheduled = false
+}
+
+struct ChatRowFold: Equatable {
+    var belowFold: Bool
+    var height: CGFloat
+}
+
+/// Reports whether a row is partly below the visible area of the scroll view, and its height.
+/// Only fires when one of those changes, not on every scroll frame.
+private struct ChatRowFoldTracking: ViewModifier {
+    let onChange: (ChatRowFold) -> Void
+    let onDisappear: () -> Void
+
+    func body(content: Content) -> some View {
+        content
+            .onGeometryChange(for: ChatRowFold.self) { geometry in
+                let height = (geometry.size.height * 2).rounded() / 2
+                guard let visible = geometry.bounds(of: .scrollView) else {
+                    return ChatRowFold(belowFold: true, height: height)
+                }
+                return ChatRowFold(belowFold: geometry.size.height > visible.maxY + 1, height: height)
+            } action: { fold in
+                onChange(fold)
+            }
+            .onDisappear(perform: onDisappear)
+    }
 }
 
 /// Opens the thread at the bottom without re-anchoring later size changes, so readers

@@ -4,125 +4,133 @@ import XCTest
 final class ChatAutoScrollTests: XCTestCase {
     private let viewport: CGFloat = 600
 
-    /// Starts with geometry reported at the bottom of `content` points of content.
+    private struct Row: Identifiable, Equatable {
+        let id: String
+        var text: String
+    }
+
     private func makeAtBottom(content: CGFloat = 2000) -> ChatAutoScroll {
         var state = ChatAutoScroll()
         _ = state.geometryChanged(contentHeight: content, viewportHeight: viewport, distanceFromBottom: 0)
         return state
     }
 
-    func testStartsPinnedAndScrollsOnNewContent() {
+    /// User scrolled up to read history and let go.
+    private func makeScrolledUp() -> ChatAutoScroll {
         var state = makeAtBottom()
-        XCTAssertTrue(state.isPinnedToBottom)
-        XCTAssertTrue(state.contentChanged(isNewMessage: true))
-        XCTAssertFalse(state.showsJumpToLatest)
+        _ = state.setUserManipulating(true)
+        _ = state.geometryChanged(contentHeight: 2000, viewportHeight: viewport, distanceFromBottom: 1000)
+        _ = state.setUserManipulating(false)
+        return state
     }
 
-    func testContentGrowingBelowFoldWhilePinnedScrolls() {
+    // MARK: - Scroll decisions
+
+    func testNewInformationBelowFoldScrollsWhenNotTouching() {
         var state = makeAtBottom()
-        // A new message (or a photo finishing loading) adds 300pt below the fold.
-        XCTAssertTrue(state.geometryChanged(contentHeight: 2300, viewportHeight: viewport, distanceFromBottom: 300))
-        XCTAssertTrue(state.isPinnedToBottom)
+        XCTAssertTrue(state.newInformationBelowFold())
     }
 
-    func testSmallGrowthLikeAReactionStillScrolls() {
-        var state = makeAtBottom()
-        XCTAssertTrue(state.geometryChanged(contentHeight: 2020, viewportHeight: viewport, distanceFromBottom: 20))
+    func testScrolledUpUserNotTouchingIsScrolledDownOnNewInformation() {
+        var state = makeScrolledUp()
+        XCTAssertTrue(state.newInformationBelowFold())
     }
 
-    func testOwnScrollDoesNotRetrigger() {
-        var state = makeAtBottom()
-        _ = state.geometryChanged(contentHeight: 2300, viewportHeight: viewport, distanceFromBottom: 300)
-        // Offset-only changes while our animation runs: no new requests.
-        XCTAssertFalse(state.geometryChanged(contentHeight: 2300, viewportHeight: viewport, distanceFromBottom: 150))
-        XCTAssertFalse(state.geometryChanged(contentHeight: 2300, viewportHeight: viewport, distanceFromBottom: 0))
-        XCTAssertTrue(state.isPinnedToBottom)
-    }
-
-    func testKeyboardShrinkingViewportKeepsBottomVisible() {
-        var state = makeAtBottom()
-        // Keyboard appears: viewport shrinks by 300, so 300pt of content is now hidden below.
-        XCTAssertTrue(state.geometryChanged(contentHeight: 2000, viewportHeight: 300, distanceFromBottom: 300))
-        // Composer grows by a line.
-        XCTAssertTrue(state.geometryChanged(contentHeight: 2000, viewportHeight: 280, distanceFromBottom: 20))
-    }
-
-    func testNoScrollWhileUserManipulatingThenScrollsOnRelease() {
+    func testNoScrollWhileTouchingThenScrollsOnRelease() {
         var state = makeAtBottom()
         XCTAssertFalse(state.setUserManipulating(true))
-        XCTAssertFalse(state.contentChanged(isNewMessage: true))
-        XCTAssertFalse(state.geometryChanged(contentHeight: 2300, viewportHeight: viewport, distanceFromBottom: 300))
+        XCTAssertFalse(state.newInformationBelowFold())
         XCTAssertTrue(state.hasPendingScroll)
-        // User lets go while still at the bottom of what they were looking at.
         XCTAssertTrue(state.setUserManipulating(false))
         XCTAssertFalse(state.hasPendingScroll)
     }
 
-    func testUserScrollingUpUnpinsAndIsNotYanked() {
+    func testHeldBackScrollRunsOnReleaseEvenFarFromBottom() {
         var state = makeAtBottom()
         _ = state.setUserManipulating(true)
-        XCTAssertFalse(state.geometryChanged(contentHeight: 2000, viewportHeight: viewport, distanceFromBottom: 400))
-        XCTAssertFalse(state.isPinnedToBottom)
+        _ = state.geometryChanged(contentHeight: 2000, viewportHeight: viewport, distanceFromBottom: 1200)
+        XCTAssertFalse(state.newInformationBelowFold())
+        XCTAssertTrue(state.setUserManipulating(false))
+    }
+
+    func testReleaseWithoutNewInformationDoesNotScroll() {
+        var state = makeAtBottom()
+        _ = state.setUserManipulating(true)
+        _ = state.geometryChanged(contentHeight: 2000, viewportHeight: viewport, distanceFromBottom: 1200)
         XCTAssertFalse(state.setUserManipulating(false))
-
-        // New message arrives while reading history: no scroll, show jump control.
-        XCTAssertFalse(state.contentChanged(isNewMessage: true))
-        XCTAssertFalse(state.geometryChanged(contentHeight: 2300, viewportHeight: viewport, distanceFromBottom: 700))
-        XCTAssertTrue(state.showsJumpToLatest)
     }
 
-    func testReactionWhileScrolledUpDoesNotShowJumpControl() {
+    func testContentSettlingAtBottomScrolls() {
         var state = makeAtBottom()
-        _ = state.setUserManipulating(true)
-        _ = state.geometryChanged(contentHeight: 2000, viewportHeight: viewport, distanceFromBottom: 400)
-        _ = state.setUserManipulating(false)
-        XCTAssertFalse(state.contentChanged(isNewMessage: false))
-        XCTAssertFalse(state.showsJumpToLatest)
+        // e.g. the last photo finished loading and grew by 300pt.
+        XCTAssertTrue(state.geometryChanged(contentHeight: 2300, viewportHeight: viewport, distanceFromBottom: 300))
     }
 
-    func testReturningToBottomResumesAutoScroll() {
+    func testOffsetOnlyChangesNeverScroll() {
         var state = makeAtBottom()
-        _ = state.setUserManipulating(true)
-        _ = state.geometryChanged(contentHeight: 2000, viewportHeight: viewport, distanceFromBottom: 400)
-        _ = state.setUserManipulating(false)
-        _ = state.contentChanged(isNewMessage: true)
-
-        _ = state.setUserManipulating(true)
-        _ = state.geometryChanged(contentHeight: 2000, viewportHeight: viewport, distanceFromBottom: 40)
-        XCTAssertTrue(state.isPinnedToBottom)
-        XCTAssertFalse(state.showsJumpToLatest)
-        // Released 40pt from the bottom (within threshold): settle at the very bottom.
-        XCTAssertTrue(state.setUserManipulating(false))
-        XCTAssertTrue(state.contentChanged(isNewMessage: true))
+        XCTAssertFalse(state.geometryChanged(contentHeight: 2000, viewportHeight: viewport, distanceFromBottom: 50))
+        XCTAssertFalse(state.geometryChanged(contentHeight: 2000, viewportHeight: viewport, distanceFromBottom: 500))
     }
 
-    func testContentGrowthDuringDragDoesNotUnpin() {
+    func testKeyboardKeepsBottomVisibleWhenAtBottom() {
         var state = makeAtBottom()
-        _ = state.setUserManipulating(true)
-        // Message lands mid-touch: size change, not the user scrolling away.
-        _ = state.geometryChanged(contentHeight: 2300, viewportHeight: viewport, distanceFromBottom: 300)
-        XCTAssertTrue(state.isPinnedToBottom)
-        XCTAssertTrue(state.setUserManipulating(false))
+        XCTAssertTrue(state.geometryChanged(contentHeight: 2000, viewportHeight: 300, distanceFromBottom: 300))
+        // Composer grows by a line.
+        _ = state.geometryChanged(contentHeight: 2000, viewportHeight: 300, distanceFromBottom: 0)
+        XCTAssertTrue(state.geometryChanged(contentHeight: 2000, viewportHeight: 280, distanceFromBottom: 20))
     }
 
-    func testOlderMessagesAddedAboveWhileScrolledUpDoNotScroll() {
-        var state = makeAtBottom()
-        _ = state.setUserManipulating(true)
-        _ = state.geometryChanged(contentHeight: 2000, viewportHeight: viewport, distanceFromBottom: 1400)
-        _ = state.setUserManipulating(false)
-        // History paged in above: content taller, user position kept.
-        XCTAssertFalse(state.geometryChanged(contentHeight: 3000, viewportHeight: viewport, distanceFromBottom: 1400))
-        XCTAssertFalse(state.contentChanged(isNewMessage: false))
+    func testOlderHistoryGrowingContentWhileScrolledUpDoesNotScroll() {
+        var state = makeScrolledUp()
+        XCTAssertFalse(state.geometryChanged(contentHeight: 3000, viewportHeight: viewport, distanceFromBottom: 1000))
     }
 
-    func testJumpToLatestRepins() {
-        var state = makeAtBottom()
-        _ = state.setUserManipulating(true)
-        _ = state.geometryChanged(contentHeight: 2000, viewportHeight: viewport, distanceFromBottom: 400)
-        _ = state.setUserManipulating(false)
-        _ = state.contentChanged(isNewMessage: true)
-        state.jumpToLatest()
-        XCTAssertTrue(state.isPinnedToBottom)
-        XCTAssertFalse(state.showsJumpToLatest)
+    // MARK: - Change detection
+
+    func testChangedIdsIncludesNewAndEditedRows() {
+        let old = [Row(id: "a", text: "1"), Row(id: "b", text: "2")]
+        let new = [Row(id: "a", text: "1"), Row(id: "b", text: "2 👍"), Row(id: "c", text: "3")]
+        XCTAssertEqual(ChatAutoScroll.changedIds(old: old, new: new), ["b", "c"])
+    }
+
+    func testChangedIdsIgnoresOlderHistoryPagedInAbove() {
+        let old = [Row(id: "c", text: "3"), Row(id: "d", text: "4")]
+        let new = [Row(id: "a", text: "1"), Row(id: "b", text: "2"), Row(id: "c", text: "3"), Row(id: "d", text: "4")]
+        XCTAssertEqual(ChatAutoScroll.changedIds(old: old, new: new), [])
+    }
+
+    func testChangedIdsOnFirstLoadIsEverything() {
+        let new = [Row(id: "a", text: "1"), Row(id: "b", text: "2")]
+        XCTAssertEqual(ChatAutoScroll.changedIds(old: [], new: new), ["a", "b"])
+    }
+
+    func testNewRowAfterLaidOutRowsIsBelowFold() {
+        XCTAssertTrue(ChatAutoScroll.hasChangesBelowFold(
+            changedIds: ["d"],
+            orderedIds: ["a", "b", "c", "d"],
+            rowBelowFold: ["b": false, "c": false]
+        ))
+    }
+
+    func testChangeToRowPartlyBelowFoldCounts() {
+        XCTAssertTrue(ChatAutoScroll.hasChangesBelowFold(
+            changedIds: ["c"],
+            orderedIds: ["a", "b", "c"],
+            rowBelowFold: ["b": false, "c": true]
+        ))
+    }
+
+    func testChangeToVisibleOrAboveRowDoesNotCount() {
+        // "b" fully visible, "a" scrolled off the top (not laid out).
+        XCTAssertFalse(ChatAutoScroll.hasChangesBelowFold(
+            changedIds: ["a", "b"],
+            orderedIds: ["a", "b", "c"],
+            rowBelowFold: ["b": false, "c": false]
+        ))
+    }
+
+    func testNothingLaidOutYetCountsAsBelowFold() {
+        XCTAssertTrue(ChatAutoScroll.hasChangesBelowFold(changedIds: ["a"], orderedIds: ["a"], rowBelowFold: [:]))
+        XCTAssertFalse(ChatAutoScroll.hasChangesBelowFold(changedIds: [], orderedIds: ["a"], rowBelowFold: [:]))
     }
 }
