@@ -19,7 +19,7 @@ struct AuthGateView: View {
                     .font(.system(size: 44))
                     .foregroundStyle(.tint)
                     .frame(maxWidth: .infinity)
-                Text("Circumvent")
+                Text("Chatterific")
                     .font(.largeTitle.bold())
                     .frame(maxWidth: .infinity)
                 Text(verificationId == nil
