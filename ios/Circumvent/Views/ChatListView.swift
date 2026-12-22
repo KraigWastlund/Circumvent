@@ -18,7 +18,7 @@ struct ChatListView: View {
                     }
                     .scrollBounceBehavior(.always)
                     .refreshable {
-                        await appSession.refreshChatList()
+                        await refreshKeepingSpinnerVisible()
                     }
                 } else {
                     List(appSession.chatList) { chat in
@@ -28,7 +28,7 @@ struct ChatListView: View {
                     }
                     .listStyle(.plain)
                     .refreshable {
-                        await appSession.refreshChatList()
+                        await refreshKeepingSpinnerVisible()
                     }
                     .safeAreaInset(edge: .top, spacing: 0) {
                         if appSession.chatListError != nil {
@@ -80,6 +80,22 @@ struct ChatListView: View {
             .onAppear {
                 openPendingChat(appSession.pendingChatId)
             }
+        }
+    }
+
+    /// Pull to refresh can finish almost instantly, which makes the spinner
+    /// flash too briefly to notice. Keep it up for at least half a second;
+    /// if the refresh itself takes longer, add nothing extra.
+    private func refreshKeepingSpinnerVisible() async {
+        let minimumSpinnerTime: Duration = .milliseconds(500)
+        let clock = ContinuousClock()
+        let start = clock.now
+        await appSession.refreshChatList()
+        let remaining = minimumSpinnerTime - (clock.now - start)
+        if remaining > .zero {
+            // If SwiftUI cancels the refresh task, the sleep throws right away
+            // and we return, so nothing is left waiting.
+            try? await Task.sleep(for: remaining)
         }
     }
 
