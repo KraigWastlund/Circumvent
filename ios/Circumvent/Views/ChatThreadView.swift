@@ -356,7 +356,9 @@ struct ChatThreadView: View {
             VoicePlayer.shared.pause()
             viewerTarget = MediaViewerTarget(message: message)
         }
-        if threadStyle == .bubbles {
+        if message.isSystem {
+            SystemMessageRow(text: MessageHelpers.previewText(for: message))
+        } else if threadStyle == .bubbles {
             MessageBubbleView(
                 message: message,
                 isOutgoing: message.senderId == appSession.auth.userId,

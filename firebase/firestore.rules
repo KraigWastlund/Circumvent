@@ -83,6 +83,12 @@ rules_version = '2';
 //   read markers) is removed, and a tombstone can never be edited or un-deleted.
 //   Message documents are never hard-deleted so everyone keeps seeing the tombstone.
 //
+//   System messages (type 'memberAdded', e.g. "Kraig added Logan") are written only by the
+//   onChatMemberAdded Cloud Function, which bypasses these rules. Clients can read them but
+//   not create, react to, edit or delete them: 'memberAdded' is not an allowed type in
+//   isValidMessage, and senderId is 'system', which is nobody's uid.
+//   Fields: senderId ('system'), type, text, addedIds, actorId (optional), createdAt.
+//
 // ===============================================================
 
 service cloud.firestore {

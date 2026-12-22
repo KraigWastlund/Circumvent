@@ -1146,3 +1146,62 @@ describe("shared thread style", () => {
     await assertSucceeds(updateDoc(doc(alice, "chats", groupId), {[`mutedBy.${ALICE}`]: true}));
   });
 });
+
+describe("system messages (member added)", () => {
+  const groupId = "group1";
+  const systemMessage = {
+    senderId: "system",
+    type: "memberAdded",
+    text: "Alice added Cara",
+    addedIds: [CARA],
+    actorId: ALICE,
+  };
+
+  beforeEach(async () => {
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      const db = context.firestore();
+      await setDoc(doc(db, "chats", groupId), {
+        ...groupChat(),
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      });
+      await setDoc(doc(db, "chats", groupId, "messages", "sys1"), {...systemMessage, createdAt: new Date()});
+    });
+  });
+
+  it("lets members read them, and nobody else", async () => {
+    await assertSucceeds(getDoc(doc(authed(CARA, CARA_PHONE), "chats", groupId, "messages", "sys1")));
+    await assertFails(getDoc(doc(authed("mallory", "+15555550199"), "chats", groupId, "messages", "sys1")));
+  });
+
+  it("denies clients creating one, under any sender", async () => {
+    const alice = authed(ALICE, ALICE_PHONE);
+    const base = {type: "memberAdded", text: "Bob added Cara", createdAt: serverTimestamp()};
+    for (const fields of [
+      {...base, senderId: ALICE},
+      {...base, senderId: BOB},
+      {...base, senderId: "system"},
+      {...systemMessage, createdAt: serverTimestamp()},
+      {...base, senderId: "system", type: "text"},
+      {...base, senderId: ALICE, type: "text", actorId: BOB},
+    ]) {
+      await assertFails(setDoc(doc(alice, "chats", groupId, "messages", "forged"), fields));
+    }
+  });
+
+  it("denies reacting to, editing or deleting one, even for the member who did the adding", async () => {
+    const ref = doc(authed(ALICE, ALICE_PHONE), "chats", groupId, "messages", "sys1");
+    await assertFails(updateDoc(ref, {[`reactions.${ALICE}`]: "heart"}));
+    await assertFails(updateDoc(ref, {[`readBy.${ALICE}`]: serverTimestamp()}));
+    await assertFails(updateDoc(ref, {text: "Bob added Cara"}));
+    await assertFails(setDoc(ref, {
+      senderId: "system",
+      type: "memberAdded",
+      createdAt: (await getDoc(ref)).data().createdAt,
+      deleted: true,
+      deletedAt: serverTimestamp(),
+      deletedBy: ALICE,
+    }));
+    await assertFails(deleteDoc(ref));
+  });
+});

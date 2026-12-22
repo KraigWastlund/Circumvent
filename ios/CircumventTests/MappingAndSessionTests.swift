@@ -126,3 +126,70 @@ final class MappingAndSessionTests: XCTestCase {
         XCTAssertNil(ThreadStyleStore.load(chatId: "other", uid: "alice", defaults: defaults))
     }
 }
+
+/// "Kraig added Logan" lines written by the onChatMemberAdded Cloud Function.
+final class SystemMessageTests: XCTestCase {
+    private func text(_ id: String, from sender: String) -> Message {
+        Message(id: id, chatId: "g1", senderId: sender, type: .text, text: "Hi",
+                createdAt: Date(timeIntervalSince1970: 1_000))
+    }
+
+    private func memberAdded(text: String? = "Kraig added Logan", sender: String = "system") -> Message {
+        Message(id: "s1", chatId: "g1", senderId: sender, type: .memberAdded, text: text,
+                createdAt: Date(timeIntervalSince1970: 1_001))
+    }
+
+    func testMapsTheDocumentTheFunctionWrites() throws {
+        let message = try XCTUnwrap(FirestoreMapper.message(id: "memberAdded_e1", chatId: "g1", data: [
+            "senderId": "system",
+            "type": "memberAdded",
+            "text": "Kraig added Logan",
+            "addedIds": ["logan"],
+            "actorId": "kraig",
+            "createdAt": Date(timeIntervalSince1970: 1_000)
+        ]))
+        XCTAssertTrue(message.isSystem)
+        XCTAssertFalse(message.isMedia)
+        XCTAssertFalse(message.isVoice)
+        XCTAssertEqual(MessageHelpers.previewText(for: message), "Kraig added Logan")
+    }
+
+    func testUnknownTypesAreStillSkipped() {
+        // What builds before this one do with memberAdded.
+        XCTAssertNil(FirestoreMapper.message(id: "x", chatId: "g1", data: [
+            "senderId": "system", "type": "somethingNewer", "createdAt": Date()
+        ]))
+    }
+
+    func testMissingTextHasAFallback() {
+        XCTAssertEqual(MessageHelpers.previewText(for: memberAdded(text: nil)), "Someone was added")
+        XCTAssertEqual(MessageHelpers.previewText(for: memberAdded(text: "  ")), "Someone was added")
+    }
+
+    func testOffersNoReactionsOrDeletion() {
+        XCTAssertFalse(MessageDeletion.canReact(to: memberAdded()))
+        XCTAssertFalse(MessageDeletion.canDelete(memberAdded(), currentUid: "kraig"))
+        XCTAssertFalse(MessageDeletion.canDelete(memberAdded(sender: "kraig"), currentUid: "kraig"))
+    }
+
+    func testDoesNotTakeTheDeliveredStatusFromTheLastRealMessage() {
+        let mine = text("m1", from: "kraig")
+        XCTAssertEqual(ReadReceiptLogic.latestOutgoing(in: [mine, memberAdded()], currentUid: "kraig")?.id, "m1")
+    }
+
+    func testDeletingTheLastRealMessageStillUpdatesTheChatPreview() {
+        let first = text("m1", from: "kraig")
+        let last = text("m2", from: "kraig")
+        let messages = [first, last, memberAdded()]
+        XCTAssertEqual(
+            MessageDeletion.chatPreviewAfterDeleting(last, messages: messages, deleterName: "Kraig"),
+            "Message deleted by Kraig"
+        )
+        XCTAssertNil(MessageDeletion.chatPreviewAfterDeleting(first, messages: messages, deleterName: "Kraig"))
+    }
+
+    func testNextMessageStartsANewRunAfterASystemLine() {
+        let starts = ThreadGrouping.runStartIds([text("m1", from: "kraig"), memberAdded(), text("m2", from: "kraig")])
+        XCTAssertTrue(starts.contains("m2"))
+    }
+}

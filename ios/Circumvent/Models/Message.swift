@@ -67,6 +67,9 @@ struct Message: Identifiable, Codable, Equatable, Hashable, Sendable {
         self.deletedBy = deletedBy
     }
 
+    /// Chat event such as "Kraig added Logan": no sender, reactions, receipts or deletion.
+    var isSystem: Bool { type.isSystem }
+
     /// Live photo/video. A deleted media message is a tombstone, not media.
     var isMedia: Bool { !isDeleted && (type == .image || type == .video) }
 

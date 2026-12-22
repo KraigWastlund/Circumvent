@@ -13,6 +13,9 @@ enum MessageHelpers {
             return "Video"
         case .audio:
             return "Voice message"
+        case .memberAdded:
+            let trimmed = message.text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            return trimmed.isEmpty ? "Someone was added" : trimmed
         }
     }
 

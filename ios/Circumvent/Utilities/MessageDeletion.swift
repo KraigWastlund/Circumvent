@@ -26,12 +26,12 @@ enum MessageDeletion {
     /// For now people can delete only their own posts, once.
     static func canDelete(_ message: Message, currentUid: String?) -> Bool {
         guard let currentUid, !currentUid.isEmpty else { return false }
-        return !message.isDeleted && message.senderId == currentUid
+        return !message.isDeleted && !message.isSystem && message.senderId == currentUid
     }
 
-    /// Tombstones can't be reacted to (the rules reject it too).
+    /// Tombstones and system lines can't be reacted to (the rules reject it too).
     static func canReact(to message: Message) -> Bool {
-        !message.isDeleted
+        !message.isDeleted && !message.isSystem
     }
 
     /// Display name of whoever deleted the message, or nil when unknown.
@@ -64,13 +64,14 @@ enum MessageDeletion {
     }
 
     /// New chat-list preview when the deleted message is the chat's latest one; nil otherwise
-    /// (an older message's deletion doesn't change the preview).
+    /// (an older message's deletion doesn't change the preview). System lines never become
+    /// the preview, so one after the message doesn't count.
     static func chatPreviewAfterDeleting(
         _ message: Message,
         messages: [Message],
         deleterName: String?
     ) -> String? {
-        guard messages.last?.id == message.id else { return nil }
+        guard messages.last(where: { !$0.isSystem })?.id == message.id else { return nil }
         let trimmed = deleterName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let text = trimmed.isEmpty ? deletedLabel : "\(deletedLabel) by \(trimmed)"
         return String(text.prefix(280))

@@ -142,6 +142,22 @@ struct TapbackSummaryRow: View {
     }
 }
 
+/// Centered, subtle line for a chat event ("Kraig added Logan"). Looks the same in every
+/// thread style and has no actions.
+struct SystemMessageRow: View {
+    let text: String
+
+    var body: some View {
+        Text(text)
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity)
+            .padding(.horizontal, 24)
+            .padding(.vertical, 6)
+    }
+}
+
 /// One message row for the Left Aligned, Compact and Notes styles.
 /// (Bubbles uses `MessageBubbleView`.)
 struct StyledMessageRow: View {

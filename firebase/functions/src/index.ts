@@ -2,7 +2,7 @@ import {initializeApp} from "firebase-admin/app";
 import {FieldValue, getFirestore} from "firebase-admin/firestore";
 import {getMessaging} from "firebase-admin/messaging";
 import {logger} from "firebase-functions";
-import {onDocumentCreated} from "firebase-functions/firestore";
+import {onDocumentCreated, onDocumentUpdatedWithAuthContext} from "firebase-functions/firestore";
 import {
   buildMulticastPayload,
   groupTokensByUid,
@@ -15,20 +15,33 @@ import {
   type ChatPayload,
   type DeviceToken,
 } from "./push";
+import {
+  isSystemMessageType,
+  MEMBER_ADDED_TYPE,
+  memberAddedMessageId,
+  memberAddedText,
+  memberAddition,
+  memberLabel,
+  phoneFor,
+  SYSTEM_SENDER_ID,
+} from "./systemMessages";
 
 initializeApp();
 
-async function senderDisplayName(senderId: string): Promise<string> {
-  if (!senderId) {
+/** gRPC status of creating a document that already exists. */
+const ALREADY_EXISTS = 6;
+
+async function displayNameFor(uid: string): Promise<string> {
+  if (!uid) {
     return "";
   }
   const db = getFirestore();
-  const publicSnap = await db.collection("publicProfiles").doc(senderId).get();
+  const publicSnap = await db.collection("publicProfiles").doc(uid).get();
   const publicName = publicSnap.get("displayName");
   if (typeof publicName === "string" && publicName.trim().length > 0) {
     return publicName.trim();
   }
-  const userSnap = await db.collection("users").doc(senderId).get();
+  const userSnap = await db.collection("users").doc(uid).get();
   const userName = userSnap.get("displayName");
   return typeof userName === "string" ? userName.trim() : "";
 }
@@ -77,6 +90,10 @@ export const onMessageCreated = onDocumentCreated(
     const chatId = event.params.chatId;
     const messageId = event.params.messageId;
     const message = snapshot.data() as ChatMessagePayload;
+    if (isSystemMessageType(message.type)) {
+      // Thread lines like "Kraig added Logan" are quiet: no push.
+      return;
+    }
     const senderId = typeof message.senderId === "string" ? message.senderId : "";
 
     const chatSnap = await getFirestore().collection("chats").doc(chatId).get();
@@ -99,7 +116,7 @@ export const onMessageCreated = onDocumentCreated(
     const devices = uniqueTokens(userSnaps.flatMap((userSnap) => (
       tokenEntries(userSnap.id, userSnap.get("fcmTokens"))
     )));
-    const senderName = await senderDisplayName(senderId);
+    const senderName = await displayNameFor(senderId);
     const copy = notificationCopy(chat, message, senderName);
 
     logger.info("onMessageCreated: prepared FCM notification", {
@@ -134,5 +151,63 @@ export const onMessageCreated = onDocumentCreated(
       failureCount: response.failureCount,
       prunedTokenCount: stale.length,
     });
+  },
+);
+
+/**
+ * Posts "Kraig added Logan" in the thread when a group gains a member, whichever app or
+ * version added them. Written here rather than by the app so it can't be forged: the rules
+ * reject this message type from clients, and the adder comes from Firestore's own record of
+ * who made the write.
+ *
+ * Runs on every chat update (typing and read markers too), so it returns early without
+ * reading anything unless memberIds grew. It never writes the chat document: the list
+ * preview, unread state and badge stay about real messages.
+ */
+export const onChatMemberAdded = onDocumentUpdatedWithAuthContext(
+  "chats/{chatId}",
+  async (event) => {
+    const after = event.data?.after;
+    const chat = after?.data();
+    const addition = memberAddition(event.data?.before.data(), chat, event.authId);
+    if (!after || !chat || !addition) {
+      return;
+    }
+
+    const {chatId} = event.params;
+    const {addedIds, actorId} = addition;
+    if (!actorId) {
+      logger.warn("onChatMemberAdded: writer is not a known member, leaving the adder out", {
+        chatId,
+        authType: event.authType,
+        hasAuthId: Boolean(event.authId),
+      });
+    }
+
+    const label = async (uid: string) => memberLabel(await displayNameFor(uid), phoneFor(chat, uid));
+    const [actorLabel, addedLabels] = await Promise.all([
+      actorId ? label(actorId) : null,
+      Promise.all(addedIds.map(label)),
+    ]);
+
+    const messageRef = after.ref.collection("messages").doc(memberAddedMessageId(event.id));
+    try {
+      await messageRef.create({
+        senderId: SYSTEM_SENDER_ID,
+        type: MEMBER_ADDED_TYPE,
+        text: memberAddedText(actorLabel, addedLabels),
+        addedIds,
+        ...(actorId ? {actorId} : {}),
+        // When the member was added, not when this ran, so a slow start can't put the
+        // line after messages sent since.
+        createdAt: after.updateTime ?? FieldValue.serverTimestamp(),
+      });
+    } catch (error) {
+      if ((error as {code?: unknown}).code === ALREADY_EXISTS) {
+        return; // Redelivered event.
+      }
+      throw error;
+    }
+    logger.info("onChatMemberAdded: posted", {chatId, messageId: messageRef.id, addedCount: addedIds.length});
   },
 );
