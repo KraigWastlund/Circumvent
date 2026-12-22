@@ -3,7 +3,7 @@ import Observation
 import PhotosUI
 import SwiftUI
 
-/// Drives photo/video/voice sends: load from the picker (or take a recording) → compress → upload to Storage with
+/// Drives photo/video/voice sends: load from the picker (or take a camera capture or recording) → compress → upload to Storage with
 /// progress → write the Firestore message. Failures stay visible with Retry / Discard.
 /// Lives for the app session (in memory), so leaving a thread does not cancel a send.
 @MainActor
@@ -17,10 +17,17 @@ final class MediaOutbox {
         case audio(VoiceRecording)
     }
 
+    /// Where a photo or video comes from until it's prepared.
+    private enum Source {
+        case picker(PhotosPickerItem)
+        case camera(CameraCapture)
+    }
+
     private struct Job {
         let chatId: String
         let senderId: String
-        let pickerItem: PhotosPickerItem?
+        /// nil for voice, which starts with its payload, and once a capture is prepared.
+        var source: Source?
         var payload: Payload?
     }
 
@@ -40,7 +47,20 @@ final class MediaOutbox {
         let id = chats.newMessageId(chatId: chatId)
         guard MediaPaths.isValidObjectId(id) else { return }
         state.enqueue(PendingMedia(id: id, chatId: chatId, kind: Self.kind(of: item), createdAt: Date()))
-        jobs[id] = Job(chatId: chatId, senderId: senderId, pickerItem: item, payload: nil)
+        jobs[id] = Job(chatId: chatId, senderId: senderId, source: .picker(item), payload: nil)
+        run(id)
+    }
+
+    /// Sends a photo or video just taken with the camera. The outbox owns a video's file and
+    /// keeps it until it's prepared, so a failed attempt can be retried.
+    func sendCapture(_ capture: CameraCapture, chatId: String, senderId: String) {
+        let id = chats.newMessageId(chatId: chatId)
+        guard MediaPaths.isValidObjectId(id) else {
+            capture.removeFile()
+            return
+        }
+        state.enqueue(PendingMedia(id: id, chatId: chatId, kind: capture.kind, createdAt: Date()))
+        jobs[id] = Job(chatId: chatId, senderId: senderId, source: .camera(capture), payload: nil)
         run(id)
     }
 
@@ -52,7 +72,7 @@ final class MediaOutbox {
             return
         }
         state.enqueue(PendingMedia(id: id, chatId: chatId, kind: .audio, createdAt: Date()))
-        jobs[id] = Job(chatId: chatId, senderId: senderId, pickerItem: nil, payload: .audio(recording))
+        jobs[id] = Job(chatId: chatId, senderId: senderId, source: nil, payload: .audio(recording))
         run(id)
     }
 
@@ -63,14 +83,8 @@ final class MediaOutbox {
     }
 
     func discard(_ id: String) {
-        switch jobs[id]?.payload {
-        case .video(let video)?:
-            VideoProcessor.removeTemporaryFile(video.fileURL)
-        case .audio(let recording)?:
-            try? FileManager.default.removeItem(at: recording.fileURL)
-        default:
-            break
-        }
+        if case .camera(let capture)? = jobs[id]?.source { capture.removeFile() }
+        if let payload = jobs[id]?.payload { Self.removeFile(of: payload) }
         jobs[id] = nil
         state.remove(id: id)
     }
@@ -89,6 +103,17 @@ final class MediaOutbox {
         state.reconcile(chatId: chatId, deliveredIds: delivered)
     }
 
+    private static func removeFile(of payload: Payload) {
+        switch payload {
+        case .image:
+            break
+        case .video(let video):
+            VideoProcessor.removeTemporaryFile(video.fileURL)
+        case .audio(let recording):
+            try? FileManager.default.removeItem(at: recording.fileURL)
+        }
+    }
+
     // MARK: - Pipeline
 
     private func run(_ id: String) {
@@ -99,7 +124,17 @@ final class MediaOutbox {
         guard let pending = state.item(id: id), var job = jobs[id] else { return }
         do {
             if job.payload == nil {
-                job.payload = try await prepare(job: job, kind: pending.kind)
+                let prepared = try await prepare(job: job, kind: pending.kind)
+                guard jobs[id] != nil else {
+                    // Discarded (e.g. signed out) while preparing: don't bring it back.
+                    Self.removeFile(of: prepared)
+                    return
+                }
+                job.payload = prepared
+                if case .camera(let capture)? = job.source {
+                    capture.removeFile()
+                    job.source = nil
+                }
                 jobs[id] = job
             }
             guard let payload = job.payload else { throw MediaError.unreadable }
@@ -124,7 +159,23 @@ final class MediaOutbox {
     }
 
     private func prepare(job: Job, kind: MediaKind) async throws -> Payload {
-        guard let pickerItem = job.pickerItem else { throw MediaError.unreadable }
+        switch job.source {
+        case .picker(let item)?:
+            return try await prepare(item, kind: kind)
+        case .camera(.photo(let image))?:
+            return .image(try await Task.detached(priority: .userInitiated) {
+                try ImageProcessor.prepareUpload(from: image)
+            }.value)
+        case .camera(.video(let url))?:
+            return .video(try await Task.detached(priority: .userInitiated) {
+                try await VideoProcessor.prepareUpload(from: url)
+            }.value)
+        case nil:
+            throw MediaError.unreadable
+        }
+    }
+
+    private func prepare(_ pickerItem: PhotosPickerItem, kind: MediaKind) async throws -> Payload {
         switch kind {
         case .audio:
             // Voice jobs are created with their payload; there is nothing to prepare.

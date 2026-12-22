@@ -3,6 +3,7 @@ import AVFoundation
 import CoreGraphics
 import CoreTransferable
 import ImageIO
+import UIKit
 import UniformTypeIdentifiers
 
 struct ProcessedImage: Equatable, Sendable {
@@ -38,6 +39,12 @@ enum ImageProcessor {
         let full = try jpeg(from: source, maxPixel: MediaLimits.imageMaxPixel, kind: .image)
         let thumbnail = try jpeg(from: source, maxPixel: MediaLimits.thumbnailMaxPixel, kind: .image)
         return PreparedImage(full: full, thumbnail: thumbnail)
+    }
+
+    /// A camera shot. The JPEG step keeps the capture orientation in EXIF for the decode to apply.
+    static func prepareUpload(from image: UIImage) throws -> PreparedImage {
+        guard let data = image.jpegData(compressionQuality: 0.95) else { throw MediaError.unreadable }
+        return try prepareUpload(from: data)
     }
 
     /// Profile photo: orientation-corrected, center-cropped square of at most
