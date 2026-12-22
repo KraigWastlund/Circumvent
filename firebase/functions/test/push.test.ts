@@ -8,6 +8,7 @@ import {
   recipientIds,
   stringList,
   tapbackEmoji,
+  tokenList,
 } from "../src/push";
 
 describe("recipientIds", () => {
@@ -62,5 +63,11 @@ describe("tapbacks and helpers", () => {
   it("filters token lists", () => {
     assert.deepEqual(stringList(["a", "", 3, "b"]), ["a", "b"]);
     assert.deepEqual(stringList("nope"), []);
+  });
+
+  it("reads FCM tokens from a list or a device map", () => {
+    assert.deepEqual(tokenList(["tok-a", "tok-b"]), ["tok-a", "tok-b"]);
+    assert.deepEqual(tokenList({"ios-1": "tok-a", "android-1": "tok-b", empty: ""}), ["tok-a", "tok-b"]);
+    assert.deepEqual(tokenList(undefined), []);
   });
 });

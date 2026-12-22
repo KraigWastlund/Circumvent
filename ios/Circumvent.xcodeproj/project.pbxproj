@@ -28,6 +28,26 @@
 		7C1A00000000000000000053 /* FirebaseStorage in Frameworks */ = {isa = PBXBuildFile; productRef = 7C1A00000000000000000043 /* FirebaseStorage */; };
 		7C1A00000000000000000054 /* FirebaseMessaging in Frameworks */ = {isa = PBXBuildFile; productRef = 7C1A00000000000000000044 /* FirebaseMessaging */; };
 		7C1A00000000000000000055 /* FirebaseCrashlytics in Frameworks */ = {isa = PBXBuildFile; productRef = 7C1A00000000000000000045 /* FirebaseCrashlytics */; };
+		7C1A00000000000000000090 /* UserProfile.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A00000000000000000130 /* UserProfile.swift */; };
+		7C1A00000000000000000091 /* PhoneNumberNormalizer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A00000000000000000131 /* PhoneNumberNormalizer.swift */; };
+		7C1A00000000000000000092 /* ChatIdentity.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A00000000000000000132 /* ChatIdentity.swift */; };
+		7C1A00000000000000000093 /* AvatarPalette.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A00000000000000000133 /* AvatarPalette.swift */; };
+		7C1A00000000000000000094 /* RelativeTimestamp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A00000000000000000134 /* RelativeTimestamp.swift */; };
+		7C1A00000000000000000095 /* FirestoreMapper.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A00000000000000000135 /* FirestoreMapper.swift */; };
+		7C1A00000000000000000096 /* FirebaseBootstrap.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A00000000000000000136 /* FirebaseBootstrap.swift */; };
+		7C1A00000000000000000097 /* UserRepository.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A00000000000000000137 /* UserRepository.swift */; };
+		7C1A00000000000000000098 /* ChatRepository.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A00000000000000000138 /* ChatRepository.swift */; };
+		7C1A00000000000000000099 /* PhoneAuthService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A00000000000000000139 /* PhoneAuthService.swift */; };
+		7C1A0000000000000000009A /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A0000000000000000013A /* AppDelegate.swift */; };
+		7C1A0000000000000000009B /* FirebaseAuthURL.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A0000000000000000013B /* FirebaseAuthURL.swift */; };
+		7C1A0000000000000000009C /* AppSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A0000000000000000013C /* AppSession.swift */; };
+		7C1A0000000000000000009D /* ProfileSetupView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A0000000000000000013D /* ProfileSetupView.swift */; };
+		7C1A0000000000000000009E /* NewChatView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A0000000000000000013E /* NewChatView.swift */; };
+		7C1A0000000000000000009F /* ChatThreadView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A0000000000000000013F /* ChatThreadView.swift */; };
+		7C1A000000000000000000A0 /* ChatInfoView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A00000000000000000140 /* ChatInfoView.swift */; };
+		7C1A000000000000000000A1 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A00000000000000000141 /* SettingsView.swift */; };
+		7C1A000000000000000000A2 /* PhoneAndChatTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A00000000000000000142 /* PhoneAndChatTests.swift */; };
+		7C1A000000000000000000A3 /* MappingAndSessionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A00000000000000000143 /* MappingAndSessionTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -59,6 +79,26 @@
 		7C1A00000000000000000121 /* Preview Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = "Preview Assets.xcassets"; sourceTree = "<group>"; };
 		7C1A00000000000000000122 /* GoogleService-Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "GoogleService-Info.plist"; sourceTree = "<group>"; };
 		7C1A00000000000000000123 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		7C1A00000000000000000130 /* UserProfile.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UserProfile.swift; sourceTree = "<group>"; };
+		7C1A00000000000000000131 /* PhoneNumberNormalizer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneNumberNormalizer.swift; sourceTree = "<group>"; };
+		7C1A00000000000000000132 /* ChatIdentity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatIdentity.swift; sourceTree = "<group>"; };
+		7C1A00000000000000000133 /* AvatarPalette.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AvatarPalette.swift; sourceTree = "<group>"; };
+		7C1A00000000000000000134 /* RelativeTimestamp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RelativeTimestamp.swift; sourceTree = "<group>"; };
+		7C1A00000000000000000135 /* FirestoreMapper.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FirestoreMapper.swift; sourceTree = "<group>"; };
+		7C1A00000000000000000136 /* FirebaseBootstrap.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FirebaseBootstrap.swift; sourceTree = "<group>"; };
+		7C1A00000000000000000137 /* UserRepository.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UserRepository.swift; sourceTree = "<group>"; };
+		7C1A00000000000000000138 /* ChatRepository.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatRepository.swift; sourceTree = "<group>"; };
+		7C1A00000000000000000139 /* PhoneAuthService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneAuthService.swift; sourceTree = "<group>"; };
+		7C1A0000000000000000013A /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
+		7C1A0000000000000000013B /* FirebaseAuthURL.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FirebaseAuthURL.swift; sourceTree = "<group>"; };
+		7C1A0000000000000000013C /* AppSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppSession.swift; sourceTree = "<group>"; };
+		7C1A0000000000000000013D /* ProfileSetupView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProfileSetupView.swift; sourceTree = "<group>"; };
+		7C1A0000000000000000013E /* NewChatView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NewChatView.swift; sourceTree = "<group>"; };
+		7C1A0000000000000000013F /* ChatThreadView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatThreadView.swift; sourceTree = "<group>"; };
+		7C1A00000000000000000140 /* ChatInfoView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatInfoView.swift; sourceTree = "<group>"; };
+		7C1A00000000000000000141 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
+		7C1A00000000000000000142 /* PhoneAndChatTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneAndChatTests.swift; sourceTree = "<group>"; };
+		7C1A00000000000000000143 /* MappingAndSessionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MappingAndSessionTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -108,7 +148,10 @@
 			children = (
 				7C1A00000000000000000101 /* CircumventApp.swift */,
 				7C1A00000000000000000008 /* Auth */,
+				7C1A0000000000000000000A /* Session */,
 				7C1A00000000000000000006 /* Models */,
+				7C1A0000000000000000000B /* Data */,
+				7C1A0000000000000000000C /* Utilities */,
 				7C1A00000000000000000007 /* Views */,
 				7C1A00000000000000000120 /* Assets.xcassets */,
 				7C1A00000000000000000122 /* GoogleService-Info.plist */,
@@ -122,6 +165,8 @@
 			isa = PBXGroup;
 			children = (
 				7C1A0000000000000000010C /* DomainModelTests.swift */,
+				7C1A00000000000000000142 /* PhoneAndChatTests.swift */,
+				7C1A00000000000000000143 /* MappingAndSessionTests.swift */,
 			);
 			path = CircumventTests;
 			sourceTree = "<group>";
@@ -135,6 +180,7 @@
 				7C1A00000000000000000106 /* Tapback.swift */,
 				7C1A00000000000000000107 /* ReadReceipt.swift */,
 				7C1A00000000000000000108 /* MessageHelpers.swift */,
+				7C1A00000000000000000130 /* UserProfile.swift */,
 			);
 			path = Models;
 			sourceTree = "<group>";
@@ -145,6 +191,11 @@
 				7C1A00000000000000000109 /* RootView.swift */,
 				7C1A0000000000000000010A /* AuthGateView.swift */,
 				7C1A0000000000000000010B /* ChatListView.swift */,
+				7C1A0000000000000000013D /* ProfileSetupView.swift */,
+				7C1A0000000000000000013E /* NewChatView.swift */,
+				7C1A0000000000000000013F /* ChatThreadView.swift */,
+				7C1A00000000000000000140 /* ChatInfoView.swift */,
+				7C1A00000000000000000141 /* SettingsView.swift */,
 			);
 			path = Views;
 			sourceTree = "<group>";
@@ -153,6 +204,9 @@
 			isa = PBXGroup;
 			children = (
 				7C1A00000000000000000102 /* AuthSession.swift */,
+				7C1A00000000000000000139 /* PhoneAuthService.swift */,
+				7C1A0000000000000000013A /* AppDelegate.swift */,
+				7C1A0000000000000000013B /* FirebaseAuthURL.swift */,
 			);
 			path = Auth;
 			sourceTree = "<group>";
@@ -163,6 +217,37 @@
 				7C1A00000000000000000121 /* Preview Assets.xcassets */,
 			);
 			path = "Preview Content";
+			sourceTree = "<group>";
+		};
+
+		7C1A0000000000000000000A /* Session */ = {
+			isa = PBXGroup;
+			children = (
+				7C1A0000000000000000013C /* AppSession.swift */,
+			);
+			path = Session;
+			sourceTree = "<group>";
+		};
+		7C1A0000000000000000000B /* Data */ = {
+			isa = PBXGroup;
+			children = (
+				7C1A00000000000000000135 /* FirestoreMapper.swift */,
+				7C1A00000000000000000136 /* FirebaseBootstrap.swift */,
+				7C1A00000000000000000137 /* UserRepository.swift */,
+				7C1A00000000000000000138 /* ChatRepository.swift */,
+			);
+			path = Data;
+			sourceTree = "<group>";
+		};
+		7C1A0000000000000000000C /* Utilities */ = {
+			isa = PBXGroup;
+			children = (
+				7C1A00000000000000000131 /* PhoneNumberNormalizer.swift */,
+				7C1A00000000000000000132 /* ChatIdentity.swift */,
+				7C1A00000000000000000133 /* AvatarPalette.swift */,
+				7C1A00000000000000000134 /* RelativeTimestamp.swift */,
+			);
+			path = Utilities;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -317,6 +402,24 @@
 				7C1A00000000000000000068 /* RootView.swift in Sources */,
 				7C1A00000000000000000069 /* AuthGateView.swift in Sources */,
 				7C1A0000000000000000006A /* ChatListView.swift in Sources */,
+				7C1A00000000000000000090 /* UserProfile.swift in Sources */,
+				7C1A00000000000000000091 /* PhoneNumberNormalizer.swift in Sources */,
+				7C1A00000000000000000092 /* ChatIdentity.swift in Sources */,
+				7C1A00000000000000000093 /* AvatarPalette.swift in Sources */,
+				7C1A00000000000000000094 /* RelativeTimestamp.swift in Sources */,
+				7C1A00000000000000000095 /* FirestoreMapper.swift in Sources */,
+				7C1A00000000000000000096 /* FirebaseBootstrap.swift in Sources */,
+				7C1A00000000000000000097 /* UserRepository.swift in Sources */,
+				7C1A00000000000000000098 /* ChatRepository.swift in Sources */,
+				7C1A00000000000000000099 /* PhoneAuthService.swift in Sources */,
+				7C1A0000000000000000009A /* AppDelegate.swift in Sources */,
+				7C1A0000000000000000009B /* FirebaseAuthURL.swift in Sources */,
+				7C1A0000000000000000009C /* AppSession.swift in Sources */,
+				7C1A0000000000000000009D /* ProfileSetupView.swift in Sources */,
+				7C1A0000000000000000009E /* NewChatView.swift in Sources */,
+				7C1A0000000000000000009F /* ChatThreadView.swift in Sources */,
+				7C1A000000000000000000A0 /* ChatInfoView.swift in Sources */,
+				7C1A000000000000000000A1 /* SettingsView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -325,6 +428,8 @@
 			buildActionMask = 2147483647;
 			files = (
 				7C1A0000000000000000006B /* DomainModelTests.swift in Sources */,
+				7C1A000000000000000000A2 /* PhoneAndChatTests.swift in Sources */,
+				7C1A000000000000000000A3 /* MappingAndSessionTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

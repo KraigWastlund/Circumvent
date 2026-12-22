@@ -1,0 +1,200 @@
+import Foundation
+import FirebaseFirestore
+
+enum ChatRepositoryError: LocalizedError {
+    case noRecipients
+    case selfOnly
+    case chatMissing
+
+    var errorDescription: String? {
+        switch self {
+        case .noRecipients:
+            return "Add at least one family member."
+        case .selfOnly:
+            return "Choose someone other than yourself."
+        case .chatMissing:
+            return "That conversation is no longer available."
+        }
+    }
+}
+
+final class ChatRepository {
+    private var db: Firestore { Firestore.firestore() }
+
+    func listenToChats(uid: String, onChange: @escaping ([Chat]) -> Void) -> ListenerRegistration {
+        db.collection("chats")
+            .whereField("memberIds", arrayContains: uid)
+            .order(by: "updatedAt", descending: true)
+            .addSnapshotListener { snapshot, _ in
+                let chats = snapshot?.documents.compactMap { document in
+                    FirestoreMapper.chat(id: document.documentID, data: document.data())
+                } ?? []
+                onChange(ChatIdentity.sortedChats(chats))
+            }
+    }
+
+    func listenToChat(chatId: String, onChange: @escaping (Chat?) -> Void) -> ListenerRegistration {
+        db.collection("chats").document(chatId).addSnapshotListener { snapshot, _ in
+            guard let snapshot, snapshot.exists, let data = snapshot.data() else {
+                onChange(nil)
+                return
+            }
+            onChange(FirestoreMapper.chat(id: snapshot.documentID, data: data))
+        }
+    }
+
+    func listenToMessages(chatId: String, onChange: @escaping ([Message]) -> Void) -> ListenerRegistration {
+        db.collection("chats").document(chatId).collection("messages")
+            .order(by: "createdAt")
+            .addSnapshotListener { snapshot, _ in
+                let messages = snapshot?.documents.compactMap { document in
+                    FirestoreMapper.message(id: document.documentID, chatId: chatId, data: document.data())
+                } ?? []
+                onChange(messages)
+            }
+    }
+
+    func openOrCreateChat(
+        currentUid: String,
+        currentPhone: String,
+        recipients: [PhoneLookup],
+        groupTitle: String?
+    ) async throws -> Chat {
+        let unique = Dictionary(grouping: recipients, by: \.uid).compactMap(\.value.first)
+            .filter { $0.uid != currentUid }
+        guard !unique.isEmpty else {
+            throw recipients.contains(where: { $0.uid == currentUid }) ? ChatRepositoryError.selfOnly : ChatRepositoryError.noRecipients
+        }
+
+        let trimmedTitle = groupTitle?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let named = !(trimmedTitle?.isEmpty ?? true)
+        let isGroup = unique.count > 1 || named
+
+        var memberIds = ChatIdentity.sortedMemberIds([currentUid] + unique.map(\.uid))
+        var memberPhones: [String: String] = [currentUid: currentPhone]
+        for recipient in unique {
+            memberPhones[recipient.uid] = recipient.e164
+        }
+
+        if !isGroup {
+            memberIds = ChatIdentity.sortedMemberIds(memberIds)
+            let chatId = ChatIdentity.dmKey(memberIds[0], memberIds[1])
+            let ref = db.collection("chats").document(chatId)
+            let existing = try await ref.getDocument()
+            if existing.exists, let data = existing.data(), let chat = FirestoreMapper.chat(id: chatId, data: data) {
+                return chat
+            }
+            do {
+                try await ref.setData([
+                    "memberIds": memberIds,
+                    "memberPhones": memberPhones,
+                    "isGroup": false,
+                    "dmKey": chatId,
+                    "createdBy": currentUid,
+                    "createdAt": FieldValue.serverTimestamp(),
+                    "updatedAt": FieldValue.serverTimestamp()
+                ])
+            } catch {
+                let raced = try await ref.getDocument()
+                if raced.exists, let data = raced.data(), let chat = FirestoreMapper.chat(id: chatId, data: data) {
+                    return chat
+                }
+                throw error
+            }
+            let created = try await ref.getDocument()
+            guard let data = created.data(), let chat = FirestoreMapper.chat(id: chatId, data: data) else {
+                return Chat(
+                    id: chatId,
+                    memberIds: memberIds,
+                    memberPhones: memberPhones,
+                    isGroup: false,
+                    dmKey: chatId,
+                    createdBy: currentUid,
+                    createdAt: Date(),
+                    updatedAt: Date()
+                )
+            }
+            return chat
+        }
+
+        let ref = db.collection("chats").document()
+        var payload: [String: Any] = [
+            "memberIds": memberIds,
+            "memberPhones": memberPhones,
+            "isGroup": true,
+            "createdBy": currentUid,
+            "createdAt": FieldValue.serverTimestamp(),
+            "updatedAt": FieldValue.serverTimestamp()
+        ]
+        if named, let trimmedTitle {
+            payload["title"] = String(trimmedTitle.prefix(80))
+        }
+        try await ref.setData(payload)
+        return Chat(
+            id: ref.documentID,
+            memberIds: memberIds,
+            memberPhones: memberPhones,
+            isGroup: true,
+            title: named ? trimmedTitle : nil,
+            createdBy: currentUid,
+            createdAt: Date(),
+            updatedAt: Date()
+        )
+    }
+
+    func sendText(chatId: String, senderId: String, text: String) async throws {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        let chatRef = db.collection("chats").document(chatId)
+        let messageRef = chatRef.collection("messages").document()
+        let preview = String(trimmed.prefix(280))
+        let batch = db.batch()
+        batch.setData([
+            "senderId": senderId,
+            "type": MessageType.text.rawValue,
+            "text": trimmed,
+            "createdAt": FieldValue.serverTimestamp()
+        ], forDocument: messageRef)
+        batch.updateData([
+            "lastMessageText": preview,
+            "lastMessageSenderId": senderId,
+            "lastMessageAt": FieldValue.serverTimestamp(),
+            "updatedAt": FieldValue.serverTimestamp()
+        ], forDocument: chatRef)
+        try await batch.commit()
+    }
+
+    func renameGroup(chatId: String, title: String) async throws {
+        let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        try await db.collection("chats").document(chatId).updateData([
+            "title": String(trimmed.prefix(80)),
+            "updatedAt": FieldValue.serverTimestamp()
+        ])
+    }
+
+    func addMember(chat: Chat, lookup: PhoneLookup) async throws {
+        guard chat.isGroup else { return }
+        if chat.memberIds.contains(lookup.uid) { return }
+        var memberIds = chat.memberIds + [lookup.uid]
+        var memberPhones = chat.memberPhones
+        memberPhones[lookup.uid] = lookup.e164
+        try await db.collection("chats").document(chat.id).updateData([
+            "memberIds": memberIds,
+            "memberPhones": memberPhones,
+            "updatedAt": FieldValue.serverTimestamp()
+        ])
+    }
+
+    func leaveGroup(chat: Chat, uid: String) async throws {
+        guard chat.isGroup else { return }
+        let memberIds = chat.memberIds.filter { $0 != uid }
+        var memberPhones = chat.memberPhones
+        memberPhones.removeValue(forKey: uid)
+        try await db.collection("chats").document(chat.id).updateData([
+            "memberIds": memberIds,
+            "memberPhones": memberPhones,
+            "updatedAt": FieldValue.serverTimestamp()
+        ])
+    }
+}

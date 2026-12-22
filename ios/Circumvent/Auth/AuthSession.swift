@@ -6,6 +6,7 @@ import FirebaseAuth
 @Observable
 final class AuthSession {
     private(set) var userId: String?
+    private(set) var phoneNumber: String?
     private var handle: AuthStateDidChangeListenerHandle?
 
     var isSignedIn: Bool { userId != nil }
@@ -13,11 +14,12 @@ final class AuthSession {
     init() {
         guard FirebaseApp.app() != nil else {
             userId = nil
+            phoneNumber = nil
             return
         }
-        userId = Auth.auth().currentUser?.uid
+        apply(Auth.auth().currentUser)
         handle = Auth.auth().addStateDidChangeListener { [weak self] _, user in
-            self?.userId = user?.uid
+            self?.apply(user)
         }
     }
 
@@ -29,5 +31,10 @@ final class AuthSession {
 
     func signOut() throws {
         try Auth.auth().signOut()
+    }
+
+    private func apply(_ user: User?) {
+        userId = user?.uid
+        phoneNumber = user?.phoneNumber
     }
 }

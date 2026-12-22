@@ -1,0 +1,330 @@
+import {readFileSync} from "node:fs";
+import {dirname, resolve} from "node:path";
+import {fileURLToPath} from "node:url";
+import {after, before, beforeEach, describe, it} from "node:test";
+import {
+  assertFails,
+  assertSucceeds,
+  initializeTestEnvironment,
+} from "@firebase/rules-unit-testing";
+import {
+  doc,
+  getDoc,
+  serverTimestamp,
+  setDoc,
+  updateDoc,
+} from "firebase/firestore";
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const PROJECT_ID = "circumvent-rules-test";
+const ALICE = "alice";
+const BOB = "bob";
+const CARA = "cara";
+const ALICE_PHONE = "+15555550100";
+const BOB_PHONE = "+15555550101";
+const CARA_PHONE = "+15555550102";
+
+/** @type {import('@firebase/rules-unit-testing').RulesTestEnvironment} */
+let testEnv;
+
+function authed(uid, phone) {
+  return testEnv.authenticatedContext(uid, {phone_number: phone}).firestore();
+}
+
+function userDoc(uid, phone, name = "Member") {
+  return {
+    uid,
+    displayName: name,
+    phoneNumber: phone,
+    avatarColor: "#2E6150",
+    fcmTokens: {},
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+}
+
+function publicDoc(uid, name = "Member") {
+  return {
+    uid,
+    displayName: name,
+    avatarColor: "#2E6150",
+    updatedAt: serverTimestamp(),
+  };
+}
+
+async function seedFamily() {
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    const db = context.firestore();
+    for (const [uid, phone, name] of [
+      [ALICE, ALICE_PHONE, "Alice"],
+      [BOB, BOB_PHONE, "Bob"],
+      [CARA, CARA_PHONE, "Cara"],
+    ]) {
+      await setDoc(doc(db, "users", uid), {
+        uid,
+        displayName: name,
+        phoneNumber: phone,
+        avatarColor: "#2E6150",
+        fcmTokens: {},
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      });
+      await setDoc(doc(db, "publicProfiles", uid), {
+        uid,
+        displayName: name,
+        avatarColor: "#2E6150",
+        updatedAt: new Date(),
+      });
+      await setDoc(doc(db, "phoneNumbers", phone), {uid, displayName: name});
+    }
+  });
+}
+
+function dmChat() {
+  return {
+    memberIds: [ALICE, BOB],
+    memberPhones: {[ALICE]: ALICE_PHONE, [BOB]: BOB_PHONE},
+    isGroup: false,
+    dmKey: `${ALICE}_${BOB}`,
+    createdBy: ALICE,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+}
+
+function groupChat() {
+  return {
+    memberIds: [ALICE, BOB, CARA],
+    memberPhones: {[ALICE]: ALICE_PHONE, [BOB]: BOB_PHONE, [CARA]: CARA_PHONE},
+    isGroup: true,
+    title: "Family",
+    createdBy: ALICE,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+}
+
+before(async () => {
+  testEnv = await initializeTestEnvironment({
+    projectId: PROJECT_ID,
+    firestore: {
+      rules: readFileSync(resolve(__dirname, "../firestore.rules"), "utf8"),
+      host: "127.0.0.1",
+      port: 8080,
+    },
+  });
+});
+
+beforeEach(async () => {
+  await testEnv.clearFirestore();
+});
+
+after(async () => {
+  await testEnv.cleanup();
+});
+
+describe("users/{uid}", () => {
+  it("lets an owner create and read their profile", async () => {
+    const db = authed(ALICE, ALICE_PHONE);
+    await assertSucceeds(setDoc(doc(db, "users", ALICE), userDoc(ALICE, ALICE_PHONE, "Alice")));
+    await assertSucceeds(getDoc(doc(db, "users", ALICE)));
+  });
+
+  it("denies reading another user's private profile", async () => {
+    await seedFamily();
+    const db = authed(BOB, BOB_PHONE);
+    await assertFails(getDoc(doc(db, "users", ALICE)));
+  });
+
+  it("denies unauthenticated profile writes", async () => {
+    const db = testEnv.unauthenticatedContext().firestore();
+    await assertFails(setDoc(doc(db, "users", ALICE), userDoc(ALICE, ALICE_PHONE)));
+  });
+
+  it("denies creating a profile for a different uid or phone", async () => {
+    const db = authed(ALICE, ALICE_PHONE);
+    await assertFails(setDoc(doc(db, "users", BOB), userDoc(BOB, BOB_PHONE, "Bob")));
+    await assertFails(setDoc(doc(db, "users", ALICE), userDoc(ALICE, BOB_PHONE, "Alice")));
+  });
+
+  it("lets the owner update display name but not phone number", async () => {
+    await seedFamily();
+    const db = authed(ALICE, ALICE_PHONE);
+    await assertSucceeds(updateDoc(doc(db, "users", ALICE), {
+      displayName: "Ali",
+      updatedAt: serverTimestamp(),
+    }));
+    await assertFails(updateDoc(doc(db, "users", ALICE), {
+      phoneNumber: "+15555550999",
+      updatedAt: serverTimestamp(),
+    }));
+  });
+});
+
+describe("publicProfiles and phoneNumbers", () => {
+  it("lets authenticated users read public profiles and phone lookups", async () => {
+    await seedFamily();
+    const db = authed(BOB, BOB_PHONE);
+    await assertSucceeds(getDoc(doc(db, "publicProfiles", ALICE)));
+    await assertSucceeds(getDoc(doc(db, "phoneNumbers", ALICE_PHONE)));
+  });
+
+  it("lets the owner write their public profile and phone mapping", async () => {
+    const db = authed(ALICE, ALICE_PHONE);
+    await assertSucceeds(setDoc(doc(db, "publicProfiles", ALICE), publicDoc(ALICE, "Alice")));
+    await assertSucceeds(setDoc(doc(db, "phoneNumbers", ALICE_PHONE), {
+      uid: ALICE,
+      displayName: "Alice",
+    }));
+  });
+
+  it("denies writing someone else's phone mapping", async () => {
+    const db = authed(ALICE, ALICE_PHONE);
+    await assertFails(setDoc(doc(db, "phoneNumbers", BOB_PHONE), {
+      uid: ALICE,
+      displayName: "Alice",
+    }));
+    await assertFails(setDoc(doc(db, "publicProfiles", BOB), publicDoc(BOB, "Bob")));
+  });
+});
+
+describe("chats/{chatId}", () => {
+  it("lets a member create and read a deterministic 1:1 chat", async () => {
+    await seedFamily();
+    const db = authed(ALICE, ALICE_PHONE);
+    const chatId = `${ALICE}_${BOB}`;
+    await assertSucceeds(setDoc(doc(db, "chats", chatId), dmChat()));
+    await assertSucceeds(getDoc(doc(db, "chats", chatId)));
+  });
+
+  it("denies a 1:1 chat whose id is not the dmKey", async () => {
+    await seedFamily();
+    const db = authed(ALICE, ALICE_PHONE);
+    await assertFails(setDoc(doc(db, "chats", "random-id"), dmChat()));
+  });
+
+  it("denies non-members reading a chat", async () => {
+    await seedFamily();
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      await setDoc(doc(context.firestore(), "chats", `${ALICE}_${BOB}`), {
+        ...dmChat(),
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      });
+    });
+    const db = authed(CARA, CARA_PHONE);
+    await assertFails(getDoc(doc(db, "chats", `${ALICE}_${BOB}`)));
+  });
+
+  it("lets a group member rename, add a member, and leave", async () => {
+    await seedFamily();
+    const alice = authed(ALICE, ALICE_PHONE);
+    await assertSucceeds(setDoc(doc(alice, "chats", "group-1"), groupChat()));
+    await assertSucceeds(updateDoc(doc(alice, "chats", "group-1"), {
+      title: "Wastlunds",
+      updatedAt: serverTimestamp(),
+    }));
+
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      await setDoc(doc(context.firestore(), "users", "dana"), {
+        uid: "dana",
+        displayName: "Dana",
+        phoneNumber: "+15555550103",
+        avatarColor: "#2E6150",
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      });
+    });
+
+    await assertSucceeds(updateDoc(doc(alice, "chats", "group-1"), {
+      memberIds: [ALICE, BOB, CARA, "dana"],
+      memberPhones: {
+        [ALICE]: ALICE_PHONE,
+        [BOB]: BOB_PHONE,
+        [CARA]: CARA_PHONE,
+        dana: "+15555550103",
+      },
+      updatedAt: serverTimestamp(),
+    }));
+
+    const bob = authed(BOB, BOB_PHONE);
+    await assertSucceeds(updateDoc(doc(bob, "chats", "group-1"), {
+      memberIds: [ALICE, CARA, "dana"],
+      memberPhones: {
+        [ALICE]: ALICE_PHONE,
+        [CARA]: CARA_PHONE,
+        dana: "+15555550103",
+      },
+      updatedAt: serverTimestamp(),
+    }));
+  });
+
+  it("denies removing someone else from a group", async () => {
+    await seedFamily();
+    const alice = authed(ALICE, ALICE_PHONE);
+    await assertSucceeds(setDoc(doc(alice, "chats", "group-1"), groupChat()));
+    await assertFails(updateDoc(doc(alice, "chats", "group-1"), {
+      memberIds: [ALICE, BOB],
+      memberPhones: {[ALICE]: ALICE_PHONE, [BOB]: BOB_PHONE},
+      updatedAt: serverTimestamp(),
+    }));
+  });
+});
+
+describe("chats/{chatId}/messages/{messageId}", () => {
+  async function seedDm() {
+    await seedFamily();
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      await setDoc(doc(context.firestore(), "chats", `${ALICE}_${BOB}`), {
+        ...dmChat(),
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      });
+    });
+  }
+
+  it("lets a member send a text message as themselves", async () => {
+    await seedDm();
+    const db = authed(ALICE, ALICE_PHONE);
+    await assertSucceeds(setDoc(doc(db, "chats", `${ALICE}_${BOB}`, "messages", "m1"), {
+      senderId: ALICE,
+      type: "text",
+      text: "Dinner at 6",
+      createdAt: serverTimestamp(),
+    }));
+    await assertSucceeds(getDoc(doc(db, "chats", `${ALICE}_${BOB}`, "messages", "m1")));
+  });
+
+  it("denies sending as another user or reading as a non-member", async () => {
+    await seedDm();
+    const alice = authed(ALICE, ALICE_PHONE);
+    await assertFails(setDoc(doc(alice, "chats", `${ALICE}_${BOB}`, "messages", "m2"), {
+      senderId: BOB,
+      type: "text",
+      text: "Nope",
+      createdAt: serverTimestamp(),
+    }));
+
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      await setDoc(doc(context.firestore(), "chats", `${ALICE}_${BOB}`, "messages", "m3"), {
+        senderId: ALICE,
+        type: "text",
+        text: "Hi",
+        createdAt: new Date(),
+      });
+    });
+    const cara = authed(CARA, CARA_PHONE);
+    await assertFails(getDoc(doc(cara, "chats", `${ALICE}_${BOB}`, "messages", "m3")));
+  });
+
+  it("lets a member update chat last-message metadata", async () => {
+    await seedDm();
+    const db = authed(ALICE, ALICE_PHONE);
+    await assertSucceeds(updateDoc(doc(db, "chats", `${ALICE}_${BOB}`), {
+      lastMessageText: "Dinner at 6",
+      lastMessageSenderId: ALICE,
+      lastMessageAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    }));
+  });
+});

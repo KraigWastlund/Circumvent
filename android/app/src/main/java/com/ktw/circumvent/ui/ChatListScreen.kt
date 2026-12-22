@@ -1,53 +1,130 @@
 package com.ktw.circumvent.ui
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.ktw.circumvent.model.AvatarPalette
+import com.ktw.circumvent.model.Chat
+import com.ktw.circumvent.util.ChatIdentity
+import com.ktw.circumvent.util.RelativeTimestamp
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ChatListScreen(onSignOut: () -> Unit) {
+fun ChatListScreen(
+    session: SessionState,
+    titleFor: (Chat) -> String,
+    onOpenChat: (String) -> Unit,
+    onNewChat: () -> Unit,
+    onSettings: () -> Unit,
+) {
     Scaffold(
         topBar = {
             TopAppBar(
                 title = { Text("Chats") },
+                navigationIcon = {
+                    IconButton(onClick = onSettings) {
+                        Icon(Icons.Filled.Person, contentDescription = "Settings")
+                    }
+                },
                 actions = {
-                    TextButton(onClick = onSignOut) {
-                        Text("Sign out")
+                    IconButton(onClick = onNewChat) {
+                        Icon(Icons.Filled.Edit, contentDescription = "New chat")
                     }
                 },
             )
         },
     ) { innerPadding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .padding(24.dp),
-            verticalArrangement = Arrangement.Center,
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
+        if (session.chats.isEmpty()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+                    .padding(24.dp),
+                verticalArrangement = Arrangement.Center,
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text("No chats yet", style = MaterialTheme.typography.titleLarge)
+                Text(
+                    "Start a conversation with a family member's phone number.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 8.dp),
+                )
+            }
+        } else {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding),
+            ) {
+                items(session.chats, key = { it.id }) { chat ->
+                    ChatRow(
+                        chat = chat,
+                        title = titleFor(chat),
+                        colorHex = avatarColor(chat, session),
+                        onClick = { onOpenChat(chat.id) },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ChatRow(chat: Chat, title: String, colorHex: String, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        AvatarCircle(title, colorHex, 44)
+        Column(Modifier.padding(start = 12.dp).weight(1f)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    RelativeTimestamp.string(chat.lastMessageAtEpochMs ?: chat.updatedAtEpochMs),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
             Text(
-                text = "No chats yet",
-                style = MaterialTheme.typography.titleLarge,
-            )
-            Text(
-                text = "Your family conversations will show up here.",
+                chat.lastMessageText?.ifBlank { null } ?: "No messages yet",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 8.dp),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
     }
+}
+
+private fun avatarColor(chat: Chat, session: SessionState): String {
+    if (!chat.isGroup) {
+        val other = ChatIdentity.otherMemberId(chat, session.uid.orEmpty())
+        return session.publicProfiles[other]?.avatarColor ?: AvatarPalette.colors.first()
+    }
+    return AvatarPalette.colors.first()
 }

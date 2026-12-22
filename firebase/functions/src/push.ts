@@ -76,3 +76,14 @@ export function stringList(value: unknown): string[] {
   }
   return value.filter((item): item is string => typeof item === "string" && item.length > 0);
 }
+
+/** Accepts the M0 token list or the M1+ fcmTokens map of deviceId -> token. */
+export function tokenList(value: unknown): string[] {
+  if (Array.isArray(value)) {
+    return stringList(value);
+  }
+  if (value && typeof value === "object") {
+    return stringList(Object.values(value as Record<string, unknown>));
+  }
+  return [];
+}

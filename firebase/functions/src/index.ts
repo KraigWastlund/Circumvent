@@ -7,7 +7,7 @@ import {
   notificationBody,
   notificationTitle,
   recipientIds,
-  stringList,
+  tokenList,
   type ChatMessagePayload,
   type ChatPayload,
 } from "./push";
@@ -53,7 +53,7 @@ export const onMessageCreated = onDocumentCreated(
       ...recipients.map((uid) => getFirestore().collection("users").doc(uid)),
     );
 
-    const tokens = userSnaps.flatMap((userSnap) => stringList(userSnap.get("fcmTokens")));
+    const tokens = userSnaps.flatMap((userSnap) => tokenList(userSnap.get("fcmTokens")));
     const title = notificationTitle(chat);
     const body = notificationBody(message);
 

@@ -1,0 +1,120 @@
+package com.ktw.circumvent.data
+
+import com.google.firebase.Timestamp
+import com.ktw.circumvent.model.AvatarPalette
+import com.ktw.circumvent.model.Chat
+import com.ktw.circumvent.model.Message
+import com.ktw.circumvent.model.MessageType
+import com.ktw.circumvent.model.PhoneLookup
+import com.ktw.circumvent.model.PublicProfile
+import com.ktw.circumvent.model.ReadReceipt
+import com.ktw.circumvent.model.Tapback
+import com.ktw.circumvent.model.UserProfile
+
+object FirestoreMapper {
+    fun epochMs(value: Any?): Long? = when (value) {
+        is Timestamp -> value.toDate().time
+        is Number -> value.toLong()
+        is java.util.Date -> value.time
+        else -> null
+    }
+
+    fun stringMap(value: Any?): Map<String, String> {
+        val raw = value as? Map<*, *> ?: return emptyMap()
+        return raw.mapNotNull { (key, item) ->
+            val k = key as? String ?: return@mapNotNull null
+            val v = item as? String ?: return@mapNotNull null
+            k to v
+        }.toMap()
+    }
+
+    fun epochMap(value: Any?): Map<String, Long> {
+        val raw = value as? Map<*, *> ?: return emptyMap()
+        return raw.mapNotNull { (key, item) ->
+            val k = key as? String ?: return@mapNotNull null
+            val v = epochMs(item) ?: return@mapNotNull null
+            k to v
+        }.toMap()
+    }
+
+    fun chat(id: String, data: Map<String, *>): Chat? {
+        val memberIds = (data["memberIds"] as? List<*>)?.mapNotNull { it as? String } ?: return null
+        val createdBy = data["createdBy"] as? String ?: return null
+        val createdAt = epochMs(data["createdAt"]) ?: return null
+        val updatedAt = epochMs(data["updatedAt"]) ?: return null
+        val typingAt = epochMap(data["typing"] ?: data["typingAt"])
+        val title = data["title"] as? String
+        return Chat(
+            id = id,
+            memberIds = memberIds,
+            memberPhones = stringMap(data["memberPhones"]),
+            isGroup = data["isGroup"] as? Boolean ?: (memberIds.size > 2 || !title.isNullOrBlank()),
+            dmKey = data["dmKey"] as? String,
+            title = title,
+            createdBy = createdBy,
+            createdAtEpochMs = createdAt,
+            updatedAtEpochMs = updatedAt,
+            lastMessageText = data["lastMessageText"] as? String,
+            lastMessageSenderId = data["lastMessageSenderId"] as? String,
+            lastMessageAtEpochMs = epochMs(data["lastMessageAt"]),
+            typingUserIds = typingAt.keys.sorted(),
+            typingAtEpochMs = typingAt,
+            lastReadAtEpochMs = epochMap(data["lastReadAt"]),
+        )
+    }
+
+    fun message(id: String, chatId: String, data: Map<String, *>): Message? {
+        val senderId = data["senderId"] as? String ?: return null
+        val type = MessageType.fromWire(data["type"] as? String ?: return null) ?: return null
+        val createdAt = epochMs(data["createdAt"]) ?: return null
+        val tapbacks = stringMap(data["tapbacks"]).mapNotNull { (uid, wire) ->
+            Tapback.fromWire(wire)?.let { uid to it }
+        }.toMap()
+        val readReceipts = epochMap(data["readBy"]).map { ReadReceipt(it.key, it.value) }
+            .sortedBy { it.userId }
+        return Message(
+            id = id,
+            chatId = chatId,
+            senderId = senderId,
+            type = type,
+            text = data["text"] as? String,
+            mediaPath = data["mediaPath"] as? String,
+            createdAtEpochMs = createdAt,
+            tapbacks = tapbacks,
+            readReceipts = readReceipts,
+        )
+    }
+
+    fun userProfile(id: String, data: Map<String, *>): UserProfile? {
+        val phoneNumber = data["phoneNumber"] as? String ?: return null
+        val displayName = data["displayName"] as? String ?: return null
+        val createdAt = epochMs(data["createdAt"]) ?: return null
+        val updatedAt = epochMs(data["updatedAt"]) ?: return null
+        return UserProfile(
+            uid = data["uid"] as? String ?: id,
+            phoneNumber = phoneNumber,
+            displayName = displayName,
+            avatarColor = data["avatarColor"] as? String ?: AvatarPalette.colors.first(),
+            photoURL = data["photoURL"] as? String,
+            fcmTokens = stringMap(data["fcmTokens"]),
+            createdAtEpochMs = createdAt,
+            updatedAtEpochMs = updatedAt,
+        )
+    }
+
+    fun publicProfile(id: String, data: Map<String, *>): PublicProfile? {
+        val displayName = data["displayName"] as? String ?: return null
+        return PublicProfile(
+            uid = data["uid"] as? String ?: id,
+            displayName = displayName,
+            avatarColor = data["avatarColor"] as? String ?: AvatarPalette.colors.first(),
+            updatedAtEpochMs = epochMs(data["updatedAt"]) ?: 0L,
+        )
+    }
+
+    fun phoneLookup(e164: String, data: Map<String, *>): PhoneLookup? {
+        val uid = data["uid"] as? String ?: return null
+        val displayName = data["displayName"] as? String ?: return null
+        return PhoneLookup(e164, uid, displayName)
+    }
+}
