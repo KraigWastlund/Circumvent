@@ -125,7 +125,7 @@ export function notificationTitle(chat: ChatPayload, senderName?: string): strin
   if (typeof senderName === "string" && senderName.trim().length > 0) {
     return senderName.trim();
   }
-  return "Circumvent";
+  return "Yak Yak";
 }
 
 export function notificationCopy(

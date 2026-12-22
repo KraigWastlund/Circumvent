@@ -63,7 +63,7 @@ describe("notificationTitle", () => {
   it("prefers the chat title, then the sender name", () => {
     assert.equal(notificationTitle({title: " Family "}, "Mom"), "Family");
     assert.equal(notificationTitle({}, "Mom"), "Mom");
-    assert.equal(notificationTitle({}), "Circumvent");
+    assert.equal(notificationTitle({}), "Yak Yak");
   });
 });
 
