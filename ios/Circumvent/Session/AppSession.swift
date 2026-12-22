@@ -48,7 +48,7 @@ final class AppSession {
             return
         }
 
-        profileListener = users.listenToProfile(uid: uid) { [weak self] profile in
+        profileListener = users.listenToProfile(uid: uid, onChange: { [weak self] profile in
             guard let self else { return }
             self.profile = profile
             self.profileLoaded = true
@@ -62,7 +62,12 @@ final class AppSession {
                     PushNotificationService.shared.registerAfterSignIn()
                 }
             }
-        }
+        }, onUnresolved: { [weak self] in
+            guard let self else { return }
+            // Listener error or undecodable existing profile: keep whatever profile
+            // we already have, but stop showing the loading screen indefinitely.
+            self.profileLoaded = true
+        })
     }
 
     func saveProfile(displayName: String, avatarColor: String) async {

@@ -27,12 +27,23 @@ final class UserRepository {
         return FirestoreMapper.userProfile(id: uid, data: data)
     }
 
-    func listenToProfile(uid: String, onChange: @escaping (UserProfile?) -> Void) -> ListenerRegistration {
+    func listenToProfile(
+        uid: String,
+        onChange: @escaping (UserProfile?) -> Void,
+        onUnresolved: @escaping () -> Void = {}
+    ) -> ListenerRegistration {
         db.collection("users").document(uid).addSnapshotListener { snapshot, error in
             // A listener error (offline, permission) is not "no profile". Reporting
-            // nil here would send a signed-in user back to profile setup.
-            if error != nil { return }
-            guard let snapshot else { return }
+            // nil here would send a signed-in user back to profile setup. Still
+            // tell the session so a fresh launch doesn't sit on "Loading…" forever.
+            if error != nil {
+                onUnresolved()
+                return
+            }
+            guard let snapshot else {
+                onUnresolved()
+                return
+            }
             guard snapshot.exists else {
                 onChange(nil)
                 return
@@ -43,6 +54,8 @@ final class UserRepository {
             // mapper return nil and look like the profile does not exist.
             guard let data = snapshot.data(with: .estimate),
                   let profile = FirestoreMapper.userProfile(id: uid, data: data) else {
+                // The document exists but couldn't be decoded: not "no profile" either.
+                onUnresolved()
                 return
             }
             onChange(profile)
