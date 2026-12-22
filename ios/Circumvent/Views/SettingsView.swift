@@ -1,11 +1,16 @@
+import KraigMoreApps
 import SwiftUI
 
 struct SettingsView: View {
     @Environment(AppSession.self) private var appSession
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.openURL) private var openURL
     @State private var displayName = ""
     @State private var avatarColor = AvatarPalette.colors[0]
     @State private var isSaving = false
+    @State private var crashReportsEnabled = AppDiagnostics.crashReportsEnabled
+    @State private var showFeedback = false
+    @State private var showMoreApps = false
 
     var body: some View {
         NavigationStack {
@@ -73,6 +78,85 @@ struct SettingsView: View {
                         dismiss()
                     }
                 }
+
+                // KraigKit settings, matching Boing, RideSpeed and Lost in Spacey.
+                Section {
+                    Button {
+                        ChatterificShare.share()
+                    } label: {
+                        Label("Share Chatterific", systemImage: "square.and.arrow.up")
+                    }
+                    .accessibilityIdentifier("shareChatterific")
+
+                    if let reviewURL = AppLinks.writeReviewURL {
+                        Button {
+                            openURL(reviewURL)
+                        } label: {
+                            Label("Rate Chatterific", systemImage: "star")
+                        }
+                        .accessibilityIdentifier("rateChatterific")
+                    }
+
+                    Button {
+                        showMoreApps = true
+                    } label: {
+                        HStack {
+                            MoreAppsLinkRow(title: "More Apps", subtitle: "Other apps from KTW APPS LLC")
+                            Spacer()
+                            Image(systemName: "chevron.right")
+                                .font(.footnote.weight(.semibold))
+                                .foregroundStyle(.tertiary)
+                        }
+                    }
+                    .foregroundStyle(.primary)
+                    .accessibilityIdentifier("moreApps")
+                } header: {
+                    Text("Share")
+                }
+
+                Section {
+                    Button {
+                        openURL(AppLinks.supportMailURL)
+                    } label: {
+                        Label("Support", systemImage: "questionmark.circle")
+                    }
+                    .accessibilityIdentifier("support")
+
+                    Button {
+                        showFeedback = true
+                    } label: {
+                        Label("Send Feedback", systemImage: "envelope")
+                    }
+                    .accessibilityIdentifier("sendFeedback")
+
+                    Link(destination: AppLinks.privacyPolicyURL) {
+                        Label("Privacy Policy", systemImage: "hand.raised")
+                    }
+                    .accessibilityIdentifier("privacyPolicy")
+                } header: {
+                    Text("Support")
+                }
+
+                Section {
+                    Toggle(isOn: $crashReportsEnabled) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Label("Crash Reports", systemImage: "exclamationmark.triangle")
+                            Text("Send anonymous crash and diagnostic data to help fix bugs.")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .onChange(of: crashReportsEnabled) { _, enabled in
+                        AppDiagnostics.setCrashReportsEnabled(enabled)
+                    }
+                    .accessibilityIdentifier("crashReports")
+                } header: {
+                    Text("Diagnostics")
+                } footer: {
+                    Text(verbatim: versionFooter)
+                        .frame(maxWidth: .infinity, alignment: .center)
+                        .padding(.top, 8)
+                }
             }
             .navigationTitle("Settings")
             .toolbar {
@@ -80,10 +164,24 @@ struct SettingsView: View {
                     Button("Done") { dismiss() }
                 }
             }
+            .sheet(isPresented: $showFeedback) {
+                ChatterificFeedbackSheet()
+            }
+            .sheet(isPresented: $showMoreApps) {
+                ChatterificMoreAppsSheet()
+            }
             .onAppear {
                 displayName = appSession.profile?.displayName ?? ""
                 avatarColor = appSession.profile?.avatarColor ?? AvatarPalette.colors[0]
+                crashReportsEnabled = AppDiagnostics.crashReportsEnabled
             }
         }
+    }
+
+    private var versionFooter: String {
+        let info = Bundle.main.infoDictionary
+        let version = info?["CFBundleShortVersionString"] as? String ?? ""
+        let build = info?["CFBundleVersion"] as? String ?? ""
+        return "Chatterific \(version) (\(build))"
     }
 }

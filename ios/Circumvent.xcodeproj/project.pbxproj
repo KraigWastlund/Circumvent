@@ -7,6 +7,15 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		7C1A00000000000000000181 /* AppDiagnostics.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A00000000000000000180 /* AppDiagnostics.swift */; };
+		7C1A00000000000000000183 /* AppLinks.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A00000000000000000182 /* AppLinks.swift */; };
+		7C1A00000000000000000185 /* ChatterificKitSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A00000000000000000184 /* ChatterificKitSettings.swift */; };
+		7C1A00000000000000000191 /* KraigLogging in Frameworks */ = {isa = PBXBuildFile; productRef = 7C1A00000000000000000190 /* KraigLogging */; };
+		7C1A00000000000000000193 /* KraigCrashlytics in Frameworks */ = {isa = PBXBuildFile; productRef = 7C1A00000000000000000192 /* KraigCrashlytics */; };
+		7C1A00000000000000000195 /* KraigFirebase in Frameworks */ = {isa = PBXBuildFile; productRef = 7C1A00000000000000000194 /* KraigFirebase */; };
+		7C1A00000000000000000197 /* KraigShare in Frameworks */ = {isa = PBXBuildFile; productRef = 7C1A00000000000000000196 /* KraigShare */; };
+		7C1A00000000000000000199 /* KraigFeedback in Frameworks */ = {isa = PBXBuildFile; productRef = 7C1A00000000000000000198 /* KraigFeedback */; };
+		7C1A0000000000000000019B /* KraigMoreApps in Frameworks */ = {isa = PBXBuildFile; productRef = 7C1A0000000000000000019A /* KraigMoreApps */; };
 		7C1A00000000000000000060 /* CircumventApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A00000000000000000101 /* CircumventApp.swift */; };
 		7C1A00000000000000000061 /* AuthSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A00000000000000000102 /* AuthSession.swift */; };
 		7C1A00000000000000000062 /* Chat.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A00000000000000000103 /* Chat.swift */; };
@@ -75,6 +84,9 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
+		7C1A00000000000000000180 /* AppDiagnostics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDiagnostics.swift; sourceTree = "<group>"; };
+		7C1A00000000000000000182 /* AppLinks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppLinks.swift; sourceTree = "<group>"; };
+		7C1A00000000000000000184 /* ChatterificKitSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatterificKitSettings.swift; sourceTree = "<group>"; };
 		7C1A00000000000000000012 /* Circumvent.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Circumvent.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		7C1A00000000000000000013 /* CircumventTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = CircumventTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		7C1A00000000000000000101 /* CircumventApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CircumventApp.swift; sourceTree = "<group>"; };
@@ -141,6 +153,12 @@
 				7C1A00000000000000000053 /* FirebaseStorage in Frameworks */,
 				7C1A00000000000000000054 /* FirebaseMessaging in Frameworks */,
 				7C1A00000000000000000055 /* FirebaseCrashlytics in Frameworks */,
+				7C1A00000000000000000191 /* KraigLogging in Frameworks */,
+				7C1A00000000000000000193 /* KraigCrashlytics in Frameworks */,
+				7C1A00000000000000000195 /* KraigFirebase in Frameworks */,
+				7C1A00000000000000000197 /* KraigShare in Frameworks */,
+				7C1A00000000000000000199 /* KraigFeedback in Frameworks */,
+				7C1A0000000000000000019B /* KraigMoreApps in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -182,6 +200,7 @@
 				7C1A0000000000000000000B /* Data */,
 				7C1A0000000000000000000C /* Utilities */,
 				7C1A0000000000000000000D /* Push */,
+				7C1A0000000000000000018E /* SettingsKit */,
 				7C1A00000000000000000007 /* Views */,
 				7C1A00000000000000000120 /* Assets.xcassets */,
 				7C1A00000000000000000122 /* GoogleService-Info.plist */,
@@ -302,6 +321,16 @@
 			path = Push;
 			sourceTree = "<group>";
 		};
+		7C1A0000000000000000018E /* SettingsKit */ = {
+			isa = PBXGroup;
+			children = (
+				7C1A00000000000000000180 /* AppDiagnostics.swift */,
+				7C1A00000000000000000182 /* AppLinks.swift */,
+				7C1A00000000000000000184 /* ChatterificKitSettings.swift */,
+			);
+			path = SettingsKit;
+			sourceTree = "<group>";
+		};
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
@@ -321,6 +350,12 @@
 			name = Circumvent;
 			packageProductDependencies = (
 				7C1A00000000000000000046 /* FirebaseCore */,
+				7C1A00000000000000000190 /* KraigLogging */,
+				7C1A00000000000000000192 /* KraigCrashlytics */,
+				7C1A00000000000000000194 /* KraigFirebase */,
+				7C1A00000000000000000196 /* KraigShare */,
+				7C1A00000000000000000198 /* KraigFeedback */,
+				7C1A0000000000000000019A /* KraigMoreApps */,
 				7C1A00000000000000000041 /* FirebaseAuth */,
 				7C1A00000000000000000042 /* FirebaseFirestore */,
 				7C1A00000000000000000043 /* FirebaseStorage */,
@@ -379,6 +414,7 @@
 			mainGroup = 7C1A00000000000000000002 /* Main */;
 			packageReferences = (
 				7C1A00000000000000000040 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */,
+				7C1A0000000000000000018F /* XCRemoteSwiftPackageReference "KraigKit" */,
 			);
 			productRefGroup = 7C1A00000000000000000003 /* Products */;
 			projectDirPath = "";
@@ -484,6 +520,9 @@
 				7C1A000000000000000000C3 /* MediaRepository.swift in Sources */,
 				7C1A000000000000000000C4 /* MediaOutbox.swift in Sources */,
 				7C1A000000000000000000C5 /* MediaMessageViews.swift in Sources */,
+				7C1A00000000000000000181 /* AppDiagnostics.swift in Sources */,
+				7C1A00000000000000000183 /* AppLinks.swift in Sources */,
+				7C1A00000000000000000185 /* ChatterificKitSettings.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -690,6 +729,14 @@
 				minimumVersion = 13.3.0;
 			};
 		};
+		7C1A0000000000000000018F /* XCRemoteSwiftPackageReference "KraigKit" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/KraigWastlund/KraigKit";
+			requirement = {
+				kind = exactVersion;
+				version = 0.3.5;
+			};
+		};
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
@@ -722,6 +769,36 @@
 			isa = XCSwiftPackageProductDependency;
 			package = 7C1A00000000000000000040 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
 			productName = FirebaseCore;
+		};
+		7C1A00000000000000000190 /* KraigLogging */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 7C1A0000000000000000018F /* XCRemoteSwiftPackageReference "KraigKit" */;
+			productName = KraigLogging;
+		};
+		7C1A00000000000000000192 /* KraigCrashlytics */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 7C1A0000000000000000018F /* XCRemoteSwiftPackageReference "KraigKit" */;
+			productName = KraigCrashlytics;
+		};
+		7C1A00000000000000000194 /* KraigFirebase */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 7C1A0000000000000000018F /* XCRemoteSwiftPackageReference "KraigKit" */;
+			productName = KraigFirebase;
+		};
+		7C1A00000000000000000196 /* KraigShare */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 7C1A0000000000000000018F /* XCRemoteSwiftPackageReference "KraigKit" */;
+			productName = KraigShare;
+		};
+		7C1A00000000000000000198 /* KraigFeedback */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 7C1A0000000000000000018F /* XCRemoteSwiftPackageReference "KraigKit" */;
+			productName = KraigFeedback;
+		};
+		7C1A0000000000000000019A /* KraigMoreApps */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 7C1A0000000000000000018F /* XCRemoteSwiftPackageReference "KraigKit" */;
+			productName = KraigMoreApps;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};
