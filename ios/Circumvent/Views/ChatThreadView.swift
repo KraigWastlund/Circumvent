@@ -25,6 +25,8 @@ struct ChatThreadView: View {
     @State private var viewerTarget: MediaViewerTarget?
     /// Per-frame scroll bookkeeping. A plain class so scrolling does not re-render the view.
     @State private var autoScroll = ChatAutoScrollTracker()
+    /// Device-only, per user and chat. Changed from Chat info / Group info.
+    @State private var threadStyle: ThreadStyle = .defaultStyle
 
     private static let bottomAnchorId = "chat-thread-bottom"
     private static let scrollSpace = "chat-thread-scroll"
@@ -37,39 +39,25 @@ struct ChatThreadView: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     VStack(spacing: 0) {
-                        LazyVStack(alignment: .leading, spacing: 8) {
+                        LazyVStack(alignment: .leading, spacing: threadStyle.rowSpacing) {
+                            let runStarts = threadStyle == .leftAligned
+                                ? ThreadGrouping.runStartIds(messages)
+                                : []
                             ForEach(messages) { message in
-                                MessageBubbleView(
-                                    message: message,
-                                    isOutgoing: message.senderId == appSession.auth.userId,
-                                    senderName: senderName(for: message),
-                                    showSenderName: chat?.isGroup == true && message.senderId != appSession.auth.userId,
-                                    senderAvatar: senderAvatar(for: message),
-                                    statusText: statusText(for: message),
-                                    currentUid: appSession.auth.userId ?? "",
-                                    names: memberNames,
-                                    tombstoneText: message.isDeleted
-                                        ? MessageDeletion.tombstoneText(for: message, names: knownNames)
-                                        : nil,
-                                    onLongPress: {
-                                        guard MessageDeletion.canReact(to: message) else { return }
-                                        reactionTarget = message
-                                    },
-                                    onInspect: { inspector = $0 },
-                                    onOpenMedia: { viewerTarget = MediaViewerTarget(message: message) }
-                                )
-                                .id(message.id)
-                                .modifier(ChatRowFoldTracking { fold in
-                                    rowGeometryChanged(id: message.id, fold: fold, proxy: proxy)
-                                } onDisappear: {
-                                    autoScroll.forgetRow(message.id)
-                                })
+                                messageRow(for: message, startsRun: runStarts.contains(message.id))
+                                    .id(message.id)
+                                    .modifier(ChatRowFoldTracking { fold in
+                                        rowGeometryChanged(id: message.id, fold: fold, proxy: proxy)
+                                    } onDisappear: {
+                                        autoScroll.forgetRow(message.id)
+                                    })
                             }
                             ForEach(pendingMedia) { item in
                                 PendingMediaBubble(
                                     item: item,
                                     onRetry: { mediaOutbox.retry(item.id) },
-                                    onDiscard: { mediaOutbox.discard(item.id) }
+                                    onDiscard: { mediaOutbox.discard(item.id) },
+                                    leadingInset: pendingMediaLeadingInset
                                 )
                                 .id(item.id)
                                 .modifier(ChatRowFoldTracking { fold in
@@ -197,7 +185,7 @@ struct ChatThreadView: View {
                 Button("Info") { showInfo = true }
             }
         }
-        .sheet(isPresented: $showInfo) {
+        .sheet(isPresented: $showInfo, onDismiss: loadThreadStyle) {
             if let chat {
                 ChatInfoView(chat: chat)
             }
@@ -250,7 +238,15 @@ struct ChatThreadView: View {
         } message: {
             Text(TapbackLogic.inspectorText(userIds: inspector?.userIds ?? [], names: memberNames))
         }
+        .onReceive(NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)) { _ in
+            // Live update while the info sheet is still open.
+            loadThreadStyle()
+        }
+        .onChange(of: appSession.auth.userId) { _, _ in
+            loadThreadStyle()
+        }
         .task {
+            loadThreadStyle()
             startListening()
             markRead()
         }
@@ -266,6 +262,91 @@ struct ChatThreadView: View {
         .onReceive(typingTicker) { date in
             typingNow = date
         }
+    }
+
+    private func loadThreadStyle() {
+        let style = ThreadStyleStore.load(chatId: chatId, uid: appSession.auth.userId)
+        if style != threadStyle { threadStyle = style }
+    }
+
+    @ViewBuilder
+    private func messageRow(for message: Message, startsRun: Bool) -> some View {
+        let tombstoneText = message.isDeleted
+            ? MessageDeletion.tombstoneText(for: message, names: knownNames)
+            : nil
+        let onLongPress = {
+            guard MessageDeletion.canReact(to: message) else { return }
+            reactionTarget = message
+        }
+        let onInspect: (TapbackAggregate) -> Void = { inspector = $0 }
+        let onOpenMedia = { viewerTarget = MediaViewerTarget(message: message) }
+        if threadStyle == .bubbles {
+            MessageBubbleView(
+                message: message,
+                isOutgoing: message.senderId == appSession.auth.userId,
+                senderName: senderName(for: message),
+                showSenderName: chat?.isGroup == true && message.senderId != appSession.auth.userId,
+                senderAvatar: senderAvatar(for: message),
+                statusText: statusText(for: message),
+                currentUid: appSession.auth.userId ?? "",
+                names: memberNames,
+                tombstoneText: tombstoneText,
+                bubbleColorHex: bubbleColorHex(for: message),
+                onLongPress: onLongPress,
+                onInspect: onInspect,
+                onOpenMedia: onOpenMedia
+            )
+        } else {
+            StyledMessageRow(
+                style: threadStyle,
+                message: message,
+                senderName: senderName(for: message),
+                senderAvatar: rowAvatar(for: message),
+                startsRun: startsRun,
+                statusText: statusText(for: message),
+                currentUid: appSession.auth.userId ?? "",
+                tombstoneText: tombstoneText,
+                onLongPress: onLongPress,
+                onInspect: onInspect,
+                onOpenMedia: onOpenMedia
+            )
+        }
+    }
+
+    /// Pending photos/videos line up with the current user's own rows in each style.
+    private var pendingMediaLeadingInset: CGFloat? {
+        switch threadStyle {
+        case .bubbles: return nil
+        case .leftAligned: return StyledMessageRow.leftAlignedAvatarSize + StyledMessageRow.leftAlignedGutter
+        case .compact: return 26
+        case .notes: return 4
+        }
+    }
+
+    /// The sender's profile, falling back to the signed-in user's own profile document.
+    private func senderProfileInfo(for uid: String) -> (name: String?, color: String?, photoURL: String?) {
+        if let profile = appSession.profile(for: uid) {
+            return (profile.displayName, profile.avatarColor, profile.photoURL)
+        }
+        if uid == appSession.auth.userId, let own = appSession.profile {
+            return (own.displayName, own.avatarColor, own.photoURL)
+        }
+        return (nil, nil, nil)
+    }
+
+    /// Profile color for text bubbles in Bubbles; nil keeps the default colors.
+    private func bubbleColorHex(for message: Message) -> String? {
+        senderProfileInfo(for: message.senderId).color
+    }
+
+    /// Avatar for every row (own messages too) in the left-aligned styles.
+    private func rowAvatar(for message: Message) -> MessageSenderAvatar {
+        let info = senderProfileInfo(for: message.senderId)
+        return MessageSenderAvatar(
+            name: info.name ?? "Family",
+            colorHex: info.color ?? AvatarPalette.colors[0],
+            photoURL: info.photoURL
+        )
     }
 
     private var memberNames: [String: String] {
@@ -431,7 +512,7 @@ struct ChatThreadView: View {
     }
 
     private func senderName(for message: Message) -> String {
-        appSession.profile(for: message.senderId)?.displayName ?? "Family"
+        senderProfileInfo(for: message.senderId).name ?? "Family"
     }
 
     private func statusText(for message: Message) -> String? {
@@ -662,11 +743,14 @@ struct MessageBubbleView: View {
     var names: [String: String] = [:]
     /// "Message deleted by …" for deleted messages.
     var tombstoneText: String? = nil
+    /// Sender's profile color for text bubbles; nil or invalid keeps the default colors.
+    var bubbleColorHex: String? = nil
     var onLongPress: () -> Void = {}
     var onInspect: (TapbackAggregate) -> Void = { _ in }
     var onOpenMedia: () -> Void = {}
 
     var body: some View {
+        let profileColors = ProfileBubbleColors(hex: bubbleColorHex)
         HStack(alignment: .bottom, spacing: 6) {
             if isOutgoing { Spacer(minLength: 48) }
             if let senderAvatar, !isOutgoing {
@@ -697,28 +781,15 @@ struct MessageBubbleView: View {
                     Text(MessageHelpers.previewText(for: message))
                         .padding(.horizontal, 12)
                         .padding(.vertical, 8)
-                        .foregroundStyle(isOutgoing ? .white : .primary)
-                        .background(isOutgoing ? Color.accentColor : Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                        .foregroundStyle(profileColors?.foreground ?? (isOutgoing ? .white : .primary))
+                        .background(profileColors?.background ?? (isOutgoing ? Color.accentColor : Color(.secondarySystemBackground)), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                         .onLongPressGesture(perform: onLongPress)
                 }
                 let aggregates = message.isDeleted
                     ? []
                     : TapbackLogic.aggregates(from: message.tapbacks, currentUid: currentUid)
                 if !aggregates.isEmpty {
-                    HStack(spacing: 4) {
-                        ForEach(aggregates) { item in
-                            Button {
-                                onInspect(item)
-                            } label: {
-                                Text("\(item.tapback.emoji) \(item.count)")
-                                    .font(.caption2)
-                                    .padding(.horizontal, 6)
-                                    .padding(.vertical, 3)
-                                    .background(item.includesCurrentUser ? Color.accentColor.opacity(0.18) : Color(.tertiarySystemBackground), in: Capsule())
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
+                    TapbackSummaryRow(aggregates: aggregates, onInspect: onInspect)
                 }
                 if !message.isDeleted {
                     HStack(spacing: 6) {

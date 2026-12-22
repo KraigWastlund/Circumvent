@@ -116,11 +116,14 @@ struct PendingMediaBubble: View {
     let item: PendingMedia
     let onRetry: () -> Void
     let onDiscard: () -> Void
+    /// nil: right-aligned like an outgoing bubble (Bubbles style).
+    /// Otherwise left-aligned, indented by this much (Left Aligned, Compact, Notes).
+    var leadingInset: CGFloat? = nil
 
     var body: some View {
         HStack {
-            Spacer(minLength: 48)
-            VStack(alignment: .trailing, spacing: 4) {
+            if leadingInset == nil { Spacer(minLength: 48) }
+            VStack(alignment: leadingInset == nil ? .trailing : .leading, spacing: 4) {
                 let size = ImageSizing.bubbleSize(width: item.width, height: item.height)
                 ZStack {
                     preview
@@ -135,8 +138,8 @@ struct PendingMediaBubble: View {
                     Text(item.failureMessage ?? "Not delivered")
                         .font(.caption2)
                         .foregroundStyle(.red)
-                        .multilineTextAlignment(.trailing)
-                        .frame(maxWidth: 240, alignment: .trailing)
+                        .multilineTextAlignment(leadingInset == nil ? .trailing : .leading)
+                        .frame(maxWidth: 240, alignment: leadingInset == nil ? .trailing : .leading)
                     HStack(spacing: 12) {
                         Button("Discard", role: .destructive, action: onDiscard)
                         if item.canRetry {
@@ -152,6 +155,8 @@ struct PendingMediaBubble: View {
                         .foregroundStyle(.secondary)
                 }
             }
+            .padding(.leading, leadingInset ?? 0)
+            if leadingInset != nil { Spacer(minLength: 48) }
         }
         .accessibilityElement(children: .contain)
     }

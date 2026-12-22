@@ -8,6 +8,7 @@ struct ChatInfoView: View {
     @State private var phoneInput = ""
     @State private var errorMessage: String?
     @State private var isWorking = false
+    @State private var threadStyle: ThreadStyle = .defaultStyle
 
     private let users = UserRepository()
     private let chats = ChatRepository()
@@ -39,6 +40,14 @@ struct ChatInfoView: View {
                         }
                     ))
                 }
+
+                ThreadStylePickerSection(selection: Binding(
+                    get: { threadStyle },
+                    set: { style in
+                        threadStyle = style
+                        ThreadStyleStore.save(style, chatId: chat.id, uid: appSession.auth.userId)
+                    }
+                ))
 
                 Section("Members") {
                     ForEach(chat.memberIds, id: \.self) { uid in
@@ -87,6 +96,7 @@ struct ChatInfoView: View {
             }
             .onAppear {
                 title = chat.title ?? ""
+                threadStyle = ThreadStyleStore.load(chatId: chat.id, uid: appSession.auth.userId)
                 Task { await appSession.prefetchProfiles(for: [chat]) }
             }
         }
