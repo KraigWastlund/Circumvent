@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import UIKit
 import FirebaseFirestore
 
 @Observable
@@ -13,10 +14,15 @@ final class AppSession {
     private(set) var chatList: [Chat] = []
     private(set) var publicProfiles: [String: PublicProfile] = [:]
     var bannerError: String?
+    /// Photo problems from profile setup that should surface after the setup
+    /// screen has been replaced by the chat list.
+    var profilePhotoError: String?
+    private(set) var isUpdatingPhoto = false
     var pendingChatId: String?
 
     private var profileListener: ListenerRegistration?
     private var chatsListener: ListenerRegistration?
+    private var publicProfileListeners: [String: ListenerRegistration] = [:]
     private var didRegisterForPush = false
 
     init(auth: AuthSession) {
@@ -41,6 +47,8 @@ final class AppSession {
         chatList = []
         publicProfiles = [:]
         bannerError = nil
+        profilePhotoError = nil
+        isUpdatingPhoto = false
         didRegisterForPush = false
 
         guard let uid = auth.userId else {
@@ -70,10 +78,27 @@ final class AppSession {
         })
     }
 
-    func saveProfile(displayName: String, avatarColor: String) async {
+    /// `pendingPhoto` (an already-processed JPEG) is only used when creating the
+    /// profile: it's uploaded first so photoURL can go into the initial write. A
+    /// failed upload never blocks profile creation; it's reported afterwards.
+    func saveProfile(displayName: String, avatarColor: String, pendingPhoto: Data? = nil) async {
         guard let uid = auth.userId, let phone = auth.phoneNumber else {
             bannerError = UserRepositoryError.missingPhoneNumber.localizedDescription
             return
+        }
+        bannerError = nil
+        let existing = profile
+        var initialPhotoURL: String?
+        var photoError: String?
+        if existing == nil, let pendingPhoto {
+            do {
+                let url = try await users.uploadProfilePhoto(uid: uid, jpeg: pendingPhoto)
+                await Self.primeAvatarCache(jpeg: pendingPhoto, url: url)
+                initialPhotoURL = url
+            } catch {
+                photoError = "Your profile was saved, but the photo couldn't be uploaded: "
+                    + error.localizedDescription + " You can add it later in Settings."
+            }
         }
         do {
             try await users.saveProfile(
@@ -81,8 +106,60 @@ final class AppSession {
                 phoneNumber: phone,
                 displayName: displayName,
                 avatarColor: avatarColor,
-                existing: profile
+                existing: existing,
+                initialPhotoURL: initialPhotoURL
             )
+            if let photoError {
+                profilePhotoError = photoError
+            }
+        } catch {
+            bannerError = error.localizedDescription
+            if let initialPhotoURL {
+                await users.deleteProfilePhoto(uid: uid, downloadURL: initialPhotoURL)
+            }
+        }
+    }
+
+    /// Uploads a new profile photo (already-processed JPEG) for an existing
+    /// profile and points users/{uid} and publicProfiles/{uid} at it.
+    func updateProfilePhoto(jpeg: Data) async {
+        guard let uid = auth.userId, profile != nil else { return }
+        isUpdatingPhoto = true
+        defer { isUpdatingPhoto = false }
+        bannerError = nil
+        let previous = profile?.photoURL
+        do {
+            let url = try await users.uploadProfilePhoto(uid: uid, jpeg: jpeg)
+            await Self.primeAvatarCache(jpeg: jpeg, url: url)
+            do {
+                try await users.setPhotoURL(uid: uid, photoURL: url)
+            } catch {
+                await users.deleteProfilePhoto(uid: uid, downloadURL: url)
+                throw error
+            }
+            if let previous, previous != url {
+                await users.deleteProfilePhoto(uid: uid, downloadURL: previous)
+            }
+        } catch {
+            bannerError = error.localizedDescription
+        }
+    }
+
+    /// Our own new photo is already in memory; skip re-downloading it.
+    @MainActor
+    private static func primeAvatarCache(jpeg: Data, url: String) {
+        guard let image = UIImage(data: jpeg) else { return }
+        AvatarImageCache.shared.insert(image, for: url)
+    }
+
+    func removeProfilePhoto() async {
+        guard let uid = auth.userId, let previous = profile?.photoURL else { return }
+        isUpdatingPhoto = true
+        defer { isUpdatingPhoto = false }
+        bannerError = nil
+        do {
+            try await users.setPhotoURL(uid: uid, photoURL: nil)
+            await users.deleteProfilePhoto(uid: uid, downloadURL: previous)
         } catch {
             bannerError = error.localizedDescription
         }
@@ -96,11 +173,15 @@ final class AppSession {
         publicProfiles[uid]
     }
 
+    /// Ensures a live listener on each member's public card (one per uid per
+    /// sign-in), so name, color, and photo changes are reflected everywhere.
     func prefetchProfiles(for chats: [Chat]) async {
+        guard auth.userId != nil else { return }
         let ids = Set(chats.flatMap(\.memberIds))
-        for uid in ids where publicProfiles[uid] == nil {
-            if let profile = try? await users.fetchPublicProfile(uid: uid) {
-                publicProfiles[uid] = profile
+        for uid in ids where publicProfileListeners[uid] == nil {
+            publicProfileListeners[uid] = users.listenToPublicProfile(uid: uid) { [weak self] profile in
+                guard let self, self.publicProfiles[uid] != profile else { return }
+                self.publicProfiles[uid] = profile
             }
         }
     }
@@ -138,5 +219,7 @@ final class AppSession {
         chatsListener?.remove()
         profileListener = nil
         chatsListener = nil
+        publicProfileListeners.values.forEach { $0.remove() }
+        publicProfileListeners = [:]
     }
 }

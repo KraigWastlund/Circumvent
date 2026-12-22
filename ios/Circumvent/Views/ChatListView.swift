@@ -53,6 +53,14 @@ struct ChatListView: View {
             .sheet(isPresented: $showSettings) {
                 SettingsView()
             }
+            .alert("Profile photo", isPresented: Binding(
+                get: { appSession.profilePhotoError != nil && !showSettings },
+                set: { if !$0 { appSession.profilePhotoError = nil } }
+            )) {
+                Button("OK", role: .cancel) { appSession.profilePhotoError = nil }
+            } message: {
+                Text(appSession.profilePhotoError ?? "")
+            }
             .onChange(of: appSession.pendingChatId) { _, chatId in
                 openPendingChat(chatId)
             }
@@ -79,7 +87,8 @@ struct ChatRowView: View {
         HStack(spacing: 12) {
             AvatarView(
                 name: appSession.title(for: chat),
-                colorHex: avatarColor,
+                colorHex: otherMember?.avatarColor ?? AvatarPalette.colors[0],
+                photoURL: otherMember?.photoURL,
                 size: 44
             )
             VStack(alignment: .leading, spacing: 4) {
@@ -117,10 +126,12 @@ struct ChatRowView: View {
         ReadReceiptLogic.isUnread(chat: chat, currentUid: appSession.auth.userId ?? "")
     }
 
-    private var avatarColor: String {
-        if !chat.isGroup, let other = ChatIdentity.otherMemberId(in: chat, currentUid: appSession.auth.userId ?? "") {
-            return appSession.profile(for: other)?.avatarColor ?? AvatarPalette.colors[0]
+    /// The other person's public card in a 1:1 chat; group rows keep initials.
+    private var otherMember: PublicProfile? {
+        guard !chat.isGroup,
+              let other = ChatIdentity.otherMemberId(in: chat, currentUid: appSession.auth.userId ?? "") else {
+            return nil
         }
-        return AvatarPalette.colors[0]
+        return appSession.profile(for: other)
     }
 }

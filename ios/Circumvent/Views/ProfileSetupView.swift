@@ -5,11 +5,38 @@ struct ProfileSetupView: View {
     @State private var displayName = ""
     @State private var avatarColor = AvatarPalette.colors[0]
     @State private var isSaving = false
+    @State private var pendingPhoto: ProcessedImage?
+    @State private var pendingPreview: UIImage?
+    @State private var photoError: String?
 
     var body: some View {
         NavigationStack {
             VStack(spacing: 24) {
-                AvatarView(name: displayName.isEmpty ? "You" : displayName, colorHex: avatarColor, size: 84)
+                VStack(spacing: 8) {
+                    AvatarView(
+                        name: displayName.isEmpty ? "You" : displayName,
+                        colorHex: avatarColor,
+                        localImage: pendingPreview,
+                        size: 84
+                    )
+                    ProfilePhotoMenu(
+                        hasPhoto: pendingPhoto != nil,
+                        isBusy: isSaving,
+                        onPicked: { processed in
+                            photoError = nil
+                            pendingPhoto = processed
+                            pendingPreview = UIImage(data: processed.data)
+                        },
+                        onRemove: {
+                            pendingPhoto = nil
+                            pendingPreview = nil
+                        },
+                        onError: { photoError = $0 }
+                    )
+                    if let photoError {
+                        Text(photoError).font(.footnote).foregroundStyle(.red)
+                    }
+                }
                 Text("Set up your profile")
                     .font(.title2.bold())
                 Text("Your family will see this name in chats.")
@@ -25,7 +52,11 @@ struct ProfileSetupView: View {
                 Button {
                     isSaving = true
                     Task {
-                        await appSession.saveProfile(displayName: displayName, avatarColor: avatarColor)
+                        await appSession.saveProfile(
+                            displayName: displayName,
+                            avatarColor: avatarColor,
+                            pendingPhoto: pendingPhoto?.data
+                        )
                         isSaving = false
                     }
                 } label: {
@@ -55,19 +86,5 @@ struct ProfileSetupView: View {
                     .onTapGesture { avatarColor = hex }
             }
         }
-    }
-}
-
-struct AvatarView: View {
-    let name: String
-    let colorHex: String
-    var size: CGFloat = 40
-
-    var body: some View {
-        Text(AvatarPalette.initials(from: name))
-            .font(.system(size: size * 0.36, weight: .semibold))
-            .foregroundStyle(.white)
-            .frame(width: size, height: size)
-            .background(AvatarPalette.color(from: colorHex), in: Circle())
     }
 }

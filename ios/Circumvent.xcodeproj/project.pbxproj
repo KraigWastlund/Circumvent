@@ -46,6 +46,7 @@
 		7C1A0000000000000000009F /* ChatThreadView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A0000000000000000013F /* ChatThreadView.swift */; };
 		7C1A000000000000000000A0 /* ChatInfoView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A00000000000000000140 /* ChatInfoView.swift */; };
 		7C1A000000000000000000A1 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A00000000000000000141 /* SettingsView.swift */; };
+		7C1A00000000000000000171 /* ProfilePhotoViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A00000000000000000170 /* ProfilePhotoViews.swift */; };
 		7C1A000000000000000000A2 /* PhoneAndChatTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A00000000000000000142 /* PhoneAndChatTests.swift */; };
 		7C1A000000000000000000A3 /* MappingAndSessionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A00000000000000000143 /* MappingAndSessionTests.swift */; };
 		7C1A000000000000000000B0 /* TypingPresence.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A00000000000000000150 /* TypingPresence.swift */; };
@@ -110,6 +111,7 @@
 		7C1A0000000000000000013F /* ChatThreadView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatThreadView.swift; sourceTree = "<group>"; };
 		7C1A00000000000000000140 /* ChatInfoView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatInfoView.swift; sourceTree = "<group>"; };
 		7C1A00000000000000000141 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
+		7C1A00000000000000000170 /* ProfilePhotoViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProfilePhotoViews.swift; sourceTree = "<group>"; };
 		7C1A00000000000000000142 /* PhoneAndChatTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneAndChatTests.swift; sourceTree = "<group>"; };
 		7C1A00000000000000000143 /* MappingAndSessionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MappingAndSessionTests.swift; sourceTree = "<group>"; };
 		7C1A00000000000000000150 /* TypingPresence.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TypingPresence.swift; sourceTree = "<group>"; };
@@ -228,6 +230,7 @@
 				7C1A00000000000000000140 /* ChatInfoView.swift */,
 				7C1A00000000000000000141 /* SettingsView.swift */,
 				7C1A00000000000000000165 /* MediaMessageViews.swift */,
+				7C1A00000000000000000170 /* ProfilePhotoViews.swift */,
 			);
 			path = Views;
 			sourceTree = "<group>";
@@ -469,6 +472,7 @@
 				7C1A0000000000000000009F /* ChatThreadView.swift in Sources */,
 				7C1A000000000000000000A0 /* ChatInfoView.swift in Sources */,
 				7C1A000000000000000000A1 /* SettingsView.swift in Sources */,
+				7C1A00000000000000000171 /* ProfilePhotoViews.swift in Sources */,
 				7C1A000000000000000000B0 /* TypingPresence.swift in Sources */,
 				7C1A000000000000000000B1 /* ReadReceiptLogic.swift in Sources */,
 				7C1A000000000000000000B2 /* TapbackLogic.swift in Sources */,

@@ -40,6 +40,56 @@ enum ImageProcessor {
         return PreparedImage(full: full, thumbnail: thumbnail)
     }
 
+    /// Profile photo: orientation-corrected, center-cropped square of at most
+    /// `maxPixel` per side, metadata-free JPEG kept under `maxBytes`.
+    static func prepareAvatar(
+        from data: Data,
+        maxPixel: CGFloat = 512,
+        maxBytes: Int = 1_500_000
+    ) throws -> ProcessedImage {
+        guard !data.isEmpty else { throw MediaError.empty }
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+              CGImageSourceGetCount(source) > 0 else {
+            throw MediaError.unreadable
+        }
+        let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
+        let pixelWidth = (properties?[kCGImagePropertyPixelWidth] as? NSNumber)?.doubleValue ?? 0
+        let pixelHeight = (properties?[kCGImagePropertyPixelHeight] as? NSNumber)?.doubleValue ?? 0
+        let longest = max(pixelWidth, pixelHeight)
+        let shortest = min(pixelWidth, pixelHeight)
+        // Scale so the short side lands at maxPixel (never upscale), then crop.
+        var target = longest > 0 ? CGFloat(longest) : maxPixel * 4
+        if shortest > 0, CGFloat(shortest) > maxPixel {
+            target = (CGFloat(longest) * maxPixel / CGFloat(shortest)).rounded(.up)
+        }
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceShouldCacheImmediately: true,
+            kCGImageSourceThumbnailMaxPixelSize: target
+        ]
+        guard let decoded = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else {
+            throw MediaError.unreadable
+        }
+        let side = min(decoded.width, decoded.height, Int(maxPixel))
+        guard side > 0 else { throw MediaError.unreadable }
+        let cropRect = CGRect(
+            x: (decoded.width - side) / 2,
+            y: (decoded.height - side) / 2,
+            width: side,
+            height: side
+        )
+        guard let square = decoded.cropping(to: cropRect) else { throw MediaError.unreadable }
+
+        for quality in qualitySteps {
+            guard let jpeg = encodeJPEG(square, quality: quality) else { throw MediaError.unreadable }
+            if jpeg.count < maxBytes {
+                return ProcessedImage(data: jpeg, pixelSize: CGSize(width: side, height: side))
+            }
+        }
+        throw MediaError.uploadFailed("That photo couldn't be compressed enough to upload.")
+    }
+
     /// JPEG from an already-decoded frame (used for video poster frames).
     static func jpeg(from image: CGImage, quality: CGFloat = 0.75) throws -> ProcessedImage {
         guard let data = encodeJPEG(image, quality: quality) else { throw MediaError.unreadable }

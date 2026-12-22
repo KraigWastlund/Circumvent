@@ -22,6 +22,7 @@ rules_version = '2';
 //   - uid: string (required, immutable)
 //   - displayName: string (required, 1-40 chars)
 //   - avatarColor: string (required, #RRGGBB)
+//   - photoURL: string (optional, https URL, max 500 chars)
 //   - updatedAt: timestamp (required)
 //   Non-PII card used for chat titles and member lists.
 //
@@ -159,24 +160,29 @@ service cloud.firestore {
         && isValidDisplayName(data.displayName)
         && isValidE164(data.phoneNumber)
         && isValidAvatarColor(data.avatarColor)
-        && (!('photoURL' in data) || (
-          data.photoURL is string
-          && data.photoURL.size() >= 8
-          && data.photoURL.size() <= 500
-          && data.photoURL.matches('^https://.*')
-        ))
+        && isValidOptionalPhotoURL(data)
         && (!('fcmTokens' in data) || isValidFcmTokens(data.fcmTokens))
         && isValidTimestamp(data.createdAt)
         && isValidTimestamp(data.updatedAt);
     }
 
+    function isValidOptionalPhotoURL(data) {
+      return !('photoURL' in data) || (
+        data.photoURL is string
+        && data.photoURL.size() >= 8
+        && data.photoURL.size() <= 500
+        && data.photoURL.matches('^https://.*')
+      );
+    }
+
     function isValidPublicProfile(data, uid) {
-      return data.keys().hasOnly(['uid', 'displayName', 'avatarColor', 'updatedAt'])
+      return data.keys().hasOnly(['uid', 'displayName', 'avatarColor', 'photoURL', 'updatedAt'])
         && data.keys().hasAll(['uid', 'displayName', 'avatarColor', 'updatedAt'])
         && data.uid == uid
         && isValidUid(data.uid)
         && isValidDisplayName(data.displayName)
         && isValidAvatarColor(data.avatarColor)
+        && isValidOptionalPhotoURL(data)
         && isValidTimestamp(data.updatedAt);
     }
 
