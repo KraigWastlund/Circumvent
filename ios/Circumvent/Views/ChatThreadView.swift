@@ -27,7 +27,7 @@ struct ChatThreadView: View {
     /// Own message waiting for the "Delete for everyone?" confirmation.
     @State private var deleteTarget: Message?
     @State private var inspector: TapbackAggregate?
-    @State private var pickerItems: [PhotosPickerItem] = []
+    @State private var showCamera = false
     @State private var viewerTarget: MediaViewerTarget?
     /// Per-frame scroll bookkeeping. A plain class so scrolling does not re-render the view.
     @State private var autoScroll = ChatAutoScrollTracker()
@@ -173,19 +173,12 @@ struct ChatThreadView: View {
                     // Kept in place (just hidden) while recording so the keyboard and
                     // layout don't jump under a held mic.
                     HStack(alignment: .bottom, spacing: 8) {
-                        PhotosPicker(
-                            selection: $pickerItems,
-                            maxSelectionCount: 10,
-                            matching: .any(of: [.images, .videos])
-                        ) {
-                            Image(systemName: "photo.on.rectangle.angled")
-                                .font(.system(size: 22))
-                                .frame(width: 32, height: 36)
-                        }
-                        .accessibilityLabel("Add photo or video")
-                        .onChange(of: pickerItems) { _, items in
-                            sendPicked(items)
-                        }
+                        AttachmentButton(
+                            showCamera: $showCamera,
+                            onPicked: sendPicked,
+                            onCaptured: sendCaptured,
+                            onError: { errorMessage = $0 }
+                        )
                         ComposerTextField(text: $draft)
                             .onChange(of: draft) { _, value in
                                 handleDraftChange(value)
@@ -710,6 +703,7 @@ struct ChatThreadView: View {
               scenePhase == .active,
               !recorder.isActive,
               viewerTarget == nil,
+              !showCamera,
               player.currentId == nil,
               let arrival = VoiceQueue.newArrivals(
                 old: old,
@@ -722,13 +716,20 @@ struct ChatThreadView: View {
     }
 
     private func sendPicked(_ items: [PhotosPickerItem]) {
-        guard !items.isEmpty else { return }
-        pickerItems = []
         guard let uid = appSession.auth.userId else { return }
         errorMessage = nil
         for item in items {
             mediaOutbox.send(item, chatId: chatId, senderId: uid)
         }
+    }
+
+    private func sendCaptured(_ capture: CameraCapture) {
+        guard let uid = appSession.auth.userId else {
+            capture.removeFile()
+            return
+        }
+        errorMessage = nil
+        mediaOutbox.sendCapture(capture, chatId: chatId, senderId: uid)
     }
 
     private var otherMember: PublicProfile? {

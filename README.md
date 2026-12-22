@@ -55,7 +55,7 @@ Firebase client config files are committed because this is a private repo and lo
 
 ## M3 behavior (iOS)
 
-- The photo button next to the composer opens the system photo picker (up to 10 photos/videos at a time; no photo-library permission prompt is needed). There is no in-app camera in v1.
+- The photo button next to the composer opens the system photo picker (up to 10 photos/videos at a time; no photo-library permission prompt is needed). Its menu also offers "Take Photo or Video", which opens the camera (clips up to 60 seconds, so they always fit the 50 MB cap).
 - **Photos** are decoded with ImageIO (HEIC, JPEG, PNG, …), orientation-corrected, downscaled to 2048 px on the longest edge, and re-encoded as JPEG (quality steps down from 0.8 if needed). Metadata such as GPS location is not uploaded. A 480 px JPEG thumbnail is uploaded alongside.
 - **Videos** are re-exported to H.264 MP4 at up to 720p (falling back to 540p if the 720p file is over the cap). A 480 px poster frame is uploaded as the thumbnail. Roughly a minute or two of video fits the 50 MB cap.
 - Caps match the Storage rules: photos under 15 MB, videos under 50 MB. Over-cap media shows "This photo/video is too large to send …" with Discard.
