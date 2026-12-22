@@ -104,6 +104,8 @@ struct ChatThreadView: View {
                     }
                 }
                 .coordinateSpace(name: Self.scrollSpace)
+                // Like Messages: the keyboard follows the finger down and closes.
+                .scrollDismissesKeyboard(.interactively)
                 .modifier(InitialBottomScrollAnchor())
                 .onGeometryChange(for: CGFloat.self) { geometry in
                     geometry.size.height
