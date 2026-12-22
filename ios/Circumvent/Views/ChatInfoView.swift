@@ -4,11 +4,15 @@ struct ChatInfoView: View {
     @Environment(AppSession.self) private var appSession
     @Environment(\.dismiss) private var dismiss
     @State var chat: Chat
+    /// The chat's shared style, kept live by the thread's chat listener (unlike `chat`,
+    /// which is a copy from when this screen opened).
+    let sharedThreadStyle: ThreadStyle?
     @State private var title: String = ""
     @State private var phoneInput = ""
     @State private var errorMessage: String?
     @State private var isWorking = false
-    @State private var threadStyle: ThreadStyle = .defaultStyle
+    /// Style this device saved before styles were shared; shown until a shared one is set.
+    @State private var localThreadStyle: ThreadStyle?
 
     private let users = UserRepository()
     private let chats = ChatRepository()
@@ -42,11 +46,8 @@ struct ChatInfoView: View {
                 }
 
                 ThreadStylePickerSection(selection: Binding(
-                    get: { threadStyle },
-                    set: { style in
-                        threadStyle = style
-                        ThreadStyleStore.save(style, chatId: chat.id, uid: appSession.auth.userId)
-                    }
+                    get: { ThreadStyle.resolved(shared: sharedThreadStyle, local: localThreadStyle) },
+                    set: { setThreadStyle($0) }
                 ))
 
                 Section("Members") {
@@ -96,8 +97,23 @@ struct ChatInfoView: View {
             }
             .onAppear {
                 title = chat.title ?? ""
-                threadStyle = ThreadStyleStore.load(chatId: chat.id, uid: appSession.auth.userId)
+                localThreadStyle = ThreadStyleStore.load(chatId: chat.id, uid: appSession.auth.userId)
                 Task { await appSession.prefetchProfiles(for: [chat]) }
+            }
+        }
+    }
+
+    /// Compares with the shared style, not the shown one, so tapping the checked row still
+    /// shares a style that only this device had. The chat listener shows the pending write
+    /// right away and reverts it if the server rejects it.
+    private func setThreadStyle(_ style: ThreadStyle) {
+        guard style != sharedThreadStyle else { return }
+        errorMessage = nil
+        Task {
+            do {
+                try await chats.setThreadStyle(chatId: chat.id, style: style)
+            } catch {
+                errorMessage = error.localizedDescription
             }
         }
     }

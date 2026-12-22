@@ -27,8 +27,8 @@ struct ChatThreadView: View {
     @State private var viewerTarget: MediaViewerTarget?
     /// Per-frame scroll bookkeeping. A plain class so scrolling does not re-render the view.
     @State private var autoScroll = ChatAutoScrollTracker()
-    /// Device-only, per user and chat. Changed from Chat info / Group info.
-    @State private var threadStyle: ThreadStyle = .defaultStyle
+    /// Style this device saved before styles were shared; shown until a shared one is set.
+    @State private var localThreadStyle: ThreadStyle?
     /// Voice recording for this thread's composer.
     @State private var recorder = VoiceRecorder()
     /// Hold-to-record: the finger is down on the mic and a recording is running.
@@ -48,6 +48,13 @@ struct ChatThreadView: View {
 
     private let repository = ChatRepository()
     private let typingTicker = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
+
+    /// The chat's shared style, live from the chat listener. The chat list's copy covers
+    /// the moment before that listener's first snapshot.
+    private var threadStyle: ThreadStyle {
+        let current = chat ?? appSession.chatList.first { $0.id == chatId }
+        return ThreadStyle.resolved(shared: current?.threadStyle, local: localThreadStyle)
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -242,9 +249,9 @@ struct ChatThreadView: View {
                 Button("Info") { showInfo = true }
             }
         }
-        .sheet(isPresented: $showInfo, onDismiss: loadThreadStyle) {
+        .sheet(isPresented: $showInfo) {
             if let chat {
-                ChatInfoView(chat: chat)
+                ChatInfoView(chat: chat, sharedThreadStyle: chat.threadStyle)
             }
         }
         .overlay {
@@ -303,15 +310,11 @@ struct ChatThreadView: View {
         } message: {
             Text(TapbackLogic.inspectorText(userIds: inspector?.userIds ?? [], names: memberNames))
         }
-        .onReceive(NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)) { _ in
-            // Live update while the info sheet is still open.
-            loadThreadStyle()
-        }
         .onChange(of: appSession.auth.userId) { _, _ in
-            loadThreadStyle()
+            loadLocalThreadStyle()
         }
         .task {
-            loadThreadStyle()
+            loadLocalThreadStyle()
             VoicePlayer.shared.setThread(chatId: chatId, messages: messages, currentUid: appSession.auth.userId ?? "")
             startListening()
             markRead()
@@ -335,9 +338,8 @@ struct ChatThreadView: View {
         }
     }
 
-    private func loadThreadStyle() {
-        let style = ThreadStyleStore.load(chatId: chatId, uid: appSession.auth.userId)
-        if style != threadStyle { threadStyle = style }
+    private func loadLocalThreadStyle() {
+        localThreadStyle = ThreadStyleStore.load(chatId: chatId, uid: appSession.auth.userId)
     }
 
     @ViewBuilder

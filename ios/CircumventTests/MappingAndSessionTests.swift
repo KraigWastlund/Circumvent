@@ -75,4 +75,54 @@ final class MappingAndSessionTests: XCTestCase {
         XCTAssertNil(FirestoreMapper.userProfile(id: "a", data: ["displayName": "A"]))
         XCTAssertNil(FirestoreMapper.phoneLookup(e164: "+15550100100", data: ["uid": "a"]))
     }
+
+    private func chatData(threadStyle: Any?) -> [String: Any] {
+        var data: [String: Any] = [
+            "memberIds": ["alice", "bob"],
+            "memberPhones": ["alice": "+15550100100", "bob": "+15550100101"],
+            "isGroup": false,
+            "dmKey": "alice_bob",
+            "createdBy": "alice",
+            "createdAt": Date(timeIntervalSince1970: 10),
+            "updatedAt": Date(timeIntervalSince1970: 20)
+        ]
+        data["threadStyle"] = threadStyle
+        return data
+    }
+
+    func testChatMappingReadsSharedThreadStyle() {
+        // Wire values must match firestore.rules.
+        XCTAssertEqual(ThreadStyle.allCases.map(\.rawValue), ["bubbles", "leftAligned", "compact", "notes"])
+        for style in ThreadStyle.allCases {
+            let chat = FirestoreMapper.chat(id: "alice_bob", data: chatData(threadStyle: style.rawValue))
+            XCTAssertEqual(chat?.threadStyle, style)
+        }
+    }
+
+    func testMissingOrUnknownThreadStyleStillMapsTheChat() {
+        for value in [nil, "sparkles", 7] as [Any?] {
+            let chat = FirestoreMapper.chat(id: "alice_bob", data: chatData(threadStyle: value))
+            XCTAssertNotNil(chat)
+            XCTAssertNil(chat?.threadStyle)
+        }
+    }
+
+    func testThreadStylePrecedence() {
+        XCTAssertEqual(ThreadStyle.resolved(shared: nil, local: nil), .bubbles)
+        XCTAssertEqual(ThreadStyle.resolved(shared: nil, local: .compact), .compact)
+        XCTAssertEqual(ThreadStyle.resolved(shared: .notes, local: .compact), .notes)
+        // A shared Bubbles is a real choice and also beats the local style.
+        XCTAssertEqual(ThreadStyle.resolved(shared: .bubbles, local: .compact), .bubbles)
+    }
+
+    func testLocalThreadStyleSavedByBuild5IsStillRead() throws {
+        let suite = "ThreadStyleTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set("notes", forKey: "threadStyle.alice.alice_bob")
+
+        XCTAssertEqual(ThreadStyleStore.load(chatId: "alice_bob", uid: "alice", defaults: defaults), .notes)
+        XCTAssertNil(ThreadStyleStore.load(chatId: "alice_bob", uid: "bob", defaults: defaults))
+        XCTAssertNil(ThreadStyleStore.load(chatId: "other", uid: "alice", defaults: defaults))
+    }
 }

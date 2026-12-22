@@ -234,6 +234,14 @@ final class ChatRepository {
         ])
     }
 
+    /// Sets the thread style for everyone in the chat. Leaves `updatedAt` alone (the rules
+    /// require it) so a style change doesn't move the chat up everyone's list.
+    func setThreadStyle(chatId: String, style: ThreadStyle) async throws {
+        try await db.collection("chats").document(chatId).updateData([
+            "threadStyle": style.rawValue
+        ])
+    }
+
     func setReaction(chatId: String, messageId: String, uid: String, tapback: Tapback?) async throws {
         let messageRef = db.collection("chats").document(chatId).collection("messages").document(messageId)
         if let tapback {

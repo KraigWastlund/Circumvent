@@ -12,6 +12,7 @@ import {
   deleteField,
   doc,
   getDoc,
+  onSnapshot,
   serverTimestamp,
   setDoc,
   updateDoc,
@@ -1004,5 +1005,144 @@ describe("delete for everyone (soft delete)", () => {
       updatedAt: serverTimestamp(),
     });
     await assertSucceeds(batch.commit());
+  });
+});
+
+describe("shared thread style", () => {
+  const dmId = `${ALICE}_${BOB}`;
+  const groupId = "group1";
+  const STYLES = ["bubbles", "leftAligned", "compact", "notes"];
+
+  async function seedChats(extra = {}) {
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      const db = context.firestore();
+      const times = {createdAt: new Date(), updatedAt: new Date()};
+      await setDoc(doc(db, "chats", dmId), {...dmChat(), ...times, ...extra});
+      await setDoc(doc(db, "chats", groupId), {...groupChat(), ...times, ...extra});
+    });
+  }
+
+  it("lets any member set every valid style in DMs and groups", async () => {
+    await seedChats();
+    const members = [
+      [authed(ALICE, ALICE_PHONE), [dmId, groupId]],
+      [authed(BOB, BOB_PHONE), [dmId, groupId]],
+      [authed(CARA, CARA_PHONE), [groupId]],
+    ];
+    for (const [db, chatIds] of members) {
+      for (const chatId of chatIds) {
+        for (const threadStyle of STYLES) {
+          await assertSucceeds(updateDoc(doc(db, "chats", chatId), {threadStyle}));
+        }
+      }
+    }
+  });
+
+  it("delivers one member's change to another member's live listener", async () => {
+    await seedChats();
+    const bobChat = doc(authed(BOB, BOB_PHONE), "chats", dmId);
+    let unsubscribe = () => {};
+    let timer;
+    const seen = new Promise((done, fail) => {
+      timer = setTimeout(() => fail(new Error("listener never saw the style")), 5000);
+      unsubscribe = onSnapshot(bobChat, (snapshot) => {
+        if (snapshot.data()?.threadStyle === "notes") done();
+      }, fail);
+    });
+    try {
+      await assertSucceeds(updateDoc(doc(authed(ALICE, ALICE_PHONE), "chats", dmId), {threadStyle: "notes"}));
+      await seen;
+    } finally {
+      clearTimeout(timer);
+      unsubscribe();
+    }
+  });
+
+  it("allows setting the style that is already set", async () => {
+    await seedChats({threadStyle: "compact"});
+    const bob = authed(BOB, BOB_PHONE);
+    await assertSucceeds(updateDoc(doc(bob, "chats", dmId), {threadStyle: "compact"}));
+  });
+
+  it("denies invalid values and removing the style", async () => {
+    await seedChats({threadStyle: "compact"});
+    const alice = authed(ALICE, ALICE_PHONE);
+    for (const threadStyle of ["", "Bubbles", "sparkles", 1, true, null, ["notes"], {style: "notes"}, deleteField()]) {
+      await assertFails(updateDoc(doc(alice, "chats", dmId), {threadStyle}));
+      await assertFails(updateDoc(doc(alice, "chats", groupId), {threadStyle}));
+    }
+  });
+
+  it("denies non-members and signed-out users", async () => {
+    await seedChats();
+    const cara = authed(CARA, CARA_PHONE);
+    const anon = testEnv.unauthenticatedContext().firestore();
+    await assertFails(updateDoc(doc(cara, "chats", dmId), {threadStyle: "notes"}));
+    await assertFails(updateDoc(doc(anon, "chats", dmId), {threadStyle: "notes"}));
+  });
+
+  it("denies changing anything else along with the style", async () => {
+    await seedChats();
+    const alice = authed(ALICE, ALICE_PHONE);
+    for (const other of [
+      {updatedAt: serverTimestamp()},
+      {updatedAt: serverTimestamp(), title: "Renamed"},
+      {updatedAt: serverTimestamp(), lastMessageText: "Hi"},
+      {[`mutedBy.${ALICE}`]: true},
+      {[`mutedBy.${BOB}`]: true},
+      {createdBy: BOB},
+      {memberIds: [ALICE, BOB]},
+      {extra: "field"},
+    ]) {
+      await assertFails(updateDoc(doc(alice, "chats", groupId), {threadStyle: "notes", ...other}));
+    }
+  });
+
+  it("denies creating a chat with a style already set", async () => {
+    const alice = authed(ALICE, ALICE_PHONE);
+    await assertFails(setDoc(doc(alice, "chats", dmId), {...dmChat(), threadStyle: "notes"}));
+    await assertFails(setDoc(doc(alice, "chats", groupId), {...groupChat(), threadStyle: "notes"}));
+  });
+
+  it("keeps the other chat updates working once a style is set", async () => {
+    await seedChats({threadStyle: "leftAligned"});
+    const bob = authed(BOB, BOB_PHONE);
+    const group = doc(bob, "chats", groupId);
+    await assertSucceeds(updateDoc(group, {[`typingAt.${BOB}`]: serverTimestamp()}));
+    await assertSucceeds(updateDoc(group, {title: "Renamed", updatedAt: serverTimestamp()}));
+    await assertSucceeds(updateDoc(group, {
+      lastMessageText: "Hi",
+      lastMessageSenderId: BOB,
+      lastMessageAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    }));
+    await assertSucceeds(updateDoc(group, {
+      memberIds: [ALICE, CARA],
+      memberPhones: {[ALICE]: ALICE_PHONE, [CARA]: CARA_PHONE},
+      updatedAt: serverTimestamp(),
+    }));
+  });
+
+  it("works in a full 16-member group with every optional field present", async () => {
+    const ids = [ALICE, ...Array.from({length: 15}, (_, i) => `member${i}`)];
+    const mapOf = (value) => Object.fromEntries(ids.map((id) => [id, value]));
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      await setDoc(doc(context.firestore(), "chats", groupId), {
+        ...groupChat(),
+        createdAt: new Date(),
+        updatedAt: new Date(),
+        memberIds: ids,
+        memberPhones: mapOf(ALICE_PHONE),
+        lastMessageText: "Hi",
+        lastMessageSenderId: ALICE,
+        lastMessageAt: new Date(),
+        typingAt: mapOf(new Date()),
+        lastReadAt: mapOf(new Date()),
+        mutedBy: mapOf(false),
+      });
+    });
+    const alice = authed(ALICE, ALICE_PHONE);
+    await assertSucceeds(updateDoc(doc(alice, "chats", groupId), {threadStyle: "notes"}));
+    await assertSucceeds(updateDoc(doc(alice, "chats", groupId), {[`mutedBy.${ALICE}`]: true}));
   });
 });

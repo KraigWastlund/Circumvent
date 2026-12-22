@@ -49,6 +49,9 @@ rules_version = '2';
 //   - typingAt: map of uid -> timestamp (optional, max 16 keys)
 //   - lastReadAt: map of uid -> timestamp (optional, max 16 keys)
 //   - mutedBy: map of uid -> bool (optional, max 16 keys)
+//   - threadStyle: string (optional, 'bubbles' | 'leftAligned' | 'compact' | 'notes');
+//       shared by the whole chat. Any member may set it, only on its own (no other field,
+//       updatedAt untouched), never on create, and it can't be removed once set.
 //
 // Subcollection: chats/{chatId}/messages
 // Document ID: auto-id
@@ -219,6 +222,10 @@ service cloud.firestore {
       return mutedBy is map && mutedBy.keys().size() <= 16;
     }
 
+    function isValidThreadStyle(value) {
+      return value in ['bubbles', 'leftAligned', 'compact', 'notes'];
+    }
+
     function isValidDmKey(data, chatId) {
       return data.isGroup == false
         && data.memberIds.size() == 2
@@ -239,7 +246,7 @@ service cloud.firestore {
           'memberIds', 'memberPhones', 'isGroup', 'dmKey', 'title',
           'createdBy', 'createdAt', 'updatedAt',
           'lastMessageText', 'lastMessageSenderId', 'lastMessageAt',
-          'typingAt', 'lastReadAt', 'mutedBy'
+          'typingAt', 'lastReadAt', 'mutedBy', 'threadStyle'
         ])
         && data.keys().hasAll([
           'memberIds', 'memberPhones', 'isGroup', 'createdBy', 'createdAt', 'updatedAt'
@@ -329,6 +336,18 @@ service cloud.firestore {
           .hasOnly(['typingAt', 'lastReadAt', 'mutedBy'])
         && request.resource.data.diff(resource.data).affectedKeys().size() > 0
         && ownPresenceFieldsValid();
+    }
+
+    // Any member may set the chat's shared style, and nothing else in the same write.
+    // Rewriting the current value is allowed so two members picking the same style at
+    // once don't get an error.
+    // This is the only write that can touch threadStyle: create forbids it and every other
+    // update lists the keys it may change. So the value is checked here, not in isValidChat,
+    // which is close to the 1000-expression limit for 16-member groups.
+    function isThreadStyleUpdate() {
+      return 'threadStyle' in request.resource.data
+        && isValidThreadStyle(request.resource.data.threadStyle)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['threadStyle']);
     }
 
     function isAddMemberUpdate() {
@@ -554,6 +573,7 @@ service cloud.firestore {
         && request.auth.uid in resource.data.memberIds;
       allow create: if isAuthenticated()
         && isValidChat(request.resource.data, chatId, 2)
+        && !('threadStyle' in request.resource.data)
         && request.auth.uid in request.resource.data.memberIds
         && request.resource.data.createdBy == request.auth.uid
         && request.resource.data.createdAt == request.time
@@ -565,6 +585,7 @@ service cloud.firestore {
           (request.resource.data.updatedAt == request.time
             && (isChatMetadataUpdate() || isAddMemberUpdate() || isLeaveGroupUpdate()))
           || isPresenceUpdate()
+          || isThreadStyleUpdate()
         );
       allow delete: if false;
 

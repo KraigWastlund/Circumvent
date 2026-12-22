@@ -17,6 +17,8 @@ struct Chat: Identifiable, Codable, Equatable, Hashable, Sendable {
     var typingAt: [String: Date]
     var lastReadAt: [String: Date]
     var mutedBy: [String: Bool]
+    /// Shared by every member; nil until someone picks a style.
+    var threadStyle: ThreadStyle?
 
     init(
         id: String,
@@ -34,7 +36,8 @@ struct Chat: Identifiable, Codable, Equatable, Hashable, Sendable {
         typingUserIds: [String] = [],
         typingAt: [String: Date] = [:],
         lastReadAt: [String: Date] = [:],
-        mutedBy: [String: Bool] = [:]
+        mutedBy: [String: Bool] = [:],
+        threadStyle: ThreadStyle? = nil
     ) {
         self.id = id
         self.memberIds = memberIds
@@ -52,6 +55,7 @@ struct Chat: Identifiable, Codable, Equatable, Hashable, Sendable {
         self.typingAt = typingAt
         self.lastReadAt = lastReadAt
         self.mutedBy = mutedBy
+        self.threadStyle = threadStyle
     }
 
     func isMuted(by userId: String) -> Bool {

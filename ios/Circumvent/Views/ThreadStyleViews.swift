@@ -1,14 +1,21 @@
 import SwiftUI
 
-/// How one person sees one chat's thread. Chosen in Chat info / Group info and stored
-/// on this device only (see `ThreadStyleStore`); nothing is sent to the server.
-enum ThreadStyle: String, CaseIterable, Identifiable {
+/// How a chat's thread looks. Any member picks it in Chat info / Group info; it is stored
+/// on the chat document (`threadStyle`), so every member sees the same style.
+/// Raw values are the Firestore wire values and must match `firestore.rules`.
+enum ThreadStyle: String, CaseIterable, Codable, Identifiable, Sendable {
     case bubbles
     case leftAligned
     case compact
     case notes
 
     static let defaultStyle: ThreadStyle = .bubbles
+
+    /// The style to show: the chat's shared style, else what this device saved for the
+    /// chat before styles were shared, else the default.
+    static func resolved(shared: ThreadStyle?, local: ThreadStyle?) -> ThreadStyle {
+        shared ?? local ?? defaultStyle
+    }
 
     var id: String { rawValue }
 
@@ -41,24 +48,15 @@ enum ThreadStyle: String, CaseIterable, Identifiable {
     }
 }
 
-/// Per user, per chat, device-only storage for the thread style.
+/// Reads the per user, per chat styles build 5 saved on this device, from before styles
+/// were shared. Nothing is written here anymore; the shared style wins once a chat has one.
 enum ThreadStyleStore {
     static func key(chatId: String, uid: String?) -> String {
         "threadStyle.\(uid ?? "signed-out").\(chatId)"
     }
 
-    static func load(chatId: String, uid: String?, defaults: UserDefaults = .standard) -> ThreadStyle {
+    static func load(chatId: String, uid: String?, defaults: UserDefaults = .standard) -> ThreadStyle? {
         defaults.string(forKey: key(chatId: chatId, uid: uid)).flatMap(ThreadStyle.init(rawValue:))
-            ?? .defaultStyle
-    }
-
-    static func save(_ style: ThreadStyle, chatId: String, uid: String?, defaults: UserDefaults = .standard) {
-        let key = key(chatId: chatId, uid: uid)
-        if style == .defaultStyle {
-            defaults.removeObject(forKey: key)
-        } else {
-            defaults.set(style.rawValue, forKey: key)
-        }
     }
 }
 
@@ -397,7 +395,7 @@ struct ThreadStylePickerSection: View {
         } header: {
             Text("Thread style")
         } footer: {
-            Text("Only changes how this chat looks to you on this device.")
+            Text("Changes how this chat looks for everyone in it.")
         }
     }
 }
