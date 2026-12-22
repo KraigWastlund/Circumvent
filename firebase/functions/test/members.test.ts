@@ -264,18 +264,24 @@ function fakeStore(
   users: Record<string, Record<string, unknown>>,
 ) {
   const writes: Array<{chatId: string; plan: AddMemberPlan}> = [];
+  const adders: Array<{chatId: string; addedUid: string; actorId: string}> = [];
   return {
     writes,
+    adders,
     deps: {
       runTransaction: async <T>(fn: (tx: {
         getChat(chatId: string): Promise<Record<string, unknown> | undefined>;
         getUser(uid: string): Promise<Record<string, unknown> | undefined>;
         updateChatMembers(chatId: string, plan: AddMemberPlan): void;
+        recordAdder(chatId: string, addedUid: string, actorId: string): void;
       }) => Promise<T>) => fn({
         getChat: async (chatId) => chats[chatId],
         getUser: async (uid) => users[uid],
         updateChatMembers: (chatId, plan) => {
           writes.push({chatId, plan});
+        },
+        recordAdder: (chatId, addedUid, actorId) => {
+          adders.push({chatId, addedUid, actorId});
         },
       }),
     },
@@ -326,6 +332,17 @@ describe("addGroupMemberByUid handler", () => {
     }]);
     const plan = writes[0].plan;
     assert.deepEqual(Object.keys(plan.memberPhones).sort(), [...plan.memberIds].sort());
+  });
+
+  it("records who added the person, and nothing when the add is rejected", async () => {
+    const {adders, deps} = fakeStore({c: groupChat(["me", "b"])}, users);
+    await handleAddGroupMemberByUid({auth: {uid: "me"}, data: {chatId: "c", uid: "newbie"}}, deps);
+    assert.deepEqual(adders, [{chatId: "c", addedUid: "newbie", actorId: "me"}]);
+    await rejectsWithCode(
+      handleAddGroupMemberByUid({auth: {uid: "me"}, data: {chatId: "c", uid: "ghost"}}, deps),
+      "not-found",
+    );
+    assert.equal(adders.length, 1);
   });
 
   it("rejects a caller who is not a member, or a missing chat, with permission-denied", async () => {

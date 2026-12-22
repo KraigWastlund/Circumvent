@@ -128,6 +128,13 @@ enum ChatIdentity {
             != (current ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    /// What the Group name field shows when the chat updates while it is open: the new title,
+    /// unless the person has typed something else. Without this, someone else's rename would
+    /// look like an edit here and be undone when the screen closes.
+    static func groupTitleField(entered: String, previous: String?, updated: String?) -> String {
+        groupTitleChanged(entered: entered, current: previous) ? entered : (updated ?? "")
+    }
+
     /// Member display names in a stable order for default titles: the creator first,
     /// then everyone else in member order.
     static func memberNamesForDefaultTitle(

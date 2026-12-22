@@ -319,6 +319,8 @@ export interface AddMemberTransaction {
   getUser(uid: string): Promise<Record<string, unknown> | undefined>;
   /** Writes memberIds, memberPhones and a server updatedAt. */
   updateChatMembers(chatId: string, plan: AddMemberPlan): void;
+  /** Notes who made this add, for the "Kraig added Logan" thread line. */
+  recordAdder(chatId: string, addedUid: string, actorId: string): void;
 }
 
 export interface AddMemberDeps {
@@ -337,6 +339,7 @@ export async function handleAddGroupMemberByUid(
     const targetUser = await tx.getUser(uid);
     const plan = planAddMember({callerUid, targetUid: uid, chat, targetUser});
     tx.updateChatMembers(chatId, plan);
+    tx.recordAdder(chatId, uid, callerUid);
   });
   return {added: true, uid};
 }

@@ -150,12 +150,19 @@ struct ChatInfoView: View {
     /// Keeps memberIds / memberPhones current while the sheet is open. Members
     /// added by name are written server-side, so the local copy only learns their
     /// memberPhones entry from here; the phone-number add and Leave group build
-    /// on that map.
+    /// on that map. A group name being typed is kept.
     private func startListening() {
         guard chatListener == nil else { return }
         chatListener = chats.listenToChat(chatId: chat.id) { updated in
             // nil = gone or no longer readable (e.g. just left); keep the last copy.
             guard let updated else { return }
+            if updated.title != chat.title {
+                title = ChatIdentity.groupTitleField(
+                    entered: title,
+                    previous: chat.title,
+                    updated: updated.title
+                )
+            }
             chat = updated
             Task { await appSession.prefetchProfiles(for: [updated]) }
         }

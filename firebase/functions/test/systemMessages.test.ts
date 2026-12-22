@@ -8,6 +8,7 @@ import {
   memberAddition,
   memberLabel,
   phoneFor,
+  recordedActor,
 } from "../src/systemMessages";
 
 const before = {isGroup: true, memberIds: ["kraig", "brenda"]};
@@ -40,6 +41,24 @@ describe("memberAddition", () => {
       memberAddition({isGroup: true, memberIds: ["kraig"]}, after, "kraig")?.addedIds,
       ["brenda", "logan"],
     );
+  });
+});
+
+describe("recordedActor", () => {
+  const time = (ms: number) => ({ms, isEqual: (other: unknown) => (other as {ms?: number}).ms === ms});
+
+  it("names the adder when the record belongs to this write", () => {
+    const actor = recordedActor({actorId: "kraig", addedAt: time(5)}, time(5));
+    assert.equal(actor, "kraig");
+    assert.deepEqual(memberAddition(before, after, actor), {addedIds: ["logan"], actorId: "kraig"});
+  });
+
+  it("ignores missing, stale and malformed records", () => {
+    assert.equal(recordedActor(undefined, time(5)), null);
+    assert.equal(recordedActor({actorId: "kraig", addedAt: time(4)}, time(5)), null);
+    assert.equal(recordedActor({actorId: "kraig", addedAt: time(5)}, undefined), null);
+    assert.equal(recordedActor({actorId: "kraig", addedAt: null}, time(5)), null);
+    assert.equal(recordedActor({actorId: 7, addedAt: time(5)}, time(5)), null);
   });
 });
 
