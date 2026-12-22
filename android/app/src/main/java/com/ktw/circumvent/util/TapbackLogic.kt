@@ -1,0 +1,40 @@
+package com.ktw.circumvent.util
+
+import com.ktw.circumvent.model.Tapback
+
+data class TapbackAggregate(
+    val tapback: Tapback,
+    val count: Int,
+    val includesCurrentUser: Boolean,
+    val userIds: List<String>,
+)
+
+object TapbackLogic {
+    fun toggled(current: Tapback?, tapped: Tapback): Tapback? =
+        if (current == tapped) null else tapped
+
+    fun applying(reactions: Map<String, Tapback>, userId: String, tapped: Tapback): Map<String, Tapback> {
+        val next = toggled(reactions[userId], tapped)
+        return if (next == null) reactions - userId else reactions + (userId to next)
+    }
+
+    fun aggregates(reactions: Map<String, Tapback>, currentUid: String): List<TapbackAggregate> =
+        Tapback.entries.mapNotNull { tapback ->
+            val userIds = reactions.filterValues { it == tapback }.keys.sorted()
+            if (userIds.isEmpty()) {
+                null
+            } else {
+                TapbackAggregate(
+                    tapback = tapback,
+                    count = userIds.size,
+                    includesCurrentUser = currentUid in userIds,
+                    userIds = userIds,
+                )
+            }
+        }
+
+    fun inspectorText(userIds: List<String>, names: Map<String, String>): String {
+        val labels = userIds.mapNotNull { names[it]?.trim()?.takeIf(String::isNotEmpty) }
+        return if (labels.isEmpty()) "Reactions" else labels.joinToString(", ")
+    }
+}

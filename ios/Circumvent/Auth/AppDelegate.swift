@@ -1,6 +1,8 @@
 import UIKit
 import FirebaseAuth
 import FirebaseCore
+import FirebaseMessaging
+import UserNotifications
 
 final class AppDelegate: NSObject, UIApplicationDelegate {
     func application(
@@ -8,12 +10,17 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
     ) -> Bool {
         FirebaseBootstrap.configure()
+        PushNotificationService.shared.configure()
         application.registerForRemoteNotifications()
+        if let chatId = NotificationRouting.chatId(from: launchOptions?[.remoteNotification] as? [AnyHashable: Any] ?? [:]) {
+            PushNotificationService.shared.onOpenChat?(chatId)
+        }
         return true
     }
 
     func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
         Auth.auth().setAPNSToken(deviceToken, type: .unknown)
+        Messaging.messaging().apnsToken = deviceToken
     }
 
     func application(

@@ -16,6 +16,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -39,6 +40,7 @@ fun ChatInfoScreen(
     onRename: (String) -> Unit,
     onAddMember: (String) -> Unit,
     onLeave: () -> Unit,
+    onMuteChanged: (Boolean) -> Unit,
     onBack: () -> Unit,
 ) {
     var title by remember { mutableStateOf(chat.title.orEmpty()) }
@@ -73,6 +75,20 @@ fun ChatInfoScreen(
                     Button(onClick = { onRename(title) }, modifier = Modifier.padding(top = 8.dp, bottom = 16.dp)) {
                         Text("Save name")
                     }
+                }
+            }
+            item {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("Mute notifications", modifier = Modifier.weight(1f))
+                    Switch(
+                        checked = chat.isMutedBy(session.uid.orEmpty()),
+                        onCheckedChange = onMuteChanged,
+                    )
                 }
             }
             item { Text("Members", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(bottom = 8.dp)) }

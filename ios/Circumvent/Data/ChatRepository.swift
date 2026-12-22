@@ -159,9 +159,40 @@ final class ChatRepository {
             "lastMessageText": preview,
             "lastMessageSenderId": senderId,
             "lastMessageAt": FieldValue.serverTimestamp(),
-            "updatedAt": FieldValue.serverTimestamp()
+            "updatedAt": FieldValue.serverTimestamp(),
+            "typingAt.\(senderId)": FieldValue.delete()
         ], forDocument: chatRef)
         try await batch.commit()
+    }
+
+    func setTyping(chatId: String, uid: String, isTyping: Bool) async throws {
+        let chatRef = db.collection("chats").document(chatId)
+        if isTyping {
+            try await chatRef.updateData(["typingAt.\(uid)": FieldValue.serverTimestamp()])
+        } else {
+            try await chatRef.updateData(["typingAt.\(uid)": FieldValue.delete()])
+        }
+    }
+
+    func markRead(chatId: String, uid: String) async throws {
+        try await db.collection("chats").document(chatId).updateData([
+            "lastReadAt.\(uid)": FieldValue.serverTimestamp()
+        ])
+    }
+
+    func setMuted(chatId: String, uid: String, muted: Bool) async throws {
+        try await db.collection("chats").document(chatId).updateData([
+            "mutedBy.\(uid)": muted
+        ])
+    }
+
+    func setReaction(chatId: String, messageId: String, uid: String, tapback: Tapback?) async throws {
+        let messageRef = db.collection("chats").document(chatId).collection("messages").document(messageId)
+        if let tapback {
+            try await messageRef.updateData(["reactions.\(uid)": tapback.rawValue])
+        } else {
+            try await messageRef.updateData(["reactions.\(uid)": FieldValue.delete()])
+        }
     }
 
     func renameGroup(chatId: String, title: String) async throws {

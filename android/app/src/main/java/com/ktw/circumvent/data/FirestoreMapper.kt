@@ -37,12 +37,26 @@ object FirestoreMapper {
         }.toMap()
     }
 
+    fun boolMap(value: Any?): Map<String, Boolean> {
+        val raw = value as? Map<*, *> ?: return emptyMap()
+        return raw.mapNotNull { (key, item) ->
+            val k = key as? String ?: return@mapNotNull null
+            val v = item as? Boolean ?: return@mapNotNull null
+            k to v
+        }.toMap()
+    }
+
+    fun tapbackMap(value: Any?): Map<String, Tapback> =
+        stringMap(value).mapNotNull { (uid, wire) ->
+            Tapback.fromWire(wire)?.let { uid to it }
+        }.toMap()
+
     fun chat(id: String, data: Map<String, *>): Chat? {
         val memberIds = (data["memberIds"] as? List<*>)?.mapNotNull { it as? String } ?: return null
         val createdBy = data["createdBy"] as? String ?: return null
         val createdAt = epochMs(data["createdAt"]) ?: return null
         val updatedAt = epochMs(data["updatedAt"]) ?: return null
-        val typingAt = epochMap(data["typing"] ?: data["typingAt"])
+        val typingAt = epochMap(data["typingAt"] ?: data["typing"])
         val title = data["title"] as? String
         return Chat(
             id = id,
@@ -60,6 +74,7 @@ object FirestoreMapper {
             typingUserIds = typingAt.keys.sorted(),
             typingAtEpochMs = typingAt,
             lastReadAtEpochMs = epochMap(data["lastReadAt"]),
+            mutedBy = boolMap(data["mutedBy"]),
         )
     }
 
@@ -67,9 +82,7 @@ object FirestoreMapper {
         val senderId = data["senderId"] as? String ?: return null
         val type = MessageType.fromWire(data["type"] as? String ?: return null) ?: return null
         val createdAt = epochMs(data["createdAt"]) ?: return null
-        val tapbacks = stringMap(data["tapbacks"]).mapNotNull { (uid, wire) ->
-            Tapback.fromWire(wire)?.let { uid to it }
-        }.toMap()
+        val tapbacks = tapbackMap(data["reactions"] ?: data["tapbacks"])
         val readReceipts = epochMap(data["readBy"]).map { ReadReceipt(it.key, it.value) }
             .sortedBy { it.userId }
         return Message(

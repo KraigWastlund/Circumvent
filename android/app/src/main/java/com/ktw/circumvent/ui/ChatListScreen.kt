@@ -1,16 +1,21 @@
 package com.ktw.circumvent.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.NotificationsOff
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -22,11 +27,14 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.ktw.circumvent.model.AvatarPalette
 import com.ktw.circumvent.model.Chat
 import com.ktw.circumvent.util.ChatIdentity
+import com.ktw.circumvent.util.ReadReceiptLogic
 import com.ktw.circumvent.util.RelativeTimestamp
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -83,6 +91,7 @@ fun ChatListScreen(
                         chat = chat,
                         title = titleFor(chat),
                         colorHex = avatarColor(chat, session),
+                        currentUid = session.uid.orEmpty(),
                         onClick = { onOpenChat(chat.id) },
                     )
                 }
@@ -92,7 +101,8 @@ fun ChatListScreen(
 }
 
 @Composable
-private fun ChatRow(chat: Chat, title: String, colorHex: String, onClick: () -> Unit) {
+private fun ChatRow(chat: Chat, title: String, colorHex: String, currentUid: String, onClick: () -> Unit) {
+    val unread = ReadReceiptLogic.isUnread(chat, currentUid)
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -103,20 +113,48 @@ private fun ChatRow(chat: Chat, title: String, colorHex: String, onClick: () -> 
         AvatarCircle(title, colorHex, 44)
         Column(Modifier.padding(start = 12.dp).weight(1f)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                    Text(
+                        title,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = if (unread) FontWeight.SemiBold else FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (chat.isMutedBy(currentUid)) {
+                        Icon(
+                            Icons.Filled.NotificationsOff,
+                            contentDescription = "Muted",
+                            modifier = Modifier.padding(start = 6.dp).size(14.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
                 Text(
                     RelativeTimestamp.string(chat.lastMessageAtEpochMs ?: chat.updatedAtEpochMs),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            Text(
-                chat.lastMessageText?.ifBlank { null } ?: "No messages yet",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    chat.lastMessageText?.ifBlank { null } ?: "No messages yet",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (unread) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                if (unread) {
+                    Box(
+                        modifier = Modifier
+                            .padding(start = 8.dp)
+                            .size(10.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.primary),
+                    )
+                }
+            }
         }
     }
 }

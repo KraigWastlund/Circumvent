@@ -8,10 +8,16 @@ import com.ktw.circumvent.data.UserRepository
 import com.ktw.circumvent.model.Chat
 import com.ktw.circumvent.model.Message
 import com.ktw.circumvent.model.PhoneLookup
+import com.ktw.circumvent.model.Tapback
+import com.ktw.circumvent.util.TapbackLogic
+import com.ktw.circumvent.util.TypingPresence
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 data class ThreadState(
@@ -20,6 +26,7 @@ data class ThreadState(
     val draft: String = "",
     val error: String? = null,
     val left: Boolean = false,
+    val nowEpochMs: Long = System.currentTimeMillis(),
 )
 
 class ChatThreadViewModel(
@@ -30,26 +37,78 @@ class ChatThreadViewModel(
 ) : ViewModel() {
     private val _state = MutableStateFlow(ThreadState())
     val state: StateFlow<ThreadState> = _state.asStateFlow()
+    private var lastTypingPublishAt: Long? = null
+    private var ticker: Job? = null
 
     init {
         viewModelScope.launch {
             chats.observeChat(chatId).collect { chat -> _state.update { it.copy(chat = chat) } }
         }
         viewModelScope.launch {
-            chats.observeMessages(chatId).collect { messages -> _state.update { it.copy(messages = messages) } }
+            chats.observeMessages(chatId).collect { messages ->
+                _state.update { it.copy(messages = messages) }
+                markRead()
+            }
         }
+        ticker = viewModelScope.launch {
+            while (isActive) {
+                delay(1_000)
+                _state.update { it.copy(nowEpochMs = System.currentTimeMillis()) }
+            }
+        }
+        markRead()
     }
 
     fun onDraftChanged(value: String) {
         _state.update { it.copy(draft = value) }
+        val trimmed = value.trim()
+        if (trimmed.isEmpty()) {
+            clearTyping()
+            return
+        }
+        val now = System.currentTimeMillis()
+        if (!TypingPresence.shouldPublish(lastTypingPublishAt, now)) return
+        lastTypingPublishAt = now
+        viewModelScope.launch {
+            runCatching { chats.setTyping(chatId, currentUid, true) }
+        }
     }
 
     fun send() {
         val text = _state.value.draft
         _state.update { it.copy(draft = "") }
+        lastTypingPublishAt = null
         viewModelScope.launch {
             runCatching { chats.sendText(chatId, currentUid, text) }
                 .onFailure { error -> _state.update { it.copy(draft = text, error = error.message) } }
+        }
+    }
+
+    fun toggleReaction(message: Message, tapped: Tapback) {
+        val next = TapbackLogic.toggled(message.tapbacks[currentUid], tapped)
+        viewModelScope.launch {
+            runCatching { chats.setReaction(chatId, message.id, currentUid, next) }
+                .onFailure { error -> _state.update { it.copy(error = error.message) } }
+        }
+    }
+
+    fun setMuted(muted: Boolean) {
+        viewModelScope.launch {
+            runCatching { chats.setMuted(chatId, currentUid, muted) }
+                .onFailure { error -> _state.update { it.copy(error = error.message) } }
+        }
+    }
+
+    fun markRead() {
+        viewModelScope.launch {
+            runCatching { chats.markRead(chatId, currentUid) }
+        }
+    }
+
+    fun clearTyping() {
+        lastTypingPublishAt = null
+        viewModelScope.launch {
+            runCatching { chats.setTyping(chatId, currentUid, false) }
         }
     }
 
@@ -87,6 +146,11 @@ class ChatThreadViewModel(
                 .onSuccess { _state.update { it.copy(left = true) } }
                 .onFailure { error -> _state.update { it.copy(error = error.message) } }
         }
+    }
+
+    override fun onCleared() {
+        ticker?.cancel()
+        super.onCleared()
     }
 
     companion object {

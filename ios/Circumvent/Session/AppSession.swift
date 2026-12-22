@@ -13,6 +13,7 @@ final class AppSession {
     private(set) var chatList: [Chat] = []
     private(set) var publicProfiles: [String: PublicProfile] = [:]
     var bannerError: String?
+    var pendingChatId: String?
 
     private var profileListener: ListenerRegistration?
     private var chatsListener: ListenerRegistration?
@@ -26,6 +27,9 @@ final class AppSession {
     }
 
     func start() {
+        PushNotificationService.shared.onOpenChat = { [weak self] chatId in
+            self?.pendingChatId = chatId
+        }
         refreshForAuthChange()
     }
 
@@ -48,6 +52,7 @@ final class AppSession {
             self.profileLoaded = true
             if profile != nil {
                 self.startChatListener(uid: uid)
+                PushNotificationService.shared.registerAfterSignIn()
             }
         }
     }
@@ -88,8 +93,18 @@ final class AppSession {
     }
 
     func signOut() {
-        try? auth.signOut()
-        refreshForAuthChange()
+        Task {
+            await PushNotificationService.shared.removeTokenForSignOut()
+            try? auth.signOut()
+            refreshForAuthChange()
+            PushNotificationService.shared.updateBadge(count: 0)
+        }
+    }
+
+    func consumePendingChatId() -> String? {
+        let chatId = pendingChatId
+        pendingChatId = nil
+        return chatId
     }
 
     private func startChatListener(uid: String) {
@@ -97,6 +112,10 @@ final class AppSession {
         chatsListener = chats.listenToChats(uid: uid) { [weak self] chats in
             guard let self else { return }
             self.chatList = chats
+            let uid = self.auth.userId ?? ""
+            PushNotificationService.shared.updateBadge(
+                count: ReadReceiptLogic.unreadChatCount(chats: chats, currentUid: uid)
+            )
             Task { await self.prefetchProfiles(for: chats) }
         }
     }

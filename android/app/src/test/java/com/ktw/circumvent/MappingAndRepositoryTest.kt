@@ -27,8 +27,9 @@ class MappingAndRepositoryTest {
                 "lastMessageText" to "Hi",
                 "lastMessageSenderId" to "bob",
                 "lastMessageAt" to 20L,
-                "typing" to mapOf("bob" to 20L),
+                "typingAt" to mapOf("bob" to 20L),
                 "lastReadAt" to mapOf("alice" to 20L),
+                "mutedBy" to mapOf("alice" to true),
             ),
         )
 
@@ -36,6 +37,7 @@ class MappingAndRepositoryTest {
         assertEquals("bob", chat?.lastMessageSenderId)
         assertEquals(listOf("bob"), chat?.typingUserIds)
         assertEquals(20L, chat?.lastReadAtEpochMs?.get("alice"))
+        assertEquals(true, chat?.mutedBy?.get("alice"))
         assertEquals("+15550100101", chat?.memberPhones?.get("bob"))
     }
 
@@ -49,7 +51,7 @@ class MappingAndRepositoryTest {
                 "type" to "text",
                 "text" to "Hello",
                 "createdAt" to 30L,
-                "tapbacks" to mapOf("bob" to "heart"),
+                "reactions" to mapOf("bob" to "heart"),
                 "readBy" to mapOf("bob" to 30L),
             ),
         )

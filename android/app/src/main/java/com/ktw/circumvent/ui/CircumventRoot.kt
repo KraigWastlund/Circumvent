@@ -18,6 +18,7 @@ import androidx.navigation.navArgument
 @Composable
 fun CircumventRoot(
     appViewModel: AppViewModel = viewModel(factory = AppViewModel.Factory),
+    onRequestNotificationPermission: () -> Unit = {},
 ) {
     val session by appViewModel.state.collectAsStateWithLifecycle()
 
@@ -29,7 +30,12 @@ fun CircumventRoot(
             }
         }
         session.needsProfileSetup -> ProfileSetupScreen(appViewModel)
-        else -> SignedInNav(appViewModel)
+        else -> {
+            androidx.compose.runtime.LaunchedEffect(session.uid, session.profile?.uid) {
+                if (session.profile != null) onRequestNotificationPermission()
+            }
+            SignedInNav(appViewModel)
+        }
     }
 }
 
@@ -37,6 +43,14 @@ fun CircumventRoot(
 private fun SignedInNav(appViewModel: AppViewModel) {
     val navController = rememberNavController()
     val session by appViewModel.state.collectAsStateWithLifecycle()
+
+    androidx.compose.runtime.LaunchedEffect(session.pendingChatId) {
+        val chatId = session.pendingChatId ?: return@LaunchedEffect
+        navController.navigate("thread/$chatId") {
+            launchSingleTop = true
+        }
+        appViewModel.consumePendingChatId()
+    }
 
     NavHost(navController = navController, startDestination = "chats") {
         composable("chats") {
@@ -62,10 +76,11 @@ private fun SignedInNav(appViewModel: AppViewModel) {
             )
         }
         composable("settings") {
+            val context = androidx.compose.ui.platform.LocalContext.current
             SettingsScreen(
                 session = session,
                 onSave = appViewModel::saveProfile,
-                onSignOut = appViewModel::signOut,
+                onSignOut = { appViewModel.signOut(context) },
                 onBack = { navController.popBackStack() },
             )
         }

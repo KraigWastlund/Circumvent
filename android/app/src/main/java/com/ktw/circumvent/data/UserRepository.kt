@@ -100,6 +100,24 @@ class UserRepository(
         batch.commit().await()
     }
 
+    suspend fun saveFcmToken(uid: String, deviceId: String, token: String) {
+        db.collection("users").document(uid).update(
+            mapOf(
+                "fcmTokens.$deviceId" to token,
+                "updatedAt" to FieldValue.serverTimestamp(),
+            ),
+        ).await()
+    }
+
+    suspend fun removeFcmToken(uid: String, deviceId: String) {
+        db.collection("users").document(uid).update(
+            mapOf(
+                "fcmTokens.$deviceId" to FieldValue.delete(),
+                "updatedAt" to FieldValue.serverTimestamp(),
+            ),
+        ).await()
+    }
+
     fun notRegisteredMessage(phone: String): String =
         "${PhoneNumberNormalizer.prettyE164(phone)} is not on Circumvent yet."
 }

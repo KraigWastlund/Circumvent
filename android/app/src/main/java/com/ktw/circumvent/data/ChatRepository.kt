@@ -155,9 +155,41 @@ class ChatRepository(
                 "lastMessageSenderId" to senderId,
                 "lastMessageAt" to FieldValue.serverTimestamp(),
                 "updatedAt" to FieldValue.serverTimestamp(),
+                "typingAt.$senderId" to FieldValue.delete(),
             ),
         )
         batch.commit().await()
+    }
+
+    suspend fun setTyping(chatId: String, uid: String, isTyping: Boolean) {
+        val update = if (isTyping) {
+            mapOf("typingAt.$uid" to FieldValue.serverTimestamp())
+        } else {
+            mapOf("typingAt.$uid" to FieldValue.delete())
+        }
+        db.collection("chats").document(chatId).update(update).await()
+    }
+
+    suspend fun markRead(chatId: String, uid: String) {
+        db.collection("chats").document(chatId).update(
+            mapOf("lastReadAt.$uid" to FieldValue.serverTimestamp()),
+        ).await()
+    }
+
+    suspend fun setMuted(chatId: String, uid: String, muted: Boolean) {
+        db.collection("chats").document(chatId).update(
+            mapOf("mutedBy.$uid" to muted),
+        ).await()
+    }
+
+    suspend fun setReaction(chatId: String, messageId: String, uid: String, tapback: com.ktw.circumvent.model.Tapback?) {
+        val messageRef = db.collection("chats").document(chatId).collection("messages").document(messageId)
+        val update = if (tapback == null) {
+            mapOf("reactions.$uid" to FieldValue.delete())
+        } else {
+            mapOf("reactions.$uid" to tapback.wireValue)
+        }
+        messageRef.update(update).await()
     }
 
     suspend fun renameGroup(chatId: String, title: String) {

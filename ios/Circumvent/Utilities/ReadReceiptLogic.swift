@@ -1,0 +1,88 @@
+import Foundation
+
+enum DeliveryStatus: Equatable {
+    case delivered
+    case read
+}
+
+enum ReadReceiptLogic {
+    static func isUnread(chat: Chat, currentUid: String) -> Bool {
+        guard let lastMessageAt = chat.lastMessageAt else { return false }
+        if chat.lastMessageSenderId == currentUid { return false }
+        guard let readAt = chat.lastReadAt[currentUid] else { return true }
+        return lastMessageAt > readAt
+    }
+
+    static func unreadChatCount(chats: [Chat], currentUid: String) -> Int {
+        chats.filter { isUnread(chat: $0, currentUid: currentUid) }.count
+    }
+
+    static func readers(
+        of message: Message,
+        chat: Chat,
+        currentUid: String
+    ) -> [String] {
+        chat.memberIds.filter { uid in
+            guard uid != message.senderId, uid != currentUid || message.senderId != currentUid else { return false }
+            guard uid != message.senderId else { return false }
+            guard let readAt = chat.lastReadAt[uid] else { return false }
+            return readAt >= message.createdAt
+        }
+    }
+
+    static func readersOfLatestOutgoing(
+        messages: [Message],
+        chat: Chat,
+        currentUid: String
+    ) -> [String] {
+        guard let latest = latestOutgoing(in: messages, currentUid: currentUid) else { return [] }
+        return chat.memberIds.filter { uid in
+            guard uid != currentUid else { return false }
+            guard let readAt = chat.lastReadAt[uid] else { return false }
+            return readAt >= latest.createdAt
+        }
+    }
+
+    static func latestOutgoing(in messages: [Message], currentUid: String) -> Message? {
+        messages.last { $0.senderId == currentUid }
+    }
+
+    static func isLatestOutgoing(_ message: Message, in messages: [Message], currentUid: String) -> Bool {
+        latestOutgoing(in: messages, currentUid: currentUid)?.id == message.id
+    }
+
+    static func deliveryStatus(
+        for message: Message,
+        messages: [Message],
+        chat: Chat,
+        currentUid: String
+    ) -> DeliveryStatus? {
+        guard isLatestOutgoing(message, in: messages, currentUid: currentUid) else { return nil }
+        return readersOfLatestOutgoing(messages: messages, chat: chat, currentUid: currentUid).isEmpty ? .delivered : .read
+    }
+
+    static func statusText(
+        for message: Message,
+        messages: [Message],
+        chat: Chat,
+        currentUid: String,
+        names: [String: String]
+    ) -> String? {
+        guard let status = deliveryStatus(for: message, messages: messages, chat: chat, currentUid: currentUid) else {
+            return nil
+        }
+        if status == .delivered {
+            return "Delivered"
+        }
+        if !chat.isGroup {
+            return "Read"
+        }
+        let readerNames = readersOfLatestOutgoing(messages: messages, chat: chat, currentUid: currentUid)
+            .compactMap { names[$0] }
+            .filter { !$0.isEmpty }
+        if readerNames.isEmpty {
+            return "Read"
+        }
+        return "Read by \(readerNames.joined(separator: ", "))"
+    }
+}
