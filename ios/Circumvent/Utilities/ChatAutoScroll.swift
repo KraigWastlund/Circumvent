@@ -1,65 +1,137 @@
 import CoreGraphics
+import Foundation
 
 /// Decides when the chat thread should scroll itself to the bottom.
 ///
-/// Rule (from the owner): whenever new information appears below the visible area,
-/// scroll down to it, unless the user is touching, dragging or flinging the message list
-/// right now. Keyboard use does not count as manipulating the list.
+/// Rules (from the owner):
+/// - New information below the visible area while the list is at the bottom: scroll right
+///   away, unless the user is touching the list.
+/// - New information below the visible area while the list is NOT at the bottom: scroll right
+///   away only if the user has not touched or scrolled the list for `idleGrace` (20 s).
+///   Otherwise wait until 20 s after their last touch / scroll, then scroll if they are still
+///   not touching. Touching or scrolling again restarts the 20 s.
+/// - Keyboard use, typing and composer growth do not count as touching and never reset the timer.
 ///
-/// - New / changed rows below the fold scroll to the bottom, wherever the user had scrolled to.
+/// Details:
 /// - Older messages paged in above (history) never trigger a scroll.
-/// - While the user manipulates the list, scrolls are held back and run once they let go
-///   and the fling settles, regardless of where they ended up.
+/// - While the user manipulates the list, scrolls are held back and re-evaluated when they let
+///   go (and the fling settles): scroll at once if they let go at the bottom, otherwise 20 s later.
 /// - The keyboard or composer shrinking the visible area keeps the bottom visible when the
 ///   user was at the bottom.
 ///
-/// Pure value type, no SwiftUI, so it can be unit tested.
+/// Pure value type, no SwiftUI, no clock of its own (callers pass `now`), so it can be unit tested.
 struct ChatAutoScroll: Equatable {
-    /// How close to the bottom (in points) counts as "at the bottom" for layout-only changes
-    /// (keyboard, composer growth, content settling) that carry no new information by themselves.
+    /// How close to the bottom (in points) counts as "at the bottom".
     static let bottomTolerance: CGFloat = 80
+    /// How long after the user's last touch / scroll a scrolled-up list may be moved for them.
+    static let idleGrace: TimeInterval = 20
+
+    /// What the view should do.
+    enum Action: Equatable {
+        case none
+        /// Scroll to the bottom now.
+        case scrollNow
+        /// Call `delayElapsed(now:)` at this moment (it decides whether to scroll then).
+        case scrollAt(Date)
+    }
 
     private(set) var isUserManipulating = false
-    /// New information arrived while the user was manipulating the list; scroll when they let go.
+    /// New information arrived that has not been scrolled to yet (held while touching, or waiting
+    /// for the 20 s grace).
     private(set) var hasPendingScroll = false
     private(set) var distanceFromBottom: CGFloat = 0
+    /// Whether the list is resting at the bottom. Only scrolling (offset-only changes) can move it
+    /// away from the bottom; content or viewport size changes (new rows, keyboard) do not, so a
+    /// row that just arrived below the fold does not make a list that was at the bottom count as
+    /// scrolled up. The thread opens at the bottom.
+    private(set) var isAtBottom = true
+    /// End (or start) of the user's most recent touch / drag / fling. nil = not touched yet this session.
+    private(set) var lastUserInteraction: Date?
+    /// Our own scroll to the bottom is in flight; its intermediate offsets are not the user scrolling up.
+    private var programmaticScrollInFlight = false
     private var contentHeight: CGFloat?
     private var viewportHeight: CGFloat?
 
-    /// Call when new information appeared below the visible area
-    /// (see `hasChangesBelowFold`). Returns true when the view should scroll to the bottom now.
-    mutating func newInformationBelowFold() -> Bool {
-        if isUserManipulating {
-            hasPendingScroll = true
-            return false
-        }
-        return true
+    /// Call when new information appeared below the visible area (see `hasChangesBelowFold`).
+    mutating func newInformationBelowFold(now: Date) -> Action {
+        hasPendingScroll = true
+        return evaluatePending(now: now)
     }
 
     /// Call whenever the scroll geometry changes.
     /// - Parameter distanceFromBottom: Content hidden below the visible area, in points (<= 0 at the bottom).
-    /// - Returns: true when the view should scroll to the bottom now.
-    mutating func geometryChanged(contentHeight: CGFloat, viewportHeight: CGFloat, distanceFromBottom: CGFloat) -> Bool {
+    mutating func geometryChanged(
+        contentHeight: CGFloat,
+        viewportHeight: CGFloat,
+        distanceFromBottom: CGFloat,
+        now: Date
+    ) -> Action {
+        let firstMeasurement = self.contentHeight == nil || self.viewportHeight == nil
         let sizeChanged = self.contentHeight.map { abs($0 - contentHeight) > 0.5 } ?? false
             || self.viewportHeight.map { abs($0 - viewportHeight) > 0.5 } ?? false
         let wasAtBottom = self.distanceFromBottom <= Self.bottomTolerance
         self.contentHeight = contentHeight
         self.viewportHeight = viewportHeight
         self.distanceFromBottom = distanceFromBottom
+
+        let nowAtBottom = distanceFromBottom <= Self.bottomTolerance
+        if nowAtBottom {
+            isAtBottom = true
+            programmaticScrollInFlight = false
+        } else if !sizeChanged && !firstMeasurement && !programmaticScrollInFlight {
+            // Offset-only change while not ours: the user scrolled away from the bottom.
+            isAtBottom = false
+        }
+
         // Offset-only changes are scrolling (the user's or ours), never a reason to scroll.
-        guard sizeChanged, wasAtBottom, distanceFromBottom > 1 else { return false }
-        return newInformationBelowFold()
+        // Size changes while at the bottom (keyboard, composer, a photo settling) keep the bottom visible.
+        guard sizeChanged, wasAtBottom, distanceFromBottom > 1 else { return .none }
+        return newInformationBelowFold(now: now)
     }
 
     /// Call when the user starts or stops touching / dragging / flinging the message list.
-    /// Keyboard focus and typing must NOT be reported here.
-    /// - Returns: true when a held-back scroll should run now.
-    mutating func setUserManipulating(_ manipulating: Bool) -> Bool {
-        guard manipulating != isUserManipulating else { return false }
+    /// Keyboard focus and typing must NOT be reported here, nor our own programmatic scrolls.
+    mutating func setUserManipulating(_ manipulating: Bool, now: Date) -> Action {
+        guard manipulating != isUserManipulating else { return .none }
         isUserManipulating = manipulating
-        guard !manipulating else { return false }
-        defer { hasPendingScroll = false }
-        return hasPendingScroll
+        lastUserInteraction = now
+        if manipulating {
+            programmaticScrollInFlight = false
+            return .none
+        }
+        return evaluatePending(now: now)
+    }
+
+    /// Call when a `.scrollAt` moment has come (timers may fire late or be stale; that is fine).
+    mutating func delayElapsed(now: Date) -> Action {
+        evaluatePending(now: now)
+    }
+
+    /// Call right before actually scrolling to the bottom. Returns false (and keeps the scroll
+    /// pending) when the user grabbed the list in the meantime.
+    mutating func beginScrollToBottom() -> Bool {
+        guard !isUserManipulating else {
+            hasPendingScroll = true
+            return false
+        }
+        hasPendingScroll = false
+        isAtBottom = true
+        programmaticScrollInFlight = true
+        return true
+    }
+
+    /// When the 20 s grace since the last touch / scroll ends, or nil if it already has.
+    func graceEnd(now: Date) -> Date? {
+        guard let lastUserInteraction else { return nil }
+        let end = lastUserInteraction.addingTimeInterval(Self.idleGrace)
+        return end > now ? end : nil
+    }
+
+    private mutating func evaluatePending(now: Date) -> Action {
+        guard hasPendingScroll, !isUserManipulating else { return .none }
+        if isAtBottom { return .scrollNow }
+        if let end = graceEnd(now: now) { return .scrollAt(end) }
+        return .scrollNow
     }
 
     // MARK: - Pure helpers

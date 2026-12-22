@@ -102,10 +102,15 @@ struct ChatThreadView: View {
                     updateScrollGeometry(proxy)
                 }
                 .modifier(ChatScrollManipulationTracking { manipulating in
-                    if autoScroll.state.setUserManipulating(manipulating) {
-                        scrollToBottom(proxy)
-                    }
+                    perform(autoScroll.state.setUserManipulating(manipulating, now: Date()), proxy: proxy)
                 })
+                .onAppear {
+                    // Re-arm a delayed scroll that was cancelled when the thread went off screen.
+                    perform(autoScroll.state.delayElapsed(now: Date()), proxy: proxy)
+                }
+                .onDisappear {
+                    autoScroll.cancelDelayedScroll()
+                }
                 .onChange(of: messages) { oldValue, newValue in
                     rowsChanged(ChatAutoScroll.changedIds(old: oldValue, new: newValue), proxy: proxy)
                 }
@@ -308,12 +313,13 @@ struct ChatThreadView: View {
         let frame = autoScroll.contentFrame
         let viewport = autoScroll.viewportHeight
         guard viewport > 0 else { return }
-        let shouldScroll = autoScroll.state.geometryChanged(
+        let action = autoScroll.state.geometryChanged(
             contentHeight: frame.height,
             viewportHeight: viewport,
-            distanceFromBottom: frame.maxY - viewport
+            distanceFromBottom: frame.maxY - viewport,
+            now: Date()
         )
-        if shouldScroll { scrollToBottom(proxy) }
+        perform(action, proxy: proxy)
     }
 
     /// New or changed rows: scroll if any of them is below the visible area.
@@ -324,9 +330,7 @@ struct ChatThreadView: View {
             orderedIds: orderedIds,
             rowBelowFold: autoScroll.rowBelowFold
         ) else { return }
-        if autoScroll.state.newInformationBelowFold() {
-            scrollToBottom(proxy)
-        }
+        perform(autoScroll.state.newInformationBelowFold(now: Date()), proxy: proxy)
     }
 
     /// A laid-out row moved or resized. A row that grew while partly below the fold
@@ -336,9 +340,7 @@ struct ChatThreadView: View {
         autoScroll.rowBelowFold[id] = fold.belowFold
         autoScroll.rowHeights[id] = fold.height
         guard let previousHeight, fold.height > previousHeight + 1, fold.belowFold else { return }
-        if autoScroll.state.newInformationBelowFold() {
-            scrollToBottom(proxy)
-        }
+        perform(autoScroll.state.newInformationBelowFold(now: Date()), proxy: proxy)
     }
 
     /// Messages whose read-receipt / delivery line changed between two chat snapshots.
@@ -354,6 +356,36 @@ struct ChatThreadView: View {
         }
     }
 
+    /// Carries out an auto-scroll decision from `ChatAutoScroll`.
+    private func perform(_ action: ChatAutoScroll.Action, proxy: ScrollViewProxy) {
+        switch action {
+        case .none:
+            break
+        case .scrollNow:
+            autoScroll.cancelDelayedScroll()
+            scrollToBottom(proxy)
+        case .scrollAt(let deadline):
+            scheduleDelayedScroll(at: deadline, proxy: proxy)
+        }
+    }
+
+    /// One delayed scroll at a time; a newer deadline (the user touched again) replaces it.
+    /// When it fires, `ChatAutoScroll` re-checks touching / the 20 s grace before anything scrolls.
+    private func scheduleDelayedScroll(at deadline: Date, proxy: ScrollViewProxy) {
+        if autoScroll.delayedScrollDeadline == deadline, autoScroll.delayedScrollTask != nil { return }
+        autoScroll.cancelDelayedScroll()
+        autoScroll.delayedScrollDeadline = deadline
+        let tracker = autoScroll
+        tracker.delayedScrollTask = Task { @MainActor in
+            let delay = max(0, deadline.timeIntervalSinceNow)
+            try? await Task.sleep(for: .milliseconds(Int((delay * 1000).rounded(.up))))
+            guard !Task.isCancelled, tracker.delayedScrollDeadline == deadline else { return }
+            tracker.delayedScrollTask = nil
+            tracker.delayedScrollDeadline = nil
+            perform(tracker.state.delayElapsed(now: Date()), proxy: proxy)
+        }
+    }
+
     /// Scrolls after the current layout pass so newly added rows are measured first.
     /// Multiple requests in the same run-loop turn collapse into one scroll.
     private func scrollToBottom(_ proxy: ScrollViewProxy) {
@@ -362,7 +394,7 @@ struct ChatThreadView: View {
         DispatchQueue.main.async {
             autoScroll.scrollScheduled = false
             // The user may have grabbed the list in the meantime: hold it until they let go.
-            guard autoScroll.state.newInformationBelowFold() else { return }
+            guard autoScroll.state.beginScrollToBottom() else { return }
             withAnimation(.easeOut(duration: 0.2)) {
                 proxy.scrollTo(Self.bottomAnchorId, anchor: .bottom)
             }
@@ -525,6 +557,15 @@ final class ChatAutoScrollTracker {
         rowHeights[id] = nil
     }
     var scrollScheduled = false
+    /// Pending "20 s after the last touch" scroll, if any.
+    var delayedScrollTask: Task<Void, Never>?
+    var delayedScrollDeadline: Date?
+
+    func cancelDelayedScroll() {
+        delayedScrollTask?.cancel()
+        delayedScrollTask = nil
+        delayedScrollDeadline = nil
+    }
 }
 
 struct ChatRowFold: Equatable {

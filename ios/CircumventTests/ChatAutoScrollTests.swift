@@ -9,80 +9,211 @@ final class ChatAutoScrollTests: XCTestCase {
         var text: String
     }
 
+    private let t0 = Date(timeIntervalSinceReferenceDate: 1_000_000)
+
+    private func at(_ seconds: TimeInterval) -> Date {
+        t0.addingTimeInterval(seconds)
+    }
+
     private func makeAtBottom(content: CGFloat = 2000) -> ChatAutoScroll {
         var state = ChatAutoScroll()
-        _ = state.geometryChanged(contentHeight: content, viewportHeight: viewport, distanceFromBottom: 0)
+        _ = state.geometryChanged(contentHeight: content, viewportHeight: viewport, distanceFromBottom: 0, now: t0)
         return state
     }
 
-    /// User scrolled up to read history and let go.
-    private func makeScrolledUp() -> ChatAutoScroll {
+    /// User scrolled up to read history and let go at `releasedAt` seconds.
+    private func makeScrolledUp(releasedAt: TimeInterval = 0) -> ChatAutoScroll {
         var state = makeAtBottom()
-        _ = state.setUserManipulating(true)
-        _ = state.geometryChanged(contentHeight: 2000, viewportHeight: viewport, distanceFromBottom: 1000)
-        _ = state.setUserManipulating(false)
+        _ = state.setUserManipulating(true, now: at(releasedAt - 1))
+        _ = state.geometryChanged(contentHeight: 2000, viewportHeight: viewport, distanceFromBottom: 1000, now: at(releasedAt - 0.5))
+        _ = state.setUserManipulating(false, now: at(releasedAt))
         return state
     }
 
-    // MARK: - Scroll decisions
+    // MARK: - At the bottom
 
-    func testNewInformationBelowFoldScrollsWhenNotTouching() {
+    func testAtBottomNewInformationScrollsImmediately() {
         var state = makeAtBottom()
-        XCTAssertTrue(state.newInformationBelowFold())
+        XCTAssertTrue(state.isAtBottom)
+        XCTAssertEqual(state.newInformationBelowFold(now: t0), .scrollNow)
     }
 
-    func testScrolledUpUserNotTouchingIsScrolledDownOnNewInformation() {
-        var state = makeScrolledUp()
-        XCTAssertTrue(state.newInformationBelowFold())
+    func testAtBottomScrollsImmediatelyEvenRightAfterATouch() {
+        var state = makeAtBottom()
+        _ = state.setUserManipulating(true, now: at(0))
+        _ = state.setUserManipulating(false, now: at(1))
+        XCTAssertEqual(state.newInformationBelowFold(now: at(2)), .scrollNow)
     }
 
-    func testNoScrollWhileTouchingThenScrollsOnRelease() {
+    func testWithinToleranceOfBottomCountsAsAtBottom() {
         var state = makeAtBottom()
-        XCTAssertFalse(state.setUserManipulating(true))
-        XCTAssertFalse(state.newInformationBelowFold())
+        _ = state.setUserManipulating(true, now: at(0))
+        _ = state.geometryChanged(contentHeight: 2000, viewportHeight: viewport, distanceFromBottom: 60, now: at(0.2))
+        _ = state.setUserManipulating(false, now: at(1))
+        XCTAssertEqual(state.newInformationBelowFold(now: at(2)), .scrollNow)
+    }
+
+    func testArrivingRowDoesNotMakeBottomCountAsScrolledUp() {
+        var state = makeAtBottom()
+        _ = state.setUserManipulating(true, now: at(0))
+        _ = state.setUserManipulating(false, now: at(1))
+        // The new row is measured (content grows) before the change is reported.
+        _ = state.geometryChanged(contentHeight: 2300, viewportHeight: viewport, distanceFromBottom: 300, now: at(2))
+        XCTAssertTrue(state.isAtBottom)
+        XCTAssertEqual(state.newInformationBelowFold(now: at(2)), .scrollNow)
+    }
+
+    func testThreadOpensAtBottom() {
+        var state = ChatAutoScroll()
+        // iOS 17 lays the content out top-aligned first.
+        _ = state.geometryChanged(contentHeight: 2000, viewportHeight: viewport, distanceFromBottom: 1400, now: t0)
+        XCTAssertEqual(state.newInformationBelowFold(now: t0), .scrollNow)
+    }
+
+    // MARK: - Not at the bottom
+
+    func testScrolledUpAndIdleFor20SecondsScrollsImmediately() {
+        var state = makeScrolledUp(releasedAt: 0)
+        XCTAssertFalse(state.isAtBottom)
+        XCTAssertEqual(state.newInformationBelowFold(now: at(20)), .scrollNow)
+        XCTAssertEqual(makeScrolledUp(releasedAt: 0).newInformationBelowFoldCopy(now: at(45)), .scrollNow)
+    }
+
+    func testScrolledUpAndActiveWithin20SecondsIsDelayedUntil20SecondsAfterLastTouch() {
+        var state = makeScrolledUp(releasedAt: 0)
+        XCTAssertEqual(state.newInformationBelowFold(now: at(5)), .scrollAt(at(20)))
         XCTAssertTrue(state.hasPendingScroll)
-        XCTAssertTrue(state.setUserManipulating(false))
+        // A timer firing early (or stale) does not scroll yet.
+        XCTAssertEqual(state.delayElapsed(now: at(10)), .scrollAt(at(20)))
+        XCTAssertEqual(state.delayElapsed(now: at(20)), .scrollNow)
+        XCTAssertTrue(state.beginScrollToBottom())
+        XCTAssertFalse(state.hasPendingScroll)
+        XCTAssertEqual(state.delayElapsed(now: at(21)), .none)
+    }
+
+    func testTouchDuringTheWaitRestartsThe20Seconds() {
+        var state = makeScrolledUp(releasedAt: 0)
+        XCTAssertEqual(state.newInformationBelowFold(now: at(5)), .scrollAt(at(20)))
+        XCTAssertEqual(state.setUserManipulating(true, now: at(12)), .none)
+        XCTAssertEqual(state.setUserManipulating(false, now: at(13)), .scrollAt(at(33)))
+        // The old timer fires: too early now.
+        XCTAssertEqual(state.delayElapsed(now: at(20)), .scrollAt(at(33)))
+        XCTAssertEqual(state.delayElapsed(now: at(33)), .scrollNow)
+    }
+
+    func testStillTouchingWhenTheDelayEndsWaitsForRelease() {
+        var state = makeScrolledUp(releasedAt: 0)
+        XCTAssertEqual(state.newInformationBelowFold(now: at(5)), .scrollAt(at(20)))
+        _ = state.setUserManipulating(true, now: at(19))
+        XCTAssertEqual(state.delayElapsed(now: at(20)), .none)
+        XCTAssertTrue(state.hasPendingScroll)
+        XCTAssertEqual(state.setUserManipulating(false, now: at(25)), .scrollAt(at(45)))
+    }
+
+    func testKeyboardDoesNotResetTheTimer() {
+        var state = makeScrolledUp(releasedAt: 0)
+        XCTAssertEqual(state.newInformationBelowFold(now: at(5)), .scrollAt(at(20)))
+        // Keyboard opens at 10 s and the composer grows at 15 s: viewport changes only.
+        XCTAssertEqual(state.geometryChanged(contentHeight: 2000, viewportHeight: 300, distanceFromBottom: 1300, now: at(10)), .none)
+        XCTAssertEqual(state.geometryChanged(contentHeight: 2000, viewportHeight: 280, distanceFromBottom: 1320, now: at(15)), .none)
+        XCTAssertEqual(state.lastUserInteraction, at(0))
+        XCTAssertEqual(state.delayElapsed(now: at(20)), .scrollNow)
+    }
+
+    func testKeyboardWhileIdleScrolledUpStillScrollsImmediately() {
+        var state = makeScrolledUp(releasedAt: 0)
+        _ = state.geometryChanged(contentHeight: 2000, viewportHeight: 300, distanceFromBottom: 1300, now: at(30))
+        XCTAssertEqual(state.newInformationBelowFold(now: at(31)), .scrollNow)
+    }
+
+    func testUserScrollingBackToBottomDuringTheWaitScrollsOnRelease() {
+        var state = makeScrolledUp(releasedAt: 0)
+        XCTAssertEqual(state.newInformationBelowFold(now: at(5)), .scrollAt(at(20)))
+        _ = state.setUserManipulating(true, now: at(8))
+        _ = state.geometryChanged(contentHeight: 2000, viewportHeight: viewport, distanceFromBottom: 0, now: at(9))
+        XCTAssertEqual(state.setUserManipulating(false, now: at(10)), .scrollNow)
+    }
+
+    func testOwnScrollAnimationDoesNotCountAsScrolledUp() {
+        var state = makeScrolledUp(releasedAt: 0)
+        XCTAssertEqual(state.newInformationBelowFold(now: at(30)), .scrollNow)
+        XCTAssertTrue(state.beginScrollToBottom())
+        // Intermediate offsets of our animation.
+        _ = state.geometryChanged(contentHeight: 2000, viewportHeight: viewport, distanceFromBottom: 600, now: at(30.1))
+        XCTAssertTrue(state.isAtBottom)
+        XCTAssertEqual(state.lastUserInteraction, at(0))
+        XCTAssertEqual(state.newInformationBelowFold(now: at(30.15)), .scrollNow)
+    }
+
+    func testUserScrollingUpCountsAsNotAtBottom() {
+        var state = makeAtBottom()
+        _ = state.setUserManipulating(true, now: at(0))
+        _ = state.geometryChanged(contentHeight: 2000, viewportHeight: viewport, distanceFromBottom: 400, now: at(0.5))
+        XCTAssertFalse(state.isAtBottom)
+    }
+
+    // MARK: - Touching
+
+    func testNoScrollWhileTouchingThenScrollsOnReleaseAtBottom() {
+        var state = makeAtBottom()
+        XCTAssertEqual(state.setUserManipulating(true, now: at(0)), .none)
+        XCTAssertEqual(state.newInformationBelowFold(now: at(1)), .none)
+        XCTAssertTrue(state.hasPendingScroll)
+        XCTAssertEqual(state.setUserManipulating(false, now: at(2)), .scrollNow)
+        XCTAssertTrue(state.beginScrollToBottom())
         XCTAssertFalse(state.hasPendingScroll)
     }
 
-    func testHeldBackScrollRunsOnReleaseEvenFarFromBottom() {
+    func testHeldBackScrollFarFromBottomWaits20SecondsAfterRelease() {
         var state = makeAtBottom()
-        _ = state.setUserManipulating(true)
-        _ = state.geometryChanged(contentHeight: 2000, viewportHeight: viewport, distanceFromBottom: 1200)
-        XCTAssertFalse(state.newInformationBelowFold())
-        XCTAssertTrue(state.setUserManipulating(false))
+        _ = state.setUserManipulating(true, now: at(0))
+        _ = state.geometryChanged(contentHeight: 2000, viewportHeight: viewport, distanceFromBottom: 1200, now: at(0.5))
+        XCTAssertEqual(state.newInformationBelowFold(now: at(1)), .none)
+        XCTAssertEqual(state.setUserManipulating(false, now: at(3)), .scrollAt(at(23)))
     }
 
     func testReleaseWithoutNewInformationDoesNotScroll() {
         var state = makeAtBottom()
-        _ = state.setUserManipulating(true)
-        _ = state.geometryChanged(contentHeight: 2000, viewportHeight: viewport, distanceFromBottom: 1200)
-        XCTAssertFalse(state.setUserManipulating(false))
+        _ = state.setUserManipulating(true, now: at(0))
+        _ = state.geometryChanged(contentHeight: 2000, viewportHeight: viewport, distanceFromBottom: 1200, now: at(0.5))
+        XCTAssertEqual(state.setUserManipulating(false, now: at(1)), .none)
     }
+
+    func testGrabbingListBeforeScrollRunsKeepsItPending() {
+        var state = makeAtBottom()
+        XCTAssertEqual(state.newInformationBelowFold(now: at(0)), .scrollNow)
+        _ = state.setUserManipulating(true, now: at(0.01))
+        XCTAssertFalse(state.beginScrollToBottom())
+        XCTAssertTrue(state.hasPendingScroll)
+    }
+
+    // MARK: - Layout changes
 
     func testContentSettlingAtBottomScrolls() {
         var state = makeAtBottom()
         // e.g. the last photo finished loading and grew by 300pt.
-        XCTAssertTrue(state.geometryChanged(contentHeight: 2300, viewportHeight: viewport, distanceFromBottom: 300))
+        XCTAssertEqual(state.geometryChanged(contentHeight: 2300, viewportHeight: viewport, distanceFromBottom: 300, now: t0), .scrollNow)
     }
 
     func testOffsetOnlyChangesNeverScroll() {
         var state = makeAtBottom()
-        XCTAssertFalse(state.geometryChanged(contentHeight: 2000, viewportHeight: viewport, distanceFromBottom: 50))
-        XCTAssertFalse(state.geometryChanged(contentHeight: 2000, viewportHeight: viewport, distanceFromBottom: 500))
+        XCTAssertEqual(state.geometryChanged(contentHeight: 2000, viewportHeight: viewport, distanceFromBottom: 50, now: t0), .none)
+        XCTAssertEqual(state.geometryChanged(contentHeight: 2000, viewportHeight: viewport, distanceFromBottom: 500, now: t0), .none)
     }
 
     func testKeyboardKeepsBottomVisibleWhenAtBottom() {
         var state = makeAtBottom()
-        XCTAssertTrue(state.geometryChanged(contentHeight: 2000, viewportHeight: 300, distanceFromBottom: 300))
+        XCTAssertEqual(state.geometryChanged(contentHeight: 2000, viewportHeight: 300, distanceFromBottom: 300, now: t0), .scrollNow)
+        XCTAssertTrue(state.beginScrollToBottom())
         // Composer grows by a line.
-        _ = state.geometryChanged(contentHeight: 2000, viewportHeight: 300, distanceFromBottom: 0)
-        XCTAssertTrue(state.geometryChanged(contentHeight: 2000, viewportHeight: 280, distanceFromBottom: 20))
+        _ = state.geometryChanged(contentHeight: 2000, viewportHeight: 300, distanceFromBottom: 0, now: t0)
+        XCTAssertEqual(state.geometryChanged(contentHeight: 2000, viewportHeight: 280, distanceFromBottom: 20, now: t0), .scrollNow)
+        XCTAssertNil(state.lastUserInteraction)
     }
 
     func testOlderHistoryGrowingContentWhileScrolledUpDoesNotScroll() {
         var state = makeScrolledUp()
-        XCTAssertFalse(state.geometryChanged(contentHeight: 3000, viewportHeight: viewport, distanceFromBottom: 1000))
+        XCTAssertEqual(state.geometryChanged(contentHeight: 3000, viewportHeight: viewport, distanceFromBottom: 1000, now: at(30)), .none)
     }
 
     // MARK: - Change detection
@@ -132,5 +263,12 @@ final class ChatAutoScrollTests: XCTestCase {
     func testNothingLaidOutYetCountsAsBelowFold() {
         XCTAssertTrue(ChatAutoScroll.hasChangesBelowFold(changedIds: ["a"], orderedIds: ["a"], rowBelowFold: [:]))
         XCTAssertFalse(ChatAutoScroll.hasChangesBelowFold(changedIds: [], orderedIds: ["a"], rowBelowFold: [:]))
+    }
+}
+
+private extension ChatAutoScroll {
+    func newInformationBelowFoldCopy(now: Date) -> Action {
+        var copy = self
+        return copy.newInformationBelowFold(now: now)
     }
 }
