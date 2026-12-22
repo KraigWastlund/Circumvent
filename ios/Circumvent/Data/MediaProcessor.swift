@@ -90,6 +90,61 @@ enum ImageProcessor {
         throw MediaError.uploadFailed("That photo couldn't be compressed enough to upload.")
     }
 
+    /// Decodes a photo for the profile-photo crop screen: EXIF orientation applied
+    /// (so rotated camera shots are upright) and downscaled so the short side is at
+    /// most `maxShortSide` and the long side at most `maxLongSide`, which keeps
+    /// memory bounded while leaving enough pixels for a zoomed-in 512 px avatar.
+    static func decodeForCropping(
+        from data: Data,
+        maxShortSide: CGFloat = 2048,
+        maxLongSide: CGFloat = 4096
+    ) throws -> CGImage {
+        guard !data.isEmpty else { throw MediaError.empty }
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+              CGImageSourceGetCount(source) > 0 else {
+            throw MediaError.unreadable
+        }
+        let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
+        let pixelWidth = CGFloat((properties?[kCGImagePropertyPixelWidth] as? NSNumber)?.doubleValue ?? 0)
+        let pixelHeight = CGFloat((properties?[kCGImagePropertyPixelHeight] as? NSNumber)?.doubleValue ?? 0)
+        let longest = max(pixelWidth, pixelHeight)
+        let shortest = min(pixelWidth, pixelHeight)
+        var target = longest > 0 ? min(longest, maxLongSide) : maxLongSide
+        if shortest > maxShortSide {
+            target = min(target, (longest * maxShortSide / shortest).rounded(.up))
+        }
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceShouldCacheImmediately: true,
+            kCGImageSourceThumbnailMaxPixelSize: target
+        ]
+        guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else {
+            throw MediaError.unreadable
+        }
+        return image
+    }
+
+    /// Profile photo from a user-chosen square crop of an already oriented image
+    /// (see `decodeForCropping`). The crop is re-encoded at high quality and then
+    /// run through `prepareAvatar`, so the final size, quality steps and byte
+    /// limit are exactly the same as for any other avatar.
+    static func prepareAvatar(
+        from image: CGImage,
+        cropRect: CGRect,
+        maxPixel: CGFloat = 512,
+        maxBytes: Int = 1_500_000
+    ) throws -> ProcessedImage {
+        let bounds = CGRect(x: 0, y: 0, width: image.width, height: image.height)
+        let rect = cropRect.integral.intersection(bounds)
+        guard !rect.isNull, rect.width >= 1, rect.height >= 1,
+              let square = image.cropping(to: rect),
+              let intermediate = encodeJPEG(square, quality: 0.95) else {
+            throw MediaError.unreadable
+        }
+        return try prepareAvatar(from: intermediate, maxPixel: maxPixel, maxBytes: maxBytes)
+    }
+
     /// JPEG from an already-decoded frame (used for video poster frames).
     static func jpeg(from image: CGImage, quality: CGFloat = 0.75) throws -> ProcessedImage {
         guard let data = encodeJPEG(image, quality: quality) else { throw MediaError.unreadable }
