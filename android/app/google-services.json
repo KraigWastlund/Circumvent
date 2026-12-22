@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "380693005110",
+    "project_id": "circumvent-ktw",
+    "storage_bucket": "circumvent-ktw.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:380693005110:android:2f53612e8e248c46d0a997",
+        "android_client_info": {
+          "package_name": "com.ktw.circumvent"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBQ7zZtC-HK5vWVc8aIHu91cGmRazv3CWU"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
