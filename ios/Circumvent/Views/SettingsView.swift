@@ -119,7 +119,7 @@ struct SettingsView: View {
                     Button {
                         ChatterificShare.share()
                     } label: {
-                        Label("Share Chatterific", systemImage: "square.and.arrow.up")
+                        Label("Share Yak Yak", systemImage: "square.and.arrow.up")
                     }
                     .accessibilityIdentifier("shareChatterific")
 
@@ -127,7 +127,7 @@ struct SettingsView: View {
                         Button {
                             openURL(reviewURL)
                         } label: {
-                            Label("Rate Chatterific", systemImage: "star")
+                            Label("Rate Yak Yak", systemImage: "star")
                         }
                         .accessibilityIdentifier("rateChatterific")
                     }
@@ -217,6 +217,6 @@ struct SettingsView: View {
         let info = Bundle.main.infoDictionary
         let version = info?["CFBundleShortVersionString"] as? String ?? ""
         let build = info?["CFBundleVersion"] as? String ?? ""
-        return "Chatterific \(version) (\(build))"
+        return "Yak Yak \(version) (\(build))"
     }
 }

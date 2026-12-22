@@ -637,7 +637,7 @@
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = Circumvent/Info.plist;
-				INFOPLIST_KEY_CFBundleDisplayName = Chatterific;
+				INFOPLIST_KEY_CFBundleDisplayName = "Yak Yak";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.social-networking";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -670,7 +670,7 @@
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = Circumvent/Info.plist;
-				INFOPLIST_KEY_CFBundleDisplayName = Chatterific;
+				INFOPLIST_KEY_CFBundleDisplayName = "Yak Yak";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.social-networking";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",

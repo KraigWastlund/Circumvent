@@ -14,7 +14,7 @@ enum UserRepositoryError: LocalizedError {
         case .invalidDisplayName:
             return "Enter a name between 1 and 40 characters."
         case .notRegistered(let phone):
-            return "\(PhoneNumberNormalizer.prettyE164(phone)) is not on Chatterific yet."
+            return "\(PhoneNumberNormalizer.prettyE164(phone)) is not on Yak Yak yet."
         }
     }
 }

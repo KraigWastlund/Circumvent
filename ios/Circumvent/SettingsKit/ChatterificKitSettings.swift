@@ -45,9 +45,9 @@ struct ChatterificFeedbackSheet: View {
     }
 }
 
-// MARK: - Share Chatterific
+// MARK: - Share Yak Yak
 
-/// Settings > Share Chatterific, through KraigKit's KraigShare, like the other apps' Share rows.
+/// Settings > Share Yak Yak, through KraigKit's KraigShare, like the other apps' Share rows.
 /// With no App Store id yet (AppLinks.appStoreID), the share carries the invitation text only.
 @MainActor
 enum ChatterificShare {
@@ -58,10 +58,10 @@ enum ChatterificShare {
 
     static func payload() -> SharePayload {
         SharePayload(
-            title: "Chat with me on Chatterific!",
-            caption: "Join me on Chatterific, a simple messaging app from KTW APPS LLC.",
+            title: "Chat with me on Yak Yak!",
+            caption: "Join me on Yak Yak, a simple messaging app from KTW APPS LLC.",
             path: "/",
-            altText: "Chatterific app icon"
+            altText: "Yak Yak app icon"
         )
     }
 

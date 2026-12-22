@@ -1,8 +1,8 @@
 import Foundation
 
-/// Chatterific's support, privacy and store links (KTW APPS LLC).
+/// Yak Yak's support, privacy and store links (KTW APPS LLC).
 enum AppLinks {
-    static let appName = "Chatterific"
+    static let appName = "Yak Yak"
 
     static let supportEmail = "support@ktwappsllc.com"
     static let supportPageURL = URL(string: "https://ktwappsllc.com/support/")!
@@ -22,8 +22,8 @@ enum AppLinks {
         return components.url ?? supportPageURL
     }
 
-    /// Chatterific's numeric App Store id. Nil until the app is on the App Store; Share then sends the
-    /// invitation text without a link, and Rate Chatterific stays hidden.
+    /// Yak Yak's numeric App Store id. Nil until the app is on the App Store; Share then sends the
+    /// invitation text without a link, and Rate Yak Yak stays hidden.
     static let appStoreID: String? = nil
 
     static var writeReviewURL: URL? {

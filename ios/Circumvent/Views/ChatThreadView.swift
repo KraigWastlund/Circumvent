@@ -300,7 +300,7 @@ struct ChatThreadView: View {
             }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("To record voice messages, allow Chatterific to use the microphone in Settings.")
+            Text("To record voice messages, allow Yak Yak to use the microphone in Settings.")
         }
         .alert(inspector?.tapback.emoji ?? "Reactions", isPresented: Binding(
             get: { inspector != nil },
