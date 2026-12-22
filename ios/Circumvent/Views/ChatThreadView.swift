@@ -36,6 +36,7 @@ struct ChatThreadView: View {
                                 isOutgoing: message.senderId == appSession.auth.userId,
                                 senderName: senderName(for: message),
                                 showSenderName: chat?.isGroup == true && message.senderId != appSession.auth.userId,
+                                senderAvatar: senderAvatar(for: message),
                                 statusText: statusText(for: message),
                                 currentUid: appSession.auth.userId ?? "",
                                 names: memberNames,
@@ -116,6 +117,22 @@ struct ChatThreadView: View {
         .navigationTitle(chat.map { appSession.title(for: $0) } ?? "Chat")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
+            if let chat, !chat.isGroup {
+                ToolbarItem(placement: .principal) {
+                    HStack(spacing: 8) {
+                        AvatarView(
+                            name: appSession.title(for: chat),
+                            colorHex: otherMember?.avatarColor ?? AvatarPalette.colors[0],
+                            photoURL: otherMember?.photoURL,
+                            size: 28
+                        )
+                        Text(appSession.title(for: chat))
+                            .font(.headline)
+                            .lineLimit(1)
+                    }
+                    .accessibilityElement(children: .combine)
+                }
+            }
             ToolbarItem(placement: .topBarTrailing) {
                 Button("Info") { showInfo = true }
             }
@@ -204,6 +221,25 @@ struct ChatThreadView: View {
         }
     }
 
+    private var otherMember: PublicProfile? {
+        guard let chat, !chat.isGroup,
+              let other = ChatIdentity.otherMemberId(in: chat, currentUid: appSession.auth.userId ?? "") else {
+            return nil
+        }
+        return appSession.profile(for: other)
+    }
+
+    /// Small avatar next to incoming messages in group chats only.
+    private func senderAvatar(for message: Message) -> MessageSenderAvatar? {
+        guard chat?.isGroup == true, message.senderId != appSession.auth.userId else { return nil }
+        let profile = appSession.profile(for: message.senderId)
+        return MessageSenderAvatar(
+            name: profile?.displayName ?? "Family",
+            colorHex: profile?.avatarColor ?? AvatarPalette.colors[0],
+            photoURL: profile?.photoURL
+        )
+    }
+
     private func senderName(for message: Message) -> String {
         appSession.profile(for: message.senderId)?.displayName ?? "Family"
     }
@@ -284,6 +320,7 @@ struct MessageBubbleView: View {
     let isOutgoing: Bool
     let senderName: String
     let showSenderName: Bool
+    var senderAvatar: MessageSenderAvatar? = nil
     var statusText: String? = nil
     var currentUid: String = ""
     var names: [String: String] = [:]
@@ -292,8 +329,18 @@ struct MessageBubbleView: View {
     var onOpenMedia: () -> Void = {}
 
     var body: some View {
-        HStack {
+        HStack(alignment: .bottom, spacing: 6) {
             if isOutgoing { Spacer(minLength: 48) }
+            if let senderAvatar, !isOutgoing {
+                AvatarView(
+                    name: senderAvatar.name,
+                    colorHex: senderAvatar.colorHex,
+                    photoURL: senderAvatar.photoURL,
+                    size: 28
+                )
+                // Line the avatar up with the bubble rather than the timestamp row.
+                .padding(.bottom, 16)
+            }
             VStack(alignment: isOutgoing ? .trailing : .leading, spacing: 2) {
                 if showSenderName {
                     Text(senderName)
@@ -342,6 +389,12 @@ struct MessageBubbleView: View {
             if !isOutgoing { Spacer(minLength: 48) }
         }
     }
+}
+
+struct MessageSenderAvatar: Equatable {
+    var name: String
+    var colorHex: String
+    var photoURL: String?
 }
 
 struct TapbackPickerOverlay: View {

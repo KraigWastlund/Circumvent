@@ -200,3 +200,41 @@ describe("chat media reads and deletes", () => {
     await assertFails(getBytes(ref(storageFor(CARA), groupPath)));
   });
 });
+
+describe("profile photos", () => {
+  const alicePhoto = `profilePhotos/${ALICE}/a1b2c3.jpg`;
+
+  it("lets the owner upload, overwrite, and delete their own JPEG", async () => {
+    const alice = storageFor(ALICE);
+    await assertSucceeds(uploadBytes(ref(alice, alicePhoto), bytes(50 * 1024), JPEG));
+    await assertSucceeds(uploadBytes(ref(alice, alicePhoto), bytes(60 * 1024), JPEG));
+    await assertSucceeds(deleteObject(ref(alice, alicePhoto)));
+  });
+
+  it("denies writing or deleting another user's photo", async () => {
+    await assertFails(uploadBytes(ref(storageFor(BOB), alicePhoto), bytes(1024), JPEG));
+    await seedObject(alicePhoto, bytes(64), JPEG);
+    await assertFails(deleteObject(ref(storageFor(BOB), alicePhoto)));
+    const anon = testEnv.unauthenticatedContext().storage();
+    await assertFails(uploadBytes(ref(anon, alicePhoto), bytes(1024), JPEG));
+  });
+
+  it("enforces JPEG content type, file name, and the 2 MB cap", async () => {
+    const alice = storageFor(ALICE);
+    const base = `profilePhotos/${ALICE}`;
+    await assertSucceeds(uploadBytes(ref(alice, `${base}/max.jpg`), bytes(2 * MB - 1), JPEG));
+    await assertFails(uploadBytes(ref(alice, `${base}/big.jpg`), bytes(2 * MB), JPEG));
+    await assertFails(uploadBytes(ref(alice, `${base}/empty.jpg`), bytes(0), JPEG));
+    await assertFails(uploadBytes(ref(alice, `${base}/a.jpg`), bytes(100), {contentType: "image/png"}));
+    await assertFails(uploadBytes(ref(alice, `${base}/a.png`), bytes(100), {contentType: "image/png"}));
+    await assertFails(uploadBytes(ref(alice, `${base}/nested/a.jpg`), bytes(100), JPEG));
+    await assertFails(uploadBytes(ref(alice, `profilePhotos/a.jpg`), bytes(100), JPEG));
+  });
+
+  it("lets any signed-in user read, but not anonymous users", async () => {
+    await seedObject(alicePhoto, bytes(64), JPEG);
+    await assertSucceeds(getBytes(ref(storageFor(CARA), alicePhoto)));
+    await assertSucceeds(getBytes(ref(storageFor(ALICE), alicePhoto)));
+    await assertFails(getBytes(ref(testEnv.unauthenticatedContext().storage(), alicePhoto)));
+  });
+});

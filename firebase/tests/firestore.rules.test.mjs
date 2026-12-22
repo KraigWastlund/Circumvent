@@ -179,6 +179,38 @@ describe("publicProfiles and phoneNumbers", () => {
     }));
   });
 
+  it("allows an optional https photoURL on the public profile", async () => {
+    const db = authed(ALICE, ALICE_PHONE);
+    const url = "https://firebasestorage.googleapis.com/v0/b/demo/o/profilePhotos%2Falice%2Fa.jpg?alt=media";
+    await assertSucceeds(setDoc(doc(db, "publicProfiles", ALICE), {...publicDoc(ALICE, "Alice"), photoURL: url}));
+    await assertSucceeds(updateDoc(doc(db, "publicProfiles", ALICE), {
+      photoURL: deleteField(),
+      updatedAt: serverTimestamp(),
+    }));
+    await assertSucceeds(updateDoc(doc(db, "publicProfiles", ALICE), {
+      photoURL: url,
+      updatedAt: serverTimestamp(),
+    }));
+  });
+
+  it("denies invalid photoURL values on the public profile", async () => {
+    const db = authed(ALICE, ALICE_PHONE);
+    const ref = doc(db, "publicProfiles", ALICE);
+    await assertFails(setDoc(ref, {...publicDoc(ALICE, "Alice"), photoURL: "http://example.com/a.jpg"}));
+    await assertFails(setDoc(ref, {...publicDoc(ALICE, "Alice"), photoURL: `https://${"a".repeat(500)}`}));
+    await assertFails(setDoc(ref, {...publicDoc(ALICE, "Alice"), photoURL: 42}));
+    await assertFails(setDoc(ref, {...publicDoc(ALICE, "Alice"), extra: "nope"}));
+  });
+
+  it("denies setting a photoURL on someone else's public profile", async () => {
+    await seedFamily();
+    const db = authed(BOB, BOB_PHONE);
+    await assertFails(updateDoc(doc(db, "publicProfiles", ALICE), {
+      photoURL: "https://example.com/a.jpg",
+      updatedAt: serverTimestamp(),
+    }));
+  });
+
   it("denies writing someone else's phone mapping", async () => {
     const db = authed(ALICE, ALICE_PHONE);
     await assertFails(setDoc(doc(db, "phoneNumbers", BOB_PHONE), {

@@ -46,6 +46,7 @@ struct ChatInfoView: View {
                             AvatarView(
                                 name: appSession.profile(for: uid)?.displayName ?? "Member",
                                 colorHex: appSession.profile(for: uid)?.avatarColor ?? AvatarPalette.colors[0],
+                                photoURL: appSession.profile(for: uid)?.photoURL,
                                 size: 32
                             )
                             VStack(alignment: .leading) {

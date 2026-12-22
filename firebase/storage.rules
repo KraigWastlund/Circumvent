@@ -9,6 +9,13 @@ rules_version = '2';
 //   file extension, content type, and size cap. Overwrites by the owner are allowed
 //   so an interrupted upload can be retried at the same path.
 // - Delete: the uploader only, while still a member.
+//
+// Profile photos:
+//   profilePhotos/{uid}/{objectId}.jpg   image/jpeg, < 2 MB
+// - Read: any signed-in user.
+// - Write/delete: only the owner ({uid} == auth uid). A new object name is used
+//   per upload so download URLs change and caches never serve a stale photo.
+//
 // - Everything else is denied.
 
 service firebase.storage {
@@ -52,6 +59,16 @@ service firebase.storage {
         && isChatMember(chatId)
         && (isValidJpeg(fileName) || isValidMp4(fileName));
       allow delete: if isOwnFolder(uid) && isChatMember(chatId);
+    }
+
+    match /profilePhotos/{uid}/{fileName} {
+      allow read: if isAuthenticated();
+      allow create, update: if isOwnFolder(uid)
+        && fileName.matches('^[A-Za-z0-9_-]{1,128}[.]jpg$')
+        && request.resource.contentType == 'image/jpeg'
+        && request.resource.size > 0
+        && request.resource.size < 2 * 1024 * 1024;
+      allow delete: if isOwnFolder(uid);
     }
 
     match /{allPaths=**} {

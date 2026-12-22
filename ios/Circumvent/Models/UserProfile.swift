@@ -41,6 +41,7 @@ struct PublicProfile: Identifiable, Codable, Equatable, Hashable, Sendable {
     var uid: String
     var displayName: String
     var avatarColor: String
+    var photoURL: String? = nil
     var updatedAt: Date
 
     var initials: String {

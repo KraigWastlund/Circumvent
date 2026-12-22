@@ -161,6 +161,7 @@ enum FirestoreMapper {
             uid: data["uid"] as? String ?? id,
             displayName: displayName,
             avatarColor: data["avatarColor"] as? String ?? AvatarPalette.colors[0],
+            photoURL: data["photoURL"] as? String,
             updatedAt: date(from: data["updatedAt"]) ?? Date()
         )
     }

@@ -11,11 +11,26 @@ struct SettingsView: View {
         NavigationStack {
             Form {
                 Section {
-                    HStack {
-                        Spacer()
-                        AvatarView(name: displayName.isEmpty ? "You" : displayName, colorHex: avatarColor, size: 72)
-                        Spacer()
+                    VStack(spacing: 8) {
+                        AvatarView(
+                            name: displayName.isEmpty ? "You" : displayName,
+                            colorHex: avatarColor,
+                            photoURL: appSession.profile?.photoURL,
+                            size: 72
+                        )
+                        ProfilePhotoMenu(
+                            hasPhoto: appSession.profile?.photoURL != nil,
+                            isBusy: appSession.isUpdatingPhoto,
+                            onPicked: { processed in
+                                Task { await appSession.updateProfilePhoto(jpeg: processed.data) }
+                            },
+                            onRemove: {
+                                Task { await appSession.removeProfilePhoto() }
+                            },
+                            onError: { appSession.bannerError = $0 }
+                        )
                     }
+                    .frame(maxWidth: .infinity)
                     TextField("Display name", text: $displayName)
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack {
