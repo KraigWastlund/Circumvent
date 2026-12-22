@@ -121,6 +121,13 @@ enum ChatIdentity {
         return defaultGroupTitle(memberNames: memberNames, maxLength: maxLength)
     }
 
+    /// Whether the Group name field differs from the saved title, ignoring outer spaces.
+    /// Clearing a named group counts: it goes back to the default title.
+    static func groupTitleChanged(entered: String, current: String?) -> Bool {
+        entered.trimmingCharacters(in: .whitespacesAndNewlines)
+            != (current ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     /// Member display names in a stable order for default titles: the creator first,
     /// then everyone else in member order.
     static func memberNamesForDefaultTitle(

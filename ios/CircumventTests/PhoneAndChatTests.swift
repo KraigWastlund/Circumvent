@@ -109,6 +109,15 @@ final class PhoneAndChatTests: XCTestCase {
         XCTAssertEqual(ChatIdentity.resolvedGroupTitle(entered: entered, memberNames: []).count, 80)
     }
 
+    func testGroupTitleChanged() {
+        XCTAssertFalse(ChatIdentity.groupTitleChanged(entered: "Family", current: "Family"))
+        XCTAssertFalse(ChatIdentity.groupTitleChanged(entered: " Family ", current: "Family"))
+        XCTAssertFalse(ChatIdentity.groupTitleChanged(entered: " ", current: nil))
+        XCTAssertTrue(ChatIdentity.groupTitleChanged(entered: "Cousins", current: "Family"))
+        XCTAssertTrue(ChatIdentity.groupTitleChanged(entered: "", current: "Family"))
+        XCTAssertTrue(ChatIdentity.groupTitleChanged(entered: "Family", current: nil))
+    }
+
     func testMemberNamesForDefaultTitleListsCreatorFirst() {
         let chat = Chat(
             id: "group-2",

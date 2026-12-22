@@ -7,10 +7,16 @@ struct ChatInfoView: View {
     /// The chat's shared style, kept live by the thread's chat listener (unlike `chat`,
     /// which is a copy from when this screen opened).
     let sharedThreadStyle: ThreadStyle?
+    /// Saving the group name failed when this screen was already swiped away, so the
+    /// error has to be shown by whoever presented it.
+    var onSaveNameFailedAfterClose: (String) -> Void = { _ in }
     @State private var title: String = ""
     @State private var phoneInput = ""
     @State private var errorMessage: String?
     @State private var isWorking = false
+    @State private var isSavingName = false
+    @State private var nameError: String?
+    @State private var nameSave = NameSaveState()
     /// Style this device saved before styles were shared; shown until a shared one is set.
     @State private var localThreadStyle: ThreadStyle?
 
@@ -21,10 +27,15 @@ struct ChatInfoView: View {
         NavigationStack {
             List {
                 if chat.isGroup {
-                    Section("Group name") {
+                    Section {
                         TextField("Group name (optional)", text: $title)
-                        Button("Save name") { rename() }
-                            .disabled(isWorking)
+                            .disabled(isSavingName)
+                    } header: {
+                        Text("Group name")
+                    } footer: {
+                        if let nameError {
+                            Text(nameError).foregroundStyle(.red)
+                        }
                     }
                 }
 
@@ -92,7 +103,11 @@ struct ChatInfoView: View {
             .navigationTitle(chat.isGroup ? "Group info" : "Chat info")
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }
+                    if isSavingName {
+                        ProgressView()
+                    } else {
+                        Button("Done") { done() }
+                    }
                 }
             }
             .onAppear {
@@ -101,6 +116,8 @@ struct ChatInfoView: View {
                 Task { await appSession.prefetchProfiles(for: [chat]) }
             }
         }
+        // On the whole sheet, so it runs when the sheet closes (swipe down included).
+        .onDisappear(perform: saveNameAfterClose)
     }
 
     /// Compares with the shared style, not the shown one, so tapping the checked row still
@@ -118,26 +135,76 @@ struct ChatInfoView: View {
         }
     }
 
-    private func rename() {
-        errorMessage = nil
-        isWorking = true
+    private var nameChanged: Bool {
+        chat.isGroup && ChatIdentity.groupTitleChanged(entered: title, current: chat.title)
+    }
+
+    /// Saves a changed group name, then closes. Stays open with the error if that fails.
+    private func done() {
+        guard nameChanged, !nameSave.isLeaving else {
+            dismiss()
+            return
+        }
+        nameError = nil
+        isSavingName = true
+        nameSave.isHandled = true
+        let save = renameOperation()
+        let state = nameSave
+        let entered = title
         Task {
             do {
-                let saved = try await chats.renameGroup(
-                    chatId: chat.id,
-                    title: title,
-                    memberNames: ChatIdentity.memberNamesForDefaultTitle(
-                        in: chat,
-                        profiles: appSession.publicProfiles
-                    )
-                )
+                let saved = try await save()
                 chat.title = saved
                 title = saved
+                isSavingName = false
+                if !state.isClosed { dismiss() }
             } catch {
-                errorMessage = error.localizedDescription
+                state.isHandled = false
+                isSavingName = false
+                let message = Self.saveNameErrorText(error, entered: entered)
+                if state.isClosed {
+                    onSaveNameFailedAfterClose(message)
+                } else {
+                    nameError = message
+                }
             }
-            isWorking = false
         }
+    }
+
+    /// Swiped down with an unsaved name: save it in the background. Skipped when Done
+    /// already saved it (or is still saving) and when the person is leaving the group.
+    private func saveNameAfterClose() {
+        nameSave.isClosed = true
+        guard nameChanged, !nameSave.isHandled, !nameSave.isLeaving else { return }
+        nameSave.isHandled = true
+        let save = renameOperation()
+        let onFailure = onSaveNameFailedAfterClose
+        let entered = title
+        Task {
+            do {
+                _ = try await save()
+            } catch {
+                onFailure(Self.saveNameErrorText(error, entered: entered))
+            }
+        }
+    }
+
+    /// The rename with its values captured now, so it doesn't depend on this screen staying up.
+    private func renameOperation() -> () async throws -> String {
+        let chatId = chat.id
+        let entered = title
+        let memberNames = ChatIdentity.memberNamesForDefaultTitle(
+            in: chat,
+            profiles: appSession.publicProfiles
+        )
+        let chats = chats
+        return { try await chats.renameGroup(chatId: chatId, title: entered, memberNames: memberNames) }
+    }
+
+    private static func saveNameErrorText(_ error: Error, entered: String) -> String {
+        let name = entered.trimmingCharacters(in: .whitespacesAndNewlines)
+        let what = name.isEmpty ? "the group name" : "the group name \"\(name)\""
+        return "Couldn't save \(what). \(error.localizedDescription)"
     }
 
     private func addMember() {
@@ -170,14 +237,24 @@ struct ChatInfoView: View {
     private func leave() {
         guard let uid = appSession.auth.userId else { return }
         isWorking = true
+        nameSave.isLeaving = true
         Task {
             do {
                 try await chats.leaveGroup(chat: chat, uid: uid)
                 dismiss()
             } catch {
+                nameSave.isLeaving = false
                 errorMessage = error.localizedDescription
             }
             isWorking = false
         }
     }
+}
+
+/// Where saving the group name stands. A class, so a save still running after the sheet
+/// closed sees the current values.
+private final class NameSaveState {
+    var isHandled = false
+    var isClosed = false
+    var isLeaving = false
 }

@@ -257,7 +257,11 @@ struct ChatThreadView: View {
         }
         .sheet(isPresented: $showInfo) {
             if let chat {
-                ChatInfoView(chat: chat, sharedThreadStyle: chat.threadStyle)
+                ChatInfoView(
+                    chat: chat,
+                    sharedThreadStyle: chat.threadStyle,
+                    onSaveNameFailedAfterClose: { errorMessage = $0 }
+                )
             }
         }
         .overlay {
