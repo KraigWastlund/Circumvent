@@ -4,6 +4,7 @@ struct RootView: View {
     @Environment(AuthSession.self) private var authSession
     @Environment(AppSession.self) private var appSession
     @Environment(MediaOutbox.self) private var mediaOutbox
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         Group {
@@ -18,6 +19,13 @@ struct RootView: View {
             }
         }
         .onAppear { appSession.start() }
+        .onChange(of: scenePhase) { _, phase in
+            // A chat list listener that failed stays stopped; retry it when the
+            // app comes back to the foreground.
+            if phase == .active {
+                appSession.retryChatListIfFailed()
+            }
+        }
         .onChange(of: authSession.userId) { _, _ in
             mediaOutbox.discardAll()
             appSession.refreshForAuthChange()
