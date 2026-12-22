@@ -1,0 +1,18 @@
+package com.ktw.circumvent.model
+
+data class Chat(
+    val id: String,
+    val memberIds: List<String>,
+    val title: String? = null,
+    val createdBy: String,
+    val createdAtEpochMs: Long,
+    val updatedAtEpochMs: Long,
+    val lastMessageText: String? = null,
+    val lastMessageAtEpochMs: Long? = null,
+    val typingUserIds: List<String> = emptyList(),
+) {
+    fun isMember(userId: String): Boolean = memberIds.contains(userId)
+
+    val displayTitle: String
+        get() = title?.trim().takeUnless { it.isNullOrEmpty() } ?: "Chat"
+}

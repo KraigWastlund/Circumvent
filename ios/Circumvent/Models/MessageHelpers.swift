@@ -1,0 +1,38 @@
+import Foundation
+
+enum MessageHelpers {
+    static func previewText(for message: Message) -> String {
+        switch message.type {
+        case .text:
+            let trimmed = message.text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            return trimmed.isEmpty ? "New message" : trimmed
+        case .image:
+            return "Photo"
+        case .video:
+            return "Video"
+        }
+    }
+
+    static func applyingTapback(_ tapback: Tapback, from userId: String, to message: Message) -> Message {
+        var updated = message
+        updated.tapbacks[userId] = tapback
+        return updated
+    }
+
+    static func removingTapback(from userId: String, on message: Message) -> Message {
+        var updated = message
+        updated.tapbacks.removeValue(forKey: userId)
+        return updated
+    }
+
+    static func markingRead(_ message: Message, by userId: String, at date: Date) -> Message {
+        var updated = message
+        updated.readReceipts.removeAll { $0.userId == userId }
+        updated.readReceipts.append(ReadReceipt(userId: userId, readAt: date))
+        return updated
+    }
+
+    static func isRead(_ message: Message, by userId: String) -> Bool {
+        message.readReceipts.contains { $0.userId == userId }
+    }
+}
