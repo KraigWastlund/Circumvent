@@ -8,12 +8,14 @@ import {
   initializeTestEnvironment,
 } from "@firebase/rules-unit-testing";
 import {
+  deleteDoc,
   deleteField,
   doc,
   getDoc,
   serverTimestamp,
   setDoc,
   updateDoc,
+  writeBatch,
 } from "firebase/firestore";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -680,5 +682,219 @@ describe("M3 image and video messages", () => {
       lastMessageAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     }));
+  });
+});
+
+describe("delete for everyone (soft delete)", () => {
+  const chatId = `${ALICE}_${BOB}`;
+  const groupId = "group-1";
+
+  async function seed() {
+    await seedFamily();
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      const db = context.firestore();
+      await setDoc(doc(db, "chats", chatId), {...dmChat(), createdAt: new Date(), updatedAt: new Date()});
+      await setDoc(doc(db, "chats", groupId), {...groupChat(), createdAt: new Date(), updatedAt: new Date()});
+      await setDoc(doc(db, "chats", chatId, "messages", "t1"), {
+        senderId: ALICE,
+        type: "text",
+        text: "Secret",
+        createdAt: new Date(),
+        reactions: {[BOB]: "heart"},
+        readBy: {[BOB]: new Date()},
+      });
+      await setDoc(doc(db, "chats", chatId, "messages", "img1"), {
+        senderId: ALICE,
+        type: "image",
+        mediaPath: `chats/${chatId}/media/${ALICE}/img1.jpg`,
+        thumbnailPath: `chats/${chatId}/media/${ALICE}/img1_thumb.jpg`,
+        contentType: "image/jpeg",
+        width: 100,
+        height: 100,
+        sizeBytes: 1000,
+        createdAt: new Date(),
+      });
+      await setDoc(doc(db, "chats", groupId, "messages", "g1"), {
+        senderId: BOB,
+        type: "text",
+        text: "Bob's group note",
+        createdAt: new Date(),
+      });
+    });
+  }
+
+  // Mirrors ChatRepository.deleteForEveryone on iOS.
+  function softDelete(uid, extra = {}) {
+    return {
+      text: deleteField(),
+      mediaPath: deleteField(),
+      thumbnailPath: deleteField(),
+      contentType: deleteField(),
+      width: deleteField(),
+      height: deleteField(),
+      durationSeconds: deleteField(),
+      sizeBytes: deleteField(),
+      reactions: deleteField(),
+      tapbacks: deleteField(),
+      readBy: deleteField(),
+      deleted: true,
+      deletedAt: serverTimestamp(),
+      deletedBy: uid,
+      ...extra,
+    };
+  }
+
+  async function seedTombstone() {
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      await setDoc(doc(context.firestore(), "chats", chatId, "messages", "dead"), {
+        senderId: ALICE,
+        type: "text",
+        createdAt: new Date(),
+        deleted: true,
+        deletedAt: new Date(),
+        deletedBy: ALICE,
+      });
+    });
+  }
+
+  it("lets the sender soft-delete their own text and media messages", async () => {
+    await seed();
+    const alice = authed(ALICE, ALICE_PHONE);
+    await assertSucceeds(updateDoc(doc(alice, "chats", chatId, "messages", "t1"), softDelete(ALICE)));
+    await assertSucceeds(updateDoc(doc(alice, "chats", chatId, "messages", "img1"), softDelete(ALICE)));
+  });
+
+  it("lets other members read the tombstone, which keeps no content", async () => {
+    await seed();
+    const alice = authed(ALICE, ALICE_PHONE);
+    await assertSucceeds(updateDoc(doc(alice, "chats", chatId, "messages", "t1"), softDelete(ALICE)));
+    const bob = authed(BOB, BOB_PHONE);
+    const snap = await assertSucceeds(getDoc(doc(bob, "chats", chatId, "messages", "t1")));
+    const data = snap.data();
+    if (data.deleted !== true || data.deletedBy !== ALICE || !data.deletedAt) {
+      throw new Error("tombstone fields missing");
+    }
+    for (const key of ["text", "reactions", "readBy"]) {
+      if (key in data) throw new Error(`tombstone kept ${key}`);
+    }
+    const cara = authed(CARA, CARA_PHONE);
+    await assertFails(getDoc(doc(cara, "chats", chatId, "messages", "t1")));
+  });
+
+  it("denies another member deleting someone else's message", async () => {
+    await seed();
+    const bob = authed(BOB, BOB_PHONE);
+    await assertFails(updateDoc(doc(bob, "chats", chatId, "messages", "t1"), softDelete(BOB)));
+    await assertFails(updateDoc(doc(bob, "chats", chatId, "messages", "t1"), softDelete(ALICE)));
+    const alice = authed(ALICE, ALICE_PHONE);
+    await assertFails(updateDoc(doc(alice, "chats", groupId, "messages", "g1"), softDelete(ALICE)));
+    const cara = authed(CARA, CARA_PHONE);
+    await assertFails(updateDoc(doc(cara, "chats", groupId, "messages", "g1"), softDelete(CARA)));
+  });
+
+  it("denies a soft delete that keeps text, media, or reactions", async () => {
+    await seed();
+    const alice = authed(ALICE, ALICE_PHONE);
+    const t1 = doc(alice, "chats", chatId, "messages", "t1");
+    const img1 = doc(alice, "chats", chatId, "messages", "img1");
+    const {text: _t, ...keepText} = softDelete(ALICE);
+    await assertFails(updateDoc(t1, keepText));
+    await assertFails(updateDoc(t1, softDelete(ALICE, {text: "still here"})));
+    const {reactions: _r, ...keepReactions} = softDelete(ALICE);
+    await assertFails(updateDoc(t1, keepReactions));
+    const {mediaPath: _m, ...keepMedia} = softDelete(ALICE);
+    await assertFails(updateDoc(img1, keepMedia));
+    const {thumbnailPath: _th, ...keepThumb} = softDelete(ALICE);
+    await assertFails(updateDoc(img1, keepThumb));
+  });
+
+  it("denies a soft delete with a client time, wrong deleter, or non-true flag", async () => {
+    await seed();
+    const alice = authed(ALICE, ALICE_PHONE);
+    const t1 = doc(alice, "chats", chatId, "messages", "t1");
+    await assertFails(updateDoc(t1, softDelete(ALICE, {deletedAt: new Date(2020, 0, 1)})));
+    await assertFails(updateDoc(t1, softDelete(BOB)));
+    await assertFails(updateDoc(t1, softDelete(ALICE, {deleted: false})));
+    await assertFails(updateDoc(t1, softDelete(ALICE, {deleted: "yes"})));
+    await assertFails(updateDoc(t1, softDelete(ALICE, {senderId: BOB})));
+    await assertFails(updateDoc(t1, softDelete(ALICE, {type: "image"})));
+  });
+
+  it("denies un-deleting, editing, re-deleting, or reacting to a tombstone", async () => {
+    await seed();
+    await seedTombstone();
+    const alice = authed(ALICE, ALICE_PHONE);
+    const dead = doc(alice, "chats", chatId, "messages", "dead");
+    await assertFails(updateDoc(dead, {deleted: false}));
+    await assertFails(updateDoc(dead, {deleted: deleteField(), deletedAt: deleteField(), deletedBy: deleteField()}));
+    await assertFails(updateDoc(dead, {
+      deleted: deleteField(), deletedAt: deleteField(), deletedBy: deleteField(), text: "back again",
+    }));
+    await assertFails(updateDoc(dead, {text: "sneaky"}));
+    await assertFails(updateDoc(dead, softDelete(ALICE)));
+    await assertFails(updateDoc(dead, {[`reactions.${ALICE}`]: "heart"}));
+    await assertFails(updateDoc(dead, {[`readBy.${ALICE}`]: serverTimestamp()}));
+    const bob = authed(BOB, BOB_PHONE);
+    await assertFails(updateDoc(doc(bob, "chats", chatId, "messages", "dead"), {[`reactions.${BOB}`]: "heart"}));
+    await assertFails(updateDoc(doc(bob, "chats", chatId, "messages", "dead"), {[`readBy.${BOB}`]: serverTimestamp()}));
+  });
+
+  it("denies marking a message deleted through the reaction / read-receipt path", async () => {
+    await seed();
+    const bob = authed(BOB, BOB_PHONE);
+    const t1 = doc(bob, "chats", chatId, "messages", "t1");
+    await assertFails(updateDoc(t1, {[`reactions.${BOB}`]: "laugh", deleted: true}));
+    const alice = authed(ALICE, ALICE_PHONE);
+    await assertFails(updateDoc(doc(alice, "chats", chatId, "messages", "t1"), {
+      [`reactions.${ALICE}`]: "laugh",
+      deleted: true,
+      deletedAt: serverTimestamp(),
+      deletedBy: ALICE,
+    }));
+  });
+
+  it("denies creating a message that is already deleted", async () => {
+    await seed();
+    const alice = authed(ALICE, ALICE_PHONE);
+    await assertFails(setDoc(doc(alice, "chats", chatId, "messages", "new1"), {
+      senderId: ALICE,
+      type: "text",
+      text: "x",
+      createdAt: serverTimestamp(),
+      deleted: true,
+      deletedAt: serverTimestamp(),
+      deletedBy: ALICE,
+    }));
+  });
+
+  it("denies hard-deleting message documents, even your own", async () => {
+    await seed();
+    const alice = authed(ALICE, ALICE_PHONE);
+    await assertFails(deleteDoc(doc(alice, "chats", chatId, "messages", "t1")));
+    const bob = authed(BOB, BOB_PHONE);
+    await assertFails(deleteDoc(doc(bob, "chats", chatId, "messages", "t1")));
+  });
+
+  it("keeps reactions and read receipts working on live messages", async () => {
+    await seed();
+    const bob = authed(BOB, BOB_PHONE);
+    const t1 = doc(bob, "chats", chatId, "messages", "t1");
+    await assertSucceeds(updateDoc(t1, {[`reactions.${BOB}`]: "laugh"}));
+    await assertSucceeds(updateDoc(t1, {[`reactions.${BOB}`]: deleteField()}));
+    await assertSucceeds(updateDoc(t1, {[`readBy.${BOB}`]: serverTimestamp()}));
+    const img1 = doc(bob, "chats", chatId, "messages", "img1");
+    await assertSucceeds(updateDoc(img1, {[`reactions.${BOB}`]: "heart"}));
+  });
+
+  it("lets the sender soft-delete and update the chat preview in one batch", async () => {
+    await seed();
+    const alice = authed(ALICE, ALICE_PHONE);
+    const batch = writeBatch(alice);
+    batch.update(doc(alice, "chats", chatId, "messages", "t1"), softDelete(ALICE));
+    batch.update(doc(alice, "chats", chatId), {
+      lastMessageText: "Message deleted by Alice",
+      updatedAt: serverTimestamp(),
+    });
+    await assertSucceeds(batch.commit());
   });
 });

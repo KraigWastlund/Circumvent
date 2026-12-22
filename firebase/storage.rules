@@ -4,7 +4,14 @@ rules_version = '2';
 //   chats/{chatId}/media/{uid}/{objectId}.jpg   image/jpeg, < 15 MB (photos, thumbnails, video posters)
 //   chats/{chatId}/media/{uid}/{objectId}.mp4   video/mp4,  < 50 MB (basic video)
 //
-// - Read: any current member of chats/{chatId} (checked against Firestore).
+// - Read: any current member of chats/{chatId} (checked against Firestore), only while
+//   the message that owns the object exists and is not deleted. The object id is the
+//   message id (`{messageId}.jpg|.mp4`, thumbnail `{messageId}_thumb.jpg`). When a
+//   message is deleted for everyone the app also deletes its objects; this check keeps
+//   them unreadable through the SDK if that cleanup fails. (Already-issued download
+//   URLs with tokens bypass rules, which is why the objects themselves are deleted.)
+//   Storage rules may only touch 2 Firestore documents per request, so reads use one
+//   get() on the chat and one on the message (a missing document denies).
 // - Write: a current member, only inside their own {uid} folder, with a matching
 //   file extension, content type, and size cap. Overwrites by the owner are allowed
 //   so an interrupted upload can be retried at the same path.
@@ -35,6 +42,20 @@ service firebase.storage {
         && request.auth.uid in firestore.get(chatPath(chatId)).data.memberIds;
     }
 
+    // Single get() (no exists()): a missing chat makes get() fail, which denies.
+    function isChatMemberForRead(chatId) {
+      return isAuthenticated()
+        && request.auth.uid in firestore.get(chatPath(chatId)).data.memberIds;
+    }
+
+    function messagePath(chatId, fileName) {
+      return /databases/(default)/documents/chats/$(chatId)/messages/$(fileName.replace('(_thumb)?[.](jpg|mp4)$', ''));
+    }
+
+    function isLiveMessageMedia(chatId, fileName) {
+      return firestore.get(messagePath(chatId, fileName)).data.get('deleted', false) != true;
+    }
+
     function isOwnFolder(uid) {
       return isAuthenticated() && request.auth.uid == uid;
     }
@@ -54,7 +75,7 @@ service firebase.storage {
     }
 
     match /chats/{chatId}/media/{uid}/{fileName} {
-      allow read: if isChatMember(chatId);
+      allow read: if isChatMemberForRead(chatId) && isLiveMessageMedia(chatId, fileName);
       allow create, update: if isOwnFolder(uid)
         && isChatMember(chatId)
         && (isValidJpeg(fileName) || isValidMp4(fileName));

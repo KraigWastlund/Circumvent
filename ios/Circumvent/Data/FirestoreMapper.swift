@@ -110,6 +110,20 @@ enum FirestoreMapper {
             return nil
         }
 
+        if data["deleted"] as? Bool == true {
+            // Tombstone: ignore any content that might linger so nothing deleted is shown.
+            return Message(
+                id: id,
+                chatId: chatId,
+                senderId: senderId,
+                type: type,
+                createdAt: createdAt,
+                isDeleted: true,
+                deletedAt: date(from: data["deletedAt"]),
+                deletedBy: data["deletedBy"] as? String
+            )
+        }
+
         let tapbacks = tapbackMap(data["reactions"] ?? data["tapbacks"])
 
         let readReceipts = dateMap(data["readBy"]).map { ReadReceipt(userId: $0.key, readAt: $0.value) }

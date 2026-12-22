@@ -24,6 +24,11 @@ final class MediaRepository {
         try await storage.reference(withPath: path).downloadURL()
     }
 
+    /// Best-effort delete; a missing object or offline failure is ignored.
+    func deleteIfPresent(path: String) async {
+        try? await storage.reference(withPath: path).delete()
+    }
+
     func data(path: String) async throws -> Data {
         try await storage.reference(withPath: path).data(maxSize: Int64(MediaLimits.imageMaxBytes))
     }
@@ -88,6 +93,10 @@ final class MediaImageCache {
     func insert(_ data: Data, for path: String) {
         guard let image = UIImage(data: data) else { return }
         cache.setObject(image, forKey: path as NSString, cost: data.count)
+    }
+
+    func remove(_ path: String) {
+        cache.removeObject(forKey: path as NSString)
     }
 
     func image(for path: String) async -> UIImage? {

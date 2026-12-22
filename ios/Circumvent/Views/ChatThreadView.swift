@@ -18,6 +18,8 @@ struct ChatThreadView: View {
     @State private var lastTypingPublish: Date?
     @State private var typingNow = Date()
     @State private var reactionTarget: Message?
+    /// Own message waiting for the "Delete for everyone?" confirmation.
+    @State private var deleteTarget: Message?
     @State private var inspector: TapbackAggregate?
     @State private var pickerItems: [PhotosPickerItem] = []
     @State private var viewerTarget: MediaViewerTarget?
@@ -46,7 +48,13 @@ struct ChatThreadView: View {
                                     statusText: statusText(for: message),
                                     currentUid: appSession.auth.userId ?? "",
                                     names: memberNames,
-                                    onLongPress: { reactionTarget = message },
+                                    tombstoneText: message.isDeleted
+                                        ? MessageDeletion.tombstoneText(for: message, names: knownNames)
+                                        : nil,
+                                    onLongPress: {
+                                        guard MessageDeletion.canReact(to: message) else { return }
+                                        reactionTarget = message
+                                    },
                                     onInspect: { inspector = $0 },
                                     onOpenMedia: { viewerTarget = MediaViewerTarget(message: message) }
                                 )
@@ -197,9 +205,34 @@ struct ChatThreadView: View {
                         applyReaction(tapback, to: reactionTarget)
                         self.reactionTarget = nil
                     },
+                    onDelete: MessageDeletion.canDelete(reactionTarget, currentUid: appSession.auth.userId)
+                        ? {
+                            self.reactionTarget = nil
+                            deleteTarget = reactionTarget
+                        }
+                        : nil,
                     onDismiss: { self.reactionTarget = nil }
                 )
             }
+        }
+        .confirmationDialog(
+            "Delete for everyone?",
+            isPresented: Binding(
+                get: { deleteTarget != nil },
+                set: { if !$0 { deleteTarget = nil } }
+            ),
+            titleVisibility: .visible,
+            presenting: deleteTarget
+        ) { message in
+            Button("Delete", role: .destructive) {
+                deleteForEveryone(message)
+                deleteTarget = nil
+            }
+            Button("Cancel", role: .cancel) { deleteTarget = nil }
+        } message: { message in
+            Text(message.isMedia
+                 ? "This removes the \(message.type == .video ? "video" : "photo") for everyone in this chat."
+                 : "This removes the message for everyone in this chat.")
         }
         .fullScreenCover(item: $viewerTarget) { target in
             MediaViewer(target: target)
@@ -234,6 +267,27 @@ struct ChatThreadView: View {
         Dictionary(uniqueKeysWithValues: (chat?.memberIds ?? []).map { uid in
             (uid, appSession.profile(for: uid)?.displayName ?? "Family")
         })
+    }
+
+    /// uid -> display name for people whose name is actually known (no "Family" fallback),
+    /// including the current user, for "Message deleted by …".
+    private var knownNames: [String: String] {
+        var names: [String: String] = [:]
+        for uid in chat?.memberIds ?? [] {
+            if let name = appSession.profile(for: uid)?.displayName { names[uid] = name }
+        }
+        // Deleted messages may come from people who have since left the group.
+        for message in messages where message.isDeleted {
+            let uid = message.deletedBy ?? message.senderId
+            if names[uid] == nil, let name = appSession.profile(for: uid)?.displayName {
+                names[uid] = name
+            }
+        }
+        if let uid = appSession.auth.userId, names[uid] == nil,
+           let name = appSession.profile?.displayName {
+            names[uid] = name
+        }
+        return names
     }
 
     private var typingText: String? {
@@ -368,6 +422,7 @@ struct ChatThreadView: View {
         }
         messageListener = repository.listenToMessages(chatId: chatId) { messages in
             self.messages = messages
+            dropTargetsDeletedRemotely(messages)
             mediaOutbox.reconcile(chatId: chatId, messageIds: messages.map(\.id))
         }
     }
@@ -393,6 +448,42 @@ struct ChatThreadView: View {
     private func markRead() {
         guard let uid = appSession.auth.userId else { return }
         Task { try? await repository.markRead(chatId: chatId, uid: uid) }
+    }
+
+    /// A message deleted (by its sender, maybe on another device) while its reaction picker,
+    /// delete confirmation, or full-screen viewer is open: close them.
+    private func dropTargetsDeletedRemotely(_ messages: [Message]) {
+        let deletedIds = Set(messages.filter(\.isDeleted).map(\.id))
+        guard !deletedIds.isEmpty else { return }
+        if let target = reactionTarget, deletedIds.contains(target.id) { reactionTarget = nil }
+        if let target = deleteTarget, deletedIds.contains(target.id) { deleteTarget = nil }
+        if let viewerTarget {
+            let livePaths = Set(messages.filter { !$0.isDeleted }.compactMap(\.mediaPath))
+            let path: String
+            switch viewerTarget {
+            case .image(let imagePath, _): path = imagePath
+            case .video(let videoPath): path = videoPath
+            }
+            if !livePaths.contains(path) { self.viewerTarget = nil }
+        }
+    }
+
+    private func deleteForEveryone(_ message: Message) {
+        guard let uid = appSession.auth.userId,
+              MessageDeletion.canDelete(message, currentUid: uid) else { return }
+        let preview = MessageDeletion.chatPreviewAfterDeleting(
+            message,
+            messages: messages,
+            deleterName: knownNames[uid]
+        )
+        errorMessage = nil
+        Task {
+            do {
+                try await repository.deleteForEveryone(message, uid: uid, chatPreview: preview)
+            } catch {
+                errorMessage = "Couldn't delete that message. \(error.localizedDescription)"
+            }
+        }
     }
 
     private func applyReaction(_ tapped: Tapback, to message: Message) {
@@ -528,6 +619,8 @@ struct MessageBubbleView: View {
     var statusText: String? = nil
     var currentUid: String = ""
     var names: [String: String] = [:]
+    /// "Message deleted by …" for deleted messages.
+    var tombstoneText: String? = nil
     var onLongPress: () -> Void = {}
     var onInspect: (TapbackAggregate) -> Void = { _ in }
     var onOpenMedia: () -> Void = {}
@@ -552,7 +645,12 @@ struct MessageBubbleView: View {
                         .foregroundStyle(.secondary)
                         .padding(.horizontal, 4)
                 }
-                if message.isMedia {
+                if message.isDeleted {
+                    DeletedMessageBubble(
+                        text: tombstoneText ?? MessageDeletion.deletedLabel,
+                        timeText: MessageDeletion.tombstoneTimeText(for: message)
+                    )
+                } else if message.isMedia {
                     MediaBubbleContent(message: message, onOpen: onOpenMedia, onLongPress: onLongPress)
                 } else {
                     Text(MessageHelpers.previewText(for: message))
@@ -562,7 +660,9 @@ struct MessageBubbleView: View {
                         .background(isOutgoing ? Color.accentColor : Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                         .onLongPressGesture(perform: onLongPress)
                 }
-                let aggregates = TapbackLogic.aggregates(from: message.tapbacks, currentUid: currentUid)
+                let aggregates = message.isDeleted
+                    ? []
+                    : TapbackLogic.aggregates(from: message.tapbacks, currentUid: currentUid)
                 if !aggregates.isEmpty {
                     HStack(spacing: 4) {
                         ForEach(aggregates) { item in
@@ -579,14 +679,16 @@ struct MessageBubbleView: View {
                         }
                     }
                 }
-                HStack(spacing: 6) {
-                    Text(RelativeTimestamp.messageTime(from: message.createdAt))
-                        .font(.caption2)
-                        .foregroundStyle(.tertiary)
-                    if let statusText {
-                        Text(statusText)
+                if !message.isDeleted {
+                    HStack(spacing: 6) {
+                        Text(RelativeTimestamp.messageTime(from: message.createdAt))
                             .font(.caption2)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.tertiary)
+                        if let statusText {
+                            Text(statusText)
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        }
                     }
                 }
             }
@@ -601,9 +703,41 @@ struct MessageSenderAvatar: Equatable {
     var photoURL: String?
 }
 
+/// Tombstone for a message deleted for everyone: no content, reactions, or status.
+struct DeletedMessageBubble: View {
+    let text: String
+    let timeText: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 6) {
+                Image(systemName: "trash")
+                    .font(.caption)
+                Text(text)
+                    .italic()
+            }
+            .font(.subheadline)
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .overlay(
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .strokeBorder(Color(.separator), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
+            )
+            Text(timeText)
+                .font(.caption2)
+                .foregroundStyle(.tertiary)
+                .padding(.horizontal, 4)
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
 struct TapbackPickerOverlay: View {
     let current: Tapback?
     let onPick: (Tapback) -> Void
+    /// Only for the current user's own messages: shows a destructive Delete under the reactions.
+    var onDelete: (() -> Void)? = nil
     let onDismiss: () -> Void
 
     var body: some View {
@@ -611,23 +745,38 @@ struct TapbackPickerOverlay: View {
             Color.black.opacity(0.18)
                 .ignoresSafeArea()
                 .onTapGesture(perform: onDismiss)
-            HStack(spacing: 18) {
-                ForEach(Tapback.allCases, id: \.self) { tapback in
-                    Button {
-                        onPick(tapback)
-                    } label: {
-                        Text(tapback.emoji)
-                            .font(.system(size: 30))
-                            .padding(8)
-                            .background(current == tapback ? Color.accentColor.opacity(0.2) : Color.clear, in: Circle())
+            VStack(spacing: 12) {
+                HStack(spacing: 18) {
+                    ForEach(Tapback.allCases, id: \.self) { tapback in
+                        Button {
+                            onPick(tapback)
+                        } label: {
+                            Text(tapback.emoji)
+                                .font(.system(size: 30))
+                                .padding(8)
+                                .background(current == tapback ? Color.accentColor.opacity(0.2) : Color.clear, in: Circle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.horizontal, 18)
+                .padding(.vertical, 10)
+                .background(.ultraThinMaterial, in: Capsule())
+                .shadow(radius: 12)
+                if let onDelete {
+                    Button(role: .destructive, action: onDelete) {
+                        Label("Delete", systemImage: "trash")
+                            .font(.body.weight(.semibold))
+                            .foregroundStyle(.red)
+                            .padding(.horizontal, 22)
+                            .padding(.vertical, 12)
+                            .background(.ultraThinMaterial, in: Capsule())
                     }
                     .buttonStyle(.plain)
+                    .shadow(radius: 12)
+                    .accessibilityHint("Deletes this message for everyone")
                 }
             }
-            .padding(.horizontal, 18)
-            .padding(.vertical, 10)
-            .background(.ultraThinMaterial, in: Capsule())
-            .shadow(radius: 12)
         }
     }
 }

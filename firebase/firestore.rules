@@ -68,6 +68,13 @@ rules_version = '2';
 //   - reactions: map of uid -> 'thumbsUp' | 'heart' | 'laugh' | '👍' | '❤️' | '😂'
 //   - tapbacks: legacy alias of reactions (optional)
 //   - readBy: map of uid -> timestamp (optional)
+//   - deleted: bool (tombstone only; true once the sender deleted it for everyone)
+//   - deletedAt: timestamp (tombstone only; server time of the deletion)
+//   - deletedBy: uid string (tombstone only; must equal senderId for now)
+//   A deleted message ("tombstone") keeps only senderId, type, createdAt, deleted,
+//   deletedAt and deletedBy. All content (text, media paths and metadata, reactions,
+//   read markers) is removed, and a tombstone can never be edited or un-deleted.
+//   Message documents are never hard-deleted so everyone keeps seeing the tombstone.
 //
 // ===============================================================
 
@@ -456,6 +463,22 @@ service cloud.firestore {
         && isValidMessage(request.resource.data);
     }
 
+    function isDeletedMessage(data) {
+      return 'deleted' in data && data.deleted == true;
+    }
+
+    // Delete for everyone: only the sender, only once, and the result must be a bare
+    // tombstone (every content field cleared, server time, deleter = sender).
+    function isSoftDeleteBySender() {
+      let after = request.resource.data;
+      return resource.data.senderId == request.auth.uid
+        && after.keys().hasOnly(['senderId', 'type', 'createdAt', 'deleted', 'deletedAt', 'deletedBy'])
+        && after.keys().hasAll(['senderId', 'type', 'createdAt', 'deleted', 'deletedAt', 'deletedBy'])
+        && after.deleted == true
+        && after.deletedAt == request.time
+        && after.deletedBy == request.auth.uid;
+    }
+
     match /users/{uid} {
       allow get: if isOwner(uid);
       allow list: if false;
@@ -537,9 +560,11 @@ service cloud.firestore {
           && request.resource.data.senderId == resource.data.senderId
           && request.resource.data.createdAt == resource.data.createdAt
           && request.resource.data.type == resource.data.type
-          && isTapbackOrReadReceiptUpdate();
-        allow delete: if isChatMember(chatId)
-          && resource.data.senderId == request.auth.uid;
+          && !isDeletedMessage(resource.data)
+          && (isTapbackOrReadReceiptUpdate() || isSoftDeleteBySender());
+        // Hard deletes would erase the "deleted by" tombstone; deletion is the
+        // soft-delete update above. (The app never hard-deletes message documents.)
+        allow delete: if false;
       }
     }
 

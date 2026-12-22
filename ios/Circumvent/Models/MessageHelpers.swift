@@ -2,6 +2,7 @@ import Foundation
 
 enum MessageHelpers {
     static func previewText(for message: Message) -> String {
+        if message.isDeleted { return MessageDeletion.deletedLabel }
         switch message.type {
         case .text:
             let trimmed = message.text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""

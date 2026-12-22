@@ -15,7 +15,7 @@ enum MediaViewerTarget: Identifiable, Equatable {
     }
 
     init?(message: Message) {
-        guard let path = message.mediaPath, !path.isEmpty else { return nil }
+        guard !message.isDeleted, let path = message.mediaPath, !path.isEmpty else { return nil }
         switch message.type {
         case .image: self = .image(path: path, previewPath: message.thumbnailPath)
         case .video: self = .video(path: path)

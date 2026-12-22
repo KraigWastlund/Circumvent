@@ -68,6 +68,21 @@ async function seedChats() {
   });
 }
 
+// Media objects are named after their message (`{messageId}.jpg`, `{messageId}_thumb.jpg`),
+// and reads require that message to exist and not be deleted.
+async function seedMessage(chatId, messageId, sender, extra = {}) {
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    await setDoc(doc(context.firestore(), "chats", chatId, "messages", messageId), {
+      senderId: sender,
+      type: "image",
+      mediaPath: `chats/${chatId}/media/${sender}/${messageId}.jpg`,
+      thumbnailPath: `chats/${chatId}/media/${sender}/${messageId}_thumb.jpg`,
+      createdAt: new Date(),
+      ...extra,
+    });
+  });
+}
+
 async function seedObject(path, data, metadata) {
   await testEnv.withSecurityRulesDisabled(async (context) => {
     await uploadBytes(ref(context.storage(), path), data, metadata);
@@ -168,6 +183,7 @@ describe("chat media reads and deletes", () => {
   const path = `chats/${DM}/media/${ALICE}/m1.jpg`;
 
   it("lets members read and denies non-members", async () => {
+    await seedMessage(DM, "m1", ALICE);
     await seedObject(path, bytes(64), JPEG);
     await assertSucceeds(getBytes(ref(storageFor(BOB), path)));
     await assertSucceeds(getBytes(ref(storageFor(ALICE), path)));
@@ -184,6 +200,7 @@ describe("chat media reads and deletes", () => {
 
   it("stops a member who left the group from reading media", async () => {
     const groupPath = `chats/${GROUP}/media/${ALICE}/g1.jpg`;
+    await seedMessage(GROUP, "g1", ALICE);
     await seedObject(groupPath, bytes(64), JPEG);
     await assertSucceeds(getBytes(ref(storageFor(CARA), groupPath)));
     await testEnv.withSecurityRulesDisabled(async (context) => {
@@ -198,6 +215,60 @@ describe("chat media reads and deletes", () => {
       });
     });
     await assertFails(getBytes(ref(storageFor(CARA), groupPath)));
+  });
+});
+
+describe("deleted-for-everyone media", () => {
+  const photo = `chats/${DM}/media/${ALICE}/m9.jpg`;
+  const thumb = `chats/${DM}/media/${ALICE}/m9_thumb.jpg`;
+  const video = `chats/${DM}/media/${ALICE}/v9.mp4`;
+
+  it("lets members read photo, thumbnail and video of a live message", async () => {
+    await seedMessage(DM, "m9", ALICE);
+    await seedMessage(DM, "v9", ALICE, {type: "video", mediaPath: video});
+    await seedObject(photo, bytes(64), JPEG);
+    await seedObject(thumb, bytes(32), JPEG);
+    await seedObject(video, bytes(128), MP4);
+    await assertSucceeds(getBytes(ref(storageFor(BOB), photo)));
+    await assertSucceeds(getBytes(ref(storageFor(BOB), thumb)));
+    await assertSucceeds(getBytes(ref(storageFor(BOB), video)));
+  });
+
+  it("denies reading media once its message is deleted, even if the objects remain", async () => {
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      await setDoc(doc(context.firestore(), "chats", DM, "messages", "m9"), {
+        senderId: ALICE,
+        type: "image",
+        createdAt: new Date(),
+        deleted: true,
+        deletedAt: new Date(),
+        deletedBy: ALICE,
+      });
+    });
+    await seedObject(photo, bytes(64), JPEG);
+    await seedObject(thumb, bytes(32), JPEG);
+    await assertFails(getBytes(ref(storageFor(BOB), photo)));
+    await assertFails(getBytes(ref(storageFor(BOB), thumb)));
+    await assertFails(getBytes(ref(storageFor(ALICE), photo)));
+  });
+
+  it("denies reading media that has no message document", async () => {
+    await seedObject(photo, bytes(64), JPEG);
+    await assertFails(getBytes(ref(storageFor(BOB), photo)));
+  });
+
+  it("lets the sender delete the photo and thumbnail of their deleted message", async () => {
+    await seedMessage(DM, "m9", ALICE, {deleted: true, deletedAt: new Date(), deletedBy: ALICE});
+    await seedObject(photo, bytes(64), JPEG);
+    await seedObject(thumb, bytes(32), JPEG);
+    await assertFails(deleteObject(ref(storageFor(BOB), photo)));
+    await assertSucceeds(deleteObject(ref(storageFor(ALICE), photo)));
+    await assertSucceeds(deleteObject(ref(storageFor(ALICE), thumb)));
+  });
+
+  it("still lets the sender upload before the message document exists", async () => {
+    await assertSucceeds(uploadBytes(ref(storageFor(ALICE), thumb), bytes(32), JPEG));
+    await assertSucceeds(uploadBytes(ref(storageFor(ALICE), photo), bytes(64), JPEG));
   });
 });
 

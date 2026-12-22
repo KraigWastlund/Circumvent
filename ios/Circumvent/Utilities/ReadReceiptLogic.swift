@@ -44,7 +44,9 @@ enum ReadReceiptLogic {
     }
 
     static func latestOutgoing(in messages: [Message], currentUid: String) -> Message? {
-        messages.last { $0.senderId == currentUid }
+        // Deleted messages never show Delivered / Read; the status moves to the
+        // latest live outgoing message instead.
+        messages.last { $0.senderId == currentUid && !$0.isDeleted }
     }
 
     static func isLatestOutgoing(_ message: Message, in messages: [Message], currentUid: String) -> Bool {

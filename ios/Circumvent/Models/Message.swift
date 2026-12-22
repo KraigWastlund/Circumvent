@@ -17,6 +17,11 @@ struct Message: Identifiable, Codable, Equatable, Hashable, Sendable {
     var createdAt: Date
     var tapbacks: [String: Tapback]
     var readReceipts: [ReadReceipt]
+    /// Deleted for everyone by the sender. Only senderId / type / createdAt survive;
+    /// the bubble shows a "Message deleted by …" tombstone instead.
+    var isDeleted: Bool
+    var deletedAt: Date?
+    var deletedBy: String?
 
     init(
         id: String,
@@ -33,7 +38,10 @@ struct Message: Identifiable, Codable, Equatable, Hashable, Sendable {
         sizeBytes: Int? = nil,
         createdAt: Date,
         tapbacks: [String: Tapback] = [:],
-        readReceipts: [ReadReceipt] = []
+        readReceipts: [ReadReceipt] = [],
+        isDeleted: Bool = false,
+        deletedAt: Date? = nil,
+        deletedBy: String? = nil
     ) {
         self.id = id
         self.chatId = chatId
@@ -50,13 +58,18 @@ struct Message: Identifiable, Codable, Equatable, Hashable, Sendable {
         self.createdAt = createdAt
         self.tapbacks = tapbacks
         self.readReceipts = readReceipts
+        self.isDeleted = isDeleted
+        self.deletedAt = deletedAt
+        self.deletedBy = deletedBy
     }
 
-    var isMedia: Bool { type == .image || type == .video }
+    /// Live photo/video. A deleted media message is a tombstone, not media.
+    var isMedia: Bool { !isDeleted && (type == .image || type == .video) }
 
     /// Storage path of the JPEG to show in the bubble: the thumbnail when present,
     /// else the full photo. Videos without a poster frame return nil (never decode MP4 as an image).
     var previewImagePath: String? {
+        if isDeleted { return nil }
         if let thumbnailPath, !thumbnailPath.isEmpty { return thumbnailPath }
         return type == .image ? mediaPath : nil
     }

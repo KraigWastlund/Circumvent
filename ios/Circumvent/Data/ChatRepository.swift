@@ -243,6 +243,42 @@ final class ChatRepository {
         }
     }
 
+    /// Deletes `message` for everyone: one batch turns the document into a tombstone
+    /// (content cleared, `deleted`/`deletedAt`/`deletedBy` set) and, when it was the
+    /// chat's latest message, replaces the chat-list preview. Then removes its Storage
+    /// objects (best effort; Storage rules already deny reads of a deleted message's media).
+    /// Every member's snapshot listener picks up the tombstone.
+    func deleteForEveryone(_ message: Message, uid: String, chatPreview: String?) async throws {
+        guard MessageDeletion.canDelete(message, currentUid: uid) else { return }
+        let chatRef = db.collection("chats").document(message.chatId)
+        let messageRef = chatRef.collection("messages").document(message.id)
+        var fields: [String: Any] = [
+            "deleted": true,
+            "deletedAt": FieldValue.serverTimestamp(),
+            "deletedBy": uid
+        ]
+        for field in MessageDeletion.clearedFields {
+            fields[field] = FieldValue.delete()
+        }
+        let batch = db.batch()
+        batch.updateData(fields, forDocument: messageRef)
+        if let chatPreview {
+            batch.updateData([
+                "lastMessageText": chatPreview,
+                "updatedAt": FieldValue.serverTimestamp()
+            ], forDocument: chatRef)
+        }
+        try await batch.commit()
+
+        let storagePaths = MessageDeletion.storagePathsToDelete(for: message)
+        guard !storagePaths.isEmpty else { return }
+        let media = MediaRepository()
+        for path in storagePaths {
+            await media.deleteIfPresent(path: path)
+            await MediaImageCache.shared.remove(path)
+        }
+    }
+
     /// Renames a group. A blank `title` falls back to the default title built from
     /// `memberNames`. Returns the title that was saved.
     @discardableResult
