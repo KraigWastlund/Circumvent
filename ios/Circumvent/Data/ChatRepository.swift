@@ -61,8 +61,11 @@ final class ChatRepository {
         groupTitle: String?,
         currentDisplayName: String? = nil
     ) async throws -> Chat {
-        let unique = Dictionary(grouping: recipients, by: \.uid).compactMap(\.value.first)
-            .filter { $0.uid != currentUid }
+        // Keep the order people were added so a default group title lists them in that order.
+        var seenUids = Set<String>()
+        let unique = recipients.filter { recipient in
+            recipient.uid != currentUid && seenUids.insert(recipient.uid).inserted
+        }
         guard !unique.isEmpty else {
             throw recipients.contains(where: { $0.uid == currentUid }) ? ChatRepositoryError.selfOnly : ChatRepositoryError.noRecipients
         }
