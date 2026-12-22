@@ -116,13 +116,32 @@ final class AppSession {
         publicProfiles[uid]
     }
 
+    /// Loads public profiles for chat members that aren't cached yet.
+    ///
+    /// The chat list listener starts this from a plain Task inside a Firestore
+    /// callback, which is not on the main actor, so after each await this can
+    /// resume on a background thread. publicProfiles is observed by SwiftUI on
+    /// the main thread, so every read and write of it here hops to the main
+    /// actor. Mutating it off the main thread raced with the UI and crashed on
+    /// launch (the dictionary write named in the crash logs).
     func prefetchProfiles(for chats: [Chat]) async {
         let ids = Set(chats.flatMap(\.memberIds))
-        for uid in ids where publicProfiles[uid] == nil {
+        for uid in ids {
+            guard await cachedPublicProfile(uid: uid) == nil else { continue }
             if let profile = try? await users.fetchPublicProfile(uid: uid) {
-                publicProfiles[uid] = profile
+                await storePublicProfile(profile, uid: uid)
             }
         }
+    }
+
+    @MainActor
+    private func cachedPublicProfile(uid: String) -> PublicProfile? {
+        publicProfiles[uid]
+    }
+
+    @MainActor
+    private func storePublicProfile(_ profile: PublicProfile, uid: String) {
+        publicProfiles[uid] = profile
     }
 
     func signOut() {
