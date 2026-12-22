@@ -21,6 +21,12 @@ struct ChatThreadView: View {
     @State private var inspector: TapbackAggregate?
     @State private var pickerItems: [PhotosPickerItem] = []
     @State private var viewerTarget: MediaViewerTarget?
+    /// Per-frame scroll bookkeeping. A plain class so scrolling does not re-render the view.
+    @State private var autoScroll = ChatAutoScrollTracker()
+    @State private var showJumpToLatest = false
+
+    private static let bottomAnchorId = "chat-thread-bottom"
+    private static let scrollSpace = "chat-thread-scroll"
 
     private let repository = ChatRepository()
     private let typingTicker = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
@@ -29,41 +35,93 @@ struct ChatThreadView: View {
         VStack(spacing: 0) {
             ScrollViewReader { proxy in
                 ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 8) {
-                        ForEach(messages) { message in
-                            MessageBubbleView(
-                                message: message,
-                                isOutgoing: message.senderId == appSession.auth.userId,
-                                senderName: senderName(for: message),
-                                showSenderName: chat?.isGroup == true && message.senderId != appSession.auth.userId,
-                                senderAvatar: senderAvatar(for: message),
-                                statusText: statusText(for: message),
-                                currentUid: appSession.auth.userId ?? "",
-                                names: memberNames,
-                                onLongPress: { reactionTarget = message },
-                                onInspect: { inspector = $0 },
-                                onOpenMedia: { viewerTarget = MediaViewerTarget(message: message) }
-                            )
-                            .id(message.id)
+                    VStack(spacing: 0) {
+                        LazyVStack(alignment: .leading, spacing: 8) {
+                            ForEach(messages) { message in
+                                MessageBubbleView(
+                                    message: message,
+                                    isOutgoing: message.senderId == appSession.auth.userId,
+                                    senderName: senderName(for: message),
+                                    showSenderName: chat?.isGroup == true && message.senderId != appSession.auth.userId,
+                                    senderAvatar: senderAvatar(for: message),
+                                    statusText: statusText(for: message),
+                                    currentUid: appSession.auth.userId ?? "",
+                                    names: memberNames,
+                                    onLongPress: { reactionTarget = message },
+                                    onInspect: { inspector = $0 },
+                                    onOpenMedia: { viewerTarget = MediaViewerTarget(message: message) }
+                                )
+                                .id(message.id)
+                            }
+                            ForEach(pendingMedia) { item in
+                                PendingMediaBubble(
+                                    item: item,
+                                    onRetry: { mediaOutbox.retry(item.id) },
+                                    onDiscard: { mediaOutbox.discard(item.id) }
+                                )
+                                .id(item.id)
+                            }
                         }
-                        ForEach(pendingMedia) { item in
-                            PendingMediaBubble(
-                                item: item,
-                                onRetry: { mediaOutbox.retry(item.id) },
-                                onDiscard: { mediaOutbox.discard(item.id) }
-                            )
-                            .id(item.id)
-                        }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        // Always-present target so "scroll to bottom" includes the padding.
+                        Color.clear
+                            .frame(height: 1)
+                            .id(Self.bottomAnchorId)
                     }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
+                    .onGeometryChange(for: CGRect.self) { geometry in
+                        geometry.frame(in: .named(Self.scrollSpace))
+                    } action: { frame in
+                        autoScroll.contentFrame = frame
+                        updateScrollGeometry(proxy)
+                    }
+                }
+                .coordinateSpace(name: Self.scrollSpace)
+                .modifier(InitialBottomScrollAnchor())
+                .onGeometryChange(for: CGFloat.self) { geometry in
+                    geometry.size.height
+                } action: { height in
+                    autoScroll.viewportHeight = height
+                    updateScrollGeometry(proxy)
+                }
+                .modifier(ChatScrollManipulationTracking { manipulating in
+                    let shouldScroll = autoScroll.state.setUserManipulating(manipulating)
+                    syncJumpToLatest()
+                    if shouldScroll { scrollToBottom(proxy) }
+                })
+                .overlay(alignment: .bottomTrailing) {
+                    if showJumpToLatest {
+                        Button {
+                            autoScroll.state.jumpToLatest()
+                            syncJumpToLatest()
+                            scrollToBottom(proxy)
+                        } label: {
+                            Label("New messages", systemImage: "arrow.down")
+                                .font(.footnote.weight(.semibold))
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 8)
+                                .background(.regularMaterial, in: Capsule())
+                                .shadow(radius: 4)
+                        }
+                        .buttonStyle(.plain)
+                        .padding(12)
+                        .transition(.opacity)
+                    }
+                }
+                .onChange(of: messages) { oldValue, newValue in
+                    let isNewMessage = newValue.last?.id != oldValue.last?.id
+                        && !oldValue.contains(where: { $0.id == newValue.last?.id })
+                    contentChanged(proxy, isNewMessage: isNewMessage)
                 }
                 .onChange(of: messages.count) { _, _ in
-                    scrollToBottom(proxy)
                     markRead()
                 }
-                .onChange(of: pendingMedia.count) { _, _ in
-                    scrollToBottom(proxy)
+                .onChange(of: pendingMedia) { oldValue, newValue in
+                    contentChanged(proxy, isNewMessage: newValue.count > oldValue.count)
+                }
+                .onChange(of: chat) { _, _ in
+                    // Read receipts / delivery status live on the chat document.
+                    contentChanged(proxy, isNewMessage: false)
                 }
             }
 
@@ -203,11 +261,44 @@ struct ChatThreadView: View {
         mediaOutbox.items(for: chatId)
     }
 
+    private func updateScrollGeometry(_ proxy: ScrollViewProxy) {
+        let frame = autoScroll.contentFrame
+        let viewport = autoScroll.viewportHeight
+        guard viewport > 0 else { return }
+        let shouldScroll = autoScroll.state.geometryChanged(
+            contentHeight: frame.height,
+            viewportHeight: viewport,
+            distanceFromBottom: frame.maxY - viewport
+        )
+        syncJumpToLatest()
+        if shouldScroll { scrollToBottom(proxy) }
+    }
+
+    private func contentChanged(_ proxy: ScrollViewProxy, isNewMessage: Bool) {
+        let shouldScroll = autoScroll.state.contentChanged(isNewMessage: isNewMessage)
+        syncJumpToLatest()
+        if shouldScroll { scrollToBottom(proxy) }
+    }
+
+    private func syncJumpToLatest() {
+        let shows = autoScroll.state.showsJumpToLatest
+        if shows != showJumpToLatest {
+            withAnimation(.easeOut(duration: 0.15)) { showJumpToLatest = shows }
+        }
+    }
+
+    /// Scrolls after the current layout pass so newly added rows are measured first.
+    /// Multiple requests in the same run-loop turn collapse into one scroll.
     private func scrollToBottom(_ proxy: ScrollViewProxy) {
-        let lastId = pendingMedia.last?.id ?? messages.last?.id
-        guard let lastId else { return }
-        withAnimation(.easeOut(duration: 0.2)) {
-            proxy.scrollTo(lastId, anchor: .bottom)
+        guard !autoScroll.scrollScheduled else { return }
+        autoScroll.scrollScheduled = true
+        DispatchQueue.main.async {
+            autoScroll.scrollScheduled = false
+            // The user may have grabbed the list in the meantime.
+            guard !autoScroll.state.isUserManipulating else { return }
+            withAnimation(.easeOut(duration: 0.2)) {
+                proxy.scrollTo(Self.bottomAnchorId, anchor: .bottom)
+            }
         }
     }
 
@@ -311,6 +402,72 @@ struct ChatThreadView: View {
                 draft = text
                 errorMessage = error.localizedDescription
             }
+        }
+    }
+}
+
+/// Mutable scroll bookkeeping for `ChatThreadView`. Not observable on purpose:
+/// it changes every scroll frame and must not trigger view updates.
+final class ChatAutoScrollTracker {
+    var state = ChatAutoScroll()
+    var contentFrame: CGRect = .zero
+    var viewportHeight: CGFloat = 0
+    var scrollScheduled = false
+}
+
+/// Opens the thread at the bottom without re-anchoring later size changes, so readers
+/// of older messages are not shifted. iOS 17 relies on the first auto-scroll instead.
+private struct InitialBottomScrollAnchor: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 18.0, *) {
+            content.defaultScrollAnchor(.bottom, for: .initialOffset)
+        } else {
+            content
+        }
+    }
+}
+
+/// Reports when the user is touching, dragging or flinging the message list.
+/// Keyboard focus / typing is deliberately not involved.
+private struct ChatScrollManipulationTracking: ViewModifier {
+    let onChange: (Bool) -> Void
+
+    @GestureState private var isTouching = false
+    @State private var releaseTask: Task<Void, Never>?
+
+    func body(content: Content) -> some View {
+        if #available(iOS 18.0, *) {
+            content.onScrollPhaseChange { _, phase in
+                switch phase {
+                case .tracking, .interacting, .decelerating:
+                    onChange(true)
+                case .idle, .animating:
+                    // .animating is our own programmatic scroll, not the user.
+                    onChange(false)
+                @unknown default:
+                    onChange(false)
+                }
+            }
+        } else {
+            // iOS 17: no scroll phase API. Treat any touch on the list as manipulation and
+            // keep it for a short grace period after the finger lifts to cover the fling.
+            content
+                .simultaneousGesture(
+                    DragGesture(minimumDistance: 0)
+                        .updating($isTouching) { _, state, _ in state = true }
+                )
+                .onChange(of: isTouching) { _, touching in
+                    releaseTask?.cancel()
+                    if touching {
+                        onChange(true)
+                    } else {
+                        releaseTask = Task { @MainActor in
+                            try? await Task.sleep(for: .milliseconds(700))
+                            guard !Task.isCancelled else { return }
+                            onChange(false)
+                        }
+                    }
+                }
         }
     }
 }
