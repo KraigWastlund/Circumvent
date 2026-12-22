@@ -1,0 +1,127 @@
+package com.ktw.circumvent.ui
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
+import com.google.firebase.auth.FirebaseAuth
+import com.ktw.circumvent.data.ChatRepository
+import com.ktw.circumvent.data.UserRepository
+import com.ktw.circumvent.model.Chat
+import com.ktw.circumvent.model.PublicProfile
+import com.ktw.circumvent.model.UserProfile
+import com.ktw.circumvent.util.ChatIdentity
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+data class SessionState(
+    val uid: String? = null,
+    val phoneNumber: String? = null,
+    val profile: UserProfile? = null,
+    val profileLoaded: Boolean = false,
+    val chats: List<Chat> = emptyList(),
+    val publicProfiles: Map<String, PublicProfile> = emptyMap(),
+    val error: String? = null,
+) {
+    val isSignedIn: Boolean get() = !uid.isNullOrBlank()
+    val needsProfileSetup: Boolean get() = isSignedIn && profileLoaded && profile == null
+}
+
+class AppViewModel(
+    private val auth: FirebaseAuth = FirebaseAuth.getInstance(),
+    private val users: UserRepository = UserRepository(),
+    private val chats: ChatRepository = ChatRepository(),
+) : ViewModel() {
+    private val _state = MutableStateFlow(
+        SessionState(uid = auth.currentUser?.uid, phoneNumber = auth.currentUser?.phoneNumber),
+    )
+    val state: StateFlow<SessionState> = _state.asStateFlow()
+
+    private var profileJob: Job? = null
+    private var chatsJob: Job? = null
+
+    private val authListener = FirebaseAuth.AuthStateListener { firebaseAuth ->
+        onAuthChanged(firebaseAuth.currentUser?.uid, firebaseAuth.currentUser?.phoneNumber)
+    }
+
+    init {
+        auth.addAuthStateListener(authListener)
+        onAuthChanged(auth.currentUser?.uid, auth.currentUser?.phoneNumber)
+    }
+
+    fun titleFor(chat: Chat): String =
+        ChatIdentity.displayTitle(chat, _state.value.uid.orEmpty(), _state.value.publicProfiles)
+
+    fun saveProfile(displayName: String, avatarColor: String) {
+        val uid = _state.value.uid ?: return
+        val phone = _state.value.phoneNumber
+        if (phone.isNullOrBlank()) {
+            _state.update { it.copy(error = "Your account is missing a verified phone number.") }
+            return
+        }
+        viewModelScope.launch {
+            runCatching {
+                users.saveProfile(uid, phone, displayName, avatarColor, _state.value.profile)
+            }.onFailure { error ->
+                _state.update { it.copy(error = error.message) }
+            }
+        }
+    }
+
+    fun signOut() {
+        auth.signOut()
+    }
+
+    fun clearError() {
+        _state.update { it.copy(error = null) }
+    }
+
+    override fun onCleared() {
+        auth.removeAuthStateListener(authListener)
+        super.onCleared()
+    }
+
+    private fun onAuthChanged(uid: String?, phone: String?) {
+        profileJob?.cancel()
+        chatsJob?.cancel()
+        _state.value = SessionState(uid = uid, phoneNumber = phone, profileLoaded = uid == null)
+        if (uid.isNullOrBlank()) return
+
+        profileJob = viewModelScope.launch {
+            users.observeProfile(uid).collect { profile ->
+                _state.update { it.copy(profile = profile, profileLoaded = true) }
+                if (profile != null) startChats(uid)
+            }
+        }
+    }
+
+    private fun startChats(uid: String) {
+        if (chatsJob?.isActive == true) return
+        chatsJob = viewModelScope.launch {
+            chats.observeChats(uid).collect { list ->
+                _state.update { it.copy(chats = list) }
+                prefetch(list.flatMap { it.memberIds }.toSet())
+            }
+        }
+    }
+
+    private suspend fun prefetch(uids: Set<String>) {
+        val missing = uids.filter { _state.value.publicProfiles[it] == null }
+        val loaded = missing.mapNotNull { id ->
+            users.fetchPublicProfile(id)?.let { id to it }
+        }.toMap()
+        if (loaded.isNotEmpty()) {
+            _state.update { it.copy(publicProfiles = it.publicProfiles + loaded) }
+        }
+    }
+
+    companion object {
+        val Factory = object : ViewModelProvider.Factory {
+            @Suppress("UNCHECKED_CAST")
+            override fun <T : ViewModel> create(modelClass: Class<T>): T = AppViewModel() as T
+        }
+    }
+}

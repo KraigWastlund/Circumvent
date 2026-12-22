@@ -3,17 +3,31 @@ import FirebaseCore
 
 @main
 struct CircumventApp: App {
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @State private var authSession: AuthSession
+    @State private var appSession: AppSession
 
     init() {
-        FirebaseApp.configure()
-        _authSession = State(initialValue: AuthSession())
+        FirebaseBootstrap.configure()
+        let auth = AuthSession()
+        _authSession = State(initialValue: auth)
+        _appSession = State(initialValue: AppSession(auth: auth))
     }
 
     var body: some Scene {
         WindowGroup {
             RootView()
                 .environment(authSession)
+                .environment(appSession)
+                .onOpenURL { url in
+                    _ = AuthURLHandler.handle(url)
+                }
         }
+    }
+}
+
+enum AuthURLHandler {
+    static func handle(_ url: URL) -> Bool {
+        FirebaseAuthURL.canHandle(url)
     }
 }

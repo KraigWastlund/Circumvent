@@ -13,6 +13,20 @@
           "order": "DESCENDING"
         }
       ]
+    },
+    {
+      "collectionGroup": "chats",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "dmKey",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "isGroup",
+          "order": "ASCENDING"
+        }
+      ]
     }
   ],
   "fieldOverrides": []

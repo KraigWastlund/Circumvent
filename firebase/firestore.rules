@@ -7,24 +7,46 @@ rules_version = '2';
 // Collection: users
 // Document ID: Firebase Auth uid
 // Fields:
+//   - uid: string (required, immutable, must equal document ID / auth uid)
 //   - displayName: string (required, 1-40 chars)
-//   - phoneNumber: string (required, E.164, 8-16 chars) — PII, owner-only
-//   - photoURL: string (optional, https URL, max 500 chars)
-//   - fcmTokens: list of strings (optional, max 8 tokens, each 1-4096 chars)
+//   - phoneNumber: string (required, E.164, immutable) — PII, owner-only
+//   - avatarColor: string (required, #RRGGBB)
+//   - photoURL: string (optional, https URL, max 500 chars) — M3
+//   - fcmTokens: map of deviceId -> token string (optional, max 8) — M2
 //   - createdAt: timestamp (required, immutable)
 //   - updatedAt: timestamp (required)
 //
-// Collection: chats
-// Document ID: auto-id
+// Collection: publicProfiles
+// Document ID: Firebase Auth uid
 // Fields:
-//   - memberIds: list of uid strings (required, 2-16 unique members)
+//   - uid: string (required, immutable)
+//   - displayName: string (required, 1-40 chars)
+//   - avatarColor: string (required, #RRGGBB)
+//   - updatedAt: timestamp (required)
+//   Non-PII card used for chat titles and member lists.
+//
+// Collection: phoneNumbers
+// Document ID: E.164 phone number
+// Fields:
+//   - uid: string (required, immutable)
+//   - displayName: string (required, 1-40 chars)
+//
+// Collection: chats
+// Document ID: dmKey for 1:1 (`{smallerUid}_{largerUid}`), auto-id for groups
+// Fields:
+//   - memberIds: list of uid strings (required, 2-16 unique members on create)
+//   - memberPhones: map of uid -> E.164 (required, keys match memberIds)
+//   - isGroup: bool (required)
+//   - dmKey: string (required for 1:1, omitted for groups)
 //   - title: string (optional, 1-80 chars)
 //   - createdBy: uid string (required, immutable)
 //   - createdAt: timestamp (required, immutable)
 //   - updatedAt: timestamp (required)
 //   - lastMessageText: string (optional, max 280 chars)
+//   - lastMessageSenderId: uid string (optional)
 //   - lastMessageAt: timestamp (optional)
-//   - typing: map of uid -> timestamp (optional, max 16 keys)
+//   - typing: map of uid -> timestamp (optional, max 16 keys) — M2
+//   - lastReadAt: map of uid -> timestamp (optional, max 16 keys) — M2/M3
 //
 // Subcollection: chats/{chatId}/messages
 // Document ID: auto-id
@@ -58,6 +80,26 @@ service cloud.firestore {
       return value is timestamp;
     }
 
+    function isValidE164(phone) {
+      return phone is string
+        && phone.size() >= 8
+        && phone.size() <= 16
+        && phone.matches('^\\+[1-9][0-9]{6,14}$');
+    }
+
+    function isValidAvatarColor(value) {
+      return value is string && value.matches('^#[0-9A-Fa-f]{6}$');
+    }
+
+    function isValidDisplayName(value) {
+      return value is string && value.size() >= 1 && value.size() <= 40;
+    }
+
+    function authPhoneMatches(phone) {
+      return !('phone_number' in request.auth.token)
+        || request.auth.token.phone_number == phone;
+    }
+
     function chatDoc(chatId) {
       return get(/databases/$(database)/documents/chats/$(chatId));
     }
@@ -68,12 +110,12 @@ service cloud.firestore {
         && request.auth.uid in chatDoc(chatId).data.memberIds;
     }
 
-    function isValidMemberIds(memberIds) {
+    function isValidMemberIds(memberIds, minSize) {
       return memberIds is list
-        && memberIds.size() >= 2
+        && memberIds.size() >= minSize
         && memberIds.size() <= 16
         && memberIds.toSet().size() == memberIds.size()
-        && isValidUid(memberIds[0])
+        && (memberIds.size() < 1 || isValidUid(memberIds[0]))
         && (memberIds.size() < 2 || isValidUid(memberIds[1]))
         && (memberIds.size() < 3 || isValidUid(memberIds[2]))
         && (memberIds.size() < 4 || isValidUid(memberIds[3]))
@@ -92,28 +134,22 @@ service cloud.firestore {
     }
 
     function isValidFcmTokens(tokens) {
-      return tokens is list
-        && tokens.size() <= 8
-        && (tokens.size() < 1 || (tokens[0] is string && tokens[0].size() >= 1 && tokens[0].size() <= 4096))
-        && (tokens.size() < 2 || (tokens[1] is string && tokens[1].size() >= 1 && tokens[1].size() <= 4096))
-        && (tokens.size() < 3 || (tokens[2] is string && tokens[2].size() >= 1 && tokens[2].size() <= 4096))
-        && (tokens.size() < 4 || (tokens[3] is string && tokens[3].size() >= 1 && tokens[3].size() <= 4096))
-        && (tokens.size() < 5 || (tokens[4] is string && tokens[4].size() >= 1 && tokens[4].size() <= 4096))
-        && (tokens.size() < 6 || (tokens[5] is string && tokens[5].size() >= 1 && tokens[5].size() <= 4096))
-        && (tokens.size() < 7 || (tokens[6] is string && tokens[6].size() >= 1 && tokens[6].size() <= 4096))
-        && (tokens.size() < 8 || (tokens[7] is string && tokens[7].size() >= 1 && tokens[7].size() <= 4096));
+      return tokens is map && tokens.keys().size() <= 8;
     }
 
-    function isValidUser(data) {
-      return data.keys().hasOnly(['displayName', 'phoneNumber', 'photoURL', 'fcmTokens', 'createdAt', 'updatedAt'])
-        && data.keys().hasAll(['displayName', 'phoneNumber', 'createdAt', 'updatedAt'])
-        && data.displayName is string
-        && data.displayName.size() >= 1
-        && data.displayName.size() <= 40
-        && data.phoneNumber is string
-        && data.phoneNumber.size() >= 8
-        && data.phoneNumber.size() <= 16
-        && data.phoneNumber.matches('^\\+[1-9][0-9]{6,14}$')
+    function isValidUser(data, uid) {
+      return data.keys().hasOnly([
+          'uid', 'displayName', 'phoneNumber', 'avatarColor',
+          'photoURL', 'fcmTokens', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasAll([
+          'uid', 'displayName', 'phoneNumber', 'avatarColor', 'createdAt', 'updatedAt'
+        ])
+        && data.uid == uid
+        && isValidUid(data.uid)
+        && isValidDisplayName(data.displayName)
+        && isValidE164(data.phoneNumber)
+        && isValidAvatarColor(data.avatarColor)
         && (!('photoURL' in data) || (
           data.photoURL is string
           && data.photoURL.size() >= 8
@@ -125,29 +161,133 @@ service cloud.firestore {
         && isValidTimestamp(data.updatedAt);
     }
 
+    function isValidPublicProfile(data, uid) {
+      return data.keys().hasOnly(['uid', 'displayName', 'avatarColor', 'updatedAt'])
+        && data.keys().hasAll(['uid', 'displayName', 'avatarColor', 'updatedAt'])
+        && data.uid == uid
+        && isValidUid(data.uid)
+        && isValidDisplayName(data.displayName)
+        && isValidAvatarColor(data.avatarColor)
+        && isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidPhoneLookup(data) {
+      return data.keys().hasOnly(['uid', 'displayName'])
+        && data.keys().hasAll(['uid', 'displayName'])
+        && isValidUid(data.uid)
+        && isValidDisplayName(data.displayName);
+    }
+
+    function isValidMemberPhones(memberIds, memberPhones) {
+      return memberPhones is map
+        && memberPhones.keys().hasOnly(memberIds)
+        && memberPhones.keys().hasAll(memberIds)
+        && memberPhones.keys().size() == memberIds.size();
+    }
+
     function isValidTypingMap(typing) {
       return typing is map && typing.keys().size() <= 16;
     }
 
-    function isValidChat(data) {
+    function isValidLastReadAt(lastReadAt) {
+      return lastReadAt is map && lastReadAt.keys().size() <= 16;
+    }
+
+    function isValidDmKey(data, chatId) {
+      return data.isGroup == false
+        && data.memberIds.size() == 2
+        && data.memberIds[0] < data.memberIds[1]
+        && data.dmKey is string
+        && data.dmKey == data.memberIds[0] + '_' + data.memberIds[1]
+        && chatId == data.dmKey
+        && !('title' in data);
+    }
+
+    function isValidGroupIdentity(data) {
+      return data.isGroup == true
+        && !('dmKey' in data);
+    }
+
+    function isValidChat(data, chatId, minMembers) {
       return data.keys().hasOnly([
-          'memberIds', 'title', 'createdBy', 'createdAt', 'updatedAt',
-          'lastMessageText', 'lastMessageAt', 'typing'
+          'memberIds', 'memberPhones', 'isGroup', 'dmKey', 'title',
+          'createdBy', 'createdAt', 'updatedAt',
+          'lastMessageText', 'lastMessageSenderId', 'lastMessageAt',
+          'typing', 'lastReadAt'
         ])
-        && data.keys().hasAll(['memberIds', 'createdBy', 'createdAt', 'updatedAt'])
-        && isValidMemberIds(data.memberIds)
+        && data.keys().hasAll([
+          'memberIds', 'memberPhones', 'isGroup', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && data.isGroup is bool
+        && isValidMemberIds(data.memberIds, minMembers)
+        && isValidMemberPhones(data.memberIds, data.memberPhones)
         && isValidUid(data.createdBy)
-        && data.createdBy in data.memberIds
         && isValidTimestamp(data.createdAt)
         && isValidTimestamp(data.updatedAt)
+        && (
+          (data.isGroup == false && isValidDmKey(data, chatId) && data.createdBy in data.memberIds)
+          || (data.isGroup == true && isValidGroupIdentity(data)
+            && (minMembers < 2 || data.createdBy in data.memberIds || data.memberIds.size() < 2))
+        )
         && (!('title' in data) || (
           data.title is string && data.title.size() >= 1 && data.title.size() <= 80
         ))
         && (!('lastMessageText' in data) || (
           data.lastMessageText is string && data.lastMessageText.size() <= 280
         ))
+        && (!('lastMessageSenderId' in data) || isValidUid(data.lastMessageSenderId))
         && (!('lastMessageAt' in data) || isValidTimestamp(data.lastMessageAt))
-        && (!('typing' in data) || isValidTypingMap(data.typing));
+        && (!('typing' in data) || isValidTypingMap(data.typing))
+        && (!('lastReadAt' in data) || isValidLastReadAt(data.lastReadAt));
+    }
+
+    function membersUnchanged() {
+      return request.resource.data.memberIds == resource.data.memberIds
+        && request.resource.data.memberPhones == resource.data.memberPhones;
+    }
+
+    function identityUnchanged() {
+      return request.resource.data.isGroup == resource.data.isGroup
+        && request.resource.data.createdBy == resource.data.createdBy
+        && request.resource.data.createdAt == resource.data.createdAt
+        && (
+          (!('dmKey' in resource.data) && !('dmKey' in request.resource.data))
+          || request.resource.data.dmKey == resource.data.dmKey
+        );
+    }
+
+    function isChatMetadataUpdate() {
+      return membersUnchanged()
+        && identityUnchanged()
+        && request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly([
+            'title', 'updatedAt', 'lastMessageText', 'lastMessageSenderId',
+            'lastMessageAt', 'typing', 'lastReadAt'
+          ])
+        && (
+          !request.resource.data.diff(resource.data).affectedKeys().hasAny(['title'])
+          || resource.data.isGroup == true
+        );
+    }
+
+    function isAddMemberUpdate() {
+      return resource.data.isGroup == true
+        && identityUnchanged()
+        && request.resource.data.memberIds.size() == resource.data.memberIds.size() + 1
+        && request.resource.data.memberIds.hasAll(resource.data.memberIds)
+        && request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['memberIds', 'memberPhones', 'updatedAt']);
+    }
+
+    function isLeaveGroupUpdate() {
+      return resource.data.isGroup == true
+        && identityUnchanged()
+        && request.auth.uid in resource.data.memberIds
+        && !(request.auth.uid in request.resource.data.memberIds)
+        && resource.data.memberIds.hasAll(request.resource.data.memberIds)
+        && request.resource.data.memberIds.size() == resource.data.memberIds.size() - 1
+        && request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['memberIds', 'memberPhones', 'updatedAt']);
     }
 
     function isValidTapbackValue(value) {
@@ -212,35 +352,66 @@ service cloud.firestore {
     }
 
     match /users/{uid} {
-      allow read: if isOwner(uid);
+      allow get: if isOwner(uid);
+      allow list: if false;
       allow create: if isOwner(uid)
-        && isValidUser(request.resource.data)
+        && isValidUser(request.resource.data, uid)
+        && authPhoneMatches(request.resource.data.phoneNumber)
         && request.resource.data.createdAt == request.time
         && request.resource.data.updatedAt == request.time;
       allow update: if isOwner(uid)
-        && isValidUser(request.resource.data)
+        && isValidUser(request.resource.data, uid)
         && request.resource.data.createdAt == resource.data.createdAt
         && request.resource.data.phoneNumber == resource.data.phoneNumber
+        && request.resource.data.uid == resource.data.uid
         && request.resource.data.updatedAt == request.time;
       allow delete: if false;
     }
 
+    match /publicProfiles/{uid} {
+      allow get: if isAuthenticated();
+      allow list: if false;
+      allow create: if isOwner(uid)
+        && isValidPublicProfile(request.resource.data, uid)
+        && request.resource.data.updatedAt == request.time;
+      allow update: if isOwner(uid)
+        && isValidPublicProfile(request.resource.data, uid)
+        && request.resource.data.uid == resource.data.uid
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    match /phoneNumbers/{e164} {
+      allow get: if isAuthenticated() && isValidE164(e164);
+      allow list: if false;
+      allow create: if isAuthenticated()
+        && isValidE164(e164)
+        && isValidPhoneLookup(request.resource.data)
+        && request.resource.data.uid == request.auth.uid
+        && authPhoneMatches(e164);
+      allow update: if isAuthenticated()
+        && resource.data.uid == request.auth.uid
+        && isValidPhoneLookup(request.resource.data)
+        && request.resource.data.uid == resource.data.uid;
+      allow delete: if false;
+    }
+
     match /chats/{chatId} {
-      allow read: if isAuthenticated()
+      allow get: if isAuthenticated()
+        && request.auth.uid in resource.data.memberIds;
+      allow list: if isAuthenticated()
         && request.auth.uid in resource.data.memberIds;
       allow create: if isAuthenticated()
-        && isValidChat(request.resource.data)
+        && isValidChat(request.resource.data, chatId, 2)
         && request.auth.uid in request.resource.data.memberIds
         && request.resource.data.createdBy == request.auth.uid
         && request.resource.data.createdAt == request.time
         && request.resource.data.updatedAt == request.time;
       allow update: if isAuthenticated()
         && request.auth.uid in resource.data.memberIds
-        && isValidChat(request.resource.data)
-        && request.resource.data.memberIds == resource.data.memberIds
-        && request.resource.data.createdBy == resource.data.createdBy
-        && request.resource.data.createdAt == resource.data.createdAt
-        && request.resource.data.updatedAt == request.time;
+        && isValidChat(request.resource.data, chatId, 0)
+        && request.resource.data.updatedAt == request.time
+        && (isChatMetadataUpdate() || isAddMemberUpdate() || isLeaveGroupUpdate());
       allow delete: if false;
 
       match /messages/{messageId} {

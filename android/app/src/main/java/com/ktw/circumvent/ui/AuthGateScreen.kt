@@ -1,20 +1,42 @@
 package com.ktw.circumvent.ui
 
+import android.app.Activity
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.ktw.circumvent.util.PhoneNumberNormalizer
 
 @Composable
-fun AuthGateScreen() {
+fun AuthGateScreen(
+    viewModel: AuthViewModel = viewModel(),
+) {
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    val activity = LocalContext.current as Activity
+    val awaitingCode = !state.verificationId.isNullOrBlank()
+
     Scaffold { innerPadding ->
         Column(
             modifier = Modifier
@@ -24,22 +46,67 @@ fun AuthGateScreen() {
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
+            Text("Circumvent", style = MaterialTheme.typography.headlineLarge)
             Text(
-                text = "Circumvent",
-                style = MaterialTheme.typography.headlineLarge,
-            )
-            Text(
-                text = "Family messaging. Sign in with your phone number to continue.",
+                text = if (awaitingCode) {
+                    "Enter the 6-digit code sent to ${PhoneNumberNormalizer.prettyE164(state.pendingPhone.orEmpty())}."
+                } else {
+                    "Sign in with your phone number. US numbers can be entered without +1."
+                },
                 style = MaterialTheme.typography.bodyLarge,
                 textAlign = TextAlign.Center,
-                modifier = Modifier.padding(top = 12.dp),
+                modifier = Modifier.padding(top = 12.dp, bottom = 20.dp),
             )
-            Text(
-                text = "Phone SMS Auth is wired in a later milestone.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 8.dp),
-            )
+
+            if (!awaitingCode) {
+                OutlinedTextField(
+                    value = state.phoneInput,
+                    onValueChange = viewModel::onPhoneChanged,
+                    label = { Text("Phone number") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                )
+                Spacer(Modifier.height(12.dp))
+                Button(
+                    onClick = { viewModel.sendCode(activity) },
+                    enabled = !state.isWorking && PhoneNumberNormalizer.normalize(state.phoneInput) != null,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    if (state.isWorking) CircularProgressIndicator(modifier = Modifier.height(18.dp), strokeWidth = 2.dp)
+                    else Text("Send code")
+                }
+            } else {
+                OutlinedTextField(
+                    value = state.code,
+                    onValueChange = viewModel::onCodeChanged,
+                    label = { Text("6-digit code") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                )
+                Spacer(Modifier.height(12.dp))
+                Button(
+                    onClick = viewModel::verify,
+                    enabled = !state.isWorking && state.code.length == 6,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text("Verify")
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    TextButton(onClick = viewModel::backToPhone) { Text("Back") }
+                    TextButton(onClick = { viewModel.sendCode(activity, resend = true) }, enabled = !state.isWorking) {
+                        Text("Resend code")
+                    }
+                }
+            }
+
+            state.error?.let {
+                Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 12.dp))
+            }
+            state.info?.let {
+                Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
+            }
         }
     }
 }

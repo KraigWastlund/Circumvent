@@ -1,0 +1,121 @@
+package com.ktw.circumvent
+
+import com.ktw.circumvent.data.FirestoreMapper
+import com.ktw.circumvent.model.Chat
+import com.ktw.circumvent.model.MessageType
+import com.ktw.circumvent.model.PhoneLookup
+import com.ktw.circumvent.model.Tapback
+import com.ktw.circumvent.util.ChatIdentity
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class MappingAndRepositoryTest {
+    @Test
+    fun chatMappingKeepsM2Fields() {
+        val chat = FirestoreMapper.chat(
+            "alice_bob",
+            mapOf(
+                "memberIds" to listOf("alice", "bob"),
+                "memberPhones" to mapOf("alice" to "+15550100100", "bob" to "+15550100101"),
+                "isGroup" to false,
+                "dmKey" to "alice_bob",
+                "createdBy" to "alice",
+                "createdAt" to 10L,
+                "updatedAt" to 20L,
+                "lastMessageText" to "Hi",
+                "lastMessageSenderId" to "bob",
+                "lastMessageAt" to 20L,
+                "typing" to mapOf("bob" to 20L),
+                "lastReadAt" to mapOf("alice" to 20L),
+            ),
+        )
+
+        assertEquals("alice_bob", chat?.id)
+        assertEquals("bob", chat?.lastMessageSenderId)
+        assertEquals(listOf("bob"), chat?.typingUserIds)
+        assertEquals(20L, chat?.lastReadAtEpochMs?.get("alice"))
+        assertEquals("+15550100101", chat?.memberPhones?.get("bob"))
+    }
+
+    @Test
+    fun messageAndProfileMapping() {
+        val message = FirestoreMapper.message(
+            "m1",
+            "c1",
+            mapOf(
+                "senderId" to "alice",
+                "type" to "text",
+                "text" to "Hello",
+                "createdAt" to 30L,
+                "tapbacks" to mapOf("bob" to "heart"),
+                "readBy" to mapOf("bob" to 30L),
+            ),
+        )
+        assertEquals("Hello", message?.text)
+        assertEquals(Tapback.HEART, message?.tapbacks?.get("bob"))
+        assertEquals("bob", message?.readReceipts?.first()?.userId)
+        assertEquals(MessageType.TEXT, message?.type)
+
+        val profile = FirestoreMapper.userProfile(
+            "alice",
+            mapOf(
+                "uid" to "alice",
+                "phoneNumber" to "+15550100100",
+                "displayName" to "Alice",
+                "avatarColor" to "#2E6150",
+                "fcmTokens" to mapOf("android" to "token-1"),
+                "createdAt" to 30L,
+                "updatedAt" to 30L,
+            ),
+        )
+        assertEquals("Alice", profile?.displayName)
+        assertEquals("token-1", profile?.fcmTokens?.get("android"))
+        assertEquals("A", profile?.initials)
+
+        val lookup = FirestoreMapper.phoneLookup(
+            "+15550100100",
+            mapOf("uid" to "alice", "displayName" to "Alice"),
+        )
+        assertEquals("alice", lookup?.uid)
+    }
+
+    @Test
+    fun incompleteDocumentsAreRejected() {
+        assertNull(FirestoreMapper.chat("x", mapOf("memberIds" to listOf("a"))))
+        assertNull(FirestoreMapper.message("m", "c", mapOf("senderId" to "a")))
+        assertNull(FirestoreMapper.userProfile("a", mapOf("displayName" to "A")))
+        assertNull(FirestoreMapper.phoneLookup("+15550100100", mapOf("uid" to "a")))
+    }
+
+    @Test
+    fun openChatDedupesRecipientsAndBuildsDirectIdentity() {
+        val recipients = listOf(
+            PhoneLookup("+15550100101", "bob", "Bob"),
+            PhoneLookup("+15550100101", "bob", "Bob"),
+            PhoneLookup("+15550100100", "alice", "Alice"),
+        )
+        val unique = recipients.distinctBy { it.uid }.filter { it.uid != "alice" }
+        assertEquals(1, unique.size)
+        val memberIds = ChatIdentity.sortedMemberIds(listOf("alice") + unique.map { it.uid })
+        assertEquals(listOf("alice", "bob"), memberIds)
+        assertEquals("alice_bob", ChatIdentity.dmKey(memberIds[0], memberIds[1]))
+        assertTrue(ChatIdentity.isDirectChat(memberIds, null))
+    }
+
+    @Test
+    fun chatListSortPrefersNewestUpdatedAt() {
+        val first = sampleChat("a", 5)
+        val second = sampleChat("b", 9)
+        assertEquals(listOf("b", "a"), ChatIdentity.sortedChats(listOf(first, second)).map { it.id })
+    }
+
+    private fun sampleChat(id: String, updatedAt: Long) = Chat(
+        id = id,
+        memberIds = listOf("alice", "bob"),
+        createdBy = "alice",
+        createdAtEpochMs = 1L,
+        updatedAtEpochMs = updatedAt,
+    )
+}
