@@ -34,6 +34,28 @@ enum FirestoreMapper {
         return result
     }
 
+    static func boolMap(_ value: Any?) -> [String: Bool] {
+        guard let raw = value as? [String: Any] else { return [:] }
+        var result: [String: Bool] = [:]
+        for (key, item) in raw {
+            if let flag = item as? Bool {
+                result[key] = flag
+            }
+        }
+        return result
+    }
+
+    static func tapbackMap(_ value: Any?) -> [String: Tapback] {
+        guard let raw = value as? [String: String] else { return [:] }
+        var tapbacks: [String: Tapback] = [:]
+        for (uid, wire) in raw {
+            if let tapback = Tapback.fromWire(wire) {
+                tapbacks[uid] = tapback
+            }
+        }
+        return tapbacks
+    }
+
     static func chat(id: String, data: [String: Any]) -> Chat? {
         guard
             let memberIds = data["memberIds"] as? [String],
@@ -44,7 +66,7 @@ enum FirestoreMapper {
             return nil
         }
 
-        let typingAt = dateMap(data["typing"] ?? data["typingAt"])
+        let typingAt = dateMap(data["typingAt"] ?? data["typing"])
         return Chat(
             id: id,
             memberIds: memberIds,
@@ -60,7 +82,8 @@ enum FirestoreMapper {
             lastMessageAt: date(from: data["lastMessageAt"]),
             typingUserIds: Array(typingAt.keys).sorted(),
             typingAt: typingAt,
-            lastReadAt: dateMap(data["lastReadAt"])
+            lastReadAt: dateMap(data["lastReadAt"]),
+            mutedBy: boolMap(data["mutedBy"])
         )
     }
 
@@ -74,14 +97,7 @@ enum FirestoreMapper {
             return nil
         }
 
-        var tapbacks: [String: Tapback] = [:]
-        if let raw = data["tapbacks"] as? [String: String] {
-            for (uid, value) in raw {
-                if let tapback = Tapback(rawValue: value) {
-                    tapbacks[uid] = tapback
-                }
-            }
-        }
+        let tapbacks = tapbackMap(data["reactions"] ?? data["tapbacks"])
 
         let readReceipts = dateMap(data["readBy"]).map { ReadReceipt(userId: $0.key, readAt: $0.value) }
             .sorted { $0.userId < $1.userId }

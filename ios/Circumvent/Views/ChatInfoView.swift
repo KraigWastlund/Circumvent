@@ -23,6 +23,23 @@ struct ChatInfoView: View {
                     }
                 }
 
+                Section {
+                    Toggle("Mute notifications", isOn: Binding(
+                        get: { chat.isMuted(by: appSession.auth.userId ?? "") },
+                        set: { muted in
+                            guard let uid = appSession.auth.userId else { return }
+                            chat.mutedBy[uid] = muted
+                            Task {
+                                do {
+                                    try await chats.setMuted(chatId: chat.id, uid: uid, muted: muted)
+                                } catch {
+                                    errorMessage = error.localizedDescription
+                                }
+                            }
+                        }
+                    ))
+                }
+
                 Section("Members") {
                     ForEach(chat.memberIds, id: \.self) { uid in
                         HStack {

@@ -4,7 +4,7 @@ struct ChatListView: View {
     @Environment(AppSession.self) private var appSession
     @State private var showNewChat = false
     @State private var showSettings = false
-    @State private var path: [Chat] = []
+    @State private var path: [String] = []
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -17,7 +17,7 @@ struct ChatListView: View {
                     )
                 } else {
                     List(appSession.chatList) { chat in
-                        NavigationLink(value: chat) {
+                        NavigationLink(value: chat.id) {
                             ChatRowView(chat: chat)
                         }
                     }
@@ -25,8 +25,8 @@ struct ChatListView: View {
                 }
             }
             .navigationTitle("Chats")
-            .navigationDestination(for: Chat.self) { chat in
-                ChatThreadView(chatId: chat.id)
+            .navigationDestination(for: String.self) { chatId in
+                ChatThreadView(chatId: chatId)
             }
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
@@ -47,13 +47,27 @@ struct ChatListView: View {
             .sheet(isPresented: $showNewChat) {
                 NewChatView { chat in
                     showNewChat = false
-                    path.append(chat)
+                    path.append(chat.id)
                 }
             }
             .sheet(isPresented: $showSettings) {
                 SettingsView()
             }
+            .onChange(of: appSession.pendingChatId) { _, chatId in
+                openPendingChat(chatId)
+            }
+            .onAppear {
+                openPendingChat(appSession.pendingChatId)
+            }
         }
+    }
+
+    private func openPendingChat(_ chatId: String?) {
+        guard let chatId, !chatId.isEmpty else { return }
+        if path.last != chatId {
+            path.append(chatId)
+        }
+        _ = appSession.consumePendingChatId()
     }
 }
 
@@ -71,19 +85,36 @@ struct ChatRowView: View {
             VStack(alignment: .leading, spacing: 4) {
                 HStack {
                     Text(appSession.title(for: chat))
-                        .font(.headline)
+                        .font(isUnread ? .headline.weight(.semibold) : .headline)
+                    if chat.isMuted(by: appSession.auth.userId ?? "") {
+                        Image(systemName: "bell.slash.fill")
+                            .font(.caption)
+                            .foregroundStyle(.tertiary)
+                    }
                     Spacer()
                     Text(RelativeTimestamp.string(from: chat.lastMessageAt ?? chat.updatedAt))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
-                Text(chat.lastMessageText?.isEmpty == false ? chat.lastMessageText! : "No messages yet")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                HStack {
+                    Text(chat.lastMessageText?.isEmpty == false ? chat.lastMessageText! : "No messages yet")
+                        .font(.subheadline)
+                        .foregroundStyle(isUnread ? .primary : .secondary)
+                        .lineLimit(1)
+                    Spacer()
+                    if isUnread {
+                        Circle()
+                            .fill(Color.accentColor)
+                            .frame(width: 10, height: 10)
+                    }
+                }
             }
         }
         .padding(.vertical, 4)
+    }
+
+    private var isUnread: Bool {
+        ReadReceiptLogic.isUnread(chat: chat, currentUid: appSession.auth.userId ?? "")
     }
 
     private var avatarColor: String {

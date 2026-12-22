@@ -16,8 +16,11 @@ data class Chat(
     val typingUserIds: List<String> = emptyList(),
     val typingAtEpochMs: Map<String, Long> = emptyMap(),
     val lastReadAtEpochMs: Map<String, Long> = emptyMap(),
+    val mutedBy: Map<String, Boolean> = emptyMap(),
 ) {
     fun isMember(userId: String): Boolean = memberIds.contains(userId)
+
+    fun isMutedBy(userId: String): Boolean = mutedBy[userId] == true
 
     val displayTitle: String
         get() = title?.trim().takeUnless { it.isNullOrEmpty() } ?: "Chat"

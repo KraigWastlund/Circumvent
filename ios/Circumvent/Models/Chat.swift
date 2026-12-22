@@ -16,6 +16,7 @@ struct Chat: Identifiable, Codable, Equatable, Hashable, Sendable {
     var typingUserIds: [String]
     var typingAt: [String: Date]
     var lastReadAt: [String: Date]
+    var mutedBy: [String: Bool]
 
     init(
         id: String,
@@ -32,7 +33,8 @@ struct Chat: Identifiable, Codable, Equatable, Hashable, Sendable {
         lastMessageAt: Date? = nil,
         typingUserIds: [String] = [],
         typingAt: [String: Date] = [:],
-        lastReadAt: [String: Date] = [:]
+        lastReadAt: [String: Date] = [:],
+        mutedBy: [String: Bool] = [:]
     ) {
         self.id = id
         self.memberIds = memberIds
@@ -49,6 +51,11 @@ struct Chat: Identifiable, Codable, Equatable, Hashable, Sendable {
         self.typingUserIds = typingUserIds
         self.typingAt = typingAt
         self.lastReadAt = lastReadAt
+        self.mutedBy = mutedBy
+    }
+
+    func isMuted(by userId: String) -> Bool {
+        mutedBy[userId] == true
     }
 
     func isMember(_ userId: String) -> Bool {

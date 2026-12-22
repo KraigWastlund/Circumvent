@@ -1,0 +1,118 @@
+package com.ktw.circumvent
+
+import com.ktw.circumvent.model.Chat
+import com.ktw.circumvent.model.Message
+import com.ktw.circumvent.model.MessageType
+import com.ktw.circumvent.model.Tapback
+import com.ktw.circumvent.util.NotificationRouting
+import com.ktw.circumvent.util.ReadReceiptLogic
+import com.ktw.circumvent.util.TapbackLogic
+import com.ktw.circumvent.util.TypingPresence
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class M2LogicTest {
+    @Test
+    fun typingExpiryAndCopy() {
+        val now = 100_000L
+        val typingAt = mapOf(
+            "brenda" to now - 2_000L,
+            "logan" to now - 7_000L,
+            "me" to now,
+        )
+        assertEquals(listOf("brenda"), TypingPresence.activeTypistIds(typingAt, "me", now))
+        assertEquals("Brenda is typing…", TypingPresence.indicatorText(listOf("Brenda")))
+        assertEquals("2 people are typing…", TypingPresence.indicatorText(listOf("Brenda", "Logan")))
+        assertTrue(TypingPresence.shouldPublish(null, now))
+        assertFalse(TypingPresence.shouldPublish(now - 1_000L, now))
+        assertTrue(TypingPresence.shouldPublish(now - 3_000L, now))
+    }
+
+    @Test
+    fun unreadAndReadReceiptCopy() {
+        val lastAt = 50L
+        var chat = Chat(
+            id = "alice_bob",
+            memberIds = listOf("alice", "bob"),
+            createdBy = "alice",
+            createdAtEpochMs = 1L,
+            updatedAtEpochMs = lastAt,
+            lastMessageText = "Hi",
+            lastMessageSenderId = "bob",
+            lastMessageAtEpochMs = lastAt,
+        )
+        assertTrue(ReadReceiptLogic.isUnread(chat, "alice"))
+        chat = chat.copy(lastReadAtEpochMs = mapOf("alice" to lastAt))
+        assertFalse(ReadReceiptLogic.isUnread(chat, "alice"))
+        assertFalse(ReadReceiptLogic.isUnread(chat, "bob"))
+
+        val outgoing = Message(
+            id = "m1",
+            chatId = chat.id,
+            senderId = "alice",
+            type = MessageType.TEXT,
+            text = "Hello",
+            createdAtEpochMs = 40L,
+        )
+        chat = chat.copy(
+            lastMessageSenderId = "alice",
+            lastReadAtEpochMs = mapOf("bob" to 41L),
+        )
+        assertEquals(
+            "Read",
+            ReadReceiptLogic.statusText(outgoing, listOf(outgoing), chat, "alice", mapOf("bob" to "Bob")),
+        )
+
+        chat = chat.copy(
+            isGroup = true,
+            memberIds = listOf("alice", "bob", "cara"),
+            lastReadAtEpochMs = mapOf("bob" to 41L, "cara" to 42L),
+        )
+        assertEquals(
+            "Read by Brenda, Logan",
+            ReadReceiptLogic.statusText(
+                outgoing,
+                listOf(outgoing),
+                chat,
+                "alice",
+                mapOf("bob" to "Brenda", "cara" to "Logan"),
+            ),
+        )
+        assertEquals(1, ReadReceiptLogic.unreadChatCount(listOf(chat), "cara"))
+    }
+
+    @Test
+    fun tapbackToggleAndAggregation() {
+        assertEquals(Tapback.HEART, TapbackLogic.toggled(null, Tapback.HEART))
+        assertNull(TapbackLogic.toggled(Tapback.HEART, Tapback.HEART))
+        assertEquals(Tapback.LAUGH, TapbackLogic.toggled(Tapback.HEART, Tapback.LAUGH))
+
+        val reacted = TapbackLogic.applying(emptyMap(), "bob", Tapback.HEART)
+        assertEquals(Tapback.HEART, reacted["bob"])
+        val switched = TapbackLogic.applying(reacted, "bob", Tapback.LAUGH)
+        assertEquals(Tapback.LAUGH, switched["bob"])
+        val cleared = TapbackLogic.applying(switched, "bob", Tapback.LAUGH)
+        assertNull(cleared["bob"])
+
+        val aggregates = TapbackLogic.aggregates(
+            mapOf("bob" to Tapback.HEART, "cara" to Tapback.HEART, "alice" to Tapback.LAUGH),
+            "alice",
+        )
+        assertEquals(listOf(Tapback.HEART, Tapback.LAUGH), aggregates.map { it.tapback })
+        assertEquals(2, aggregates.first().count)
+        assertTrue(aggregates.last().includesCurrentUser)
+        assertEquals(Tapback.HEART, Tapback.fromWire("❤️"))
+    }
+
+    @Test
+    fun notificationDeepLinkRouting() {
+        assertEquals("alice_bob", NotificationRouting.chatIdFrom(mapOf("chatId" to "alice_bob")))
+        assertEquals("group-1", NotificationRouting.chatIdFromIntentExtras(null, "group-1"))
+        assertTrue(NotificationRouting.shouldSuppressForegroundBanner("c1", "c1"))
+        assertFalse(NotificationRouting.shouldSuppressForegroundBanner("c1", "c2"))
+        assertFalse(NotificationRouting.shouldSuppressForegroundBanner(null, "c1"))
+    }
+}

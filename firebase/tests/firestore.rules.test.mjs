@@ -8,6 +8,7 @@ import {
   initializeTestEnvironment,
 } from "@firebase/rules-unit-testing";
 import {
+  deleteField,
   doc,
   getDoc,
   serverTimestamp,
@@ -324,6 +325,116 @@ describe("chats/{chatId}/messages/{messageId}", () => {
       lastMessageText: "Dinner at 6",
       lastMessageSenderId: ALICE,
       lastMessageAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    }));
+  });
+});
+
+describe("M2 typing, read receipts, mute, and reactions", () => {
+  const chatId = `${ALICE}_${BOB}`;
+
+  async function seedDm() {
+    await seedFamily();
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      await setDoc(doc(context.firestore(), "chats", chatId), {
+        ...dmChat(),
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      });
+      await setDoc(doc(context.firestore(), "chats", chatId, "messages", "m1"), {
+        senderId: ALICE,
+        type: "text",
+        text: "Hi",
+        createdAt: new Date(),
+      });
+    });
+  }
+
+  it("lets a member write only their own typingAt, lastReadAt, and mutedBy", async () => {
+    await seedDm();
+    const alice = authed(ALICE, ALICE_PHONE);
+    await assertSucceeds(updateDoc(doc(alice, "chats", chatId), {
+      [`typingAt.${ALICE}`]: serverTimestamp(),
+    }));
+    await assertSucceeds(updateDoc(doc(alice, "chats", chatId), {
+      [`lastReadAt.${ALICE}`]: serverTimestamp(),
+    }));
+    await assertSucceeds(updateDoc(doc(alice, "chats", chatId), {
+      [`mutedBy.${ALICE}`]: true,
+    }));
+    await assertSucceeds(updateDoc(doc(alice, "chats", chatId), {
+      [`typingAt.${ALICE}`]: deleteField(),
+    }));
+    await assertSucceeds(updateDoc(doc(alice, "chats", chatId), {
+      [`mutedBy.${ALICE}`]: false,
+    }));
+  });
+
+  it("denies writing another member's typing, read, or mute keys", async () => {
+    await seedDm();
+    const alice = authed(ALICE, ALICE_PHONE);
+    await assertFails(updateDoc(doc(alice, "chats", chatId), {
+      [`typingAt.${BOB}`]: serverTimestamp(),
+    }));
+    await assertFails(updateDoc(doc(alice, "chats", chatId), {
+      [`lastReadAt.${BOB}`]: serverTimestamp(),
+    }));
+    await assertFails(updateDoc(doc(alice, "chats", chatId), {
+      [`mutedBy.${BOB}`]: true,
+    }));
+  });
+
+  it("denies a non-member updating presence fields", async () => {
+    await seedDm();
+    const cara = authed(CARA, CARA_PHONE);
+    await assertFails(updateDoc(doc(cara, "chats", chatId), {
+      [`typingAt.${CARA}`]: serverTimestamp(),
+    }));
+    await assertFails(updateDoc(doc(cara, "chats", chatId), {
+      [`lastReadAt.${CARA}`]: serverTimestamp(),
+    }));
+    await assertFails(updateDoc(doc(cara, "chats", chatId), {
+      [`mutedBy.${CARA}`]: true,
+    }));
+  });
+
+  it("lets a member set, switch, and clear only their own reaction", async () => {
+    await seedDm();
+    const bob = authed(BOB, BOB_PHONE);
+    const message = doc(bob, "chats", chatId, "messages", "m1");
+    await assertSucceeds(updateDoc(message, {[`reactions.${BOB}`]: "heart"}));
+    await assertSucceeds(updateDoc(message, {[`reactions.${BOB}`]: "😂"}));
+    await assertSucceeds(updateDoc(message, {[`reactions.${BOB}`]: "thumbsUp"}));
+    await assertSucceeds(updateDoc(message, {[`reactions.${BOB}`]: deleteField()}));
+  });
+
+  it("denies invalid reactions and writing someone else's reaction", async () => {
+    await seedDm();
+    const bob = authed(BOB, BOB_PHONE);
+    const message = doc(bob, "chats", chatId, "messages", "m1");
+    await assertFails(updateDoc(message, {[`reactions.${BOB}`]: "fire"}));
+    await assertFails(updateDoc(message, {[`reactions.${ALICE}`]: "heart"}));
+
+    const cara = authed(CARA, CARA_PHONE);
+    await assertFails(updateDoc(doc(cara, "chats", chatId, "messages", "m1"), {
+      [`reactions.${CARA}`]: "heart",
+    }));
+  });
+
+  it("lets the owner persist and clear fcmTokens", async () => {
+    await seedFamily();
+    const alice = authed(ALICE, ALICE_PHONE);
+    await assertSucceeds(updateDoc(doc(alice, "users", ALICE), {
+      fcmTokens: {"ios-1": "token-a"},
+      updatedAt: serverTimestamp(),
+    }));
+    await assertSucceeds(updateDoc(doc(alice, "users", ALICE), {
+      fcmTokens: {},
+      updatedAt: serverTimestamp(),
+    }));
+    const bob = authed(BOB, BOB_PHONE);
+    await assertFails(updateDoc(doc(bob, "users", ALICE), {
+      fcmTokens: {"android-1": "stolen"},
       updatedAt: serverTimestamp(),
     }));
   });

@@ -8,7 +8,7 @@ Circumvent v1 is a private family messaging app with native clients and a Fireba
 
 v1 covers Phone SMS Auth, Firestore, Storage, FCM/APNs, Crashlytics, text/image/basic video messages, typing indicators, read receipts, and tapbacks 👍 ❤️ 😂.
 
-This repository includes the M0 scaffold plus **M1**: phone auth, profiles, 1:1/group chats, and real-time text messaging. Builds and tests run locally. There is no GitHub Actions CI.
+This repository includes the M0 scaffold, **M1** (phone auth, profiles, 1:1/group chats, and real-time text messaging), and **M2** (typing indicators, read receipts, tapbacks, mute, and push notifications). Builds and tests run locally. There is no GitHub Actions CI.
 
 ## Directory layout
 
@@ -43,7 +43,16 @@ Firebase client config files are committed because this is a private repo and lo
 - Group chats support a name, member list, add-by-phone, rename, and leave.
 - Text messages write to `chats/{chatId}/messages/{messageId}` and update last-message metadata. Firestore offline persistence is enabled on both clients.
 
-Photo upload, tapbacks, typing, and read receipts stay modeled for later milestones.
+## M2 behavior
+
+- Typing indicators write `chats/{chatId}.typingAt.{uid}` while composing, clear on send/empty/leave, and expire on readers after about 6 seconds.
+- Read receipts write `lastReadAt.{uid}` when a thread is open. The latest outgoing message shows Delivered/Read, unread chats get a list badge, and iOS syncs the app icon badge.
+- Long-press a bubble to tap back with 👍 ❤️ 😂. Reactions live on `messages/{messageId}.reactions.{uid}` and can be toggled or switched.
+- Chat Info includes Mute/Unmute via `mutedBy.{uid}`. Muted chats show a bell-slash icon and skip push fan-out.
+- After sign-in, iOS and Android register FCM tokens on `users/{uid}.fcmTokens` and remove the device token on Sign Out. Notification taps deep-link to `chatId`.
+- The `onMessageCreated` Cloud Function sends APNs/FCM payloads, excludes the sender and muted members, and prunes invalid tokens.
+
+Photo and video upload stay modeled for a later milestone.
 
 ## Local build and test
 
@@ -116,4 +125,4 @@ Enable the Phone sign-in provider in Firebase Authentication, and add Auth test 
 
 ## Security rules
 
-Firestore and Storage rules are a deny-by-default v1 prototype: private profiles stay owner-only, phone lookup requires the exact E.164 document ID, chat members only can read/write chats and messages, sender checks apply on messages, tapback/read-receipt updates are limited to the signed-in member, and media size caps remain 15 MB images / 50 MB video. Review and harden them before sharing the app beyond the family.
+Firestore and Storage rules are a deny-by-default v1 prototype: private profiles stay owner-only, phone lookup requires the exact E.164 document ID, chat members only can read/write chats and messages, sender checks apply on messages, and members may update only their own `typingAt`, `lastReadAt`, `mutedBy`, and `reactions` keys. Reaction values are limited to 👍 ❤️ 😂 (or the matching `thumbsUp` / `heart` / `laugh` wire values). Media size caps remain 15 MB images / 50 MB video. Review and harden them before sharing the app beyond the family. I've set up prototype Security Rules to keep the data in Firestore safe. They are designed to be secure because members can only touch their own presence, mute, and reaction fields. However, you should review and verify them before broadly sharing your app. If you'd like, I can help you harden these rules.

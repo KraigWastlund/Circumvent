@@ -16,14 +16,16 @@ final class MappingAndSessionTests: XCTestCase {
             "lastMessageText": "Hi",
             "lastMessageSenderId": "bob",
             "lastMessageAt": updated,
-            "typing": ["bob": updated],
-            "lastReadAt": ["alice": updated]
+            "typingAt": ["bob": updated],
+            "lastReadAt": ["alice": updated],
+            "mutedBy": ["alice": true]
         ])
 
         XCTAssertEqual(chat?.id, "alice_bob")
         XCTAssertEqual(chat?.lastMessageSenderId, "bob")
         XCTAssertEqual(chat?.typingUserIds, ["bob"])
         XCTAssertEqual(chat?.lastReadAt["alice"], updated)
+        XCTAssertEqual(chat?.mutedBy["alice"], true)
         XCTAssertEqual(chat?.memberPhones["bob"], "+15550100101")
     }
 
@@ -34,7 +36,7 @@ final class MappingAndSessionTests: XCTestCase {
             "type": "text",
             "text": "Hello",
             "createdAt": created,
-            "tapbacks": ["bob": "heart"],
+            "reactions": ["bob": "heart"],
             "readBy": ["bob": created]
         ])
         XCTAssertEqual(message?.text, "Hello")

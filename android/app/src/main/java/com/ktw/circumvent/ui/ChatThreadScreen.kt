@@ -1,7 +1,10 @@
 package com.ktw.circumvent.ui
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -18,6 +21,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -25,8 +29,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -36,14 +42,21 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.ktw.circumvent.model.Chat
 import com.ktw.circumvent.model.Message
 import com.ktw.circumvent.model.MessageHelpers
+import com.ktw.circumvent.model.Tapback
+import com.ktw.circumvent.push.ActiveChatTracker
+import com.ktw.circumvent.util.ReadReceiptLogic
 import com.ktw.circumvent.util.RelativeTimestamp
+import com.ktw.circumvent.util.TapbackAggregate
+import com.ktw.circumvent.util.TapbackLogic
+import com.ktw.circumvent.util.TypingPresence
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun ChatThreadScreen(
     chatId: String,
@@ -55,11 +68,25 @@ fun ChatThreadScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val listState = rememberLazyListState()
     var showInfo by remember { mutableStateOf(false) }
+    var reactionTarget by remember { mutableStateOf<Message?>(null) }
+    var inspector by remember { mutableStateOf<TapbackAggregate?>(null) }
+    val names = state.chat?.memberIds.orEmpty().associateWith { uid ->
+        session.publicProfiles[uid]?.displayName ?: "Family"
+    }
+
+    DisposableEffect(chatId) {
+        ActiveChatTracker.viewingChatId = chatId
+        onDispose {
+            ActiveChatTracker.viewingChatId = null
+            viewModel.clearTyping()
+        }
+    }
 
     LaunchedEffect(state.messages.size) {
         if (state.messages.isNotEmpty()) {
             listState.animateScrollToItem(state.messages.lastIndex)
         }
+        viewModel.markRead()
     }
     LaunchedEffect(state.left) {
         if (state.left) onBack()
@@ -72,11 +99,13 @@ fun ChatThreadScreen(
             onRename = viewModel::rename,
             onAddMember = { phone -> viewModel.addMember(phone) {} },
             onLeave = viewModel::leave,
+            onMuteChanged = viewModel::setMuted,
             onBack = { showInfo = false },
         )
         return
     }
 
+    Box(Modifier.fillMaxSize()) {
     Scaffold(
         topBar = {
             TopAppBar(
@@ -109,13 +138,40 @@ fun ChatThreadScreen(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 items(state.messages, key = { it.id }) { message ->
+                    val chat = state.chat
                     MessageBubble(
                         message = message,
                         outgoing = message.senderId == session.uid,
                         senderName = session.publicProfiles[message.senderId]?.displayName ?: "Family",
-                        showSender = state.chat?.isGroup == true && message.senderId != session.uid,
+                        showSender = chat?.isGroup == true && message.senderId != session.uid,
+                        statusText = if (chat != null) {
+                            ReadReceiptLogic.statusText(
+                                message,
+                                state.messages,
+                                chat,
+                                session.uid.orEmpty(),
+                                names,
+                            )
+                        } else {
+                            null
+                        },
+                        currentUid = session.uid.orEmpty(),
+                        onLongPress = { reactionTarget = message },
+                        onInspect = { inspector = it },
                     )
                 }
+            }
+            val typingText = state.chat?.let { chat ->
+                val ids = TypingPresence.activeTypistIds(chat.typingAtEpochMs, session.uid.orEmpty(), state.nowEpochMs)
+                TypingPresence.indicatorText(ids.map { names[it] ?: "Someone" })
+            }
+            typingText?.let {
+                Text(
+                    it,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                )
             }
             state.error?.let {
                 Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 16.dp))
@@ -142,10 +198,58 @@ fun ChatThreadScreen(
             }
         }
     }
+
+    reactionTarget?.let { message ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.18f))
+                .combinedClickable(onClick = { reactionTarget = null }, onLongClick = {}),
+            contentAlignment = Alignment.Center,
+        ) {
+            Row(
+                modifier = Modifier
+                    .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(28.dp))
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Tapback.entries.forEach { tapback ->
+                    TextButton(onClick = {
+                        viewModel.toggleReaction(message, tapback)
+                        reactionTarget = null
+                    }) {
+                        Text(tapback.emoji, fontSize = 28.sp)
+                    }
+                }
+            }
+        }
+    }
+
+    inspector?.let { item ->
+        AlertDialog(
+            onDismissRequest = { inspector = null },
+            title = { Text(item.tapback.emoji) },
+            text = { Text(TapbackLogic.inspectorText(item.userIds, names)) },
+            confirmButton = {
+                TextButton(onClick = { inspector = null }) { Text("OK") }
+            },
+        )
+    }
+    }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun MessageBubble(message: Message, outgoing: Boolean, senderName: String, showSender: Boolean) {
+private fun MessageBubble(
+    message: Message,
+    outgoing: Boolean,
+    senderName: String,
+    showSender: Boolean,
+    statusText: String?,
+    currentUid: String,
+    onLongPress: () -> Unit,
+    onInspect: (TapbackAggregate) -> Unit,
+) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = if (outgoing) Arrangement.End else Arrangement.Start) {
         Column(horizontalAlignment = if (outgoing) Alignment.End else Alignment.Start) {
             if (showSender) {
@@ -160,13 +264,41 @@ private fun MessageBubble(message: Message, outgoing: Boolean, senderName: Strin
                         if (outgoing) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
                         RoundedCornerShape(18.dp),
                     )
+                    .combinedClickable(onClick = {}, onLongClick = onLongPress)
                     .padding(horizontal = 12.dp, vertical = 8.dp),
             )
-            Text(
-                RelativeTimestamp.messageTime(message.createdAtEpochMs),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            val aggregates = TapbackLogic.aggregates(message.tapbacks, currentUid)
+            if (aggregates.isNotEmpty()) {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(top = 2.dp)) {
+                    aggregates.forEach { item ->
+                        Text(
+                            "${item.tapback.emoji} ${item.count}",
+                            style = MaterialTheme.typography.labelSmall,
+                            modifier = Modifier
+                                .background(
+                                    if (item.includesCurrentUser) {
+                                        MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
+                                    } else {
+                                        MaterialTheme.colorScheme.surfaceVariant
+                                    },
+                                    RoundedCornerShape(12.dp),
+                                )
+                                .combinedClickable(onClick = { onInspect(item) }, onLongClick = {})
+                                .padding(horizontal = 6.dp, vertical = 3.dp),
+                        )
+                    }
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    RelativeTimestamp.messageTime(message.createdAtEpochMs),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                statusText?.let {
+                    Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
         }
         if (!outgoing) Spacer(Modifier.weight(1f, fill = false))
     }

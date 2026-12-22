@@ -25,6 +25,7 @@ data class SessionState(
     val chats: List<Chat> = emptyList(),
     val publicProfiles: Map<String, PublicProfile> = emptyMap(),
     val error: String? = null,
+    val pendingChatId: String? = null,
 ) {
     val isSignedIn: Boolean get() = !uid.isNullOrBlank()
     val needsProfileSetup: Boolean get() = isSignedIn && profileLoaded && profile == null
@@ -71,8 +72,23 @@ class AppViewModel(
         }
     }
 
-    fun signOut() {
-        auth.signOut()
+    fun signOut(context: android.content.Context) {
+        viewModelScope.launch {
+            com.ktw.circumvent.push.PushNotifications.removeTokenForSignOut(context)
+            auth.signOut()
+        }
+    }
+
+    fun openChatFromNotification(chatId: String) {
+        _state.update { it.copy(pendingChatId = chatId) }
+    }
+
+    fun consumePendingChatId(): String? {
+        val chatId = _state.value.pendingChatId
+        if (chatId != null) {
+            _state.update { it.copy(pendingChatId = null) }
+        }
+        return chatId
     }
 
     fun clearError() {

@@ -12,7 +12,7 @@ rules_version = '2';
 //   - phoneNumber: string (required, E.164, immutable) — PII, owner-only
 //   - avatarColor: string (required, #RRGGBB)
 //   - photoURL: string (optional, https URL, max 500 chars) — M3
-//   - fcmTokens: map of deviceId -> token string (optional, max 8) — M2
+//   - fcmTokens: map of deviceId -> token string (optional, max 8)
 //   - createdAt: timestamp (required, immutable)
 //   - updatedAt: timestamp (required)
 //
@@ -45,8 +45,9 @@ rules_version = '2';
 //   - lastMessageText: string (optional, max 280 chars)
 //   - lastMessageSenderId: uid string (optional)
 //   - lastMessageAt: timestamp (optional)
-//   - typing: map of uid -> timestamp (optional, max 16 keys) — M2
-//   - lastReadAt: map of uid -> timestamp (optional, max 16 keys) — M2/M3
+//   - typingAt: map of uid -> timestamp (optional, max 16 keys)
+//   - lastReadAt: map of uid -> timestamp (optional, max 16 keys)
+//   - mutedBy: map of uid -> bool (optional, max 16 keys)
 //
 // Subcollection: chats/{chatId}/messages
 // Document ID: auto-id
@@ -56,7 +57,8 @@ rules_version = '2';
 //   - text: string (optional, max 4000 chars; required for type == text)
 //   - mediaPath: string (optional, max 500 chars; required for image/video)
 //   - createdAt: timestamp (required, immutable)
-//   - tapbacks: map of uid -> 'thumbsUp' | 'heart' | 'laugh' (optional)
+//   - reactions: map of uid -> 'thumbsUp' | 'heart' | 'laugh' | '👍' | '❤️' | '😂'
+//   - tapbacks: legacy alias of reactions (optional)
 //   - readBy: map of uid -> timestamp (optional)
 //
 // ===============================================================
@@ -185,12 +187,12 @@ service cloud.firestore {
         && memberPhones.keys().size() == memberIds.size();
     }
 
-    function isValidTypingMap(typing) {
-      return typing is map && typing.keys().size() <= 16;
+    function isValidUidTimestampMap(value) {
+      return value is map && value.keys().size() <= 16;
     }
 
-    function isValidLastReadAt(lastReadAt) {
-      return lastReadAt is map && lastReadAt.keys().size() <= 16;
+    function isValidMutedBy(mutedBy) {
+      return mutedBy is map && mutedBy.keys().size() <= 16;
     }
 
     function isValidDmKey(data, chatId) {
@@ -213,7 +215,7 @@ service cloud.firestore {
           'memberIds', 'memberPhones', 'isGroup', 'dmKey', 'title',
           'createdBy', 'createdAt', 'updatedAt',
           'lastMessageText', 'lastMessageSenderId', 'lastMessageAt',
-          'typing', 'lastReadAt'
+          'typingAt', 'lastReadAt', 'mutedBy'
         ])
         && data.keys().hasAll([
           'memberIds', 'memberPhones', 'isGroup', 'createdBy', 'createdAt', 'updatedAt'
@@ -237,8 +239,9 @@ service cloud.firestore {
         ))
         && (!('lastMessageSenderId' in data) || isValidUid(data.lastMessageSenderId))
         && (!('lastMessageAt' in data) || isValidTimestamp(data.lastMessageAt))
-        && (!('typing' in data) || isValidTypingMap(data.typing))
-        && (!('lastReadAt' in data) || isValidLastReadAt(data.lastReadAt));
+        && (!('typingAt' in data) || isValidUidTimestampMap(data.typingAt))
+        && (!('lastReadAt' in data) || isValidUidTimestampMap(data.lastReadAt))
+        && (!('mutedBy' in data) || isValidMutedBy(data.mutedBy));
     }
 
     function membersUnchanged() {
@@ -256,18 +259,52 @@ service cloud.firestore {
         );
     }
 
+    function mapField(data, field) {
+      return field in data ? data[field] : {};
+    }
+
+    function onlyOwnChatMapEntryChanged(field) {
+      let before = mapField(resource.data, field);
+      let after = mapField(request.resource.data, field);
+      let changed = after.diff(before).affectedKeys();
+      return changed.hasOnly([request.auth.uid])
+        && (
+          !(request.auth.uid in after)
+          || (field in ['typingAt', 'lastReadAt'] && after[request.auth.uid] is timestamp)
+          || (field == 'mutedBy' && after[request.auth.uid] is bool)
+        );
+    }
+
+    function ownPresenceFieldsValid() {
+      let affected = request.resource.data.diff(resource.data).affectedKeys();
+      return (!affected.hasAny(['typingAt']) || onlyOwnChatMapEntryChanged('typingAt'))
+        && (!affected.hasAny(['lastReadAt']) || onlyOwnChatMapEntryChanged('lastReadAt'))
+        && (!affected.hasAny(['mutedBy']) || onlyOwnChatMapEntryChanged('mutedBy'));
+    }
+
     function isChatMetadataUpdate() {
       return membersUnchanged()
         && identityUnchanged()
         && request.resource.data.diff(resource.data).affectedKeys()
           .hasOnly([
             'title', 'updatedAt', 'lastMessageText', 'lastMessageSenderId',
-            'lastMessageAt', 'typing', 'lastReadAt'
+            'lastMessageAt', 'typingAt', 'lastReadAt', 'mutedBy'
           ])
         && (
           !request.resource.data.diff(resource.data).affectedKeys().hasAny(['title'])
           || resource.data.isGroup == true
-        );
+        )
+        && ownPresenceFieldsValid();
+    }
+
+    function isPresenceUpdate() {
+      return membersUnchanged()
+        && identityUnchanged()
+        && request.resource.data.updatedAt == resource.data.updatedAt
+        && request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['typingAt', 'lastReadAt', 'mutedBy'])
+        && request.resource.data.diff(resource.data).affectedKeys().size() > 0
+        && ownPresenceFieldsValid();
     }
 
     function isAddMemberUpdate() {
@@ -291,7 +328,7 @@ service cloud.firestore {
     }
 
     function isValidTapbackValue(value) {
-      return value in ['thumbsUp', 'heart', 'laugh'];
+      return value in ['thumbsUp', 'heart', 'laugh', '👍', '❤️', '😂'];
     }
 
     function isValidTapbacks(tapbacks) {
@@ -304,7 +341,8 @@ service cloud.firestore {
 
     function isValidMessage(data) {
       return data.keys().hasOnly([
-          'senderId', 'type', 'text', 'mediaPath', 'createdAt', 'tapbacks', 'readBy'
+          'senderId', 'type', 'text', 'mediaPath', 'createdAt',
+          'reactions', 'tapbacks', 'readBy'
         ])
         && data.keys().hasAll(['senderId', 'type', 'createdAt'])
         && isValidUid(data.senderId)
@@ -325,29 +363,32 @@ service cloud.firestore {
               data.text is string && data.text.size() <= 4000
             )))
         )
+        && (!('reactions' in data) || isValidTapbacks(data.reactions))
         && (!('tapbacks' in data) || isValidTapbacks(data.tapbacks))
         && (!('readBy' in data) || isValidReadBy(data.readBy));
     }
 
-    function onlyOwnMapEntryChanged(field) {
-      let before = field in resource.data ? resource.data[field] : {};
-      let after = field in request.resource.data ? request.resource.data[field] : {};
+    function onlyOwnMessageMapEntryChanged(field) {
+      let before = mapField(resource.data, field);
+      let after = mapField(request.resource.data, field);
       let changed = after.diff(before).affectedKeys();
       return changed.hasOnly([request.auth.uid])
         && (
           !(request.auth.uid in after)
-          || (field == 'tapbacks' && isValidTapbackValue(after[request.auth.uid]))
+          || ((field == 'reactions' || field == 'tapbacks') && isValidTapbackValue(after[request.auth.uid]))
           || (field == 'readBy' && after[request.auth.uid] is timestamp)
         );
     }
 
     function isTapbackOrReadReceiptUpdate() {
       return request.resource.data.diff(resource.data).affectedKeys()
-          .hasOnly(['tapbacks', 'readBy'])
+          .hasOnly(['reactions', 'tapbacks', 'readBy'])
+        && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['reactions'])
+          || onlyOwnMessageMapEntryChanged('reactions'))
         && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['tapbacks'])
-          || onlyOwnMapEntryChanged('tapbacks'))
+          || onlyOwnMessageMapEntryChanged('tapbacks'))
         && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['readBy'])
-          || onlyOwnMapEntryChanged('readBy'))
+          || onlyOwnMessageMapEntryChanged('readBy'))
         && isValidMessage(request.resource.data);
     }
 
@@ -410,8 +451,11 @@ service cloud.firestore {
       allow update: if isAuthenticated()
         && request.auth.uid in resource.data.memberIds
         && isValidChat(request.resource.data, chatId, 0)
-        && request.resource.data.updatedAt == request.time
-        && (isChatMetadataUpdate() || isAddMemberUpdate() || isLeaveGroupUpdate());
+        && (
+          (request.resource.data.updatedAt == request.time
+            && (isChatMetadataUpdate() || isAddMemberUpdate() || isLeaveGroupUpdate()))
+          || isPresenceUpdate()
+        );
       allow delete: if false;
 
       match /messages/{messageId} {
@@ -420,6 +464,7 @@ service cloud.firestore {
           && isValidMessage(request.resource.data)
           && request.resource.data.senderId == request.auth.uid
           && request.resource.data.createdAt == request.time
+          && (!('reactions' in request.resource.data) || request.resource.data.reactions.keys().size() == 0)
           && (!('tapbacks' in request.resource.data) || request.resource.data.tapbacks.keys().size() == 0)
           && (!('readBy' in request.resource.data)
             || request.resource.data.readBy.keys().hasOnly([request.auth.uid]));

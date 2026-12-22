@@ -48,6 +48,12 @@
 		7C1A000000000000000000A1 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A00000000000000000141 /* SettingsView.swift */; };
 		7C1A000000000000000000A2 /* PhoneAndChatTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A00000000000000000142 /* PhoneAndChatTests.swift */; };
 		7C1A000000000000000000A3 /* MappingAndSessionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A00000000000000000143 /* MappingAndSessionTests.swift */; };
+		7C1A000000000000000000B0 /* TypingPresence.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A00000000000000000150 /* TypingPresence.swift */; };
+		7C1A000000000000000000B1 /* ReadReceiptLogic.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A00000000000000000151 /* ReadReceiptLogic.swift */; };
+		7C1A000000000000000000B2 /* TapbackLogic.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A00000000000000000152 /* TapbackLogic.swift */; };
+		7C1A000000000000000000B3 /* NotificationRouting.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A00000000000000000153 /* NotificationRouting.swift */; };
+		7C1A000000000000000000B4 /* PushNotificationService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A00000000000000000154 /* PushNotificationService.swift */; };
+		7C1A000000000000000000B5 /* M2LogicTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A00000000000000000155 /* M2LogicTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -99,6 +105,13 @@
 		7C1A00000000000000000141 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		7C1A00000000000000000142 /* PhoneAndChatTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneAndChatTests.swift; sourceTree = "<group>"; };
 		7C1A00000000000000000143 /* MappingAndSessionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MappingAndSessionTests.swift; sourceTree = "<group>"; };
+		7C1A00000000000000000150 /* TypingPresence.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TypingPresence.swift; sourceTree = "<group>"; };
+		7C1A00000000000000000151 /* ReadReceiptLogic.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReadReceiptLogic.swift; sourceTree = "<group>"; };
+		7C1A00000000000000000152 /* TapbackLogic.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TapbackLogic.swift; sourceTree = "<group>"; };
+		7C1A00000000000000000153 /* NotificationRouting.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationRouting.swift; sourceTree = "<group>"; };
+		7C1A00000000000000000154 /* PushNotificationService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PushNotificationService.swift; sourceTree = "<group>"; };
+		7C1A00000000000000000155 /* M2LogicTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = M2LogicTests.swift; sourceTree = "<group>"; };
+		7C1A00000000000000000156 /* Circumvent.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Circumvent.entitlements; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -152,10 +165,12 @@
 				7C1A00000000000000000006 /* Models */,
 				7C1A0000000000000000000B /* Data */,
 				7C1A0000000000000000000C /* Utilities */,
+				7C1A0000000000000000000D /* Push */,
 				7C1A00000000000000000007 /* Views */,
 				7C1A00000000000000000120 /* Assets.xcassets */,
 				7C1A00000000000000000122 /* GoogleService-Info.plist */,
 				7C1A00000000000000000123 /* Info.plist */,
+				7C1A00000000000000000156 /* Circumvent.entitlements */,
 				7C1A00000000000000000009 /* Preview Content */,
 			);
 			path = Circumvent;
@@ -167,6 +182,7 @@
 				7C1A0000000000000000010C /* DomainModelTests.swift */,
 				7C1A00000000000000000142 /* PhoneAndChatTests.swift */,
 				7C1A00000000000000000143 /* MappingAndSessionTests.swift */,
+				7C1A00000000000000000155 /* M2LogicTests.swift */,
 			);
 			path = CircumventTests;
 			sourceTree = "<group>";
@@ -246,8 +262,20 @@
 				7C1A00000000000000000132 /* ChatIdentity.swift */,
 				7C1A00000000000000000133 /* AvatarPalette.swift */,
 				7C1A00000000000000000134 /* RelativeTimestamp.swift */,
+				7C1A00000000000000000150 /* TypingPresence.swift */,
+				7C1A00000000000000000151 /* ReadReceiptLogic.swift */,
+				7C1A00000000000000000152 /* TapbackLogic.swift */,
+				7C1A00000000000000000153 /* NotificationRouting.swift */,
 			);
 			path = Utilities;
+			sourceTree = "<group>";
+		};
+		7C1A0000000000000000000D /* Push */ = {
+			isa = PBXGroup;
+			children = (
+				7C1A00000000000000000154 /* PushNotificationService.swift */,
+			);
+			path = Push;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -420,6 +448,11 @@
 				7C1A0000000000000000009F /* ChatThreadView.swift in Sources */,
 				7C1A000000000000000000A0 /* ChatInfoView.swift in Sources */,
 				7C1A000000000000000000A1 /* SettingsView.swift in Sources */,
+				7C1A000000000000000000B0 /* TypingPresence.swift in Sources */,
+				7C1A000000000000000000B1 /* ReadReceiptLogic.swift in Sources */,
+				7C1A000000000000000000B2 /* TapbackLogic.swift in Sources */,
+				7C1A000000000000000000B3 /* NotificationRouting.swift in Sources */,
+				7C1A000000000000000000B4 /* PushNotificationService.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -430,6 +463,7 @@
 				7C1A0000000000000000006B /* DomainModelTests.swift in Sources */,
 				7C1A000000000000000000A2 /* PhoneAndChatTests.swift in Sources */,
 				7C1A000000000000000000A3 /* MappingAndSessionTests.swift in Sources */,
+				7C1A000000000000000000B5 /* M2LogicTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -488,6 +522,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = Circumvent/Circumvent.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_ASSET_PATHS = "\"Circumvent/Preview Content\"";
@@ -520,6 +555,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = Circumvent/Circumvent.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_ASSET_PATHS = "\"Circumvent/Preview Content\"";

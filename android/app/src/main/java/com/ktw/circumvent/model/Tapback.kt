@@ -21,7 +21,11 @@ enum class Tapback {
         }
 
     companion object {
-        fun fromWire(value: String): Tapback? =
-            entries.firstOrNull { it.wireValue == value }
+        fun fromWire(value: String): Tapback? = when (value) {
+            "thumbsUp", "👍" -> THUMBS_UP
+            "heart", "❤️" -> HEART
+            "laugh", "😂" -> LAUGH
+            else -> entries.firstOrNull { it.wireValue == value }
+        }
     }
 }

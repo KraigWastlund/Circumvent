@@ -100,4 +100,18 @@ final class UserRepository {
         try await batch.commit()
         _ = existing
     }
+
+    func saveFcmToken(uid: String, deviceId: String, token: String) async throws {
+        try await db.collection("users").document(uid).updateData([
+            "fcmTokens.\(deviceId)": token,
+            "updatedAt": FieldValue.serverTimestamp()
+        ])
+    }
+
+    func removeFcmToken(uid: String, deviceId: String) async throws {
+        try await db.collection("users").document(uid).updateData([
+            "fcmTokens.\(deviceId)": FieldValue.delete(),
+            "updatedAt": FieldValue.serverTimestamp()
+        ])
+    }
 }
