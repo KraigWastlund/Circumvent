@@ -36,6 +36,9 @@ struct SettingsView: View {
                         )
                     }
                     .frame(maxWidth: .infinity)
+                    // The default separator under this row aligns to the centered
+                    // "Add photo" label, so it looks short and inset. Hide it.
+                    .listRowSeparator(.hidden, edges: .bottom)
                     TextField("Display name", text: $displayName)
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack {
