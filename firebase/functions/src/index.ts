@@ -5,8 +5,14 @@ import {logger} from "firebase-functions";
 import {onDocumentCreated, onDocumentUpdatedWithAuthContext} from "firebase-functions/firestore";
 import {onCall} from "firebase-functions/https";
 import {
-  applyRateLimit,
   handleAddGroupMemberByUid,
+  handleCreateGroup,
+  handleInviteToGroup,
+  handleRespondToGroupInvite,
+  type GroupDeps,
+} from "./groupInvites";
+import {
+  applyRateLimit,
   handleSearchUsersByName,
   type ProfileRecord,
 } from "./members";
@@ -29,7 +35,6 @@ import {
   memberAddedText,
   memberAddition,
   memberLabel,
-  phoneFor,
   recordedActor,
   SYSTEM_SENDER_ID,
 } from "./systemMessages";
@@ -37,7 +42,7 @@ import {
 initializeApp();
 
 /**
- * Server-only: who added a member through addGroupMemberByUid. No rule matches this
+ * Server-only: who invited a member who joined through respondToGroupInvite. No rule matches this
  * collection, so the catch-all deny keeps clients out.
  */
 function memberAdderRef(chatId: string, addedUid: string) {
@@ -174,7 +179,7 @@ export const onMessageCreated = onDocumentCreated(
  * Posts "Kraig added Logan" in the thread when a group gains a member, whichever app or
  * version added them. Written here rather than by the app so it can't be forged: the rules
  * reject this message type from clients, and the adder comes from Firestore's own record of
- * who made the write, or from addGroupMemberByUid's record when the server made it.
+ * who made the write, or from respondToGroupInvite's record of who invited them.
  *
  * Runs on every chat update (typing and read markers too), so it returns early without
  * reading anything unless memberIds grew. It never writes the chat document: the list
@@ -205,7 +210,7 @@ export const onChatMemberAdded = onDocumentUpdatedWithAuthContext(
       });
     }
 
-    const label = async (uid: string) => memberLabel(await displayNameFor(uid), phoneFor(chat, uid));
+    const label = async (uid: string) => memberLabel(await displayNameFor(uid));
     const [actorLabel, addedLabels] = await Promise.all([
       actorId ? label(actorId) : null,
       Promise.all(addedIds.map(label)),
@@ -238,10 +243,12 @@ export const onChatMemberAdded = onDocumentUpdatedWithAuthContext(
  * catch-all deny keeps clients from reading or resetting it.
  */
 const SEARCH_RATE_LIMIT_COLLECTION = "searchRateLimits";
+/** Same, for creating groups and sending invites. */
+const INVITE_RATE_LIMIT_COLLECTION = "inviteRateLimits";
 
-async function consumeSearchQuota(uid: string): Promise<boolean> {
+async function consumeQuota(collection: string, uid: string): Promise<boolean> {
   const db = getFirestore();
-  const ref = db.collection(SEARCH_RATE_LIMIT_COLLECTION).doc(uid);
+  const ref = db.collection(collection).doc(uid);
   return db.runTransaction(async (tx) => {
     const snap = await tx.get(ref);
     const decision = applyRateLimit(snap.data(), Date.now());
@@ -273,7 +280,7 @@ async function listDirectoryProfiles(): Promise<ProfileRecord[]> {
  */
 export const searchUsersByName = onCall(async (request) => {
   const response = await handleSearchUsersByName(request, {
-    consumeSearchQuota,
+    consumeSearchQuota: (uid) => consumeQuota(SEARCH_RATE_LIMIT_COLLECTION, uid),
     listProfiles: listDirectoryProfiles,
   });
   logger.info("searchUsersByName", {
@@ -283,34 +290,76 @@ export const searchUsersByName = onCall(async (request) => {
   return response;
 });
 
-/**
- * Adds a person (chosen from name search) to a group the caller belongs to.
- * The target's phone number is looked up and written to memberPhones on the
- * server so the client never receives it from this call.
- */
-export const addGroupMemberByUid = onCall(async (request) => {
-  const db = getFirestore();
-  const response = await handleAddGroupMemberByUid(request, {
-    runTransaction: (fn) => db.runTransaction((tx) => fn({
-      getChat: async (chatId) => (await tx.get(db.collection("chats").doc(chatId))).data(),
+const groupDeps: GroupDeps = {
+  consumeInviteQuota: (uid) => consumeQuota(INVITE_RATE_LIMIT_COLLECTION, uid),
+  runTransaction: (fn) => {
+    const db = getFirestore();
+    const chatRef = (chatId: string) => db.collection("chats").doc(chatId);
+    const inviteRef = (chatId: string, uid: string) => chatRef(chatId).collection("invites").doc(uid);
+    return db.runTransaction((tx) => fn({
+      getChat: async (chatId) => (await tx.get(chatRef(chatId))).data(),
       getUser: async (uid) => (await tx.get(db.collection("users").doc(uid))).data(),
-      updateChatMembers: (chatId, plan) => {
-        tx.update(db.collection("chats").doc(chatId), {
-          memberIds: plan.memberIds,
-          memberPhones: plan.memberPhones,
+      getInvite: async (chatId, uid) => (await tx.get(inviteRef(chatId, uid))).data(),
+      listInvitedUids: async (chatId) => (
+        (await tx.get(chatRef(chatId).collection("invites"))).docs.map((doc) => doc.id)
+      ),
+      createGroup: (creatorUid, title) => {
+        const ref = db.collection("chats").doc();
+        tx.create(ref, {
+          memberIds: [creatorUid],
+          isGroup: true,
+          title,
+          createdBy: creatorUid,
+          createdAt: FieldValue.serverTimestamp(),
           updatedAt: FieldValue.serverTimestamp(),
         });
+        return ref.id;
+      },
+      createInvite: (invite) => {
+        tx.create(inviteRef(invite.chatId, invite.uid), {...invite, createdAt: FieldValue.serverTimestamp()});
+      },
+      deleteInvite: (chatId, uid) => {
+        tx.delete(inviteRef(chatId, uid));
+      },
+      updateMembers: (chatId, memberIds) => {
+        tx.update(chatRef(chatId), {memberIds, updatedAt: FieldValue.serverTimestamp()});
       },
       recordAdder: (chatId, addedUid, actorId) => {
         // Same commit time as the chat's updatedAt above; see recordedActor.
         tx.set(memberAdderRef(chatId, addedUid), {actorId, addedAt: FieldValue.serverTimestamp()});
       },
-    })),
-  });
-  logger.info("addGroupMemberByUid", {
+    }));
+  },
+};
+
+/** Creates a group with the caller as its only member and invites everyone else. */
+export const createGroup = onCall(async (request) => {
+  const response = await handleCreateGroup(request, groupDeps);
+  logger.info("createGroup", {
     uid: request.auth?.uid,
-    chatId: (request.data as {chatId?: unknown} | undefined)?.chatId,
-    added: response.uid,
+    chatId: response.chatId,
+    invitedCount: response.invited.length,
   });
+  return response;
+});
+
+/** Invites people to a group the caller belongs to. They join only if they accept. */
+export const inviteToGroup = onCall(async (request) => {
+  const response = await handleInviteToGroup(request, groupDeps);
+  logger.info("inviteToGroup", {uid: request.auth?.uid, invitedCount: response.invited.length});
+  return response;
+});
+
+/** Joins the group or declines, for the invited person themselves. */
+export const respondToGroupInvite = onCall(async (request) => {
+  const response = await handleRespondToGroupInvite(request, groupDeps);
+  logger.info("respondToGroupInvite", {uid: request.auth?.uid, joined: response.joined});
+  return response;
+});
+
+/** For app builds up to 15: sends an invite, as inviteToGroup does. */
+export const addGroupMemberByUid = onCall(async (request) => {
+  const response = await handleAddGroupMemberByUid(request, groupDeps);
+  logger.info("addGroupMemberByUid: invited", {uid: request.auth?.uid, invited: response.uid});
   return response;
 });

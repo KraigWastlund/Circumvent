@@ -40,7 +40,9 @@ Firebase client config files are committed because this is a private repo and lo
 - First-time users create a display name and avatar color. Profiles live in `users/{uid}`, public name/color cards in `publicProfiles/{uid}`, and phone lookup in `phoneNumbers/{e164}`.
 - Chat list is a real-time query of `chats` where `memberIds` contains the signed-in uid, ordered by `updatedAt`.
 - 1:1 chats use deterministic IDs (`{smallerUid}_{largerUid}`) so both people share one thread.
-- Group chats support a name, member list, add-by-phone, rename, and leave.
+- Group chats support a name, member list, invite by name or phone number, rename, and leave.
+- Nobody is put in a group without agreeing. Groups are created by the `createGroup` function with only the creator in them; `inviteToGroup` writes `chats/{chatId}/invites/{uid}`, the invited person sees Join and Decline on their chat list, and `respondToGroupInvite` adds them when they accept. The rules don't let any client create a group or add a member.
+- Phone numbers are private: chats no longer store them and the apps never show another person's. `memberPhones` is a leftover from builds up to 15, cleared by `firebase/scripts/clear-member-phones.mjs`.
 - Text messages write to `chats/{chatId}/messages/{messageId}` and update last-message metadata. Firestore offline persistence is enabled on both clients.
 
 ## M2 behavior
@@ -138,6 +140,9 @@ npx -y firebase-tools@latest --project demo-circumvent \
 # Or individually
 npx -y firebase-tools@latest --project demo-circumvent emulators:exec --only firestore "npm run test:rules"
 npx -y firebase-tools@latest --project demo-circumvent emulators:exec --only firestore,storage "npm run test:storage-rules"
+
+# Group invite functions and the phone number cleanup script
+npx -y firebase-tools@latest --project demo-circumvent emulators:exec --only firestore "npm run test:group-invites"
 
 # Start local emulators
 npx -y firebase-tools@latest emulators:start

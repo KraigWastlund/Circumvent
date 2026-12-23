@@ -2,20 +2,15 @@ import assert from "node:assert/strict";
 import {describe, it} from "node:test";
 import {HttpsError} from "firebase-functions/https";
 import {
-  MAX_GROUP_MEMBERS,
   SEARCH_MAX_RESULTS,
   SEARCH_RATE_LIMIT,
   SEARCH_RATE_WINDOW_MS,
   applyRateLimit,
   foldForSearch,
-  handleAddGroupMemberByUid,
   handleSearchUsersByName,
   nameMatches,
-  parseAddMemberRequest,
   parseSearchQuery,
-  planAddMember,
   searchProfiles,
-  type AddMemberPlan,
   type ProfileRecord,
 } from "../src/members";
 
@@ -244,193 +239,5 @@ describe("applyRateLimit", () => {
     for (const state of [undefined, null, {}, {windowStartMs: "x", count: 1}, {windowStartMs: 5_000, count: 999}]) {
       assert.deepEqual(applyRateLimit(state, 1_000), {allowed: true, next: {windowStartMs: 1_000, count: 1}});
     }
-  });
-});
-
-// ---------------------------------------------------------------
-// addGroupMemberByUid
-// ---------------------------------------------------------------
-
-function groupChat(memberIds: string[], extra: Record<string, unknown> = {}): Record<string, unknown> {
-  const memberPhones: Record<string, string> = {};
-  memberIds.forEach((id, index) => {
-    memberPhones[id] = `+1555000${String(index).padStart(4, "0")}`;
-  });
-  return {isGroup: true, memberIds, memberPhones, title: "Fam", ...extra};
-}
-
-function fakeStore(
-  chats: Record<string, Record<string, unknown>>,
-  users: Record<string, Record<string, unknown>>,
-) {
-  const writes: Array<{chatId: string; plan: AddMemberPlan}> = [];
-  const adders: Array<{chatId: string; addedUid: string; actorId: string}> = [];
-  return {
-    writes,
-    adders,
-    deps: {
-      runTransaction: async <T>(fn: (tx: {
-        getChat(chatId: string): Promise<Record<string, unknown> | undefined>;
-        getUser(uid: string): Promise<Record<string, unknown> | undefined>;
-        updateChatMembers(chatId: string, plan: AddMemberPlan): void;
-        recordAdder(chatId: string, addedUid: string, actorId: string): void;
-      }) => Promise<T>) => fn({
-        getChat: async (chatId) => chats[chatId],
-        getUser: async (uid) => users[uid],
-        updateChatMembers: (chatId, plan) => {
-          writes.push({chatId, plan});
-        },
-        recordAdder: (chatId, addedUid, actorId) => {
-          adders.push({chatId, addedUid, actorId});
-        },
-      }),
-    },
-  };
-}
-
-describe("addGroupMemberByUid handler", () => {
-  const users = {
-    newbie: {uid: "newbie", displayName: "Newbie", phoneNumber: "+15559998888"},
-    nophone: {uid: "nophone", displayName: "No Phone"},
-  };
-
-  it("requires sign-in", async () => {
-    const {writes, deps} = fakeStore({c: groupChat(["me", "b"])}, users);
-    await rejectsWithCode(
-      handleAddGroupMemberByUid({data: {chatId: "c", uid: "newbie"}}, deps),
-      "unauthenticated",
-    );
-    assert.deepEqual(writes, []);
-  });
-
-  it("validates the request shape", async () => {
-    const {deps} = fakeStore({c: groupChat(["me", "b"])}, users);
-    for (const data of [undefined, {}, {chatId: "c"}, {uid: "newbie"}, {chatId: "a/b", uid: "x"}, {chatId: "c", uid: 5}]) {
-      await rejectsWithCode(
-        handleAddGroupMemberByUid({auth: {uid: "me"}, data}, deps),
-        "invalid-argument",
-      );
-    }
-    throwsWithCode(() => parseAddMemberRequest({chatId: "c", uid: "x".repeat(129)}), "invalid-argument");
-  });
-
-  it("writes the target's phone server-side, keeps existing phones, and returns no phone", async () => {
-    const chat = groupChat(["me", "b"]);
-    const {writes, deps} = fakeStore({c: chat}, users);
-    const response = await handleAddGroupMemberByUid(
-      {auth: {uid: "me"}, data: {chatId: "c", uid: "newbie"}},
-      deps,
-    );
-    assert.deepEqual(response, {added: true, uid: "newbie"});
-    assert.ok(!JSON.stringify(response).includes("555"));
-    assert.deepEqual(writes, [{
-      chatId: "c",
-      plan: {
-        memberIds: ["me", "b", "newbie"],
-        memberPhones: {me: "+15550000000", b: "+15550000001", newbie: "+15559998888"},
-      },
-    }]);
-    const plan = writes[0].plan;
-    assert.deepEqual(Object.keys(plan.memberPhones).sort(), [...plan.memberIds].sort());
-  });
-
-  it("records who added the person, and nothing when the add is rejected", async () => {
-    const {adders, deps} = fakeStore({c: groupChat(["me", "b"])}, users);
-    await handleAddGroupMemberByUid({auth: {uid: "me"}, data: {chatId: "c", uid: "newbie"}}, deps);
-    assert.deepEqual(adders, [{chatId: "c", addedUid: "newbie", actorId: "me"}]);
-    await rejectsWithCode(
-      handleAddGroupMemberByUid({auth: {uid: "me"}, data: {chatId: "c", uid: "ghost"}}, deps),
-      "not-found",
-    );
-    assert.equal(adders.length, 1);
-  });
-
-  it("rejects a caller who is not a member, or a missing chat, with permission-denied", async () => {
-    const {writes, deps} = fakeStore({c: groupChat(["a", "b"])}, users);
-    await rejectsWithCode(
-      handleAddGroupMemberByUid({auth: {uid: "me"}, data: {chatId: "c", uid: "newbie"}}, deps),
-      "permission-denied",
-    );
-    await rejectsWithCode(
-      handleAddGroupMemberByUid({auth: {uid: "me"}, data: {chatId: "missing", uid: "newbie"}}, deps),
-      "permission-denied",
-    );
-    assert.deepEqual(writes, []);
-  });
-
-  it("rejects 1:1 chats", async () => {
-    const {writes, deps} = fakeStore({dm: groupChat(["me", "b"], {isGroup: false})}, users);
-    await rejectsWithCode(
-      handleAddGroupMemberByUid({auth: {uid: "me"}, data: {chatId: "dm", uid: "newbie"}}, deps),
-      "failed-precondition",
-    );
-    assert.deepEqual(writes, []);
-  });
-
-  it("rejects someone who is already a member", async () => {
-    const {writes, deps} = fakeStore({c: groupChat(["me", "newbie"])}, users);
-    await rejectsWithCode(
-      handleAddGroupMemberByUid({auth: {uid: "me"}, data: {chatId: "c", uid: "newbie"}}, deps),
-      "already-exists",
-    );
-    await rejectsWithCode(
-      handleAddGroupMemberByUid({auth: {uid: "me"}, data: {chatId: "c", uid: "me"}}, deps),
-      "already-exists",
-    );
-    assert.deepEqual(writes, []);
-  });
-
-  it(`rejects a full group (${MAX_GROUP_MEMBERS} members)`, async () => {
-    const members = ["me", ...Array.from({length: MAX_GROUP_MEMBERS - 1}, (_, i) => `m${i}`)];
-    const {writes, deps} = fakeStore({c: groupChat(members)}, users);
-    await rejectsWithCode(
-      handleAddGroupMemberByUid({auth: {uid: "me"}, data: {chatId: "c", uid: "newbie"}}, deps),
-      "failed-precondition",
-    );
-    assert.deepEqual(writes, []);
-
-    const almost = fakeStore({c: groupChat(members.slice(0, MAX_GROUP_MEMBERS - 1))}, users);
-    await handleAddGroupMemberByUid(
-      {auth: {uid: "me"}, data: {chatId: "c", uid: "newbie"}},
-      almost.deps,
-    );
-    assert.equal(almost.writes[0].plan.memberIds.length, MAX_GROUP_MEMBERS);
-  });
-
-  it("rejects a target with no user document", async () => {
-    const {writes, deps} = fakeStore({c: groupChat(["me", "b"])}, users);
-    await rejectsWithCode(
-      handleAddGroupMemberByUid({auth: {uid: "me"}, data: {chatId: "c", uid: "ghost"}}, deps),
-      "not-found",
-    );
-    assert.deepEqual(writes, []);
-  });
-
-  it("rejects a target without a valid phone number", async () => {
-    const {writes, deps} = fakeStore({c: groupChat(["me", "b"])}, users);
-    await rejectsWithCode(
-      handleAddGroupMemberByUid({auth: {uid: "me"}, data: {chatId: "c", uid: "nophone"}}, deps),
-      "failed-precondition",
-    );
-    assert.deepEqual(writes, []);
-  });
-});
-
-describe("planAddMember", () => {
-  it("drops stray memberPhones keys so keys always equal memberIds", () => {
-    const plan = planAddMember({
-      callerUid: "me",
-      targetUid: "t",
-      chat: {
-        isGroup: true,
-        memberIds: ["me", "b"],
-        memberPhones: {me: "+15550000000", b: "+15550000001", gone: "+15550000002"},
-      },
-      targetUser: {phoneNumber: "+15559998888"},
-    });
-    assert.deepEqual(plan, {
-      memberIds: ["me", "b", "t"],
-      memberPhones: {me: "+15550000000", b: "+15550000001", t: "+15559998888"},
-    });
   });
 });

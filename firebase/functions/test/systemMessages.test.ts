@@ -7,7 +7,6 @@ import {
   memberAddedText,
   memberAddition,
   memberLabel,
-  phoneFor,
   recordedActor,
 } from "../src/systemMessages";
 
@@ -70,12 +69,10 @@ describe("member added copy", () => {
     assert.equal(memberAddedText(null, ["Logan", "Mia"]), "Logan and Mia were added");
   });
 
-  it("falls back from name to phone to Someone", () => {
-    assert.equal(memberLabel(" Logan\n W ", "+15555550100"), "Logan W");
-    assert.equal(memberLabel("  ", "+15555550100"), "+15555550100");
-    assert.equal(memberLabel(undefined, undefined), "Someone");
-    assert.equal(phoneFor({memberPhones: {logan: "+1555"}}, "logan"), "+1555");
-    assert.equal(phoneFor({}, "logan"), undefined);
+  it("uses the name on one line, or Someone, and never a phone number", () => {
+    assert.equal(memberLabel(" Logan\n W "), "Logan W");
+    assert.equal(memberLabel("  "), "Someone");
+    assert.equal(memberLabel(undefined), "Someone");
   });
 });
 

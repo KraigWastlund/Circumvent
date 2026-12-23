@@ -8,14 +8,19 @@ import {
   initializeTestEnvironment,
 } from "@firebase/rules-unit-testing";
 import {
+  collection,
+  collectionGroup,
   deleteDoc,
   deleteField,
   doc,
   getDoc,
+  getDocs,
   onSnapshot,
+  query,
   serverTimestamp,
   setDoc,
   updateDoc,
+  where,
   writeBatch,
 } from "firebase/firestore";
 
@@ -94,6 +99,23 @@ function dmChat() {
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
   };
+}
+
+/** The same chat without the legacy phone numbers, as the app writes it now. */
+function withoutPhones(chat) {
+  const {memberPhones, ...rest} = chat;
+  return rest;
+}
+
+/** Groups are created by the server. */
+async function seedGroup(chat = groupChat(), id = "group-1") {
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    await setDoc(doc(context.firestore(), "chats", id), {
+      ...chat,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+  });
 }
 
 function groupChat() {
@@ -252,58 +274,146 @@ describe("chats/{chatId}", () => {
     await assertFails(getDoc(doc(db, "chats", `${ALICE}_${BOB}`)));
   });
 
-  it("lets a group member rename, add a member, and leave", async () => {
+  it("lets a member create a 1:1 chat without phone numbers, and denies stray ones", async () => {
     await seedFamily();
-    const alice = authed(ALICE, ALICE_PHONE);
-    await assertSucceeds(setDoc(doc(alice, "chats", "group-1"), groupChat()));
-    await assertSucceeds(updateDoc(doc(alice, "chats", "group-1"), {
-      title: "Wastlunds",
+    const ref = doc(authed(ALICE, ALICE_PHONE), "chats", `${ALICE}_${BOB}`);
+    await assertFails(setDoc(ref, {...dmChat(), memberPhones: {[ALICE]: ALICE_PHONE, [CARA]: CARA_PHONE}}));
+    await assertSucceeds(setDoc(ref, withoutPhones(dmChat())));
+    await assertSucceeds(updateDoc(ref, {[`typingAt.${ALICE}`]: serverTimestamp()}));
+    await assertSucceeds(updateDoc(ref, {
+      lastMessageText: "Hi",
+      lastMessageSenderId: ALICE,
+      lastMessageAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     }));
+  });
 
-    await testEnv.withSecurityRulesDisabled(async (context) => {
-      await setDoc(doc(context.firestore(), "users", "dana"), {
-        uid: "dana",
-        displayName: "Dana",
-        phoneNumber: "+15555550103",
-        avatarColor: "#2E6150",
-        createdAt: new Date(),
-        updatedAt: new Date(),
-      });
+  it("denies clients creating a group, with others or alone", async () => {
+    await seedFamily();
+    const ref = doc(authed(ALICE, ALICE_PHONE), "chats", "group-1");
+    await assertFails(setDoc(ref, groupChat()));
+    await assertFails(setDoc(ref, withoutPhones(groupChat())));
+    await assertFails(setDoc(ref, {...withoutPhones(groupChat()), memberIds: [ALICE, BOB]}));
+    await assertFails(setDoc(ref, {...withoutPhones(groupChat()), memberIds: [ALICE]}));
+  });
+
+  for (const [name, chat] of [
+    ["with stored phone numbers", groupChat()],
+    ["without phone numbers", withoutPhones(groupChat())],
+  ]) {
+    it(`denies adding anyone to a group ${name}`, async () => {
+      await seedFamily();
+      await seedGroup(chat);
+      const memberIds = [ALICE, BOB, CARA, "dana"];
+      const phones = {[ALICE]: ALICE_PHONE, [BOB]: BOB_PHONE, [CARA]: CARA_PHONE, dana: "+15555550103"};
+      for (const db of [authed(ALICE, ALICE_PHONE), authed("dana", "+15555550103")]) {
+        const ref = doc(db, "chats", "group-1");
+        await assertFails(updateDoc(ref, {memberIds, updatedAt: serverTimestamp()}));
+        await assertFails(updateDoc(ref, {memberIds, memberPhones: phones, updatedAt: serverTimestamp()}));
+      }
+      // Nor by swapping someone in while leaving.
+      await assertFails(updateDoc(doc(authed(ALICE, ALICE_PHONE), "chats", "group-1"), {
+        memberIds: [BOB, "dana"],
+        updatedAt: serverTimestamp(),
+      }));
     });
 
-    await assertSucceeds(updateDoc(doc(alice, "chats", "group-1"), {
-      memberIds: [ALICE, BOB, CARA, "dana"],
-      memberPhones: {
-        [ALICE]: ALICE_PHONE,
-        [BOB]: BOB_PHONE,
-        [CARA]: CARA_PHONE,
-        dana: "+15555550103",
-      },
-      updatedAt: serverTimestamp(),
-    }));
+    it(`lets members rename and leave a group ${name}, the way old and new builds do`, async () => {
+      await seedFamily();
+      await seedGroup(chat);
+      await assertSucceeds(updateDoc(doc(authed(ALICE, ALICE_PHONE), "chats", "group-1"), {
+        title: "Wastlunds",
+        updatedAt: serverTimestamp(),
+      }));
+      // Builds up to 15 write back the map they read, without their own number.
+      const phones = {...chat.memberPhones};
+      delete phones[BOB];
+      await assertSucceeds(updateDoc(doc(authed(BOB, BOB_PHONE), "chats", "group-1"), {
+        memberIds: [ALICE, CARA],
+        memberPhones: phones,
+        updatedAt: serverTimestamp(),
+      }));
+      await assertSucceeds(updateDoc(doc(authed(CARA, CARA_PHONE), "chats", "group-1"), {
+        memberIds: [ALICE],
+        [`memberPhones.${CARA}`]: deleteField(),
+        updatedAt: serverTimestamp(),
+      }));
+      // The last one out.
+      await assertSucceeds(updateDoc(doc(authed(ALICE, ALICE_PHONE), "chats", "group-1"), {
+        memberIds: [],
+        [`memberPhones.${ALICE}`]: deleteField(),
+        updatedAt: serverTimestamp(),
+      }));
+    });
+  }
 
-    const bob = authed(BOB, BOB_PHONE);
-    await assertSucceeds(updateDoc(doc(bob, "chats", "group-1"), {
-      memberIds: [ALICE, CARA, "dana"],
-      memberPhones: {
-        [ALICE]: ALICE_PHONE,
-        [CARA]: CARA_PHONE,
-        dana: "+15555550103",
-      },
+  it("denies putting a phone number back into a chat", async () => {
+    await seedFamily();
+    await seedGroup(withoutPhones(groupChat()));
+    const ref = doc(authed(ALICE, ALICE_PHONE), "chats", "group-1");
+    await assertFails(updateDoc(ref, {[`memberPhones.${BOB}`]: BOB_PHONE, updatedAt: serverTimestamp()}));
+    await assertFails(updateDoc(ref, {[`memberPhones.${BOB}`]: BOB_PHONE, title: "x", updatedAt: serverTimestamp()}));
+    await assertFails(updateDoc(ref, {
+      memberIds: [BOB, CARA],
+      memberPhones: {[BOB]: BOB_PHONE},
       updatedAt: serverTimestamp(),
     }));
   });
 
   it("denies removing someone else from a group", async () => {
     await seedFamily();
-    const alice = authed(ALICE, ALICE_PHONE);
-    await assertSucceeds(setDoc(doc(alice, "chats", "group-1"), groupChat()));
-    await assertFails(updateDoc(doc(alice, "chats", "group-1"), {
+    await seedGroup();
+    await assertFails(updateDoc(doc(authed(ALICE, ALICE_PHONE), "chats", "group-1"), {
       memberIds: [ALICE, BOB],
       memberPhones: {[ALICE]: ALICE_PHONE, [BOB]: BOB_PHONE},
       updatedAt: serverTimestamp(),
     }));
+  });
+});
+
+describe("chats/{chatId}/invites/{uid}", () => {
+  const DANA = "dana";
+  const DANA_PHONE = "+15555550103";
+  const invite = {chatId: "group-1", uid: DANA, invitedBy: ALICE, inviterName: "Alice", title: "Family"};
+
+  beforeEach(async () => {
+    await seedGroup();
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      const db = context.firestore();
+      await setDoc(doc(db, "chats", "group-1", "invites", DANA), {...invite, createdAt: new Date()});
+      await setDoc(doc(db, "chats", "group-1", "messages", "m1"), {
+        senderId: ALICE, type: "text", text: "Hi", createdAt: new Date(),
+      });
+    });
+  });
+
+  const mine = (db, uid) => query(collectionGroup(db, "invites"), where("uid", "==", uid));
+
+  it("lets the invited person find it, but not the chat or its messages", async () => {
+    const dana = authed(DANA, DANA_PHONE);
+    const found = await assertSucceeds(getDocs(mine(dana, DANA)));
+    if (found.size !== 1) throw new Error(`expected 1 invite, got ${found.size}`);
+    await assertSucceeds(getDoc(doc(dana, "chats", "group-1", "invites", DANA)));
+    await assertFails(getDoc(doc(dana, "chats", "group-1")));
+    await assertFails(getDoc(doc(dana, "chats", "group-1", "messages", "m1")));
+  });
+
+  it("lets members see who is invited, and nobody else", async () => {
+    await assertSucceeds(getDocs(collection(authed(BOB, BOB_PHONE), "chats", "group-1", "invites")));
+    const eve = authed("eve", "+15555550104");
+    await assertFails(getDocs(collection(eve, "chats", "group-1", "invites")));
+    await assertFails(getDocs(mine(eve, DANA)));
+    await assertFails(getDocs(collectionGroup(eve, "invites")));
+    await assertFails(getDocs(mine(testEnv.unauthenticatedContext().firestore(), DANA)));
+  });
+
+  it("denies every client write", async () => {
+    for (const db of [authed(ALICE, ALICE_PHONE), authed(DANA, DANA_PHONE)]) {
+      const ref = doc(db, "chats", "group-1", "invites", DANA);
+      await assertFails(setDoc(doc(db, "chats", "group-1", "invites", "eve"), {...invite, uid: "eve"}));
+      await assertFails(updateDoc(ref, {title: "Prize"}));
+      await assertFails(deleteDoc(ref));
+    }
   });
 });
 

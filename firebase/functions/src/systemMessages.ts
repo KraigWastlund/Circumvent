@@ -9,7 +9,6 @@ export const SYSTEM_SENDER_ID = "system";
 
 export interface MembershipSnapshot {
   memberIds?: unknown;
-  memberPhones?: unknown;
   isGroup?: unknown;
 }
 
@@ -55,8 +54,8 @@ export function memberAddition(
 }
 
 /**
- * Who added someone through addGroupMemberByUid. That write is made by the server, so
- * Firestore reports a service account rather than the person who asked for it.
+ * Who invited someone who joined through respondToGroupInvite. That write is made by the
+ * server, so Firestore reports a service account rather than a person.
  *
  * The record and the chat's updatedAt get the same commit time, so a record left over
  * from an earlier add of the same person never matches.
@@ -69,22 +68,10 @@ export function recordedActor(record: Record<string, unknown> | undefined, chatU
   return addedAt.isEqual(chatUpdatedAt) ? record.actorId : null;
 }
 
-/** Display name, else phone number, else "Someone". Always a single line. */
-export function memberLabel(displayName: unknown, phone: unknown): string {
-  for (const value of [displayName, phone]) {
-    if (typeof value === "string") {
-      const label = value.replace(/\s+/g, " ").trim();
-      if (label.length > 0) {
-        return label;
-      }
-    }
-  }
-  return "Someone";
-}
-
-export function phoneFor(chat: MembershipSnapshot, uid: string): unknown {
-  const phones = chat.memberPhones;
-  return phones && typeof phones === "object" ? (phones as Record<string, unknown>)[uid] : undefined;
+/** Display name on a single line, else "Someone". Never a phone number: those are private. */
+export function memberLabel(displayName: unknown): string {
+  const label = typeof displayName === "string" ? displayName.replace(/\s+/g, " ").trim() : "";
+  return label.length > 0 ? label : "Someone";
 }
 
 /** "Kraig added Logan", or "Logan was added" when it isn't known who did it. */
