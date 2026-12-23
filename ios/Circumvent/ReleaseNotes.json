@@ -1,5 +1,11 @@
 [
   {
+    "build": 33,
+    "version": "1.0",
+    "date": "2026-12-23",
+    "notes": "Fixed: photos, videos and voice messages you sent could keep saying \"Sending…\" after they were delivered. The label now goes away once they're delivered, without leaving the chat."
+  },
+  {
     "build": 32,
     "version": "1.0",
     "date": "2026-12-23",
