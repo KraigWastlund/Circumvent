@@ -111,6 +111,7 @@ describe("reminder messages", () => {
     const [shared] = buildReminderMessages(devices, copy, "c1");
     assert.deepEqual(shared.data, {type: "eventReminder", chatId: "c1"});
     assert.equal("badge" in shared.apns.payload.aps, false);
+    assert.match((shared.android.notification as {tag?: string}).tag ?? "", /^chat\/c1\/-\/.+/);
     assert.deepEqual(buildReminderMessages(devices, copy, undefined)[0].data, {type: "eventReminder"});
   });
 });

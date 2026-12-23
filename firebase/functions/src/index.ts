@@ -252,6 +252,8 @@ export const onMessageCreated = onDocumentCreated(
       body: copy.body,
       chatId,
       messageId,
+      sentAtMs: snapshot.createTime.toMillis(),
+      mutedBy: chat.mutedBy,
       type: message.type,
     });
 

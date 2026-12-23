@@ -49,7 +49,6 @@ class ChatThreadViewModel(
         viewModelScope.launch {
             chats.observeMessages(chatId).collect { messages ->
                 _state.update { it.copy(messages = messages) }
-                markRead()
             }
         }
         viewModelScope.launch {
@@ -61,7 +60,6 @@ class ChatThreadViewModel(
                 _state.update { it.copy(nowEpochMs = System.currentTimeMillis()) }
             }
         }
-        markRead()
     }
 
     fun onDraftChanged(value: String) {
@@ -104,6 +102,7 @@ class ChatThreadViewModel(
         }
     }
 
+    /** Only call while the chat is on screen: this listens in the background too. */
     fun markRead() {
         viewModelScope.launch {
             runCatching { chats.markRead(chatId, currentUid) }

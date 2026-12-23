@@ -7,6 +7,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavType
@@ -14,6 +16,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.ktw.circumvent.push.PushNotifications
 
 @Composable
 fun CircumventRoot(
@@ -52,6 +55,13 @@ private fun SignedInNav(appViewModel: AppViewModel) {
         appViewModel.consumePendingChatId()
     }
 
+    // Also on return to the app: a chat may have been read on another device meanwhile.
+    val context = LocalContext.current
+    LifecycleResumeEffect(session.uid, session.chats) {
+        PushNotifications.clearStale(context, session.chats, session.uid.orEmpty())
+        onPauseOrDispose {}
+    }
+
     NavHost(navController = navController, startDestination = "chats") {
         composable("chats") {
             ChatListScreen(
@@ -79,7 +89,7 @@ private fun SignedInNav(appViewModel: AppViewModel) {
             )
         }
         composable("settings") {
-            val context = androidx.compose.ui.platform.LocalContext.current
+            val context = LocalContext.current
             SettingsScreen(
                 session = session,
                 onSave = appViewModel::saveProfile,

@@ -47,11 +47,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.emoji2.emojipicker.EmojiPickerView
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.ktw.circumvent.model.Chat
@@ -59,6 +61,7 @@ import com.ktw.circumvent.model.Message
 import com.ktw.circumvent.model.MessageHelpers
 import com.ktw.circumvent.model.Tapback
 import com.ktw.circumvent.push.ActiveChatTracker
+import com.ktw.circumvent.push.PushNotifications
 import com.ktw.circumvent.util.ReadReceiptLogic
 import com.ktw.circumvent.util.RelativeTimestamp
 import com.ktw.circumvent.util.TapbackAggregate
@@ -72,7 +75,11 @@ fun ChatThreadScreen(
     session: SessionState,
     titleFor: (Chat) -> String,
     onBack: () -> Unit,
-    viewModel: ChatThreadViewModel = viewModel(factory = ChatThreadViewModel.factory(chatId, session.uid.orEmpty())),
+    viewModel: ChatThreadViewModel = viewModel(
+        // Opening another chat from a notification reuses this screen; the key keeps their models apart.
+        key = chatId,
+        factory = ChatThreadViewModel.factory(chatId, session.uid.orEmpty()),
+    ),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val listState = rememberLazyListState()
@@ -85,18 +92,26 @@ fun ChatThreadScreen(
     }
 
     DisposableEffect(chatId) {
+        onDispose { viewModel.clearTyping() }
+    }
+    // Resumed means on screen: not in the background and not behind the lock screen.
+    LifecycleResumeEffect(chatId) {
         ActiveChatTracker.viewingChatId = chatId
-        onDispose {
-            ActiveChatTracker.viewingChatId = null
-            viewModel.clearTyping()
+        onPauseOrDispose {
+            if (ActiveChatTracker.viewingChatId == chatId) ActiveChatTracker.viewingChatId = null
         }
+    }
+    val context = LocalContext.current
+    LifecycleResumeEffect(chatId, state.messages.lastOrNull()?.id) {
+        viewModel.markRead()
+        PushNotifications.clearChat(context, chatId)
+        onPauseOrDispose {}
     }
 
     LaunchedEffect(state.messages.size) {
         if (state.messages.isNotEmpty()) {
             listState.animateScrollToItem(state.messages.lastIndex)
         }
-        viewModel.markRead()
     }
     LaunchedEffect(state.left) {
         if (state.left) onBack()

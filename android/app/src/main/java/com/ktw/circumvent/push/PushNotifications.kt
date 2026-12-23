@@ -18,6 +18,8 @@ import com.google.firebase.messaging.RemoteMessage
 import com.ktw.circumvent.MainActivity
 import com.ktw.circumvent.R
 import com.ktw.circumvent.data.UserRepository
+import com.ktw.circumvent.model.Chat
+import com.ktw.circumvent.util.ChatNotificationTag
 import com.ktw.circumvent.util.NotificationRouting
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -26,6 +28,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import java.util.UUID
 
+/** The chat on screen, or null while the app is in the background or the phone is locked. */
 object ActiveChatTracker {
     @Volatile
     var viewingChatId: String? = null
@@ -33,6 +36,8 @@ object ActiveChatTracker {
 
 object PushNotifications {
     const val CHANNEL_ID = "messages"
+    /** Mentions in muted chats: they alert, but never put a dot or count on the app icon. */
+    const val MUTED_CHANNEL_ID = "messages_muted"
     private const val PREFS = "circumvent.push"
     private const val DEVICE_ID_KEY = "deviceId"
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -59,6 +64,17 @@ object PushNotifications {
             enableVibration(true)
         }
         manager.createNotificationChannel(channel)
+        manager.createNotificationChannel(
+            NotificationChannel(
+                MUTED_CHANNEL_ID,
+                "Mentions in muted chats",
+                NotificationManager.IMPORTANCE_HIGH,
+            ).apply {
+                description = "Messages that mention you in a chat you muted"
+                enableVibration(true)
+                setShowBadge(false)
+            },
+        )
     }
 
     fun needsRuntimePermission(): Boolean = Build.VERSION.SDK_INT >= 33
@@ -88,9 +104,34 @@ object PushNotifications {
         val uid = FirebaseAuth.getInstance().currentUser?.uid ?: return
         runCatching { users.removeFcmToken(uid, deviceId(context)) }
         runCatching { FirebaseMessaging.getInstance().deleteToken().await() }
+        NotificationManagerCompat.from(context).cancelAll()
     }
 
-    fun showMessageNotification(context: Context, title: String, body: String, chatId: String?) {
+    /** The chat is on screen: takes away all its notifications. */
+    fun clearChat(context: Context, chatId: String) = clear(context) { tag, _ -> tag.chatId == chatId }
+
+    /** Takes away notifications of messages already read, and icon dots of muted chats. */
+    fun clearStale(context: Context, chats: List<Chat>, uid: String) {
+        val byId = chats.associateBy { it.id }
+        clear(context) { tag, badged -> byId[tag.chatId]?.let { tag.isStale(it, uid, badged) } == true }
+    }
+
+    private fun clear(context: Context, matches: (ChatNotificationTag, badged: Boolean) -> Boolean) {
+        val manager = context.getSystemService(NotificationManager::class.java)
+        for (shown in manager.activeNotifications) {
+            val tag = ChatNotificationTag.parse(shown.tag) ?: continue
+            if (matches(tag, shown.notification.channelId != MUTED_CHANNEL_ID)) manager.cancel(shown.tag, shown.id)
+        }
+    }
+
+    fun showMessageNotification(
+        context: Context,
+        title: String,
+        body: String,
+        chatId: String?,
+        tag: String?,
+        channelId: String?,
+    ) {
         ensureChannel(context)
         if (!hasPermission(context)) return
         val intent = Intent(context, MainActivity::class.java).apply {
@@ -103,7 +144,7 @@ object PushNotifications {
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
-        val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+        val notification = NotificationCompat.Builder(context, if (channelId == MUTED_CHANNEL_ID) MUTED_CHANNEL_ID else CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_launcher_foreground)
             .setContentTitle(title)
             .setContentText(body)
@@ -111,7 +152,7 @@ object PushNotifications {
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setContentIntent(pending)
             .build()
-        NotificationManagerCompat.from(context).notify(chatId?.hashCode() ?: 1, notification)
+        NotificationManagerCompat.from(context).notify(tag, 0, notification)
     }
 }
 
@@ -134,6 +175,11 @@ class CircumventMessagingService : FirebaseMessagingService() {
         }
         val title = message.notification?.title ?: message.data["title"] ?: "Circumvent"
         val body = message.notification?.body ?: message.data["body"] ?: "New message"
-        PushNotifications.showMessageNotification(applicationContext, title, body, chatId)
+        val tag = message.notification?.tag ?: chatId?.let {
+            ChatNotificationTag(it, message.sentTime, message.messageId.orEmpty()).toString()
+        }
+        PushNotifications.showMessageNotification(
+            applicationContext, title, body, chatId, tag ?: message.messageId, message.notification?.channelId,
+        )
     }
 }

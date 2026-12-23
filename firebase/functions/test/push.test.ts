@@ -147,6 +147,8 @@ describe("FCM fan-out payload", () => {
       body: "Dinner at 6",
       chatId: "alice_bob",
       messageId: "m1",
+      sentAtMs: 1700,
+      mutedBy: {cara: true},
       type: "text",
     });
     const payload = messages[0];
@@ -154,6 +156,10 @@ describe("FCM fan-out payload", () => {
     assert.equal(payload.notification.title, "Brenda");
     assert.equal(payload.data.chatId, "alice_bob");
     assert.equal(payload.android.notification.channelId, "messages");
+    // Someone who muted the chat gets a mention without a dot on the icon.
+    assert.equal(messages[1].android.notification.channelId, "messages_muted");
+    // The Android app reads this tag to clear the notification.
+    assert.equal(payload.android.notification.tag, "chat/alice_bob/1700/m1");
     assert.equal(payload.apns.payload.aps.sound, "default");
     assert.equal(messages[1].apns.payload.aps.sound, "chime.wav");
     // The iOS app adds the Reply action to this category.
