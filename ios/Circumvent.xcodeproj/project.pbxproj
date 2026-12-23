@@ -10,6 +10,7 @@
 		7D1E00000000000000260001 /* ReleaseNotes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1E00000000000000260002 /* ReleaseNotes.swift */; };
 		7D1E00000000000000260003 /* WhatsNewView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1E00000000000000260004 /* WhatsNewView.swift */; };
 		7D1E00000000000000260005 /* ReleaseNotesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1E00000000000000260006 /* ReleaseNotesTests.swift */; };
+		7D1E00000000000000330001 /* FeedbackStatusTextTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1E00000000000000330002 /* FeedbackStatusTextTests.swift */; };
 		7D1E00000000000000180003 /* ChatListRowTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1E00000000000000180004 /* ChatListRowTests.swift */; };
 		7D1E00000000000000260007 /* ReleaseNotes.json in Resources */ = {isa = PBXBuildFile; fileRef = 7D1E00000000000000260008 /* ReleaseNotes.json */; };
 		7C1A00000000000000000181 /* AppDiagnostics.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A00000000000000000180 /* AppDiagnostics.swift */; };
@@ -130,6 +131,7 @@
 		7D1E00000000000000260002 /* ReleaseNotes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReleaseNotes.swift; sourceTree = "<group>"; };
 		7D1E00000000000000260004 /* WhatsNewView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WhatsNewView.swift; sourceTree = "<group>"; };
 		7D1E00000000000000260006 /* ReleaseNotesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReleaseNotesTests.swift; sourceTree = "<group>"; };
+		7D1E00000000000000330002 /* FeedbackStatusTextTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FeedbackStatusTextTests.swift; sourceTree = "<group>"; };
 		7D1E00000000000000180004 /* ChatListRowTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatListRowTests.swift; sourceTree = "<group>"; };
 		7D1E00000000000000260008 /* ReleaseNotes.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = ReleaseNotes.json; sourceTree = "<group>"; };
 		7C1A00000000000000000180 /* AppDiagnostics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDiagnostics.swift; sourceTree = "<group>"; };
@@ -313,6 +315,7 @@
 				7D1E00000000000000300010 /* RichTextTests.swift */,
 				7D1E00000000000000070006 /* DictationEchoTests.swift */,
 				7D1E00000000000000260006 /* ReleaseNotesTests.swift */,
+				7D1E00000000000000330002 /* FeedbackStatusTextTests.swift */,
 				7D1E00000000000000180004 /* ChatListRowTests.swift */,
 				7D1E00000000000000100006 /* CameraCaptureTests.swift */,
 				7D2000000000000020000008 /* ChatBackgroundTests.swift */,
@@ -703,6 +706,7 @@
 				7D1E00000000000000300011 /* RichTextTests.swift in Sources */,
 				7D1E00000000000000070005 /* DictationEchoTests.swift in Sources */,
 				7D1E00000000000000260005 /* ReleaseNotesTests.swift in Sources */,
+				7D1E00000000000000330001 /* FeedbackStatusTextTests.swift in Sources */,
 				7D1E00000000000000180003 /* ChatListRowTests.swift in Sources */,
 				7D1E00000000000000100005 /* CameraCaptureTests.swift in Sources */,
 				7D2000000000000020000007 /* ChatBackgroundTests.swift in Sources */,

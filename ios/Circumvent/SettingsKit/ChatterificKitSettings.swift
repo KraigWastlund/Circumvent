@@ -32,6 +32,26 @@ enum ChatterificFeedback {
         sharedSender = sender
         return sender
     }
+
+    /// What the form says under the message. The kit's own failure text is only "Not sent", so each failure
+    /// gets a plain sentence here. The kit still shows the error code below it, and keeps the typed message.
+    nonisolated static func statusText(_ status: FeedbackFormStatus) -> String {
+        guard case .failed(let error) = status else { return FeedbackFormStatus.plainText(status) }
+        switch error {
+        case .emptyMessage:
+            return "Write a message first."
+        case .rateLimited:
+            return "Not sent. Too many reports in a short time. Your message is still here, so please try again later."
+        case .unavailable:
+            return "Not sent. Yak Yak couldn't reach the feedback service. Your message is still here. Check your connection and try again."
+        case .appCheck:
+            return "Not sent. Yak Yak couldn't confirm this copy of the app with the server. Your message is still here. Try again in a few minutes."
+        case .invalid:
+            return "Not sent. The server couldn't read this report. Your message is still here. Try shortening it or removing the screenshot."
+        case .notConfigured, .rejected:
+            return "Not sent. Something is wrong with feedback on our side. Your message is still here, so please try again later."
+        }
+    }
 }
 
 struct ChatterificFeedbackSheet: View {
@@ -40,7 +60,8 @@ struct ChatterificFeedbackSheet: View {
             sender: ChatterificFeedback.sender(),
             title: "Send Feedback",
             messagePrompt: "Found a bug or have an idea? Tell us. Your device model, iOS and app version are included, plus recent app logs while Crash Reports is on. Please don't include personal information.",
-            sendTitle: "Send"
+            sendTitle: "Send",
+            statusText: ChatterificFeedback.statusText
         )
     }
 }
