@@ -254,7 +254,7 @@ struct GifPickerView: View {
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 Text("Powered by KLIPY")
                     .font(.caption2.weight(.semibold))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.smallPrint)
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 6)
                     .background(.bar)
@@ -270,13 +270,13 @@ struct GifPickerView: View {
             if let errorText {
                 VStack(spacing: 12) {
                     Text(errorText)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color.smallPrint)
                         .multilineTextAlignment(.center)
                     Button("Try Again") { attempt += 1 }
                 }
             } else if loadedQuery == query {
                 Text("No GIFs found.")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.smallPrint)
             } else {
                 ProgressView()
             }
@@ -297,7 +297,7 @@ struct GifPickerView: View {
                 VStack(spacing: 6) {
                     Text(errorText)
                         .font(.footnote)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color.smallPrint)
                         .multilineTextAlignment(.center)
                     Button("Try Again") { Task { await loadMore() } }
                 }

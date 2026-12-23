@@ -32,7 +32,7 @@ struct MemberNameSearchSection: View {
             if isSearching && results.isEmpty {
                 HStack(spacing: 8) {
                     ProgressView()
-                    Text("Searching…").foregroundStyle(.secondary)
+                    Text("Searching…").foregroundStyle(Color.smallPrint)
                 }
             }
 
@@ -47,16 +47,19 @@ struct MemberNameSearchSection: View {
             } else if let statusText {
                 Text(statusText)
                     .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.smallPrint)
             }
         } header: {
             Text("Add member")
         } footer: {
-            if isFull {
-                Text("This group is full (\(Self.maxMembers) members).")
-            } else {
-                Text("Type at least \(MemberSearchLogic.minimumQueryLength) letters of a name.")
+            Group {
+                if isFull {
+                    Text("This group is full (\(Self.maxMembers) members).")
+                } else {
+                    Text("Type at least \(MemberSearchLogic.minimumQueryLength) letters of a name.")
+                }
             }
+            .foregroundStyle(Color.smallPrint)
         }
     }
 
@@ -75,7 +78,7 @@ struct MemberNameSearchSection: View {
                 Label("Added", systemImage: "checkmark")
                     .labelStyle(.titleAndIcon)
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.smallPrint)
             } else if addingUid == person.uid {
                 ProgressView()
             } else {

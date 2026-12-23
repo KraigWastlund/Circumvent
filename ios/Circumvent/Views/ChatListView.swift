@@ -133,7 +133,7 @@ struct ChatListView: View {
                 .font(.footnote)
             Spacer()
         }
-        .foregroundStyle(.secondary)
+        .foregroundStyle(Color.smallPrint)
         .padding(.horizontal)
         .padding(.vertical, 8)
         .background(.bar)
@@ -166,20 +166,20 @@ struct ChatRowView: View {
                     if chat.isMuted(by: currentUid) {
                         Image(systemName: "bell.slash.fill")
                             .font(.caption)
-                            .foregroundStyle(.tertiary)
+                            .foregroundStyle(Color.smallPrint)
                             .accessibilityLabel("Muted")
                     }
                     Spacer(minLength: 4)
                     Text(RelativeTimestamp.string(from: chat.lastMessageAt ?? chat.updatedAt))
                         .font(.caption.weight(isUnread ? .semibold : .regular))
-                        .foregroundStyle(isUnread ? Color.accentColor : .secondary)
+                        .foregroundStyle(isUnread ? Color.accentColor : .smallPrint)
                         .lineLimit(1)
                         .fixedSize()
                 }
                 HStack(spacing: 8) {
                     preview
                         .font(.subheadline.weight(isUnread ? .medium : .regular))
-                        .foregroundStyle(isUnread ? .primary : .secondary)
+                        .foregroundStyle(isUnread ? Color.primary : .smallPrint)
                         .lineLimit(1)
                     Spacer(minLength: 0)
                     if isUnread {
@@ -231,7 +231,7 @@ struct ChatRowView: View {
         let hex = chat.lastMessageSenderId.flatMap { appSession.profile(for: $0)?.avatarColor }
         let name = Text(verbatim: "\(sender):")
             .fontWeight(.semibold)
-            .foregroundStyle(hex.map(AvatarPalette.textColor(from:)) ?? .secondary)
+            .foregroundStyle(hex.map(AvatarPalette.textColor(from:)) ?? .smallPrint)
         return Text("\(name) \(Text(verbatim: text))")
     }
 
@@ -279,7 +279,7 @@ struct GroupAvatarView: View {
                         .font(.system(size: diameter * 0.4, weight: .semibold))
                         .minimumScaleFactor(0.6)
                         .lineLimit(1)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color.smallPrint)
                         .frame(width: diameter, height: diameter)
                         .background(Color(.secondarySystemBackground), in: Circle())
                 }

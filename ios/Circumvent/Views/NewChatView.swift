@@ -34,7 +34,7 @@ struct NewChatView: View {
                             Text(recipient.displayName)
                             Spacer()
                             Text(PhoneNumberNormalizer.prettyE164(recipient.e164))
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(Color.smallPrint)
                         }
                     }
                     .onDelete { indexSet in
@@ -50,6 +50,7 @@ struct NewChatView: View {
                     Text(recipients.count > 1
                          ? "Leave blank to name the group after its members."
                          : "Leave blank for a one-on-one chat, or add a name to start a group.")
+                        .foregroundStyle(Color.smallPrint)
                 }
 
                 if let errorMessage {

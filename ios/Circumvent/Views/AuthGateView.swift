@@ -25,7 +25,7 @@ struct AuthGateView: View {
                 Text(verificationId == nil
                      ? "Sign in with your phone number. US numbers can be entered without +1."
                      : "Enter the 6-digit code sent to \(PhoneNumberNormalizer.prettyE164(pendingPhone ?? "")).")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.smallPrint)
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: .infinity)
 
@@ -43,7 +43,7 @@ struct AuthGateView: View {
                 if let infoMessage {
                     Text(infoMessage)
                         .font(.footnote)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color.smallPrint)
                 }
                 Spacer()
             }
@@ -69,6 +69,7 @@ struct AuthGateView: View {
                 workingLabel("Send code")
             }
             .buttonStyle(.borderedProminent)
+            .tint(.accentFill)
             .disabled(isWorking || PhoneNumberNormalizer.normalize(phoneInput) == nil)
         }
     }
@@ -87,6 +88,7 @@ struct AuthGateView: View {
                 workingLabel("Verify")
             }
             .buttonStyle(.borderedProminent)
+            .tint(.accentFill)
             .disabled(isWorking || code.count != 6)
             HStack {
                 Button("Back") {

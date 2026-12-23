@@ -34,12 +34,9 @@ enum ThreadSurface {
     /// The surface for the contents of a message container placed on this one.
     var inside: ThreadSurface { isOverPhoto ? .panel : .plain }
 
-    /// Style for times, statuses and other small print. The system's gray is too faint
-    /// once a photo shows through.
-    func captionStyle(_ plain: HierarchicalShapeStyle) -> AnyShapeStyle {
-        isOverPhoto
-            ? AnyShapeStyle(Color.primary.opacity(ThreadGlass.captionOpacity))
-            : AnyShapeStyle(plain)
+    /// Color for times, statuses and other small print, stronger once a photo shows through.
+    var captionStyle: Color {
+        isOverPhoto ? .primary.opacity(ThreadGlass.captionOpacity) : .smallPrint
     }
 }
 

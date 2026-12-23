@@ -49,8 +49,6 @@ struct VoiceMessageBubble: View {
     @GestureState private var isDragging = false
 
     private var player: VoicePlayer { .shared }
-    /// Full strength when a photo shows through the pill.
-    private var captionColor: Color { fill == nil ? foreground.opacity(0.8) : foreground }
     private var waveformWidth: CGFloat { compact ? 120 : 150 }
 
     var body: some View {
@@ -84,7 +82,7 @@ struct VoiceMessageBubble: View {
                 HStack(spacing: 6) {
                     Text(MediaDuration.label(seconds: (isCurrent || scrubFraction != nil) ? position : duration))
                         .font(.caption2.monospacedDigit())
-                        .foregroundStyle(captionColor)
+                        .foregroundStyle(foreground)
                     if player.isUnplayed(message, currentUid: currentUid) {
                         Circle()
                             .fill(foreground)
@@ -94,7 +92,7 @@ struct VoiceMessageBubble: View {
                     if player.failedId == message.id {
                         Text("Couldn't play")
                             .font(.caption2)
-                            .foregroundStyle(captionColor)
+                            .foregroundStyle(foreground)
                     }
                     Spacer(minLength: 0)
                     if isCurrent {
@@ -192,7 +190,7 @@ struct VoiceMessageBubble: View {
 /// Voice message still uploading, or failed (inside `PendingMediaBubble`).
 struct PendingVoiceContent: View {
     let item: PendingMedia
-    var background: Color = .accentColor
+    var background: Color = .accentFill
     /// See-through pill over a chat background image; nil uses `background`.
     var fill: Color? = nil
     var foreground: Color = .white
@@ -223,7 +221,7 @@ struct PendingVoiceContent: View {
                     .frame(width: 150, height: 24)
                 Text(MediaDuration.label(seconds: item.durationSeconds ?? 0))
                     .font(.caption2.monospacedDigit())
-                    .foregroundStyle(foreground.opacity(0.8))
+                    .foregroundStyle(foreground)
             }
         }
         .padding(.leading, 8)
@@ -268,7 +266,7 @@ struct VoiceRecordingBar: View {
             if case .paused(let reason) = recorder.phase {
                 Text(reason)
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.smallPrint)
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
                 Spacer(minLength: 4)
@@ -322,7 +320,7 @@ struct VoiceRecordingBar: View {
             Text("Slide to cancel")
         }
         .font(.footnote)
-        .foregroundStyle(.secondary)
+        .foregroundStyle(Color.smallPrint)
         .offset(x: min(0, slideOffset) * 0.5)
         .opacity(1 - progress * 0.7)
         .lineLimit(1)

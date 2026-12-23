@@ -355,11 +355,16 @@ struct ChatThreadView: View {
     private var accessLostNotice: some View {
         Text("You're no longer in this chat, so you can't send or get messages here.")
             .font(.subheadline)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(captionStyle)
             .multilineTextAlignment(.center)
             .frame(maxWidth: .infinity)
             .padding()
             .background { Rectangle().fill(.bar).ignoresSafeArea(edges: .bottom) }
+    }
+
+    /// For small print in the bottom bar, which is outside the message rows.
+    private var captionStyle: Color {
+        (backgroundPath == nil ? ThreadSurface.plain : .photo).captionStyle
     }
 
     /// Typing and error lines and the composer. Over a background image they get a bar behind them.
@@ -368,7 +373,7 @@ struct ChatThreadView: View {
             if let typingText {
                 Text(typingText)
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(captionStyle)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 16)
                     .padding(.bottom, 4)
@@ -384,7 +389,7 @@ struct ChatThreadView: View {
             if let voiceHint {
                 Text(voiceHint)
                     .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(captionStyle)
                     .padding(.horizontal)
                     .transition(.opacity)
             }
@@ -1341,7 +1346,7 @@ struct MessageBubbleView: View {
         if let colors = ProfileBubbleColors(hex: bubbleColorHex) {
             return Look(fill: colors.background, solid: colors.background, text: colors.foreground)
         }
-        let fill = isOutgoing ? Color.accentColor : Color(.secondarySystemBackground)
+        let fill = isOutgoing ? Color.accentFill : Color(.secondarySystemBackground)
         return Look(fill: fill, solid: fill, text: isOutgoing ? .white : .primary)
     }
 
@@ -1380,7 +1385,7 @@ struct MessageBubbleView: View {
                 if showSenderName {
                     Text(senderName)
                         .font(.caption2)
-                        .foregroundStyle(surface.captionStyle(.secondary))
+                        .foregroundStyle(surface.captionStyle)
                         .modifier(PhotoChip())
                         .padding(.horizontal, 4)
                 }
@@ -1430,16 +1435,16 @@ struct MessageBubbleView: View {
                     HStack(spacing: 6) {
                         Text(RelativeTimestamp.messageTime(from: message.createdAt))
                             .font(.caption2)
-                            .foregroundStyle(surface.captionStyle(.tertiary))
+                            .foregroundStyle(surface.captionStyle)
                         if message.isEdited {
                             Text(MessageEditing.editedLabel)
                                 .font(.caption2)
-                                .foregroundStyle(surface.captionStyle(.tertiary))
+                                .foregroundStyle(surface.captionStyle)
                         }
                         if let statusText {
                             Text(statusText)
                                 .font(.caption2)
-                                .foregroundStyle(surface.captionStyle(.secondary))
+                                .foregroundStyle(surface.captionStyle)
                         }
                     }
                     .modifier(PhotoChip())
@@ -1473,7 +1478,7 @@ struct DeletedMessageBubble: View {
                     .italic()
             }
             .font(.subheadline)
-            .foregroundStyle(surface.captionStyle(.secondary))
+            .foregroundStyle(surface.captionStyle)
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
             .background {
@@ -1486,7 +1491,7 @@ struct DeletedMessageBubble: View {
             )
             Text(timeText)
                 .font(.caption2)
-                .foregroundStyle(surface.captionStyle(.tertiary))
+                .foregroundStyle(surface.captionStyle)
                 .modifier(PhotoChip())
                 .padding(.horizontal, 4)
         }

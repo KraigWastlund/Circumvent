@@ -95,7 +95,7 @@ struct ChatInfoView: View {
                                 if let phone = chat.memberPhones[uid] {
                                     Text(PhoneNumberNormalizer.prettyE164(phone))
                                         .font(.caption)
-                                        .foregroundStyle(.secondary)
+                                        .foregroundStyle(Color.smallPrint)
                                 }
                             }
                         }

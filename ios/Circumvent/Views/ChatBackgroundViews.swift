@@ -137,6 +137,7 @@ struct ChatBackgroundSection: View {
                 Text(errorMessage).foregroundStyle(.red)
             } else {
                 Text("Everyone in this chat sees the same background.")
+                    .foregroundStyle(Color.smallPrint)
             }
         }
         .disabled(isSaving)

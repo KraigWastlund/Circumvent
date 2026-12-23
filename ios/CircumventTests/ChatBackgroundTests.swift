@@ -1,3 +1,4 @@
+import SwiftUI
 import UIKit
 import XCTest
 @testable import Circumvent
@@ -105,6 +106,69 @@ final class ChatBackgroundTests: XCTestCase {
             for (picked, drawn) in [(color.r, fill.r), (color.g, fill.g), (color.b, fill.b)] {
                 XCTAssertEqual(picked, drawn, accuracy: 0.16, hex)
             }
+        }
+    }
+
+    // MARK: Small print and teal without a photo
+
+    private func rgb(_ color: UIColor?, dark: Bool, elevated: Bool = false) throws -> ThreadGlass.RGB {
+        let traits = UITraitCollection {
+            $0.userInterfaceStyle = dark ? .dark : .light
+            $0.userInterfaceLevel = elevated ? .elevated : .base
+        }
+        var (r, g, b): (CGFloat, CGFloat, CGFloat) = (0, 0, 0)
+        XCTAssertTrue(try XCTUnwrap(color).resolvedColor(with: traits).getRed(&r, green: &g, blue: &b, alpha: nil))
+        return (r, g, b)
+    }
+
+    /// What screens, sheets and list rows put behind text.
+    private func systemBackgrounds(dark: Bool) throws -> [ThreadGlass.RGB] {
+        let all: [UIColor] = [
+            .systemBackground, .secondarySystemBackground, .tertiarySystemBackground,
+            .systemGroupedBackground, .secondarySystemGroupedBackground,
+        ]
+        return try [false, true].flatMap { elevated in try all.map { try rgb($0, dark: dark, elevated: elevated) } }
+    }
+
+    func testSmallPrintReadsOnEveryPlainBackground() throws {
+        for dark in [false, true] {
+            var backgrounds = try systemBackgrounds(dark: dark)
+            backgrounds += colors.map { ProfileAccent.noteBackground(tint: $0, dark: dark) }
+            if !dark {
+                // Sticky notes are light in dark mode too, and shaded toward the bottom.
+                let papers = StickyNote.Paper.allCases.map(\.rgb) + [(0.92, 0.92, 0.92)]
+                backgrounds += papers.map { ProfileAccent.mix($0, (0, 0, 0), 0.06) }
+            }
+            let ink: ThreadGlass.RGB = dark ? (1, 1, 1) : (0, 0, 0)
+            for background in backgrounds {
+                let text = ProfileAccent.mix(background, ink, Color.smallPrintOpacity)
+                XCTAssertGreaterThanOrEqual(
+                    ProfileAccent.contrast(text, background), ProfileAccent.minContrast, "\(background) dark: \(dark)"
+                )
+            }
+        }
+    }
+
+    func testTealTextReadsInDarkModeAndLightModeIsUnchanged() throws {
+        let accent = try rgb(UIColor(named: "AccentColor"), dark: true)
+        for background in try systemBackgrounds(dark: true) {
+            XCTAssertGreaterThanOrEqual(ProfileAccent.contrast(accent, background), ProfileAccent.minContrast, "\(background)")
+        }
+        // A selected button in the formatting bar, in a sheet.
+        let bar = try rgb(.secondarySystemBackground, dark: true, elevated: true)
+        XCTAssertGreaterThanOrEqual(
+            ProfileAccent.contrast(accent, ProfileAccent.mix(bar, accent, 0.18)), ProfileAccent.minContrast
+        )
+        let light = try rgb(UIColor(named: "AccentColor"), dark: false)
+        XCTAssertEqual(light.r, 0.18, accuracy: 0.005)
+        XCTAssertEqual(light.g, 0.38, accuracy: 0.005)
+        XCTAssertEqual(light.b, 0.42, accuracy: 0.005)
+    }
+
+    func testWhiteTextReadsOnTealFillsInLightAndDark() throws {
+        for dark in [false, true] {
+            let fill = try rgb(UIColor(named: "AccentFill"), dark: dark)
+            XCTAssertGreaterThanOrEqual(ProfileAccent.contrast((1, 1, 1), fill), ProfileAccent.minContrast)
         }
     }
 
