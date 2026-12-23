@@ -457,7 +457,7 @@ struct StyledMessageRow: View {
                     FormattedMessageText(richText: richText, background: textBackground)
                         .frame(maxWidth: contentMaxWidth, alignment: .leading)
                         .contentShape(Rectangle())
-                        .onLongPressGesture(perform: onLongPress)
+                        .onMessageLongPress(text: richText.text, perform: onLongPress)
                         .accessibilityLabel(startsRun ? bodyText : "\(senderName): \(bodyText), \(timeText)")
                 }
                 reactionsAndStatus
@@ -507,7 +507,7 @@ struct StyledMessageRow: View {
                     compactText
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .contentShape(Rectangle())
-                        .onLongPressGesture(perform: onLongPress)
+                        .onMessageLongPress(text: richText.text, perform: onLongPress)
                 }
                 reactionsAndStatus
             }
@@ -532,7 +532,7 @@ struct StyledMessageRow: View {
     private var compactText: some View {
         let richText = richText
         let name = Text(senderName).fontWeight(.semibold).foregroundStyle(nameColor)
-        if richText.isPlain {
+        if richText.isPlain, MessageLinks.links(in: richText.text).isEmpty {
             Text("\(name)  \(Text(verbatim: bodyText))")
                 .font(.footnote)
         } else if richText.hasPlainParagraphs {
@@ -585,7 +585,7 @@ struct StyledMessageRow: View {
                 FormattedMessageText(richText: richText, background: textBackground)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(Rectangle())
-                    .onLongPressGesture(perform: onLongPress)
+                    .onMessageLongPress(text: richText.text, perform: onLongPress)
             }
             reactionsAndStatus
         }
@@ -737,7 +737,7 @@ struct StyledMessageRow: View {
         } else {
             paperNote
                 .contentShape(Rectangle())
-                .onLongPressGesture(perform: onLongPress)
+                .onMessageLongPress(text: richText.text, perform: onLongPress)
         }
     }
 }

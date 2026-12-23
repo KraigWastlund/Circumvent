@@ -76,7 +76,8 @@ enum MessageTextFont {
     }
 }
 
-/// A message's text with its formatting. Plain messages look exactly like a plain `Text`.
+/// A message's text with its formatting and tappable links. Plain messages without links look
+/// exactly like a plain `Text`.
 struct FormattedMessageText: View {
     let richText: RichText
     var font: MessageTextFont = .body
@@ -84,16 +85,18 @@ struct FormattedMessageText: View {
     var prefix: Text?
     /// What is behind the text, to keep picked colors visible.
     let background: Color
+    /// The surrounding text color. Links need it spelled out, or they get the app's tint.
+    var textColor: Color = .primary
 
     @Environment(\.self) private var environment
     @ScaledMetric(relativeTo: .body) private var markerWidth: CGFloat = 18
 
     var body: some View {
-        if richText.isPlain {
+        if richText.isPlain, MessageLinks.links(in: richText.text).isEmpty {
             Text(verbatim: richText.text)
                 .font(font.font(for: .plain, lightBase: false))
         } else if richText.hasPlainParagraphs {
-            let text = Text(Self.attributed(richText, font: font, background: backgroundRGB))
+            let text = Text(Self.attributed(richText, font: font, background: backgroundRGB, textColor: textColor))
             if let prefix {
                 Text("\(prefix.font(font.font(for: .plain, lightBase: false)))\(text)")
             } else {
@@ -130,7 +133,9 @@ struct FormattedMessageText: View {
                         Text(verbatim: " ")
                             .font(font.font(for: .plain, lightBase: hasBold))
                     } else {
-                        Text(Self.attributed(richText, in: ranges[index], font: font, background: rgb))
+                        Text(Self.attributed(
+                            richText, in: ranges[index], font: font, background: rgb, textColor: textColor
+                        ))
                             .multilineTextAlignment(paragraph.alignment.textAlignment)
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -149,24 +154,88 @@ struct FormattedMessageText: View {
         _ richText: RichText,
         in range: Range<Int>? = nil,
         font: MessageTextFont,
-        background: RichTextColors.RGB
+        background: RichTextColors.RGB,
+        textColor: Color
     ) -> AttributedString {
         let hasBold = hasBold(richText)
+        let links = MessageLinks.links(in: richText.text)
         var result = AttributedString()
         for run in richText.runs(in: range ?? 0..<richText.length) {
-            var part = AttributedString(richText.string(in: run.range))
-            part.swiftUI.font = font.font(for: run.style, lightBase: hasBold)
-            if run.style.underline { part.swiftUI.underlineStyle = .single }
-            if run.style.strikethrough { part.swiftUI.strikethroughStyle = .single }
-            if let rgb = run.style.highlight?.rgb {
-                part.swiftUI.backgroundColor = Color(red: rgb.r, green: rgb.g, blue: rgb.b)
+            let style = run.style
+            for piece in pieces(of: run.range, links: links) {
+                var part = AttributedString(richText.string(in: piece.range))
+                part.swiftUI.font = font.font(for: style, lightBase: hasBold)
+                // Links are underlined in the text's own color: readable on every bubble.
+                if style.underline || piece.url != nil { part.swiftUI.underlineStyle = .single }
+                if style.strikethrough { part.swiftUI.strikethroughStyle = .single }
+                if let rgb = style.highlight?.rgb {
+                    part.swiftUI.backgroundColor = Color(red: rgb.r, green: rgb.g, blue: rgb.b)
+                }
+                if let rgb = RichTextColors.text(for: style, on: background) {
+                    part.swiftUI.foregroundColor = Color(red: rgb.r, green: rgb.g, blue: rgb.b)
+                } else if piece.url != nil {
+                    part.swiftUI.foregroundColor = textColor
+                }
+                part.link = piece.url
+                result += part
             }
-            if let rgb = RichTextColors.text(for: run.style, on: background) {
-                part.swiftUI.foregroundColor = Color(red: rgb.r, green: rgb.g, blue: rgb.b)
-            }
-            result += part
         }
         return result
+    }
+
+    /// Cuts a run of one style where links start and end.
+    private static func pieces(of range: Range<Int>, links: [MessageLink]) -> [(range: Range<Int>, url: URL?)] {
+        var result: [(range: Range<Int>, url: URL?)] = []
+        var start = range.lowerBound
+        for link in links where link.range.overlaps(range) {
+            let linked = link.range.clamped(to: range)
+            if start < linked.lowerBound { result.append((start..<linked.lowerBound, nil)) }
+            result.append((linked, link.url))
+            start = linked.upperBound
+        }
+        if start < range.upperBound { result.append((start..<range.upperBound, nil)) }
+        return result
+    }
+}
+
+extension View {
+    /// Long press on a text message. Works on its links too, without also opening them.
+    func onMessageLongPress(text: String, perform action: @escaping () -> Void) -> some View {
+        modifier(MessageLongPress(hasLinks: !MessageLinks.links(in: text).isEmpty, action: action))
+    }
+}
+
+private struct MessageLongPress: ViewModifier {
+    let hasLinks: Bool
+    let action: () -> Void
+
+    /// When the current touch became a long press.
+    @State private var firedAt: Date?
+
+    func body(content: Content) -> some View {
+        if hasLinks {
+            content
+                .environment(\.openURL, OpenURLAction { _ in
+                    // Lifting the finger after a long press is not a tap on the link. The time
+                    // limit is for taps that come without a touch, like VoiceOver's.
+                    if let firedAt, Date().timeIntervalSince(firedAt) < 5 {
+                        self.firedAt = nil
+                        return .discarded
+                    }
+                    return .systemAction
+                })
+                // A link's own tap would win from `onLongPressGesture`.
+                .simultaneousGesture(
+                    LongPressGesture()
+                        .onChanged { _ in firedAt = nil }
+                        .onEnded { _ in
+                            firedAt = Date()
+                            action()
+                        }
+                )
+        } else {
+            content.onLongPressGesture(perform: action)
+        }
     }
 }
 
