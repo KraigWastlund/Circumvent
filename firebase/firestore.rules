@@ -133,6 +133,15 @@ rules_version = '2';
 //   isValidMessage, and senderId is 'system', which is nobody's uid.
 //   Fields: senderId ('system'), type, text, addedIds, actorId (optional), createdAt.
 //
+// Subcollection: chats/{chatId}/pins
+// Document ID: ID of the pinned message
+// Fields:
+//   - pinnedBy: uid string (required, must equal auth uid)
+//   - pinnedAt: timestamp (required, server time)
+//   Shared by the whole chat: any member may pin a message and unpin any pin. Nothing of the
+//   message is copied here. Deleting a message removes its pin in the same batch; app versions
+//   from before pins leave it behind, so apps never show a pin of a deleted message.
+//
 // Collection: blocks
 // Document ID: uid of the person who blocks
 // Fields: uids (list of the uids they blocked, oldest first), updatedAt
@@ -146,8 +155,8 @@ rules_version = '2';
 //
 //   Both are written only by the setUserBlocked Cloud Function, in one transaction.
 //   While either person in a 1:1 chat has blocked the other, nobody can send, edit or react
-//   there, or change the chat's preview, style or background. Muting, read markers and
-//   deleting your own messages keep working. Someone you blocked can't invite you to a
+//   there, or change the chat's preview, style, background or pins. Muting, read markers and
+//   deleting your own messages (with their pins) keep working. Someone you blocked can't invite you to a
 //   group (the invite functions check that). Groups you already share are not affected.
 //
 // Collection: reports
@@ -692,6 +701,22 @@ service cloud.firestore {
         && after.deletedBy == request.auth.uid;
     }
 
+    function messageDoc(chatId, messageId) {
+      return get(/databases/$(database)/documents/chats/$(chatId)/messages/$(messageId));
+    }
+
+    // A message can be pinned while it exists. System lines and tombstones can't.
+    function isPinnableMessage(message) {
+      return message.type in ['text', 'image', 'video', 'audio']
+        && !isDeletedMessage(message);
+    }
+
+    function isValidPin(data) {
+      return data.keys().hasOnly(['pinnedBy', 'pinnedAt'])
+        && data.pinnedBy == request.auth.uid
+        && data.pinnedAt == request.time;
+    }
+
     match /users/{uid} {
       allow get: if isOwner(uid);
       allow list: if false;
@@ -807,6 +832,20 @@ service cloud.firestore {
         // Hard deletes would erase the "deleted by" tombstone; deletion is the
         // soft-delete update above. (The app never hard-deletes message documents.)
         allow delete: if false;
+      }
+
+      match /pins/{messageId} {
+        allow read: if isChatMember(chatId);
+        // Update too: two members can pin the same message at once.
+        allow create, update: if isChatMember(chatId)
+          && isValidPin(request.resource.data)
+          && isPinnableMessage(messageDoc(chatId, messageId).data)
+          && isOpenChat(chatDoc(chatId).data);
+        // Also when there is no pin: deleting a message always deletes its pin with it, which
+        // has to work in a blocked 1:1 chat as well.
+        allow delete: if isChatMember(chatId)
+          && (isOpenChat(chatDoc(chatId).data)
+            || messageDoc(chatId, messageId).data.senderId == request.auth.uid);
       }
     }
 

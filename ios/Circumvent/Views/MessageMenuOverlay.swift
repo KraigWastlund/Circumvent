@@ -130,6 +130,9 @@ struct TapbackPickerOverlay: View {
     /// Only for text messages.
     var onCopy: (() -> Void)? = nil
     var onSelectText: (() -> Void)? = nil
+    /// Pins the message for everyone, or unpins it when `isPinned`.
+    var onTogglePin: (() -> Void)? = nil
+    var isPinned = false
     /// Only for the current user's own text messages.
     var onEdit: (() -> Void)? = nil
     /// Only for the current user's own messages: shows a destructive Delete under the reactions.
@@ -182,7 +185,7 @@ struct TapbackPickerOverlay: View {
             if canReact {
                 reactions
             }
-            if onReply != nil || onCopy != nil || onSelectText != nil || onEdit != nil || onDelete != nil || onReport != nil {
+            if onReply != nil || onCopy != nil || onSelectText != nil || onTogglePin != nil || onEdit != nil || onDelete != nil || onReport != nil {
                 actions
             }
         }
@@ -214,6 +217,12 @@ struct TapbackPickerOverlay: View {
             if let onSelectText {
                 actionButton("Select Text", systemImage: "text.cursor", action: onSelectText)
                     .accessibilityHint("Opens the message so you can copy part of it")
+            }
+            if let onTogglePin {
+                actionButton(isPinned ? "Unpin" : "Pin", systemImage: isPinned ? "pin.slash" : "pin", action: onTogglePin)
+                    .accessibilityHint(isPinned
+                                       ? "Removes this message from the top of the chat for everyone"
+                                       : "Keeps this message at the top of the chat for everyone")
             }
             if let onEdit {
                 actionButton("Edit", systemImage: "pencil", action: onEdit)

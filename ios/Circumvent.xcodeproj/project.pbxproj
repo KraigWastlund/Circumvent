@@ -104,6 +104,7 @@
 		7D1E000000000000000DD001 /* MessageDeletion.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1E000000000000000DD002 /* MessageDeletion.swift */; };
 		7D1E0000000000000000B001 /* MessageEditing.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1E0000000000000000B002 /* MessageEditing.swift */; };
 		7D640000000000000000B001 /* MessageReply.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D640000000000000000B002 /* MessageReply.swift */; };
+		7D680000000000000000B001 /* MessagePins.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D680000000000000000B002 /* MessagePins.swift */; };
 		7D1F000000000000000000C2 /* GifLogic.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1F000000000000000000C1 /* GifLogic.swift */; };
 		7D1E00000000000000070003 /* KeyboardDictation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1E00000000000000070004 /* KeyboardDictation.swift */; };
 		7D1E00000000000000070007 /* ComposerTextField.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1E00000000000000070008 /* ComposerTextField.swift */; };
@@ -115,6 +116,7 @@
 		7D1E00000000000060610008 /* ModerationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1E00000000000060610007 /* ModerationTests.swift */; };
 		7D1E0000000000000000B003 /* MessageEditingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1E0000000000000000B004 /* MessageEditingTests.swift */; };
 		7D640000000000000000B003 /* MessageReplyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D640000000000000000B004 /* MessageReplyTests.swift */; };
+		7D680000000000000000B003 /* MessagePinsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D680000000000000000B004 /* MessagePinsTests.swift */; };
 		7D1F000000000000000000C8 /* GifMessageTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1F000000000000000000C7 /* GifMessageTests.swift */; };
 		7D1E00000000000000300011 /* RichTextTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1E00000000000000300010 /* RichTextTests.swift */; };
 		7D1E00000000000000440004 /* MessageLinksTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1E00000000000000440003 /* MessageLinksTests.swift */; };
@@ -137,6 +139,7 @@
 		7D6300000000000000630001 /* ReactionViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D6300000000000000630002 /* ReactionViews.swift */; };
 		7D1E0000000000000000B005 /* MessageEditView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1E0000000000000000B006 /* MessageEditView.swift */; };
 		7D640000000000000000B005 /* ReplyViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D640000000000000000B006 /* ReplyViews.swift */; };
+		7D680000000000000000B005 /* PinViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D680000000000000000B006 /* PinViews.swift */; };
 		7D1F000000000000000000C4 /* GifViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1F000000000000000000C3 /* GifViews.swift */; };
 		7D1E00000000000000300009 /* FormattedMessageText.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1E00000000000000300008 /* FormattedMessageText.swift */; };
 		7D1E00000000000000300007 /* AdvancedComposerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1E00000000000000300006 /* AdvancedComposerView.swift */; };
@@ -246,6 +249,7 @@
 		7D1E000000000000000DD002 /* MessageDeletion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessageDeletion.swift; sourceTree = "<group>"; };
 		7D1E0000000000000000B002 /* MessageEditing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessageEditing.swift; sourceTree = "<group>"; };
 		7D640000000000000000B002 /* MessageReply.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessageReply.swift; sourceTree = "<group>"; };
+		7D680000000000000000B002 /* MessagePins.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessagePins.swift; sourceTree = "<group>"; };
 		7D1F000000000000000000C1 /* GifLogic.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GifLogic.swift; sourceTree = "<group>"; };
 		7D1E00000000000000070004 /* KeyboardDictation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeyboardDictation.swift; sourceTree = "<group>"; };
 		7D1E00000000000000070008 /* ComposerTextField.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComposerTextField.swift; sourceTree = "<group>"; };
@@ -257,6 +261,7 @@
 		7D1E00000000000060610007 /* ModerationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModerationTests.swift; sourceTree = "<group>"; };
 		7D1E0000000000000000B004 /* MessageEditingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessageEditingTests.swift; sourceTree = "<group>"; };
 		7D640000000000000000B004 /* MessageReplyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessageReplyTests.swift; sourceTree = "<group>"; };
+		7D680000000000000000B004 /* MessagePinsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessagePinsTests.swift; sourceTree = "<group>"; };
 		7D1F000000000000000000C7 /* GifMessageTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GifMessageTests.swift; sourceTree = "<group>"; };
 		7D1E00000000000000300010 /* RichTextTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RichTextTests.swift; sourceTree = "<group>"; };
 		7D1E00000000000000440003 /* MessageLinksTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessageLinksTests.swift; sourceTree = "<group>"; };
@@ -279,6 +284,7 @@
 		7D6300000000000000630002 /* ReactionViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReactionViews.swift; sourceTree = "<group>"; };
 		7D1E0000000000000000B006 /* MessageEditView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessageEditView.swift; sourceTree = "<group>"; };
 		7D640000000000000000B006 /* ReplyViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReplyViews.swift; sourceTree = "<group>"; };
+		7D680000000000000000B006 /* PinViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PinViews.swift; sourceTree = "<group>"; };
 		7D1F000000000000000000C3 /* GifViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GifViews.swift; sourceTree = "<group>"; };
 		7D1E00000000000000300008 /* FormattedMessageText.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FormattedMessageText.swift; sourceTree = "<group>"; };
 		7D1E00000000000000300006 /* AdvancedComposerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AdvancedComposerView.swift; sourceTree = "<group>"; };
@@ -380,6 +386,7 @@
 				7D1E00000000000060610007 /* ModerationTests.swift */,
 				7D1E0000000000000000B004 /* MessageEditingTests.swift */,
 				7D640000000000000000B004 /* MessageReplyTests.swift */,
+				7D680000000000000000B004 /* MessagePinsTests.swift */,
 				7D1F000000000000000000C7 /* GifMessageTests.swift */,
 				7D1E00000000000000300010 /* RichTextTests.swift */,
 				7D1E00000000000000440003 /* MessageLinksTests.swift */,
@@ -438,6 +445,7 @@
 				7D6300000000000000630002 /* ReactionViews.swift */,
 				7D1E0000000000000000B006 /* MessageEditView.swift */,
 				7D640000000000000000B006 /* ReplyViews.swift */,
+				7D680000000000000000B006 /* PinViews.swift */,
 				7D1F000000000000000000C3 /* GifViews.swift */,
 				7D1E00000000000000300008 /* FormattedMessageText.swift */,
 				7D1E00000000000000300006 /* AdvancedComposerView.swift */,
@@ -524,6 +532,7 @@
 				7D1E000000000000000DD002 /* MessageDeletion.swift */,
 				7D1E0000000000000000B002 /* MessageEditing.swift */,
 				7D640000000000000000B002 /* MessageReply.swift */,
+				7D680000000000000000B002 /* MessagePins.swift */,
 				7D1F000000000000000000C1 /* GifLogic.swift */,
 				7D1E00000000000000070004 /* KeyboardDictation.swift */,
 				7D1E00000000000000070002 /* DictationEcho.swift */,
@@ -764,6 +773,7 @@
 				7D1E00000000000000260001 /* ReleaseNotes.swift in Sources */,
 				7D1E0000000000000000B001 /* MessageEditing.swift in Sources */,
 				7D640000000000000000B001 /* MessageReply.swift in Sources */,
+				7D680000000000000000B001 /* MessagePins.swift in Sources */,
 				7D1F000000000000000000C2 /* GifLogic.swift in Sources */,
 				7D1E00000000000000070003 /* KeyboardDictation.swift in Sources */,
 				7D1E00000000000000070007 /* ComposerTextField.swift in Sources */,
@@ -788,6 +798,7 @@
 				7D1E0000000000000059B002 /* AccountDeletionView.swift in Sources */,
 				7D1E0000000000000000B005 /* MessageEditView.swift in Sources */,
 				7D640000000000000000B005 /* ReplyViews.swift in Sources */,
+				7D680000000000000000B005 /* PinViews.swift in Sources */,
 				7D1F000000000000000000C4 /* GifViews.swift in Sources */,
 				7D1E00000000000000300009 /* FormattedMessageText.swift in Sources */,
 				7D1E00000000000000300007 /* AdvancedComposerView.swift in Sources */,
@@ -819,6 +830,7 @@
 				7D1E00000000000060610008 /* ModerationTests.swift in Sources */,
 				7D1E0000000000000000B003 /* MessageEditingTests.swift in Sources */,
 				7D640000000000000000B003 /* MessageReplyTests.swift in Sources */,
+				7D680000000000000000B003 /* MessagePinsTests.swift in Sources */,
 				7D1F000000000000000000C8 /* GifMessageTests.swift in Sources */,
 				7D1E00000000000000300011 /* RichTextTests.swift in Sources */,
 				7D1E00000000000000440004 /* MessageLinksTests.swift in Sources */,

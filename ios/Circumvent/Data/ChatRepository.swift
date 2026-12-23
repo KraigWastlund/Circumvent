@@ -154,6 +154,33 @@ final class ChatRepository {
             }
     }
 
+    /// The chat's pinned messages, newest pin first. Only IDs: the messages are looked up apart.
+    func listenToPins(chatId: String, onChange: @escaping ([MessagePin]) -> Void) -> ListenerRegistration {
+        db.collection("chats").document(chatId).collection("pins")
+            .order(by: "pinnedAt", descending: true)
+            .limit(to: MessagePins.maxListed)
+            .addSnapshotListener { snapshot, error in
+                guard let snapshot else {
+                    print("Pinned messages couldn't be loaded: \(error?.localizedDescription ?? "unknown error")")
+                    return
+                }
+                onChange(snapshot.documents.compactMap {
+                    FirestoreMapper.pin(id: $0.documentID, data: $0.data(with: .estimate))
+                })
+            }
+    }
+
+    /// Pins or unpins a message for everyone. Leaves the chat's `updatedAt` alone, so the chat
+    /// doesn't move up everyone's list.
+    func setPinned(_ pinned: Bool, chatId: String, messageId: String, uid: String) async throws {
+        let ref = db.collection("chats").document(chatId).collection("pins").document(messageId)
+        if pinned {
+            try await ref.setData(["pinnedBy": uid, "pinnedAt": FieldValue.serverTimestamp()])
+        } else {
+            try await ref.delete()
+        }
+    }
+
     func messagesQuery(chatId: String, range: MessageRange) -> Query {
         // The ID breaks ties between messages with the same time, so a page can't skip one.
         let ordered = db.collection("chats").document(chatId).collection("messages")
@@ -450,8 +477,8 @@ final class ChatRepository {
     }
 
     /// Deletes `message` for everyone: one batch turns the document into a tombstone
-    /// (content cleared, `deleted`/`deletedAt`/`deletedBy` set) and, when it was the
-    /// chat's latest message, replaces the chat-list preview. Then removes its Storage
+    /// (content cleared, `deleted`/`deletedAt`/`deletedBy` set), removes its pin and, when it
+    /// was the chat's latest message, replaces the chat-list preview. Then removes its Storage
     /// objects (best effort; Storage rules already deny reads of a deleted message's media).
     /// Every member's snapshot listener picks up the tombstone.
     func deleteForEveryone(_ message: Message, uid: String, chatPreview: String?) async throws {
@@ -469,6 +496,8 @@ final class ChatRepository {
         func commit(preview: String?) async throws {
             let batch = db.batch()
             batch.updateData(fields, forDocument: messageRef)
+            // Always: someone may have pinned it a moment ago. No pin is fine too.
+            batch.deleteDocument(chatRef.collection("pins").document(message.id))
             if let preview {
                 batch.updateData([
                     "lastMessageText": preview,
