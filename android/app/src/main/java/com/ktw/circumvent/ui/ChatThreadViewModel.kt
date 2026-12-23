@@ -42,7 +42,6 @@ data class ThreadState(
     val messages: List<Message> = emptyList(),
     /** The messages can't be read. They are retried, and [messages] keeps what it had. */
     val messagesFailed: Boolean = false,
-    val draft: String = "",
     val error: String? = null,
     /** The user left the group from Group info. */
     val left: Boolean = false,
@@ -61,6 +60,7 @@ class ChatThreadViewModel(
 ) : ViewModel() {
     private val _state = MutableStateFlow(ThreadState())
     val state: StateFlow<ThreadState> = _state.asStateFlow()
+    val draft = ComposerDraft()
     private var lastTypingPublishAt: Long? = null
     private var ticker: Job? = null
     private var searchJob: Job? = null
@@ -106,7 +106,6 @@ class ChatThreadViewModel(
     }
 
     fun onDraftChanged(value: String) {
-        _state.update { it.copy(draft = value) }
         val trimmed = value.trim()
         if (trimmed.isEmpty()) {
             clearTyping()
@@ -121,13 +120,14 @@ class ChatThreadViewModel(
     }
 
     fun send() {
-        val text = _state.value.draft
-        _state.update { it.copy(draft = "") }
+        if (draft.text.isBlank()) return
+        val text = draft.take()
         lastTypingPublishAt = null
         viewModelScope.launch {
             runCatching { chats.sendText(chatId, currentUid, text) }
                 .onFailure { error ->
-                    _state.update { it.copy(draft = text, error = ChatAccess.errorText("send that message", error)) }
+                    draft.putBack(text)
+                    _state.update { it.copy(error = ChatAccess.errorText("send that message", error)) }
                 }
         }
     }
