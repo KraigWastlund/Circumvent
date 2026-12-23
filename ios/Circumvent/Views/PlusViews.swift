@@ -89,6 +89,8 @@ struct PaywallView: View {
                         }
                     }
                     .fontWeight(.semibold)
+                    // White is hard to read on the accent color of dark mode.
+                    .foregroundStyle(Color(.systemBackground))
                     .frame(maxWidth: .infinity, minHeight: 32)
                 }
                 .buttonStyle(.borderedProminent)
@@ -158,11 +160,7 @@ struct StoreNoticeAlert: ViewModifier {
 /// Settings: Yak Yak Plus and tips.
 struct StoreSettingsSections: View {
     @Binding var showPaywall: Bool
-    private let store = PlusStore.shared
-
-    init(showPaywall: Binding<Bool>) {
-        _showPaywall = showPaywall
-    }
+    var store = PlusStore.shared
 
     var body: some View {
         Section {
