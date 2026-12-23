@@ -2112,3 +2112,123 @@ describe("blocking", () => {
     }));
   });
 });
+
+describe("birthdays and events", () => {
+  const groupId = "group-1";
+  const dmId = `${ALICE}_${BOB}`;
+  const DANA = "dana";
+  let alice;
+  let bob;
+  let dana;
+
+  function birthday(uid, extra = {}) {
+    return {
+      kind: "birthday",
+      title: "Grandma",
+      date: "02-29",
+      timeZone: "America/Denver",
+      reminder: "day",
+      remindAt: new Date(),
+      createdBy: uid,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+      ...extra,
+    };
+  }
+
+  function dinner(uid, extra = {}) {
+    return birthday(uid, {kind: "event", title: "Dinner", date: "2027-01-05", time: "18:30", reminder: "hour", ...extra});
+  }
+
+  const shared = (db, id = "e1", chatId = groupId) => doc(db, "chats", chatId, "events", id);
+  const own = (db, uid, id = "e1") => doc(db, "users", uid, "events", id);
+
+  beforeEach(async () => {
+    await testEnv.clearFirestore();
+    await seedFamily();
+    await seedGroup();
+    await seedGroup(withoutPhones(dmChat()), dmId);
+    alice = authed(ALICE, ALICE_PHONE);
+    bob = authed(BOB, BOB_PHONE);
+    dana = authed(DANA, "+15555550103");
+  });
+
+  it("lets any member of the chat add, see, change and delete them, and nobody else", async () => {
+    await assertSucceeds(setDoc(shared(alice), birthday(ALICE)));
+    await assertSucceeds(getDocs(collection(bob, "chats", groupId, "events")));
+    await assertSucceeds(updateDoc(shared(bob), {title: "Nana", remindAt: deleteField(), updatedAt: serverTimestamp()}));
+
+    await assertFails(getDocs(collection(dana, "chats", groupId, "events")));
+    await assertFails(getDocs(collectionGroup(bob, "events")));
+    await assertFails(setDoc(shared(dana, "e2"), birthday(DANA)));
+    await assertFails(updateDoc(shared(dana), {title: "x", updatedAt: serverTimestamp()}));
+    await assertFails(deleteDoc(shared(dana)));
+
+    await assertSucceeds(deleteDoc(shared(bob)));
+  });
+
+  it("keeps private ones private, and none can be added to a deleted account", async () => {
+    await assertSucceeds(setDoc(own(alice, ALICE), dinner(ALICE)));
+    await assertSucceeds(getDocs(collection(alice, "users", ALICE, "events")));
+    await assertSucceeds(updateDoc(own(alice, ALICE), {
+      time: deleteField(), reminder: "sameDay", updatedAt: serverTimestamp(),
+    }));
+    await assertFails(getDoc(own(bob, ALICE)));
+    await assertFails(getDocs(collection(bob, "users", ALICE, "events")));
+    await assertFails(setDoc(own(bob, ALICE, "e2"), birthday(BOB)));
+    await assertFails(deleteDoc(own(bob, ALICE)));
+    await assertSucceeds(deleteDoc(own(alice, ALICE)));
+
+    await testEnv.withSecurityRulesDisabled((context) => (
+      setDoc(doc(context.firestore(), "deletedAccounts", ALICE), {deletedAt: new Date()})
+    ));
+    await assertFails(setDoc(own(alice, ALICE), dinner(ALICE)));
+  });
+
+  it("moves one between a chat and private in one batch", async () => {
+    await assertSucceeds(setDoc(own(alice, ALICE), birthday(ALICE)));
+    const batch = writeBatch(alice);
+    batch.delete(own(alice, ALICE));
+    batch.set(shared(alice), birthday(ALICE));
+    await assertSucceeds(batch.commit());
+  });
+
+  it("rejects malformed ones and a forged or changed creator", async () => {
+    for (const [name, bad] of Object.entries({
+      "another creator": birthday(BOB),
+      "no title": birthday(ALICE, {title: ""}),
+      "long title": birthday(ALICE, {title: "x".repeat(81)}),
+      "unknown kind": birthday(ALICE, {kind: "party"}),
+      "birthday with a year": birthday(ALICE, {date: "1950-02-03"}),
+      "birthday with a time": birthday(ALICE, {time: "10:00"}),
+      "bad month": birthday(ALICE, {date: "13-01"}),
+      "event without a year": dinner(ALICE, {date: "01-05"}),
+      "bad time": dinner(ALICE, {time: "24:00"}),
+      "hour reminder without a time": birthday(ALICE, {reminder: "hour"}),
+      "9 AM reminder with a time": dinner(ALICE, {reminder: "sameDay"}),
+      "bad time zone": birthday(ALICE, {timeZone: "a b"}),
+      "bad remindAt": birthday(ALICE, {remindAt: "soon"}),
+      "client clock": birthday(ALICE, {createdAt: new Date(0)}),
+      "extra field": birthday(ALICE, {note: "x"}),
+    })) {
+      await assert.doesNotReject(assertFails(setDoc(shared(alice), bad)), name);
+    }
+    await assertSucceeds(setDoc(shared(alice), dinner(ALICE)));
+    await assertFails(updateDoc(shared(bob), {createdBy: BOB, updatedAt: serverTimestamp()}));
+    await assertFails(updateDoc(shared(bob), {createdAt: serverTimestamp(), updatedAt: serverTimestamp()}));
+    await assertFails(updateDoc(shared(bob), {title: "No updatedAt"}));
+  });
+
+  it("only lets them be deleted in a blocked 1:1 chat", async () => {
+    await assertSucceeds(setDoc(shared(alice, "e1", dmId), birthday(ALICE)));
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      await setDoc(doc(context.firestore(), "blocks", ALICE), {uids: [BOB]});
+      await setDoc(doc(context.firestore(), "blockedBy", BOB), {uids: [ALICE]});
+    });
+    for (const [db, uid] of [[alice, ALICE], [bob, BOB]]) {
+      await assertFails(setDoc(shared(db, "e2", dmId), birthday(uid)));
+      await assertFails(updateDoc(shared(db, "e1", dmId), {title: "x", updatedAt: serverTimestamp()}));
+    }
+    await assertSucceeds(deleteDoc(shared(bob, "e1", dmId)));
+  });
+});
