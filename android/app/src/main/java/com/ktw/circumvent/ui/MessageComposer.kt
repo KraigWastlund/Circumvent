@@ -1,0 +1,220 @@
+package com.ktw.circumvent.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.outlined.AddCircleOutline
+import androidx.compose.material.icons.outlined.GifBox
+import androidx.compose.material.icons.outlined.PhotoCamera
+import androidx.compose.material.icons.outlined.PhotoLibrary
+import androidx.compose.material.icons.outlined.TextFormat
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.platform.Clipboard
+import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlin.math.floor
+import kotlinx.coroutines.flow.drop
+
+/** One row of the + menu. */
+class ComposerMenuItem(val label: String, val icon: ImageVector, val onClick: () -> Unit)
+
+/** What the + button offers. Leave out what doesn't work (yet); with nothing left there is no button. */
+class ComposerMenu(
+    private val onPhotoLibrary: (() -> Unit)? = null,
+    private val onCamera: (() -> Unit)? = null,
+    private val onGif: (() -> Unit)? = null,
+    private val onFormat: (() -> Unit)? = null,
+    /** The draft has formatting, which the message box itself doesn't show. */
+    val hasFormatting: Boolean = false,
+) {
+    val items: List<ComposerMenuItem>
+        get() = listOfNotNull(
+            onPhotoLibrary?.let { ComposerMenuItem("Photo Library", Icons.Outlined.PhotoLibrary, it) },
+            onCamera?.let { ComposerMenuItem("Take Photo or Video", Icons.Outlined.PhotoCamera, it) },
+            onGif?.let { ComposerMenuItem("GIF", Icons.Outlined.GifBox, it) },
+            onFormat?.let {
+                ComposerMenuItem(if (hasFormatting) "Edit Formatting" else "Format Text", Icons.Outlined.TextFormat, it)
+            },
+        )
+}
+
+internal const val COMPOSER_MAX_LINES = 7
+
+/**
+ * How many lines the box may grow to: fewer where seven would leave no room for the messages, such
+ * as in landscape, on a small phone with the keyboard up, or with very large text.
+ */
+internal fun composerMaxLines(availableHeight: Float, reservedHeight: Float, lineHeight: Float): Int {
+    // Not laid out yet.
+    if (availableHeight <= 0 || lineHeight <= 0) return COMPOSER_MAX_LINES
+    return floor((availableHeight - reservedHeight) / lineHeight).toInt().coerceIn(1, COMPOSER_MAX_LINES)
+}
+
+/** Kept free above the text: two short messages, and the padding of the box and its row. */
+private val ReservedHeight = 136.dp
+
+/**
+ * The row under the messages: +, the message box and Send, all in line with the last line of text.
+ * [availableHeight] is the height in pixels that the messages and this row share.
+ */
+@Composable
+fun MessageComposer(
+    draft: ComposerDraft,
+    menu: ComposerMenu,
+    availableHeight: () -> Int,
+    onDraftChanged: (String) -> Unit,
+    onSend: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val currentOnDraftChanged by rememberUpdatedState(onDraftChanged)
+    LaunchedEffect(draft) {
+        // Only changes: coming back to a chat with a draft isn't typing.
+        snapshotFlow { draft.text }.drop(1).collect { currentOnDraftChanged(it) }
+    }
+    val canSend by remember(draft) { derivedStateOf { draft.fieldState.text.isNotBlank() } }
+
+    Row(modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.Bottom) {
+        AttachmentButton(menu)
+        MessageBox(draft, availableHeight, Modifier.weight(1f))
+        IconButton(
+            onClick = onSend,
+            enabled = canSend,
+            colors = IconButtonDefaults.iconButtonColors(contentColor = MaterialTheme.colorScheme.primary),
+        ) {
+            Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Send")
+        }
+    }
+}
+
+@Composable
+private fun MessageBox(draft: ComposerDraft, availableHeight: () -> Int, modifier: Modifier = Modifier) {
+    val style = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface)
+    val density = LocalDensity.current
+    val currentAvailableHeight by rememberUpdatedState(availableHeight)
+    val maxLines by remember(density, style.lineHeight) {
+        derivedStateOf {
+            with(density) {
+                composerMaxLines(currentAvailableHeight().toFloat(), ReservedHeight.toPx(), style.lineHeight.toPx())
+            }
+        }
+    }
+    val clipboard = LocalClipboard.current
+    val pasteNoticing = remember(clipboard, draft) { PasteNoticingClipboard(clipboard, draft::willPaste) }
+
+    CompositionLocalProvider(LocalClipboard provides pasteNoticing) {
+        BasicTextField(
+            state = draft.fieldState,
+            modifier = modifier,
+            inputTransformation = draft.inputFilter,
+            textStyle = style,
+            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+            lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = maxLines),
+            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+            decorator = { innerTextField ->
+                Box(
+                    Modifier
+                        // Half the one-line height. Fixed, so the corners don't cut into a tall box.
+                        .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(24.dp))
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                ) {
+                    // Part of the field for TalkBack, which reads it as the empty box's name.
+                    if (draft.fieldState.text.isEmpty()) {
+                        Text("Message", style = style, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    innerTextField()
+                }
+            },
+        )
+    }
+}
+
+/** The text field reads the clipboard only to paste. */
+private class PasteNoticingClipboard(
+    private val clipboard: Clipboard,
+    private val onPaste: () -> Unit,
+) : Clipboard by clipboard {
+    override suspend fun getClipEntry(): ClipEntry? = clipboard.getClipEntry().also { if (it != null) onPaste() }
+}
+
+/** The + button with everything that can be added to a message. */
+@Composable
+private fun AttachmentButton(menu: ComposerMenu) {
+    val items = menu.items
+    if (items.isEmpty()) return
+    var isOpen by remember { mutableStateOf(false) }
+    Box {
+        IconButton(
+            onClick = { isOpen = true },
+            modifier = Modifier.semantics {
+                if (menu.hasFormatting) stateDescription = "Draft has formatting"
+            },
+        ) {
+            Icon(Icons.Outlined.AddCircleOutline, contentDescription = "Add to message")
+        }
+        if (menu.hasFormatting) {
+            Text(
+                "Aa",
+                fontSize = 9.sp,
+                lineHeight = 12.sp,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onPrimary,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(4.dp)
+                    .background(MaterialTheme.colorScheme.primary, CircleShape)
+                    .padding(horizontal = 4.dp)
+                    // The button already says it.
+                    .clearAndSetSemantics {},
+            )
+        }
+        DropdownMenu(expanded = isOpen, onDismissRequest = { isOpen = false }) {
+            items.forEach { item ->
+                DropdownMenuItem(
+                    text = { Text(item.label) },
+                    leadingIcon = { Icon(item.icon, contentDescription = null) },
+                    onClick = {
+                        isOpen = false
+                        item.onClick()
+                    },
+                )
+            }
+        }
+    }
+}

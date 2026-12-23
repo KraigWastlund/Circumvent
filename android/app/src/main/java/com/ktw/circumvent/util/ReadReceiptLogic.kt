@@ -4,6 +4,8 @@ import com.ktw.circumvent.model.Chat
 import com.ktw.circumvent.model.Message
 
 enum class DeliveryStatus {
+    /** The server doesn't have it yet. */
+    SENDING,
     DELIVERED,
     READ,
 }
@@ -19,8 +21,9 @@ object ReadReceiptLogic {
     fun unreadChatCount(chats: List<Chat>, currentUid: String): Int =
         chats.count { isUnread(it, currentUid) }
 
+    /** The newest message the server has. Unsent ones show "Sending…" on their own. */
     fun latestOutgoing(messages: List<Message>, currentUid: String): Message? =
-        messages.lastOrNull { it.senderId == currentUid }
+        messages.lastOrNull { it.senderId == currentUid && !it.isSending }
 
     fun isLatestOutgoing(message: Message, messages: List<Message>, currentUid: String): Boolean =
         latestOutgoing(messages, currentUid)?.id == message.id
@@ -38,6 +41,7 @@ object ReadReceiptLogic {
         chat: Chat,
         currentUid: String,
     ): DeliveryStatus? {
+        if (message.isSending && message.senderId == currentUid) return DeliveryStatus.SENDING
         if (!isLatestOutgoing(message, messages, currentUid)) return null
         return if (readersOfLatestOutgoing(messages, chat, currentUid).isEmpty()) {
             DeliveryStatus.DELIVERED
@@ -54,6 +58,7 @@ object ReadReceiptLogic {
         names: Map<String, String>,
     ): String? {
         val status = deliveryStatus(message, messages, chat, currentUid) ?: return null
+        if (status == DeliveryStatus.SENDING) return "Sending…"
         if (status == DeliveryStatus.DELIVERED) return "Delivered"
         if (!chat.isGroup) return "Read"
         val readerNames = readersOfLatestOutgoing(messages, chat, currentUid)
