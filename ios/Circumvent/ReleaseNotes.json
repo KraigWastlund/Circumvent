@@ -1,5 +1,11 @@
 [
   {
+    "build": 14,
+    "version": "0.1.0",
+    "date": "2026-12-22",
+    "notes": "Format your messages: tap the format button beside the message box for bold, italic, underline, strikethrough, highlights, text colors, sizes, lists, and alignment. If you close it without sending, your draft stays in the message box.\nEditing a sent message has the same formatting tools.\nEveryone needs this build to see the formatting. Older builds show the plain words.\nSwipe down on a full-screen photo to close it.\nTo test: format part of a message, send it, and check it in each thread style and in dark mode. Then open a photo and swipe down."
+  },
+  {
     "build": 13,
     "version": "0.1.0",
     "date": "2026-12-22",
