@@ -40,6 +40,8 @@ struct ChatInfoView: View {
     @State private var joinRequests: [String] = []
     @State private var joinRequestsListener: ListenerRegistration?
     @State private var backgroundItem: PhotosPickerItem?
+    /// The picked photo, on the positioning screen.
+    @State private var pickedBackground: PickedBackground?
     @State private var isSavingBackground = false
     @State private var backgroundError: String?
     /// Member waiting for the "Remove from the group?" or "Block?" confirmation.
@@ -133,6 +135,7 @@ struct ChatInfoView: View {
                 ChatBackgroundSection(
                     chatId: chat.id,
                     backgroundPath: chat.backgroundPath,
+                    backgroundArea: chat.backgroundArea,
                     isSaving: isSavingBackground,
                     errorMessage: backgroundError,
                     isLocked: !PlusStore.shared.hasPlus,
@@ -265,7 +268,21 @@ struct ChatInfoView: View {
             .onChange(of: backgroundItem) { _, item in
                 guard let item else { return }
                 backgroundItem = nil
-                setBackground(item)
+                prepareBackground(item)
+            }
+            .fullScreenCover(item: $pickedBackground) { picked in
+                BackgroundPositionView(
+                    image: picked.image,
+                    sample: backgroundSample,
+                    onCancel: { pickedBackground = nil },
+                    onConfirm: { area in
+                        pickedBackground = nil
+                        let chatId = chat.id
+                        saveBackground {
+                            try await chats.setBackground(chatId: chatId, jpeg: picked.jpeg, area: area)
+                        }
+                    }
+                )
             }
             .onAppear {
                 // Also runs when coming back from the album or lists; keep a name being typed.
@@ -364,17 +381,36 @@ struct ChatInfoView: View {
         }
     }
 
-    private func setBackground(_ item: PhotosPickerItem) {
-        let chatId = chat.id
+    /// Opens the positioning screen with the photo. Nothing is uploaded until it is confirmed.
+    private func prepareBackground(_ item: PhotosPickerItem) {
+        let started = Date()
         saveBackground {
             guard let data = try await item.loadTransferable(type: Data.self) else {
                 throw MediaError.unreadable
             }
-            let jpeg = try await Task.detached(priority: .userInitiated) {
-                try ImageProcessor.prepareUpload(from: data).full.data
+            // The same file that gets uploaded, so the previews show its real sharpness.
+            let picked = try await Task.detached(priority: .userInitiated) {
+                let jpeg = try ImageProcessor.prepareUpload(from: data).full.data
+                guard let image = UIImage(data: jpeg)?.preparingForDisplay() else { throw MediaError.unreadable }
+                return PickedBackground(jpeg: jpeg, image: image)
             }.value
-            try await chats.setBackground(chatId: chatId, jpeg: jpeg)
+            // A cover presented while the library is still closing can be dropped.
+            let remaining = 0.6 - Date().timeIntervalSince(started)
+            if remaining > 0 { try? await Task.sleep(for: .seconds(remaining)) }
+            pickedBackground = picked
         }
+    }
+
+    /// The names and colors the positioning screen shows in its sample messages.
+    private var backgroundSample: BackgroundSample {
+        let uid = appSession.auth.userId
+        let other = chat.memberIds.first { $0 != uid }.flatMap { appSession.profile(for: $0) }
+        return BackgroundSample(
+            title: appSession.title(for: chat),
+            otherName: other?.displayName ?? "Family member",
+            otherColorHex: other?.avatarColor ?? AvatarPalette.colors[0],
+            myColorHex: uid.flatMap { appSession.profile(for: $0) }?.avatarColor
+        )
     }
 
     /// Keeps going if the screen closes. The chat listener shows the result.

@@ -81,6 +81,9 @@ struct ChatThreadView: View {
     @State private var showPaywall = false
     /// The chat's background image, once loaded.
     @State private var backgroundImage: UIImage?
+    /// The area chosen for `backgroundImage`. Changes with it, so a replaced photo that is
+    /// still up keeps its own.
+    @State private var backgroundArea: BackgroundArea?
     /// Voice recording for this thread's composer.
     @State private var recorder = VoiceRecorder()
     /// Hold-to-record: the finger is down on the mic and a recording is running.
@@ -283,7 +286,7 @@ struct ChatThreadView: View {
             }
             .layoutPriority(1)
         }
-        .modifier(ChatBackgroundLayer(isSet: backgroundPath != nil, image: backgroundImage))
+        .modifier(ChatBackgroundLayer(isSet: backgroundPath != nil, image: backgroundImage, area: backgroundArea))
         .task(id: backgroundPath) { await loadBackground() }
         .navigationTitle(currentChat.map { appSession.title(for: $0) } ?? "Chat")
         .navigationBarTitleDisplayMode(.inline)
@@ -703,13 +706,17 @@ struct ChatThreadView: View {
     private func loadBackground() async {
         guard let path = backgroundPath else {
             backgroundImage = nil
+            backgroundArea = nil
             if chat != nil { ChatBackgroundStore.shared.removeFiles(chatId: chatId) }
             return
         }
         var delay = 5
         while !Task.isCancelled {
             if let image = await ChatBackgroundStore.shared.image(for: path, chatId: chatId) {
-                if !Task.isCancelled { backgroundImage = image }
+                if !Task.isCancelled {
+                    backgroundArea = currentChat?.backgroundArea
+                    backgroundImage = image
+                }
                 return
             }
             try? await Task.sleep(for: .seconds(delay))

@@ -72,6 +72,10 @@ rules_version = '2';
 //   - backgroundPath: string (optional, `chats/{chatId}/background/{objectId}.jpg`); Storage
 //       path of the background image, shared by the whole chat. Any member may set, replace
 //       or remove it, only on its own (updatedAt untouched), never on create.
+//   - backgroundArea: map (optional) of path (the backgroundPath it belongs to) and x, y, width,
+//       height (fractions 0...1 of the photo): the part every screen keeps in view. Set and
+//       removed together with backgroundPath. Apps ignore one whose path isn't the current
+//       backgroundPath: versions from before this field leave the old one behind.
 //
 // Subcollection: chats/{chatId}/invites
 // Document ID: uid of the invited person
@@ -440,18 +444,20 @@ service cloud.firestore {
         && !('dmKey' in data);
     }
 
+    // Creates also need isValidMemberIds. Updates don't: they keep the member list, or take one
+    // person off it (isLeaveOrRemoveMemberUpdate). Checking 16 members again would leave
+    // hardly any of the 1000 expressions for the rest.
     function isValidChat(data, chatId, minMembers) {
       return data.keys().hasOnly([
           'memberIds', 'memberPhones', 'isGroup', 'dmKey', 'title',
           'createdBy', 'createdAt', 'updatedAt',
           'lastMessageText', 'lastMessageSenderId', 'lastMessageAt',
-          'typingAt', 'lastReadAt', 'mutedBy', 'threadStyle', 'backgroundPath'
+          'typingAt', 'lastReadAt', 'mutedBy', 'threadStyle', 'backgroundPath', 'backgroundArea'
         ])
         && data.keys().hasAll([
           'memberIds', 'isGroup', 'createdBy', 'createdAt', 'updatedAt'
         ])
         && data.isGroup is bool
-        && isValidMemberIds(data.memberIds, minMembers)
         && isValidUid(data.createdBy)
         && isValidTimestamp(data.createdAt)
         && isValidTimestamp(data.updatedAt)
@@ -536,23 +542,46 @@ service cloud.firestore {
         && ownPresenceFieldsValid();
     }
 
+    // Touches the chat's shared style or background, or rewrites them with the same values.
+    // isThreadStyleUpdate and isBackgroundUpdate then make sure that nothing else changes.
+    function isLookUpdate() {
+      let affected = request.resource.data.diff(resource.data).affectedKeys();
+      return affected.size() == 0
+        || affected.hasAny(['threadStyle', 'backgroundPath', 'backgroundArea']);
+    }
+
     // Any member may set the chat's shared style, and nothing else in the same write.
     // Rewriting the current value is allowed so two members picking the same style at
     // once don't get an error.
     // This is the only write that can touch threadStyle: create forbids it and every other
     // update lists the keys it may change. So the value is checked here, not in isValidChat,
-    // which is close to the 1000-expression limit for 16-member groups.
+    // which is skipped for these writes.
     function isThreadStyleUpdate() {
       return 'threadStyle' in request.resource.data
         && isValidThreadStyle(request.resource.data.threadStyle)
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['threadStyle']);
     }
 
+    // A little over 1 is allowed for rounding.
+    function isValidBackgroundArea(area, path) {
+      return area is map
+        && area.keys().hasOnly(['path', 'x', 'y', 'width', 'height'])
+        && area.path == path
+        && area.x is number && area.x >= 0
+        && area.y is number && area.y >= 0
+        && area.width is number && area.width > 0 && area.x + area.width <= 1.001
+        && area.height is number && area.height > 0 && area.y + area.height <= 1.001;
+    }
+
     // Any member may set, replace or remove the chat's shared background image, and nothing
     // else in the same write. The image must be in this chat's own Storage folder.
-    // Like threadStyle, this is the only write that can touch the field.
+    // The area to keep in view goes with it. Like threadStyle, this is the only write that can
+    // touch these fields.
     function isBackgroundUpdate(chatId) {
-      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(['backgroundPath'])
+      let affected = request.resource.data.diff(resource.data).affectedKeys();
+      return affected.hasOnly(['backgroundPath', 'backgroundArea'])
+        && (!('backgroundArea' in affected) || !('backgroundArea' in request.resource.data)
+          || isValidBackgroundArea(request.resource.data.backgroundArea, request.resource.data.backgroundPath))
         && (!('backgroundPath' in request.resource.data) || (
           request.resource.data.backgroundPath is string
           && request.resource.data.backgroundPath.matches(
@@ -577,6 +606,8 @@ service cloud.firestore {
           || request.auth.uid == resource.data.createdBy)
         && noPhonesAdded()
         && resource.data.memberIds.hasAll(request.resource.data.memberIds)
+        && request.resource.data.memberIds is list
+        && request.resource.data.memberIds.toSet().size() == request.resource.data.memberIds.size()
         && request.resource.data.memberIds.size() == resource.data.memberIds.size() - 1
         && request.resource.data.diff(resource.data).affectedKeys()
           .hasOnly(['memberIds', 'memberPhones', 'updatedAt']);
@@ -1022,11 +1053,13 @@ service cloud.firestore {
       // without accepting an invite.
       allow create: if isAuthenticated()
         && request.resource.data.isGroup == false
+        && isValidMemberIds(request.resource.data.memberIds, 2)
         && isValidChat(request.resource.data, chatId, 2)
         && (!('memberPhones' in request.resource.data)
           || isValidMemberPhones(request.resource.data.memberIds, request.resource.data.memberPhones))
         && !('threadStyle' in request.resource.data)
         && !('backgroundPath' in request.resource.data)
+        && !('backgroundArea' in request.resource.data)
         && request.auth.uid in request.resource.data.memberIds
         && request.resource.data.createdBy == request.auth.uid
         && request.resource.data.createdAt == request.time
@@ -1034,14 +1067,14 @@ service cloud.firestore {
         && isOpenChat(request.resource.data);
       allow update: if isAuthenticated()
         && request.auth.uid in resource.data.memberIds
-        && isValidChat(request.resource.data, chatId, 0)
-        && (
-          (request.resource.data.updatedAt == request.time
-            && ((isChatMetadataUpdate() && (isOpenChat(resource.data) || isDeletedPreviewUpdate()))
-              || isLeaveOrRemoveMemberUpdate()))
-          || isPresenceUpdate()
-          || (isThreadStyleUpdate() && isOpenChat(resource.data))
-          || (isBackgroundUpdate(chatId) && isOpenChat(resource.data))
+        && (isLookUpdate()
+          // Nothing else changes, so the rest of the chat isn't checked again.
+          ? (isThreadStyleUpdate() || isBackgroundUpdate(chatId)) && isOpenChat(resource.data)
+          : isValidChat(request.resource.data, chatId, 0)
+            && ((request.resource.data.updatedAt == request.time
+                && ((isChatMetadataUpdate() && (isOpenChat(resource.data) || isDeletedPreviewUpdate()))
+                  || isLeaveOrRemoveMemberUpdate()))
+              || isPresenceUpdate())
         );
       allow delete: if false;
 

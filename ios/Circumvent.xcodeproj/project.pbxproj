@@ -181,6 +181,7 @@
 		7D7200000000000000720005 /* OnThisDayView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D7200000000000000720006 /* OnThisDayView.swift */; };
 		7D1E00000000000000100003 /* CameraCaptureViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1E00000000000000100004 /* CameraCaptureViews.swift */; };
 		7D2000000000000020000005 /* ChatBackgroundViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D2000000000000020000006 /* ChatBackgroundViews.swift */; };
+		7D2000000000000020000009 /* BackgroundPositionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D200000000000002000000A /* BackgroundPositionView.swift */; };
 		7D1E00000000000000760003 /* LinkPreviewViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1E00000000000000760004 /* LinkPreviewViews.swift */; };
 		7D1E00000000000000090001 /* MessageTextSelectionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1E00000000000000090002 /* MessageTextSelectionView.swift */; };
 		7D6300000000000000630001 /* ReactionViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D6300000000000000630002 /* ReactionViews.swift */; };
@@ -440,6 +441,7 @@
 		7D7200000000000000720006 /* OnThisDayView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnThisDayView.swift; sourceTree = "<group>"; };
 		7D1E00000000000000100004 /* CameraCaptureViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraCaptureViews.swift; sourceTree = "<group>"; };
 		7D2000000000000020000006 /* ChatBackgroundViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatBackgroundViews.swift; sourceTree = "<group>"; };
+		7D200000000000002000000A /* BackgroundPositionView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackgroundPositionView.swift; sourceTree = "<group>"; };
 		7D1E00000000000000760004 /* LinkPreviewViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LinkPreviewViews.swift; sourceTree = "<group>"; };
 		7D1E00000000000000090002 /* MessageTextSelectionView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessageTextSelectionView.swift; sourceTree = "<group>"; };
 		7D6300000000000000630002 /* ReactionViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReactionViews.swift; sourceTree = "<group>"; };
@@ -666,6 +668,7 @@
 				7D7200000000000000720006 /* OnThisDayView.swift */,
 				7D1E00000000000000100004 /* CameraCaptureViews.swift */,
 				7D2000000000000020000006 /* ChatBackgroundViews.swift */,
+				7D200000000000002000000A /* BackgroundPositionView.swift */,
 				7D1E00000000000000760004 /* LinkPreviewViews.swift */,
 				7D1E00000000000000090002 /* MessageTextSelectionView.swift */,
 				7D6300000000000000630002 /* ReactionViews.swift */,
@@ -1148,6 +1151,7 @@
 				7D7200000000000000720005 /* OnThisDayView.swift in Sources */,
 				7D1E00000000000000100003 /* CameraCaptureViews.swift in Sources */,
 				7D2000000000000020000005 /* ChatBackgroundViews.swift in Sources */,
+				7D2000000000000020000009 /* BackgroundPositionView.swift in Sources */,
 				7D1E00000000000000760003 /* LinkPreviewViews.swift in Sources */,
 				7D1E00000000000000090001 /* MessageTextSelectionView.swift in Sources */,
 				7D6300000000000000630001 /* ReactionViews.swift in Sources */,
