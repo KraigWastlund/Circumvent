@@ -1,37 +1,31 @@
 import SwiftUI
 
-/// "Edit" from the long-press menu on your own text message. A sheet of its own, so a
-/// half-typed new message stays untouched in the message box.
+/// "Edit" from the long-press menu on your own text message, with the same formatting tools
+/// as the advanced composer. A sheet of its own, so a half-typed new message stays untouched
+/// in the message box.
 struct MessageEditView: View {
     let draft: MessageEditDraft
-    let onSave: (String) -> Void
+    let onSave: (RichText) -> Void
 
     @Environment(\.dismiss) private var dismiss
-    @FocusState private var isFocused: Bool
-    @State private var text: String
+    @State private var controller: RichTextEditorController
 
-    init(draft: MessageEditDraft, onSave: @escaping (String) -> Void) {
+    init(draft: MessageEditDraft, onSave: @escaping (RichText) -> Void) {
         self.draft = draft
         self.onSave = onSave
-        _text = State(initialValue: draft.text)
+        _controller = State(initialValue: RichTextEditorController(draft.text))
     }
 
-    private var isTooLong: Bool { MessageEditing.isTooLong(text) }
-
     var body: some View {
+        let limitText = MessageEditing.limitText(for: controller.richText)
+        let canSave = MessageEditing.textToSave(controller.richText, for: draft.message) != nil
         NavigationStack {
             VStack(alignment: .leading, spacing: 4) {
-                if isTooLong {
-                    note("Messages can be up to \(MessageEditing.maxLength) characters.")
-                } else if let errorText = draft.errorText {
-                    note(errorText)
+                if let note = limitText ?? draft.errorText {
+                    EditorNote(text: note)
                 }
-                TextEditor(text: $text)
-                    .focused($isFocused)
-                    .padding(.horizontal, 12)
-                    .accessibilityLabel("Message")
+                RichTextEditor(controller: controller)
             }
-            .padding(.top, 8)
             .navigationTitle("Edit Message")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -40,27 +34,20 @@ struct MessageEditView: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save", action: save)
-                        .disabled(MessageEditing.textToSave(text, for: draft.message) == nil)
+                        .disabled(!canSave)
                 }
             }
         }
-        .presentationDetents([.medium, .large])
+        .presentationDetents([.large])
         // A stray swipe down shouldn't throw away changes; Cancel does that.
-        .interactiveDismissDisabled(MessageEditing.textToSave(text, for: draft.message) != nil || isTooLong)
-        .onAppear { isFocused = true }
-    }
-
-    private func note(_ text: String) -> some View {
-        Text(text)
-            .font(.footnote)
-            .foregroundStyle(.red)
-            .padding(.horizontal, 16)
+        .interactiveDismissDisabled(canSave || limitText != nil)
     }
 
     private func save() {
-        // Before reading the text: ending dictation can still add its last words.
-        _ = KeyboardDictation.endIfActive()
-        if let newText = MessageEditing.textToSave(text, for: draft.message) {
+        let entered = controller.finish()
+        // Ending dictation may have added words.
+        guard MessageEditing.limitText(for: entered) == nil else { return }
+        if let newText = MessageEditing.textToSave(entered, for: draft.message) {
             onSave(newText)
         }
         dismiss()

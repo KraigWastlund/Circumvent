@@ -28,6 +28,14 @@ enum MessageHelpers {
         return trimmed
     }
 
+    /// What a text message's bubble shows: `previewText` with the message's formatting.
+    static func richText(for message: Message) -> RichText {
+        guard copyableText(for: message) != nil, let text = message.text else {
+            return RichText(previewText(for: message))
+        }
+        return RichText(text: text, formatting: message.formatting).trimmed()
+    }
+
     static func applyingTapback(_ tapback: Tapback, from userId: String, to message: Message) -> Message {
         var updated = message
         updated.tapbacks[userId] = tapback

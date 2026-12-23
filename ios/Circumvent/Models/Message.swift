@@ -6,6 +6,8 @@ struct Message: Identifiable, Codable, Equatable, Hashable, Sendable {
     var senderId: String
     var type: MessageType
     var text: String?
+    /// Bold, colors, lists etc. of a text message; nil when it is plain.
+    var formatting: MessageFormatting?
     var mediaPath: String?
     /// M3: downscaled JPEG (photo thumbnail or video poster frame) in Storage.
     var thumbnailPath: String?
@@ -33,6 +35,7 @@ struct Message: Identifiable, Codable, Equatable, Hashable, Sendable {
         senderId: String,
         type: MessageType,
         text: String? = nil,
+        formatting: MessageFormatting? = nil,
         mediaPath: String? = nil,
         thumbnailPath: String? = nil,
         contentType: String? = nil,
@@ -54,6 +57,7 @@ struct Message: Identifiable, Codable, Equatable, Hashable, Sendable {
         self.senderId = senderId
         self.type = type
         self.text = text
+        self.formatting = formatting
         self.mediaPath = mediaPath
         self.thumbnailPath = thumbnailPath
         self.contentType = contentType
