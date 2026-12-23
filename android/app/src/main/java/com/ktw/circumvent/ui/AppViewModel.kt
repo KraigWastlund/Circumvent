@@ -7,6 +7,7 @@ import com.google.firebase.auth.FirebaseAuth
 import com.ktw.circumvent.data.AvatarImages
 import com.ktw.circumvent.data.ChatRepository
 import com.ktw.circumvent.data.MediaOutbox
+import com.ktw.circumvent.data.ModerationRepository
 import com.ktw.circumvent.data.PublicProfileListeners
 import com.ktw.circumvent.data.ServerErrors
 import com.ktw.circumvent.data.UserRepository
@@ -50,6 +51,10 @@ data class SessionState(
     val answeringInvite: String? = null,
     val inviteError: String? = null,
     val publicProfiles: Map<String, PublicProfile> = emptyMap(),
+    /** People the user blocked, oldest first. */
+    val blockedUids: List<String> = emptyList(),
+    /** The person being blocked or unblocked. */
+    val changingBlockUid: String? = null,
     val error: String? = null,
     val isSavingProfile: Boolean = false,
     val isUpdatingPhoto: Boolean = false,
@@ -80,6 +85,7 @@ class AppViewModel(
     private val auth: FirebaseAuth = FirebaseAuth.getInstance(),
     private val users: UserRepository = UserRepository(),
     private val chats: ChatRepository = ChatRepository(),
+    private val moderation: ModerationRepository = ModerationRepository(),
 ) : ViewModel() {
     private val _state = MutableStateFlow(
         SessionState(uid = auth.currentUser?.uid, phoneNumber = auth.currentUser?.phoneNumber),
@@ -90,6 +96,7 @@ class AppViewModel(
     private var chatsJob: Job? = null
     private var invitesJob: Job? = null
     private var refreshJob: Job? = null
+    private var blocksJob: Job? = null
 
     private val publicProfileListeners = PublicProfileListeners(viewModelScope, users::observePublicProfile) { uid, profile ->
         _state.update { it.copy(publicProfiles = it.publicProfiles + (uid to profile)) }
@@ -269,6 +276,18 @@ class AppViewModel(
         }
     }
 
+    /** The blocks listener shows the result, and a problem pops up on any screen. */
+    fun setBlocked(uid: String, blocked: Boolean) {
+        val me = _state.value.uid ?: return
+        if (_state.value.changingBlockUid != null) return
+        _state.update { it.copy(changingBlockUid = uid) }
+        viewModelScope.launch {
+            val problem = runCatching { moderation.setBlocked(uid, blocked) }.exceptionOrNull()
+                ?.let { ServerErrors.text(it, "Something went wrong. Try again.") }
+            updateIfSignedIn(me) { it.copy(changingBlockUid = null, notice = problem ?: it.notice) }
+        }
+    }
+
     /** Keeps these people's names, colors and photos current until sign out. */
     fun followProfiles(uids: Set<String>) {
         if (_state.value.isSignedIn) publicProfileListeners.follow(uids)
@@ -323,12 +342,24 @@ class AppViewModel(
         chatsJob?.cancel()
         invitesJob?.cancel()
         refreshJob?.cancel()
+        blocksJob?.cancel()
         publicProfileListeners.stop()
         MediaOutbox.shared.keepOnly(uid)
         _state.value = SessionState(uid = uid, phoneNumber = phone, profileLoaded = uid == null)
         if (uid.isNullOrBlank()) return
 
         startProfile(uid)
+        startBlocks(uid)
+    }
+
+    private fun startBlocks(uid: String) {
+        blocksJob = viewModelScope.launch {
+            moderation.observeBlockedUids(uid).keepListening().collect { uids ->
+                _state.update { it.copy(blockedUids = uids.orEmpty()) }
+                // Names for Settings > Blocked People, also without a shared chat.
+                followProfiles(uids.orEmpty().toSet())
+            }
+        }
     }
 
     private fun startProfile(uid: String) {

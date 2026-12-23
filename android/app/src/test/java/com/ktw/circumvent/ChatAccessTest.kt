@@ -50,7 +50,7 @@ class ChatAccessTest {
     @Test
     fun errorsHideTheRawPermissionText() {
         assertEquals(
-            "Couldn't send that message. You may no longer be in this chat.",
+            "Couldn't send that message. You can't do that in this chat right now.",
             ChatAccess.errorText("send that message", denied = true, message = "PERMISSION_DENIED: Missing permissions."),
         )
         assertEquals(

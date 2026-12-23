@@ -76,7 +76,7 @@ fun ThreadState.withFailedNameSave(saving: GroupNameField, attempted: String): T
 /** Group info closes with the access, except while leaving: then losing it is the point. */
 fun ThreadState.withAccessLost(lost: Boolean): ThreadState = when {
     lost == accessLost -> this
-    lost && info?.isLeaving != true -> copy(accessLost = true, info = null, error = null)
+    lost && info?.isLeaving != true -> copy(accessLost = true, info = null, report = null, error = null)
     else -> copy(accessLost = lost, error = null)
 }
 

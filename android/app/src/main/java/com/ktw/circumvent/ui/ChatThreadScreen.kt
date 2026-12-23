@@ -78,9 +78,11 @@ import com.ktw.circumvent.util.MediaLimits
 import com.ktw.circumvent.util.MediaViewerTarget
 import com.ktw.circumvent.util.MessageDeletion
 import com.ktw.circumvent.util.MessageEditing
+import com.ktw.circumvent.util.ModerationLogic
 import com.ktw.circumvent.util.PendingMedia
 import com.ktw.circumvent.util.ReadReceiptLogic
 import com.ktw.circumvent.util.RelativeTimestamp
+import com.ktw.circumvent.util.ReportTarget
 import com.ktw.circumvent.util.TapbackAggregate
 import com.ktw.circumvent.util.TapbackLogic
 import com.ktw.circumvent.util.ThreadDays
@@ -98,6 +100,7 @@ fun ChatThreadScreen(
     onShowPeople: (Set<String>) -> Unit,
     /** The user left the group. */
     onLeft: () -> Unit,
+    onSetBlocked: (uid: String, blocked: Boolean) -> Unit,
     onError: (String) -> Unit,
     onBack: () -> Unit,
     viewModel: ChatThreadViewModel = viewModel(factory = ChatThreadViewModel.factory(chatId, session.uid.orEmpty())),
@@ -153,6 +156,8 @@ fun ChatThreadScreen(
     // Group info also names the people who are invited.
     val followed = remember(people, state.invites) { people + state.invites.map { it.uid } }
     LaunchedEffect(followed) { onShowPeople(followed) }
+    // The other person in this one-to-one chat, when the user has blocked them.
+    val blockedUid = ModerationLogic.blockedPerson(state.chat, session.uid, session.blockedUids)
     val myName = session.uid?.let(session::profileFor)?.displayName
     val zone = ZoneId.systemDefault()
     val dayStarts = remember(state.messages, zone) { ThreadDays.startIds(state.messages, zone) }
@@ -177,7 +182,7 @@ fun ChatThreadScreen(
         state.messages,
         session.uid.orEmpty(),
         playNew = voice?.isLiveMode == true && !recorder.isActive && viewerTarget == null &&
-            state.info == null && state.editDrafts.isEmpty() && viewModel.gifPicker == null &&
+            state.info == null && state.report == null && state.editDrafts.isEmpty() && viewModel.gifPicker == null &&
             viewModel.formatEditor == null,
         isRecording = recorder.phase == VoiceRecorder.Phase.Recording,
     )
@@ -208,6 +213,27 @@ fun ChatThreadScreen(
         }
     }
 
+    LaunchedEffect(blockedUid) {
+        // Blocked from another phone, perhaps: what needs the message box goes away with it.
+        if (blockedUid != null) {
+            emojiReactionTarget = null
+            viewModel.closeGifs()
+            viewModel.closeFormatEditor()
+            recorder.cancel()
+        }
+    }
+
+    state.report?.let { report ->
+        ReportScreen(
+            report,
+            onReason = viewModel::onReportReason,
+            onNote = viewModel::onReportNote,
+            onSend = viewModel::sendReport,
+            onClose = viewModel::closeReport,
+        )
+        return
+    }
+
     val chat = state.chat
     val info = state.info
     val pickedBackground = viewModel.pickedBackground
@@ -233,6 +259,8 @@ fun ChatThreadScreen(
             onInvitePerson = viewModel::invite,
             onPhoneChanged = viewModel::onInvitePhoneChanged,
             onInvite = viewModel::inviteByPhone,
+            onReport = { uid, name -> viewModel.startReport(ReportTarget(chatId, uid, name)) },
+            onSetBlocked = onSetBlocked,
             onLeave = viewModel::leave,
             onMuteChanged = viewModel::setMuted,
             onThreadStyleChanged = viewModel::setThreadStyle,
@@ -463,32 +491,40 @@ fun ChatThreadScreen(
                         modifier = Modifier.padding(horizontal = 16.dp).photoChip(opaque = true),
                     )
                 }
-                voice?.let { VoiceNotices(it) }
-                MessageComposer(
-                    draft = viewModel.draft,
-                    // Each feature adds its action here once it works.
-                    menu = ComposerMenu(
-                        onPhotoLibrary = {
-                            photoLibrary.launch(
-                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo),
-                            )
-                        },
-                        onTakePhoto = camera?.takePhoto,
-                        onTakeVideo = camera?.takeVideo,
-                        onGif = if (KlipyClient.shared != null) viewModel::openGifs else null,
-                        onFormat = {
-                            recorder.interrupt()
-                            viewModel.openFormatEditor()
-                        },
-                        hasFormatting = draftHasFormatting,
-                    ),
-                    availableHeight = { threadHeight },
-                    onDraftChanged = viewModel::onDraftChanged,
-                    onSend = viewModel::send,
-                    onPastePictures = receivePictures,
-                    voice = voice,
-                    modifier = Modifier.composerBar(),
-                )
+                if (blockedUid != null) {
+                    BlockedChatBar(
+                        name = session.profileFor(blockedUid)?.displayName ?: "this person",
+                        isWorking = session.changingBlockUid != null,
+                        onUnblock = { onSetBlocked(blockedUid, false) },
+                    )
+                } else {
+                    voice?.let { VoiceNotices(it) }
+                    MessageComposer(
+                        draft = viewModel.draft,
+                        // Each feature adds its action here once it works.
+                        menu = ComposerMenu(
+                            onPhotoLibrary = {
+                                photoLibrary.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo),
+                                )
+                            },
+                            onTakePhoto = camera?.takePhoto,
+                            onTakeVideo = camera?.takeVideo,
+                            onGif = if (KlipyClient.shared != null) viewModel::openGifs else null,
+                            onFormat = {
+                                recorder.interrupt()
+                                viewModel.openFormatEditor()
+                            },
+                            hasFormatting = draftHasFormatting,
+                        ),
+                        availableHeight = { threadHeight },
+                        onDraftChanged = viewModel::onDraftChanged,
+                        onSend = viewModel::send,
+                        onPastePictures = receivePictures,
+                        voice = voice,
+                        modifier = Modifier.composerBar(),
+                    )
+                }
             }
         }
         }
@@ -498,6 +534,7 @@ fun ChatThreadScreen(
         MessageMenuOverlay(
             target = menuTarget,
             outgoing = style == ThreadStyle.BUBBLES && message.senderId == session.uid,
+            canReact = blockedUid == null,
             current = message.tapbacks[session.uid.orEmpty()],
             onPick = { tapback ->
                 viewModel.toggleReaction(message, tapback)
@@ -512,7 +549,7 @@ fun ChatThreadScreen(
                 selectableText = text
                 reactionTarget = null
             },
-            onEdit = if (MessageEditing.canEdit(message, session.uid)) {
+            onEdit = if (blockedUid == null && MessageEditing.canEdit(message, session.uid)) {
                 {
                     recorder.interrupt()
                     viewModel.startEditing(message)
@@ -524,6 +561,16 @@ fun ChatThreadScreen(
             onDelete = if (MessageDeletion.canDelete(message, session.uid)) {
                 {
                     deleteTarget = message
+                    reactionTarget = null
+                }
+            } else {
+                null
+            },
+            onReport = if (ModerationLogic.canReport(message, session.uid)) {
+                {
+                    recorder.interrupt()
+                    val name = session.profileFor(message.senderId)?.displayName ?: "this person"
+                    viewModel.startReport(ReportTarget(chatId, message.senderId, name, message.id))
                     reactionTarget = null
                 }
             } else {

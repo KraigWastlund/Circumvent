@@ -14,9 +14,12 @@ object ChatAccess {
         is Reading.Value -> if (reading.fromCache) wasLost else uid !in reading.value?.memberIds.orEmpty()
     }
 
-    /** Error line for something that didn't work in a chat, without Firestore's raw "permissions" text. */
+    /**
+     * Error line for something that didn't work in a chat, without Firestore's raw "permissions" text.
+     * A refusal can mean a block. It reads the same whoever blocked whom, so nobody is told they were blocked.
+     */
     fun errorText(what: String, denied: Boolean, message: String?): String = when {
-        denied -> "Couldn't $what. You may no longer be in this chat."
+        denied -> "Couldn't $what. You can't do that in this chat right now."
         else -> "Couldn't $what. ${message ?: "Please try again."}"
     }
 

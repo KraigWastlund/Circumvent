@@ -12,6 +12,7 @@ import com.google.firebase.storage.StorageException
 import com.ktw.circumvent.data.ChatAccess
 import com.ktw.circumvent.data.ChatRepository
 import com.ktw.circumvent.data.KlipyClient
+import com.ktw.circumvent.data.ModerationRepository
 import com.ktw.circumvent.data.ServerErrors
 import com.ktw.circumvent.data.UserRepository
 import com.ktw.circumvent.data.VoiceRecorder
@@ -34,6 +35,9 @@ import com.ktw.circumvent.util.MemberSearch
 import com.ktw.circumvent.util.MemberSearchState
 import com.ktw.circumvent.util.NewChatPeople
 import com.ktw.circumvent.util.PhoneNumberNormalizer
+import com.ktw.circumvent.util.ReportDraft
+import com.ktw.circumvent.util.ReportReason
+import com.ktw.circumvent.util.ReportTarget
 import com.ktw.circumvent.util.MessageDeletion
 import com.ktw.circumvent.util.MessageEditing
 import com.ktw.circumvent.util.TapbackLogic
@@ -69,6 +73,8 @@ data class ThreadState(
     val isSavingBackground: Boolean = false,
     /** Group info (or Chat info), while it is open. */
     val info: ChatInfoState? = null,
+    /** The report screen, while it is open. */
+    val report: ReportDraft? = null,
     val nowEpochMs: Long = System.currentTimeMillis(),
 )
 
@@ -77,6 +83,7 @@ class ChatThreadViewModel(
     private val currentUid: String,
     private val chats: ChatRepository = ChatRepository(),
     private val users: UserRepository = UserRepository(),
+    private val moderation: ModerationRepository = ModerationRepository(),
 ) : ViewModel() {
     private val _state = MutableStateFlow(ThreadState())
     val state: StateFlow<ThreadState> = _state.asStateFlow()
@@ -462,6 +469,34 @@ class ChatThreadViewModel(
             }
             updateInfo { it.copy(isInviting = false) }
         }
+    }
+
+    fun startReport(target: ReportTarget) {
+        _state.update { it.copy(report = ReportDraft(target)) }
+    }
+
+    fun onReportReason(reason: ReportReason) = updateReport { it.copy(reason = reason) }
+
+    fun onReportNote(note: String) = updateReport { it.copy(note = note) }
+
+    fun closeReport() {
+        _state.update { it.copy(report = null) }
+    }
+
+    fun sendReport() {
+        val report = _state.value.report ?: return
+        val reason = report.reason ?: return
+        if (!report.canSend) return
+        updateReport { it.copy(isSending = true, error = null) }
+        viewModelScope.launch {
+            val problem = runCatching { moderation.report(report.target, reason, report.note) }.exceptionOrNull()
+                ?.let { ServerErrors.text(it, "Something went wrong. Try again.") }
+            updateReport { it.copy(isSending = false, isSent = problem == null, error = problem) }
+        }
+    }
+
+    private fun updateReport(change: (ReportDraft) -> ReportDraft) {
+        _state.update { it.copy(report = it.report?.let(change)) }
     }
 
     fun leave() {

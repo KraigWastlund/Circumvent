@@ -115,7 +115,15 @@ private fun SignedInNav(appViewModel: AppViewModel) {
                 onPhotoRemoved = appViewModel::removeProfilePhoto,
                 onPhotoError = appViewModel::showError,
                 onSignOut = { appViewModel.signOut(context) },
+                onBlockedPeople = { navController.navigate("blockedPeople") { launchSingleTop = true } },
                 onWhatsNew = { navController.navigate("whatsNew") { launchSingleTop = true } },
+                onBack = { navController.popBackStack() },
+            )
+        }
+        composable("blockedPeople") {
+            BlockedPeopleScreen(
+                session = session,
+                onUnblock = { uid -> appViewModel.setBlocked(uid, blocked = false) },
                 onBack = { navController.popBackStack() },
             )
         }
@@ -136,6 +144,7 @@ private fun SignedInNav(appViewModel: AppViewModel) {
                     appViewModel.removeLeftChat(chatId)
                     navController.popBackStack("chats", inclusive = false)
                 },
+                onSetBlocked = appViewModel::setBlocked,
                 onError = appViewModel::showNotice,
                 onBack = { navController.popBackStack() },
             )

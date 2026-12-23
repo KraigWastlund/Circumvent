@@ -25,6 +25,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.PrivacyTip
 import androidx.compose.material.icons.outlined.WarningAmber
@@ -134,6 +135,7 @@ fun SettingsScreen(
     onPhotoRemoved: () -> Unit,
     onPhotoError: (String) -> Unit,
     onSignOut: () -> Unit,
+    onBlockedPeople: () -> Unit,
     onWhatsNew: () -> Unit,
     onBack: () -> Unit,
 ) {
@@ -214,6 +216,7 @@ fun SettingsScreen(
                 }
             }
             VoiceSettingsSection()
+            SettingsRow("Blocked People", Icons.Outlined.Block, onClick = onBlockedPeople)
             SettingsRow("What's New", Icons.Outlined.AutoAwesome, onClick = onWhatsNew)
             SettingsSection("Share") {
                 ShareAppRow()

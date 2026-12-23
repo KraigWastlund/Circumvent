@@ -27,6 +27,10 @@ val DocumentSnapshot.estimatedData: Map<String, Any?>?
     get() = getData(DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
 
 object FirestoreMapper {
+    /** The `uids` of a `blocks` document. */
+    fun blockedUids(data: Map<String, Any?>): List<String> =
+        (data["uids"] as? List<*>).orEmpty().filterIsInstance<String>().filter(String::isNotEmpty).distinct()
+
     fun epochMs(value: Any?): Long? = when (value) {
         is Timestamp -> value.toDate().time
         is Number -> value.toLong()
