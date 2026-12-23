@@ -68,9 +68,9 @@ data class StickyNote(val position: Double, val tilt: Double) {
 
         fun paper(id: String): Paper = Paper.entries[((stableHash(id) shr 40) % Paper.entries.size.toULong()).toInt()]
 
-        /** Wider paper for longer messages. */
-        fun textWidth(text: String): Int {
-            val count = characterCount(text)
+        /** Wider paper for longer messages, and for ones with large text. */
+        fun textWidth(text: String, hasLargeText: Boolean = false): Int {
+            val count = characterCount(text) * if (hasLargeText) 2 else 1
             return if (count <= 60) 170 else if (count <= 160) 210 else 260
         }
 

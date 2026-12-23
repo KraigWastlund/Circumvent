@@ -19,8 +19,7 @@ object MessageEditing {
             !message.isGifOrPoll && MessageHelpers.copyableText(message) != null
 
     /** What the editor starts with: the text as the bubble shows it. */
-    fun startingText(message: Message): FormattedText =
-        FormattedText.of(message.text.orEmpty(), message.formatting).trimmed()
+    fun startingText(message: Message): FormattedText = MessageHelpers.formattedText(message)
 
     fun isTooLong(text: String): Boolean = text.trim().length > MAX_LENGTH
 

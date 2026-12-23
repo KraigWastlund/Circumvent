@@ -1,9 +1,5 @@
 package com.ktw.circumvent
 
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.LinkAnnotation
-import androidx.compose.ui.text.style.TextDecoration
-import com.ktw.circumvent.ui.linkedText
 import com.ktw.circumvent.ui.messageLinkAction
 import com.ktw.circumvent.util.MessageLinks
 import org.junit.Assert.assertEquals
@@ -94,17 +90,5 @@ class MessageLinksTest {
         val started = System.nanoTime()
         listOf("a", "a.", "a-", "1", "+2 ", "(", ")", "https://a)", "a@", "650-").forEach { MessageLinks.find(it.repeat(4_000)) }
         assertEquals(true, System.nanoTime() - started < 5_000_000_000)
-    }
-
-    @Test
-    fun linksAreUnderlinedInTheTextColor() {
-        val text = "go to example.com now"
-        val shown = linkedText(text, MessageLinks.find(text), Color.White) {}
-        assertEquals(text, shown.text)
-        val link = shown.getLinkAnnotations(0, text.length).single()
-        assertEquals("example.com", text.substring(link.start, link.end))
-        val style = (link.item as LinkAnnotation.Url).styles?.style
-        assertEquals(Color.White, style?.color)
-        assertEquals(TextDecoration.Underline, style?.textDecoration)
     }
 }

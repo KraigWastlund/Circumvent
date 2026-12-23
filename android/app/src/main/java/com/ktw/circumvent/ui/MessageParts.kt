@@ -12,31 +12,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import com.ktw.circumvent.model.Message
 import com.ktw.circumvent.util.MediaViewerTarget
-import com.ktw.circumvent.util.MessageLinks
 import com.ktw.circumvent.util.TapbackAggregate
 import com.ktw.circumvent.util.TapbackLogic
 
 // What a message is made of in every thread style.
-
-/** A message's words with tappable links. */
-internal data class MessageText(val text: AnnotatedString, val hasLinks: Boolean)
-
-@Composable
-internal fun rememberMessageText(text: String, color: Color): MessageText {
-    val context = LocalContext.current
-    return remember(text, color, context) {
-        val links = MessageLinks.find(text)
-        MessageText(linkedText(text, links, color) { openMessageLink(context, it) }, links.isNotEmpty())
-    }
-}
 
 /** Opens the message menu. */
 @OptIn(ExperimentalFoundationApi::class)

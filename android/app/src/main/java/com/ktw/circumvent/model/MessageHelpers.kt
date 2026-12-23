@@ -1,5 +1,6 @@
 package com.ktw.circumvent.model
 
+import com.ktw.circumvent.util.FormattedText
 import com.ktw.circumvent.util.MessageDeletion
 
 object MessageHelpers {
@@ -27,6 +28,14 @@ object MessageHelpers {
     fun copyableText(message: Message): String? =
         message.text?.trim()?.takeIf {
             !message.isDeleted && message.type == MessageType.TEXT && !message.isGifOrPoll && it.isNotEmpty()
+        }
+
+    /** What a text message's bubble shows: [previewText] with the message's formatting. */
+    fun formattedText(message: Message): FormattedText =
+        if (copyableText(message) == null) {
+            FormattedText.of(previewText(message), null)
+        } else {
+            FormattedText.of(message.text.orEmpty(), message.formatting).trimmed()
         }
 
     fun applyingTapback(message: Message, tapback: Tapback, userId: String): Message =

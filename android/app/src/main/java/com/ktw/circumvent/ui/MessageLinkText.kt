@@ -10,7 +10,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventTimeoutCancellationException
@@ -18,24 +17,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.LinkAnnotation
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.TextLinkStyles
-import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.style.TextDecoration
 import androidx.core.net.toUri
-import com.ktw.circumvent.util.MessageLink
-
-/** [text] with its [links] tappable, underlined in the text's own color: readable on every bubble. */
-fun linkedText(text: String, links: List<MessageLink>, color: Color, onOpen: (String) -> Unit): AnnotatedString =
-    buildAnnotatedString {
-        append(text)
-        val styles = TextLinkStyles(SpanStyle(color = color, textDecoration = TextDecoration.Underline))
-        links.forEach { link ->
-            addLink(LinkAnnotation.Url(link.url, styles) { onOpen(link.url) }, link.start, link.end)
-        }
-    }
 
 /** Messages come from other people, so nothing that opens some other app. */
 fun messageLinkAction(url: String): String? =

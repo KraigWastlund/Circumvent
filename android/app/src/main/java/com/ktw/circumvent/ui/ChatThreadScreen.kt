@@ -659,9 +659,9 @@ private fun MessageBubble(
                     MessageAttachment(message, currentUid, colors, onOpenMedia, onLongPress)
                 }
             } else {
-                val body = rememberMessageText(MessageHelpers.previewText(message), colors.text)
-                Text(
-                    text = body.text,
+                val body = rememberMessageText(message, colors.text, background = colors.solid.toRgb())
+                FormattedMessageText(
+                    body,
                     color = colors.text,
                     modifier = Modifier
                         .messageMenuTarget(menuOpen, onMenuTarget)

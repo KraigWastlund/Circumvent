@@ -236,14 +236,22 @@ private fun NonTextContent(row: StyledRow, voiceColors: BubbleColors, compact: B
 }
 
 /**
+ * Roughly what is behind the text, to keep the text colors people pick visible on it: [plain], or
+ * the see-through panel when the chat has a background photo.
+ */
+@Composable
+private fun textBackground(row: StyledRow, plain: RgbColor): RgbColor =
+    if (LocalThreadSurface.current.isOverPhoto) MaterialTheme.colorScheme.panelColor(row.tint).toRgb() else plain
+
+/**
  * The message's words. Normally as wide as there is room, so a long press works next to short ones
  * too; with [hugs] only as wide as they are, to leave more of a photo to see.
  */
 @Composable
-private fun BodyText(row: StyledRow, modifier: Modifier = Modifier, hugs: Boolean = false) {
-    val body = rememberMessageText(row.text, LocalContentColor.current)
+private fun BodyText(row: StyledRow, background: RgbColor, modifier: Modifier = Modifier, hugs: Boolean = false) {
+    val body = rememberMessageText(row.message, LocalContentColor.current, textBackground(row, background))
     val width = if (hugs) Modifier else Modifier.fillMaxWidth()
-    Text(body.text, modifier = width.messageLongPress(body.hasLinks, row.onLongPress).then(modifier))
+    FormattedMessageText(body, modifier = width.messageLongPress(body.hasLinks, row.onLongPress).then(modifier))
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -318,6 +326,7 @@ private fun LeftAlignedRow(row: StyledRow) {
             if (row.isText) {
                 BodyText(
                     row,
+                    background,
                     if (row.startsRun) {
                         Modifier
                     } else {
@@ -355,13 +364,7 @@ private fun CompactRow(row: StyledRow) {
                 if (row.isText) {
                     CompactText(row, nameColor)
                 } else {
-                    Text(
-                        row.sender.name,
-                        fontWeight = FontWeight.SemiBold,
-                        color = nameColor,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    CompactName(row, nameColor)
                     NonTextContent(row, plainVoiceColors(), compact = true)
                 }
             }
@@ -372,19 +375,39 @@ private fun CompactRow(row: StyledRow) {
     }
 }
 
-/** Name and message on one line. */
+/** Name and message on one line. Lists and aligned lines go below the name. */
 @Composable
 private fun CompactText(row: StyledRow, nameColor: Color) {
-    val body = rememberMessageText(row.text, LocalContentColor.current)
-    val line = remember(body, row.sender.name, nameColor) {
-        buildAnnotatedString {
-            withStyle(SpanStyle(color = nameColor, fontWeight = FontWeight.SemiBold)) { append(row.sender.name) }
-            append("  ")
-            append(body.text)
+    val background = textBackground(row, MaterialTheme.colorScheme.background.toRgb())
+    val body = rememberMessageText(row.message, LocalContentColor.current, background, MessageTextSizes.COMPACT)
+    val modifier = Modifier.fillMaxWidth().messageLongPress(body.hasLinks, row.onLongPress)
+    if (body.words.hasPlainLines) {
+        val prefix = remember(row.sender.name, nameColor) {
+            buildAnnotatedString {
+                withStyle(SpanStyle(color = nameColor, fontWeight = FontWeight.SemiBold)) { append(row.sender.name) }
+                append("  ")
+            }
+        }
+        FormattedMessageText(body, modifier, prefix = prefix)
+    } else {
+        Column(
+            modifier.semantics(mergeDescendants = true) {},
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            CompactName(row, nameColor)
+            FormattedMessageText(body)
         }
     }
-    Text(line, modifier = Modifier.fillMaxWidth().messageLongPress(body.hasLinks, row.onLongPress))
 }
+
+@Composable
+private fun CompactName(row: StyledRow, color: Color) = Text(
+    row.sender.name,
+    fontWeight = FontWeight.SemiBold,
+    color = color,
+    maxLines = 1,
+    overflow = TextOverflow.Ellipsis,
+)
 
 // Notes
 
@@ -447,7 +470,7 @@ private fun NoteRow(row: StyledRow) {
                 if (!row.isDeleted) TimeText(row, Modifier.widthIn(max = 140.dp))
             }
             if (row.isText) {
-                BodyText(row)
+                BodyText(row, card)
             } else {
                 val voiceFill = ThreadStyleColors.voiceFill(card, scheme.background.toRgb())
                 NonTextContent(row, BubbleColors(voiceFill.toColor(), scheme.onSurface))
@@ -469,7 +492,7 @@ internal fun stickyNoteWidth(message: Message, fontScale: Float): Float = when {
         // A very narrow photo still leaves room for the sender's name.
         max(160f, ImageSizing.bubbleSize(width, height).width + StickyPadding.value * 2)
     }
-    else -> StickyNote.textWidth(MessageHelpers.previewText(message)) * fontScale
+    else -> with(MessageHelpers.formattedText(message)) { StickyNote.textWidth(text, hasLargeText) } * fontScale
 }
 
 @Composable
@@ -505,11 +528,12 @@ private fun StickyNoteRow(row: StyledRow) {
 @Composable
 private fun StickyPaper(row: StyledRow, paper: RgbColor, accent: BubbleColors) {
     val shape = RoundedCornerShape(3.dp)
-    val body = rememberMessageText(row.text, Color.Black)
-    val backing = if (LocalThreadSurface.current.isOverPhoto) {
+    val isOverPhoto = LocalThreadSurface.current.isOverPhoto
+    val fill = remember(paper, isOverPhoto) { if (isOverPhoto) ThreadGlass.paper(paper) else paper }
+    val body = rememberMessageText(row.message, Color.Black, fill, MessageTextSizes.HANDWRITING)
+    val backing = if (isOverPhoto) {
         // No shadow or shade: the first would show through, and the second make the text harder to read.
-        val glass = remember(paper) { ThreadGlass.paper(paper).toColor() }
-        Modifier.background(glass.copy(alpha = ThreadGlass.PAPER_OPACITY.toFloat()), shape)
+        Modifier.background(fill.toColor().copy(alpha = ThreadGlass.PAPER_OPACITY.toFloat()), shape)
     } else {
         Modifier
             .shadow(4.dp, shape, clip = false)
@@ -538,18 +562,19 @@ private fun StickyPaper(row: StyledRow, paper: RgbColor, accent: BubbleColors) {
     ) {
         StickySender(row, accent)
         if (row.isText) {
-            Text(
-                body.text,
+            FormattedMessageText(
+                body,
                 style = TextStyle(
                     fontFamily = Handwriting,
-                    fontWeight = FontWeight.Bold,
+                    // Bold already, so bold words only stand out when the others are lighter.
+                    fontWeight = if (body.words.hasBold) FontWeight.Normal else FontWeight.Bold,
                     fontSize = 17.sp,
                     lineHeight = 23.sp,
                 ),
             )
         } else {
-            val fill = ThreadStyleColors.voiceFill(paper, LightColors.background.toRgb())
-            NonTextContent(row, BubbleColors(fill.toColor(), Color.Black))
+            val voiceFill = ThreadStyleColors.voiceFill(paper, LightColors.background.toRgb())
+            NonTextContent(row, BubbleColors(voiceFill.toColor(), Color.Black))
         }
         StickyFooter(row)
     }
