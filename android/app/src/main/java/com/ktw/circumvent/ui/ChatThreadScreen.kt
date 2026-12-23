@@ -1,5 +1,8 @@
 package com.ktw.circumvent.ui
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -23,7 +26,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material3.AlertDialog
@@ -31,7 +33,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -41,12 +42,21 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -54,16 +64,24 @@ import androidx.compose.ui.window.Dialog
 import androidx.emoji2.emojipicker.EmojiPickerView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.ktw.circumvent.data.KlipyClient
+import com.ktw.circumvent.data.MediaOutbox
+import com.ktw.circumvent.model.AvatarPalette
 import com.ktw.circumvent.model.Chat
 import com.ktw.circumvent.model.Message
 import com.ktw.circumvent.model.MessageHelpers
 import com.ktw.circumvent.model.Tapback
 import com.ktw.circumvent.push.ActiveChatTracker
+import com.ktw.circumvent.util.ChatIdentity
+import com.ktw.circumvent.util.MediaLimits
+import com.ktw.circumvent.util.MediaViewerTarget
+import com.ktw.circumvent.util.PendingMedia
 import com.ktw.circumvent.util.ReadReceiptLogic
 import com.ktw.circumvent.util.RelativeTimestamp
 import com.ktw.circumvent.util.TapbackAggregate
 import com.ktw.circumvent.util.TapbackLogic
 import com.ktw.circumvent.util.TypingPresence
+import com.ktw.circumvent.util.waitingIn
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
@@ -71,18 +89,49 @@ fun ChatThreadScreen(
     chatId: String,
     session: SessionState,
     titleFor: (Chat) -> String,
+    onShowPeople: (Set<String>) -> Unit,
+    /** The user left the group. */
+    onLeft: () -> Unit,
+    onError: (String) -> Unit,
     onBack: () -> Unit,
     viewModel: ChatThreadViewModel = viewModel(factory = ChatThreadViewModel.factory(chatId, session.uid.orEmpty())),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val listState = rememberLazyListState()
-    var showInfo by remember { mutableStateOf(false) }
+    val outbox by MediaOutbox.shared.items.collectAsStateWithLifecycle()
+    val pendingMedia = remember(outbox, state.messages) { outbox.waitingIn(chatId, state.messages) }
+    val photoLibrary = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickMultipleVisualMedia(MediaLimits.MAX_PICKED),
+    ) { uris ->
+        // Phones without the photo picker open Files instead, which has no limit.
+        uris.take(MediaLimits.MAX_PICKED).forEach {
+            MediaOutbox.shared.send(it.toString(), chatId, session.uid.orEmpty())
+        }
+    }
+    val camera = rememberChatCamera(
+        onTaken = { MediaOutbox.shared.send(it, chatId, session.uid.orEmpty()) },
+        onError = onError,
+    )
+    val receivePictures = rememberPictureReceiver(
+        onPhoto = { MediaOutbox.shared.send(it, chatId, session.uid.orEmpty()) },
+        onError = onError,
+    )
+    // What the messages and the message box share, above the keyboard.
+    var threadHeight by remember { mutableIntStateOf(0) }
     var reactionTarget by remember { mutableStateOf<Message?>(null) }
     var emojiReactionTarget by remember { mutableStateOf<Message?>(null) }
     var inspector by remember { mutableStateOf<TapbackAggregate?>(null) }
-    val names = state.chat?.memberIds.orEmpty().associateWith { uid ->
-        session.publicProfiles[uid]?.displayName ?: "Family"
+    // The message whose photo or video is open full screen. Kept when the phone is turned.
+    var viewedMessageId by rememberSaveable { mutableStateOf<String?>(null) }
+    val viewerTarget = viewedMessageId?.let { id ->
+        state.messages.firstOrNull { it.id == id }?.let(MediaViewerTarget::of)
     }
+    val people = remember(state.chat, state.messages) { ChatIdentity.people(state.chat, state.messages) }
+    val names = people.associateWith { uid -> session.profileFor(uid)?.displayName ?: "Family" }
+
+    // Group info also names the people who are invited.
+    val followed = remember(people, state.invites) { people + state.invites.map { it.uid } }
+    LaunchedEffect(followed) { onShowPeople(followed) }
 
     DisposableEffect(chatId) {
         ActiveChatTracker.viewingChatId = chatId
@@ -92,43 +141,65 @@ fun ChatThreadScreen(
         }
     }
 
-    LaunchedEffect(state.messages.size) {
-        if (state.messages.isNotEmpty()) {
-            listState.animateScrollToItem(state.messages.lastIndex)
-        }
-        viewModel.markRead()
+    // A sending photo that becomes a message leaves this the same, so the chat stays where it is.
+    val rowCount = state.messages.size + pendingMedia.size
+    LaunchedEffect(rowCount) {
+        if (rowCount > 0) listState.animateScrollToItem(rowCount - 1)
     }
+    // The last row grows when its photo's shape is known, or to say why it failed.
+    LaunchedEffect(pendingMedia.lastOrNull()?.let { Triple(it.width, it.height, it.phase is PendingMedia.Phase.Failed) }) {
+        val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index
+        if (pendingMedia.isNotEmpty() && lastVisible == rowCount - 1) listState.animateScrollToItem(rowCount - 1)
+    }
+    LaunchedEffect(state.messages.size) { viewModel.markRead() }
     LaunchedEffect(state.left) {
-        if (state.left) onBack()
+        if (state.left) onLeft()
+    }
+    LaunchedEffect(state.accessLost) {
+        if (state.accessLost) {
+            reactionTarget = null
+            emojiReactionTarget = null
+            viewModel.closeGifs()
+        }
     }
 
-    if (showInfo && state.chat != null) {
+    val chat = state.chat
+    val info = state.info
+    if (info != null && chat != null) {
         ChatInfoScreen(
-            chat = state.chat!!,
+            chat = chat,
             session = session,
-            onRename = viewModel::rename,
+            info = info,
             invites = state.invites,
-            onInvite = { phone -> viewModel.inviteByPhone(phone) {} },
+            onNameChanged = viewModel::onGroupNameChanged,
+            onSearchChanged = viewModel::onSearchChanged,
+            onInvitePerson = viewModel::invite,
+            onPhoneChanged = viewModel::onInvitePhoneChanged,
+            onInvite = viewModel::inviteByPhone,
             onLeave = viewModel::leave,
             onMuteChanged = viewModel::setMuted,
-            onBack = { showInfo = false },
+            onBack = { viewModel.closeInfo(session.publicProfiles) },
         )
         return
     }
 
     Box(Modifier.fillMaxSize()) {
     Scaffold(
+        // TalkBack shouldn't reach the chat behind a full-screen photo or video.
+        modifier = if (viewerTarget != null) Modifier.clearAndSetSemantics {} else Modifier,
         topBar = {
             TopAppBar(
-                title = { Text(state.chat?.let(titleFor) ?: "Chat") },
+                title = { ThreadTitle(state.chat, session, titleFor) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                     }
                 },
                 actions = {
-                    IconButton(onClick = { showInfo = true }) {
-                        Icon(Icons.Filled.Info, contentDescription = "Chat info")
+                    if (!state.accessLost) {
+                        IconButton(onClick = viewModel::openInfo) {
+                            Icon(Icons.Filled.Info, contentDescription = "Chat info")
+                        }
                     }
                 },
             )
@@ -138,7 +209,8 @@ fun ChatThreadScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
-                .imePadding(),
+                .imePadding()
+                .onSizeChanged { threadHeight = it.height },
         ) {
             LazyColumn(
                 state = listState,
@@ -153,8 +225,10 @@ fun ChatThreadScreen(
                     MessageBubble(
                         message = message,
                         outgoing = message.senderId == session.uid,
-                        senderName = session.publicProfiles[message.senderId]?.displayName ?: "Family",
+                        senderName = session.profileFor(message.senderId)?.displayName ?: "Family",
                         showSender = chat?.isGroup == true && message.senderId != session.uid,
+                        senderColorHex = session.profileFor(message.senderId)?.avatarColor,
+                        senderPhotoURL = session.profileFor(message.senderId)?.photoURL,
                         statusText = if (chat != null) {
                             ReadReceiptLogic.statusText(
                                 message,
@@ -167,45 +241,64 @@ fun ChatThreadScreen(
                             null
                         },
                         currentUid = session.uid.orEmpty(),
-                        onLongPress = { reactionTarget = message },
+                        onLongPress = { if (!state.accessLost) reactionTarget = message },
+                        onOpenMedia = { viewedMessageId = message.id },
                         onInspect = { inspector = it },
                     )
                 }
-            }
-            val typingText = state.chat?.let { chat ->
-                val ids = TypingPresence.activeTypistIds(chat.typingAtEpochMs, session.uid.orEmpty(), state.nowEpochMs)
-                TypingPresence.indicatorText(ids.map { names[it] ?: "Someone" })
-            }
-            typingText?.let {
-                Text(
-                    it,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-                )
-            }
-            state.error?.let {
-                Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 16.dp))
-            }
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(8.dp),
-                verticalAlignment = Alignment.Bottom,
-            ) {
-                OutlinedTextField(
-                    value = state.draft,
-                    onValueChange = viewModel::onDraftChanged,
-                    modifier = Modifier.weight(1f),
-                    placeholder = { Text("Message") },
-                    maxLines = 5,
-                )
-                IconButton(
-                    onClick = viewModel::send,
-                    enabled = state.draft.trim().isNotEmpty(),
-                ) {
-                    Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Send")
+                // Same key as the message it becomes, so that takes its place in the list.
+                items(pendingMedia, key = { it.id }, contentType = { "pending" }) { item ->
+                    PendingMediaBubble(
+                        item,
+                        onRetry = { MediaOutbox.shared.retry(item.id) },
+                        onDiscard = { MediaOutbox.shared.discard(item.id) },
+                    )
                 }
+            }
+            if (state.accessLost) {
+                AccessLostNotice()
+            } else {
+                val typingText = state.chat?.let { chat ->
+                    val ids = TypingPresence.activeTypistIds(chat.typingAtEpochMs, session.uid.orEmpty(), state.nowEpochMs)
+                    TypingPresence.indicatorText(ids.map { names[it] ?: "Someone" })
+                }
+                typingText?.let {
+                    Text(
+                        it,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                    )
+                }
+                if (state.messagesFailed && state.messages.isEmpty()) {
+                    Text(
+                        "Couldn't load messages. Retrying…",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                    )
+                }
+                state.error?.let {
+                    Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 16.dp))
+                }
+                MessageComposer(
+                    draft = viewModel.draft,
+                    // Each feature adds its action here once it works.
+                    menu = ComposerMenu(
+                        onPhotoLibrary = {
+                            photoLibrary.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo),
+                            )
+                        },
+                        onTakePhoto = camera?.takePhoto,
+                        onTakeVideo = camera?.takeVideo,
+                        onGif = if (KlipyClient.shared != null) viewModel::openGifs else null,
+                    ),
+                    availableHeight = { threadHeight },
+                    onDraftChanged = viewModel::onDraftChanged,
+                    onSend = viewModel::send,
+                    onPastePictures = receivePictures,
+                )
             }
         }
     }
@@ -289,6 +382,43 @@ fun ChatThreadScreen(
             },
         )
     }
+
+    viewModel.gifPicker?.let { picker ->
+        GifPickerSheet(picker, onPicked = viewModel::sendGif, onClose = viewModel::closeGifs)
+    }
+
+    viewerTarget?.let { target ->
+        MediaViewer(target, onClose = { viewedMessageId = null })
+    }
+    }
+}
+
+/** Takes the place of the message box once the user can't use this chat any more. */
+@Composable
+private fun AccessLostNotice() {
+    Surface(color = MaterialTheme.colorScheme.surfaceVariant, modifier = Modifier.fillMaxWidth()) {
+        Text(
+            "You're no longer in this chat, so you can't send or get messages here.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+            modifier = Modifier
+                .padding(16.dp)
+                .semantics { liveRegion = LiveRegionMode.Polite },
+        )
+    }
+}
+
+/** The chat's name, with the person's photo in front in a one-to-one chat. */
+@Composable
+private fun ThreadTitle(chat: Chat?, session: SessionState, titleFor: (Chat) -> String) {
+    val title = chat?.let(titleFor) ?: "Chat"
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (chat != null && !chat.isGroup) {
+            val other = otherMember(chat, session)
+            AvatarCircle(title, other?.avatarColor ?: AvatarPalette.colors.first(), 28, other?.photoURL)
+        }
+        Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -299,25 +429,42 @@ private fun MessageBubble(
     outgoing: Boolean,
     senderName: String,
     showSender: Boolean,
+    /** Null until the sender's profile has loaded. */
+    senderColorHex: String?,
+    senderPhotoURL: String?,
     statusText: String?,
     currentUid: String,
     onLongPress: () -> Unit,
+    onOpenMedia: () -> Unit,
     onInspect: (TapbackAggregate) -> Unit,
 ) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = if (outgoing) Arrangement.End else Arrangement.Start) {
+    Row(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = if (outgoing) Arrangement.End else Arrangement.Start,
+        verticalAlignment = Alignment.Bottom,
+    ) {
+        if (showSender) {
+            // Raised to line up with the bubble rather than the time below it.
+            Box(Modifier.padding(end = 6.dp, bottom = 16.dp)) {
+                AvatarCircle(senderName, senderColorHex ?: AvatarPalette.colors.first(), 28, senderPhotoURL)
+            }
+        }
         Column(horizontalAlignment = if (outgoing) Alignment.End else Alignment.Start) {
             if (showSender) {
                 Text(senderName, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Text(
+            val colors = profileBubbleColors(senderColorHex) ?: defaultBubbleColors(outgoing)
+            val media = MediaViewerTarget.of(message)
+            if (media != null) {
+                MediaBubble(message, media, onOpen = onOpenMedia, onLongPress = onLongPress)
+            } else if (message.gif != null) {
+                GifBubble(message.gif, onLongPress = onLongPress)
+            } else Text(
                 text = MessageHelpers.previewText(message),
-                color = if (outgoing) Color.White else MaterialTheme.colorScheme.onSurface,
+                color = colors.text,
                 modifier = Modifier
                     .widthIn(max = 280.dp)
-                    .background(
-                        if (outgoing) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
-                        RoundedCornerShape(18.dp),
-                    )
+                    .background(colors.fill, RoundedCornerShape(18.dp))
                     .combinedClickable(onClick = {}, onLongClick = onLongPress)
                     .padding(horizontal = 12.dp, vertical = 8.dp),
             )
