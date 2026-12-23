@@ -153,6 +153,7 @@ enum FirestoreMapper {
             )
         }
 
+        let poll = type == .text ? PollMessage.decode(data[PollMessage.field]) : nil
         let tapbacks = tapbackMap(data["reactions"] ?? data["tapbacks"])
 
         let readReceipts = dateMap(data["readBy"]).map { ReadReceipt(userId: $0.key, readAt: $0.value) }
@@ -174,6 +175,8 @@ enum FirestoreMapper {
             sizeBytes: int(from: data["sizeBytes"]),
             waveform: type == .audio ? VoiceWaveform.decode(data["waveform"] as? String) : nil,
             gif: type == .text ? GifMessage.decode(data[GifMessage.field]) : nil,
+            poll: poll,
+            pollVotes: PollMessage.decodeVotes(data[PollMessage.votesField], for: poll),
             replyToId: MessageReply.decode(data[MessageReply.field]),
             createdAt: createdAt,
             editedAt: date(from: data["editedAt"]),

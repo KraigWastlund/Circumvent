@@ -20,6 +20,10 @@ struct Message: Identifiable, Codable, Equatable, Hashable, Sendable {
     var waveform: [Float]?
     /// GIF messages are text messages ("GIF") that carry this; see `GifMessage`.
     var gif: GifAttachment?
+    /// Polls are text messages that carry this; see `PollMessage`.
+    var poll: Poll?
+    /// uid -> index of the poll choice they picked.
+    var pollVotes: [String: Int]
     /// ID of the message in this chat that this one replies to; see `MessageReply`.
     var replyToId: String?
     var createdAt: Date
@@ -51,6 +55,8 @@ struct Message: Identifiable, Codable, Equatable, Hashable, Sendable {
         sizeBytes: Int? = nil,
         waveform: [Float]? = nil,
         gif: GifAttachment? = nil,
+        poll: Poll? = nil,
+        pollVotes: [String: Int] = [:],
         replyToId: String? = nil,
         createdAt: Date,
         editedAt: Date? = nil,
@@ -76,6 +82,8 @@ struct Message: Identifiable, Codable, Equatable, Hashable, Sendable {
         self.sizeBytes = sizeBytes
         self.waveform = waveform
         self.gif = gif
+        self.poll = poll
+        self.pollVotes = pollVotes
         self.replyToId = replyToId
         self.createdAt = createdAt
         self.editedAt = editedAt
@@ -100,6 +108,9 @@ struct Message: Identifiable, Codable, Equatable, Hashable, Sendable {
 
     /// Live GIF. A deleted one is a tombstone.
     var isGif: Bool { !isDeleted && gif != nil }
+
+    /// Live poll. A deleted one is a tombstone.
+    var isPoll: Bool { !isDeleted && poll != nil }
 
     /// Storage path of the JPEG to show in the bubble: the thumbnail when present,
     /// else the full photo. Videos without a poster frame return nil (never decode MP4 as an image).

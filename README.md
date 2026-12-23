@@ -61,6 +61,11 @@ Firebase client config files are committed because this is a private repo and lo
 - A GIF is a `text` message that says "GIF" plus a `gif` map (`url`, `width`, `height`, `title`). App versions without GIF support show "GIF". GIF messages can be reacted to and deleted, not edited.
 - KLIPY's rules: the search placeholder must be "Search KLIPY", results stay in the order returned, and GIFs load straight from KLIPY's URLs, never from a stored copy. No user id is sent. Searches use the strictest content filter.
 
+## Polls (iOS)
+
+- Poll in the composer's + menu asks for a question and 2-10 choices. Everyone in the chat has one vote, can change it or take it back, and sees results and who voted live.
+- A poll is a `text` message whose text spells out the question and choices, plus a `poll` map (`question`, `options`). App versions without poll support show the text. Votes are in `votes` (uid -> index of the choice); the Firestore rules let people change only their own entry. Polls can be reacted to and deleted, not edited.
+
 ## M3 behavior (iOS)
 
 - Photo Library in the composer's + menu opens the system photo picker (up to 10 photos/videos at a time; no photo-library permission prompt is needed). The menu also offers "Take Photo or Video", which opens the camera (clips up to 60 seconds, so they always fit the 50 MB cap).

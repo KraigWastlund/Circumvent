@@ -2,7 +2,7 @@ import PhotosUI
 import SwiftUI
 import UIKit
 
-/// The composer's + button: photo library, camera, GIF and formatting in one menu.
+/// The composer's + button: photo library, camera, GIF, poll and formatting in one menu.
 struct AttachmentButton: View {
     /// Shared with the thread, which holds back voice auto-play while the camera is open.
     @Binding var showCamera: Bool
@@ -11,6 +11,7 @@ struct AttachmentButton: View {
     let onPicked: ([PhotosPickerItem]) -> Void
     let onCaptured: (CameraCapture) -> Void
     let onGif: (GifAttachment) -> Void
+    let onPoll: () -> Void
     let onFormat: () -> Void
     let onError: (String) -> Void
 
@@ -44,6 +45,9 @@ struct AttachmentButton: View {
                     Label("GIF", systemImage: "play.square.stack")
                 }
             }
+            Button(action: onPoll) {
+                Label("Poll", systemImage: "chart.bar.xaxis")
+            }
             Button(action: onFormat) {
                 Label(
                     hasFormatting ? "Edit Formatting" : "Format Text",
@@ -59,7 +63,7 @@ struct AttachmentButton: View {
                 }
                 .contentShape(Rectangle())
         }
-        .accessibilityLabel("Add photo, GIF or formatting")
+        .accessibilityLabel("Add photo, GIF, poll or formatting")
         .accessibilityValue(hasFormatting ? "Draft has formatting" : "")
         .photosPicker(
             isPresented: $showLibrary,

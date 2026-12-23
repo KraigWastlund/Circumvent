@@ -9,6 +9,8 @@ export interface ChatMessagePayload {
   text?: unknown;
   /** GIF messages are text messages ("GIF") that carry this map. */
   gif?: unknown;
+  /** Polls are text messages that carry this map; their text lists every choice. */
+  poll?: unknown;
 }
 
 export interface ChatPayload {
@@ -109,6 +111,15 @@ export function unmutedRecipientIds(
   return recipientIds(memberIds, senderId).filter((uid) => !muted.has(uid));
 }
 
+function shortened(text: string): string {
+  return text.length > 120 ? `${text.slice(0, 117)}...` : text;
+}
+
+function pollQuestion(poll: unknown): string | null {
+  const question = poll !== null && typeof poll === "object" ? (poll as {question?: unknown}).question : null;
+  return typeof question === "string" && question.trim().length > 0 ? question.trim() : null;
+}
+
 export function notificationBody(message: ChatMessagePayload): string {
   const type = isMessageType(message.type) ? message.type : "text";
   if (type === "image") {
@@ -123,9 +134,12 @@ export function notificationBody(message: ChatMessagePayload): string {
   if (type === "text" && message.gif !== null && typeof message.gif === "object") {
     return "Sent a GIF";
   }
+  const question = type === "text" ? pollQuestion(message.poll) : null;
+  if (question !== null) {
+    return shortened(`Poll: ${question}`);
+  }
   if (typeof message.text === "string" && message.text.trim().length > 0) {
-    const trimmed = message.text.trim();
-    return trimmed.length > 120 ? `${trimmed.slice(0, 117)}...` : trimmed;
+    return shortened(message.text.trim());
   }
   return "New message";
 }

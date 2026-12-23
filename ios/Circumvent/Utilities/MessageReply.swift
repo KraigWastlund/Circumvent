@@ -50,6 +50,7 @@ enum MessageReply {
     }
 
     private static func symbol(for message: Message) -> String? {
+        if message.isPoll { return "chart.bar.xaxis" }
         switch message.type {
         case .image: return "photo"
         case .video: return "video"
