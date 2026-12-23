@@ -235,6 +235,8 @@ struct StyledMessageRow: View {
     let senderAvatar: MessageSenderAvatar
     /// Left Aligned: first message of a sender run, which shows photo, name and time.
     var startsRun: Bool = true
+    /// Decides which day the time stamp names; moves on at midnight.
+    var now = Date()
     var statusText: String? = nil
     var currentUid: String = ""
     var tombstoneText: String? = nil
@@ -279,7 +281,7 @@ struct StyledMessageRow: View {
     }
 
     private var timeText: String {
-        RelativeTimestamp.messageTime(from: message.createdAt)
+        RelativeTimestamp.messageStamp(for: message.createdAt, now: now)
     }
 
     /// The sender's name in their profile color. Deleted messages stay neutral, and over a
@@ -342,7 +344,7 @@ struct StyledMessageRow: View {
         if message.isDeleted {
             DeletedMessageBubble(
                 text: tombstoneText ?? MessageDeletion.deletedLabel,
-                timeText: MessageDeletion.tombstoneTimeText(for: message)
+                timeText: MessageDeletion.tombstoneTimeText(for: message, now: now)
             )
         } else if message.isVoice {
             VoiceMessageBubble(
@@ -503,6 +505,7 @@ struct StyledMessageRow: View {
             Text(timeText)
                 .font(.caption2)
                 .foregroundStyle(surface.captionStyle)
+                .multilineTextAlignment(.trailing)
                 .padding(.top, 2)
         }
         .environment(\.threadSurface, surface.inside)
@@ -696,6 +699,7 @@ struct StyledMessageRow: View {
                 Text(timeText)
                     .font(.caption2)
                     .foregroundStyle(surface.captionStyle)
+                    .multilineTextAlignment(.trailing)
                     .frame(maxWidth: .infinity, alignment: .trailing)
             }
         }
