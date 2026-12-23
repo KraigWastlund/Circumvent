@@ -170,6 +170,12 @@ final class PhoneAndChatTests: XCTestCase {
         XCTAssertEqual(AvatarPalette.initials(from: "  "), "?")
     }
 
+    func testPresetColorsHaveTheirOwnNames() {
+        XCTAssertEqual(AvatarPalette.presets.first, AvatarPalette.Preset(hex: "#2E6150", name: "Teal"))
+        XCTAssertEqual(Set(AvatarPalette.presets.map(\.name)).count, AvatarPalette.presets.count)
+        XCTAssertFalse(AvatarPalette.presets.contains { $0.name.isEmpty })
+    }
+
     func testPickedColorsBecomeRRGGBB() throws {
         for preset in AvatarPalette.colors + ["#000000", "#FFFFFF", "#01FE80"] {
             XCTAssertEqual(AvatarPalette.hex(from: AvatarPalette.color(from: preset)), preset)

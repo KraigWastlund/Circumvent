@@ -2,16 +2,24 @@ import SwiftUI
 import UIKit
 
 enum AvatarPalette {
-    static let colors: [String] = [
-        "#2E6150",
-        "#C45C26",
-        "#2F5D8C",
-        "#8C3A5A",
-        "#6B5B2A",
-        "#3D6B4F",
-        "#4A4E8C",
-        "#8C4A32"
+    struct Preset: Equatable, Sendable {
+        let hex: String
+        /// Read aloud by VoiceOver.
+        let name: String
+    }
+
+    static let presets: [Preset] = [
+        Preset(hex: "#2E6150", name: "Teal"),
+        Preset(hex: "#C45C26", name: "Orange"),
+        Preset(hex: "#2F5D8C", name: "Blue"),
+        Preset(hex: "#8C3A5A", name: "Plum"),
+        Preset(hex: "#6B5B2A", name: "Olive"),
+        Preset(hex: "#3D6B4F", name: "Green"),
+        Preset(hex: "#4A4E8C", name: "Indigo"),
+        Preset(hex: "#8C4A32", name: "Brown")
     ]
+
+    static let colors: [String] = presets.map(\.hex)
 
     static func initials(from name: String) -> String {
         let parts = name
