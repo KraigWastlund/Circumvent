@@ -1,3 +1,4 @@
+import MessageUI
 import SwiftUI
 
 struct NewChatView: View {
@@ -7,7 +8,10 @@ struct NewChatView: View {
 
     @State private var phoneInput = ""
     @State private var groupName = ""
-    @State private var recipients: [PhoneLookup] = []
+    @State private var people = NewChatPeople()
+    @State private var invited: Set<Invitee.ID> = []
+    @State private var composingInvite: Invitee?
+    @State private var contactPicker = ContactPicker()
     @State private var errorMessage: String?
     @State private var isWorking = false
 
@@ -17,7 +21,13 @@ struct NewChatView: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section("Add by phone number") {
+                Section("Add people") {
+                    Button {
+                        contactPicker.present { addContacts($0) }
+                    } label: {
+                        Label("Choose from Contacts", systemImage: "person.crop.circle.badge.plus")
+                    }
+                    .disabled(isWorking)
                     HStack {
                         TextField("Phone number", text: $phoneInput)
                             .keyboardType(.phonePad)
@@ -26,10 +36,10 @@ struct NewChatView: View {
                                     phoneInput = PhoneNumberNormalizer.formatForDisplay(newValue)
                                 }
                             }
-                        Button("Add") { lookupPhone() }
-                            .disabled(isWorking)
+                        Button("Add") { addTypedNumber() }
+                            .disabled(isWorking || phoneInput.isEmpty)
                     }
-                    ForEach(recipients, id: \.uid) { recipient in
+                    ForEach(people.recipients, id: \.uid) { recipient in
                         HStack {
                             Text(recipient.displayName)
                             Spacer()
@@ -38,7 +48,30 @@ struct NewChatView: View {
                         }
                     }
                     .onDelete { indexSet in
-                        recipients.remove(atOffsets: indexSet)
+                        people.recipients.remove(atOffsets: indexSet)
+                    }
+                    .deleteDisabled(isWorking)
+                }
+
+                if let errorMessage {
+                    Section {
+                        Text(errorMessage).foregroundStyle(.red)
+                    }
+                }
+
+                if !people.invitees.isEmpty {
+                    Section {
+                        ForEach(people.invitees) { invitee in
+                            inviteRow(invitee)
+                        }
+                        .onDelete { indexSet in
+                            people.invitees.remove(atOffsets: indexSet)
+                        }
+                        .deleteDisabled(isWorking)
+                    } header: {
+                        Text("Not on Yak Yak yet")
+                    } footer: {
+                        Text("They won't be in this chat. You can add them to a group after they join.")
                     }
                 }
 
@@ -47,15 +80,9 @@ struct NewChatView: View {
                 } header: {
                     Text("Group name")
                 } footer: {
-                    Text(recipients.count > 1
+                    Text(people.recipients.count > 1
                          ? "Leave blank to name the group after its members."
                          : "Leave blank for a one-on-one chat, or add a name to start a group.")
-                }
-
-                if let errorMessage {
-                    Section {
-                        Text(errorMessage).foregroundStyle(.red)
-                    }
                 }
             }
             .navigationTitle("New chat")
@@ -64,59 +91,130 @@ struct NewChatView: View {
                     Button("Cancel") { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Start") { createChat() }
-                        .disabled(isWorking || recipients.isEmpty)
+                    Button("Start") { start() }
+                        .disabled(isWorking || (people.recipients.isEmpty && !hasTypedNumber))
                 }
+            }
+            .sheet(item: $composingInvite) { invitee in
+                InviteMessageComposer(invitee: invitee) { sent in
+                    if sent { invited.insert(invitee.id) }
+                    composingInvite = nil
+                }
+                .ignoresSafeArea()
             }
         }
     }
 
-    private func lookupPhone() {
+    @ViewBuilder
+    private func inviteRow(_ invitee: Invitee) -> some View {
+        HStack {
+            VStack(alignment: .leading) {
+                Text(invitee.label)
+                if invitee.name != nil {
+                    Text(PhoneNumberNormalizer.prettyE164(invitee.e164))
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            Spacer()
+            if invited.contains(invitee.id) {
+                Text("Invited").foregroundStyle(.secondary)
+            } else if MFMessageComposeViewController.canSendText() {
+                Button("Invite") { composingInvite = invitee }
+                    .buttonStyle(.borderless)
+                    .accessibilityLabel("Invite \(invitee.label)")
+            } else {
+                // No Messages here (some iPads): offer the same text through the share sheet.
+                ShareLink("Invite", item: InviteMessage.text())
+                    .labelStyle(.titleOnly)
+                    .buttonStyle(.borderless)
+                    .accessibilityLabel("Invite \(invitee.label)")
+            }
+        }
+    }
+
+    private var hasTypedNumber: Bool {
+        PhoneNumberNormalizer.normalize(phoneInput) != nil
+    }
+
+    private func addTypedNumber() {
+        isWorking = true
+        Task {
+            _ = await lookUpTypedNumber()
+            isWorking = false
+        }
+    }
+
+    /// Starts the chat. A number still in the field is added first, so it doesn't need its own tap on Add.
+    private func start() {
+        isWorking = true
+        Task {
+            if phoneInput.isEmpty {
+                await createChat()
+            } else if await lookUpTypedNumber() {
+                await createChat()
+            }
+            isWorking = false
+        }
+    }
+
+    private func addContacts(_ picks: [ContactPick]) {
+        errorMessage = nil
+        isWorking = true
+        Task {
+            var updated = people
+            errorMessage = await updated.add(picks: picks, ownPhone: appSession.auth.phoneNumber) {
+                try await users.lookupPhone($0)
+            }
+            people = updated
+            isWorking = false
+        }
+    }
+
+    /// Adds the typed number to the chat, or to the invites. True when the person can be in the chat.
+    private func lookUpTypedNumber() async -> Bool {
         errorMessage = nil
         guard let e164 = PhoneNumberNormalizer.normalize(phoneInput) else {
             errorMessage = "Enter a valid phone number."
-            return
+            return false
         }
         if e164 == appSession.auth.phoneNumber {
             errorMessage = "That's your own number."
-            return
+            return false
         }
-        isWorking = true
-        Task {
-            do {
-                if let lookup = try await users.lookupPhone(e164) {
-                    if !recipients.contains(where: { $0.uid == lookup.uid }) {
-                        recipients.append(lookup)
-                    }
-                    phoneInput = ""
-                } else {
-                    errorMessage = UserRepositoryError.notRegistered(e164).localizedDescription
-                }
-            } catch {
-                errorMessage = error.localizedDescription
+        do {
+            let lookup = try await users.lookupPhone(e164)
+            if let lookup {
+                people.add(lookup)
+            } else {
+                people.add(Invitee(name: nil, e164: e164))
             }
-            isWorking = false
+            phoneInput = ""
+            return lookup != nil
+        } catch {
+            errorMessage = error.localizedDescription
+            return false
         }
     }
 
-    private func createChat() {
+    private func createChat() async {
         guard let uid = appSession.auth.userId, let phone = appSession.auth.phoneNumber else { return }
-        isWorking = true
         errorMessage = nil
-        Task {
-            do {
-                let chat = try await chats.openOrCreateChat(
-                    currentUid: uid,
-                    currentPhone: phone,
-                    recipients: recipients,
-                    groupTitle: groupName,
-                    currentDisplayName: appSession.profile?.displayName
-                )
-                onCreated(chat)
-            } catch {
-                errorMessage = error.localizedDescription
-            }
-            isWorking = false
+        guard people.recipients.count < NewChatPeople.maxMembers else {
+            errorMessage = "A chat can have up to \(NewChatPeople.maxMembers) people, including you. Swipe left on a name to remove it."
+            return
+        }
+        do {
+            let chat = try await chats.openOrCreateChat(
+                currentUid: uid,
+                currentPhone: phone,
+                recipients: people.recipients,
+                groupTitle: groupName,
+                currentDisplayName: appSession.profile?.displayName
+            )
+            onCreated(chat)
+        } catch {
+            errorMessage = error.localizedDescription
         }
     }
 }
