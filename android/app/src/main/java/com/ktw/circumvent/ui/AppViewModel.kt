@@ -4,37 +4,74 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.google.firebase.auth.FirebaseAuth
+import com.ktw.circumvent.data.AvatarImages
 import com.ktw.circumvent.data.ChatRepository
+import com.ktw.circumvent.data.PublicProfileListeners
+import com.ktw.circumvent.data.ServerErrors
 import com.ktw.circumvent.data.UserRepository
+import com.ktw.circumvent.data.keepListening
 import com.ktw.circumvent.model.Chat
 import com.ktw.circumvent.model.GroupInvite
 import com.ktw.circumvent.model.PublicProfile
 import com.ktw.circumvent.model.UserProfile
+import com.ktw.circumvent.model.publicCard
 import com.ktw.circumvent.util.ChatIdentity
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 data class SessionState(
     val uid: String? = null,
     val phoneNumber: String? = null,
     val profile: UserProfile? = null,
+    /** True once it is known whether there is a profile. */
     val profileLoaded: Boolean = false,
+    /** Why the profile can't be read. It is retried. */
+    val profileError: String? = null,
     val chats: List<Chat> = emptyList(),
+    /** True once the chats have been read this sign-in. */
+    val chatsLoaded: Boolean = false,
+    /** Why the chats can't be read. They are retried, and [chats] keeps what it had. */
+    val chatsError: String? = null,
+    /** Pull to refresh or Try Again is running. */
+    val isRefreshing: Boolean = false,
     val invites: List<GroupInvite> = emptyList(),
     /** Chat id of the invite being answered. */
     val answeringInvite: String? = null,
     val inviteError: String? = null,
     val publicProfiles: Map<String, PublicProfile> = emptyMap(),
     val error: String? = null,
+    val isSavingProfile: Boolean = false,
+    val isUpdatingPhoto: Boolean = false,
+    /** Shown in a dialog, whatever screen is open. */
+    val notice: String? = null,
     val pendingChatId: String? = null,
 ) {
     val isSignedIn: Boolean get() = !uid.isNullOrBlank()
     val needsProfileSetup: Boolean get() = isSignedIn && profileLoaded && profile == null
+
+    /** Someone's name, color and photo. Your own come from your profile, which is always current. */
+    fun profileFor(uid: String?): PublicProfile? =
+        if (profile != null && profile.uid == uid) profile.publicCard() else publicProfiles[uid]
+
+    val chatListStatus: ChatListStatus
+        get() = when {
+            chats.isNotEmpty() || invites.isNotEmpty() -> ChatListStatus.LIST
+            chatsError != null -> ChatListStatus.FAILED
+            !chatsLoaded -> ChatListStatus.LOADING
+            else -> ChatListStatus.EMPTY
+        }
 }
+
+enum class ChatListStatus { LOADING, FAILED, EMPTY, LIST }
 
 class AppViewModel(
     private val auth: FirebaseAuth = FirebaseAuth.getInstance(),
@@ -49,6 +86,14 @@ class AppViewModel(
     private var profileJob: Job? = null
     private var chatsJob: Job? = null
     private var invitesJob: Job? = null
+    private var refreshJob: Job? = null
+
+    private val publicProfileListeners = PublicProfileListeners(viewModelScope, users::observePublicProfile) { uid, profile ->
+        _state.update { it.copy(publicProfiles = it.publicProfiles + (uid to profile)) }
+    }
+
+    /** Completed when the current chat list listener delivers chats or fails. */
+    private var chatsSettled = CompletableDeferred<Unit>()
 
     private val authListener = FirebaseAuth.AuthStateListener { firebaseAuth ->
         onAuthChanged(firebaseAuth.currentUser?.uid, firebaseAuth.currentUser?.phoneNumber)
@@ -62,20 +107,95 @@ class AppViewModel(
     fun titleFor(chat: Chat): String =
         ChatIdentity.displayTitle(chat, _state.value.uid.orEmpty(), _state.value.publicProfiles)
 
-    fun saveProfile(displayName: String, avatarColor: String) {
+    /** [newPhoto] is the finished JPEG chosen during profile setup. */
+    fun saveProfile(displayName: String, avatarColor: String, newPhoto: ByteArray? = null) {
         val uid = _state.value.uid ?: return
         val phone = _state.value.phoneNumber
         if (phone.isNullOrBlank()) {
             _state.update { it.copy(error = "Your account is missing a verified phone number.") }
             return
         }
-        viewModelScope.launch {
-            runCatching {
-                users.saveProfile(uid, phone, displayName, avatarColor, _state.value.profile)
-            }.onFailure { error ->
-                _state.update { it.copy(error = error.message) }
+        val existing = _state.value.profile
+        // Only for a new profile: offline, a later change is queued behind an earlier one.
+        if (existing == null && _state.value.isSavingProfile) return
+        _state.update { it.copy(isSavingProfile = true, error = null) }
+        launchToTheEnd {
+            var photoURL: String? = null
+            var photoProblem: String? = null
+            if (existing == null && newPhoto != null) {
+                runCatching { uploadPhoto(uid, newPhoto) }
+                    .onSuccess { photoURL = it }
+                    .onFailure { photoProblem = it.message.orEmpty() }
             }
+            runCatching {
+                users.saveProfile(uid, phone, displayName, avatarColor, existing, photoURL)
+            }.onSuccess {
+                photoProblem?.let { problem ->
+                    val notice = "Your profile was saved, but the photo couldn't be uploaded. $problem " +
+                        "You can add it later in Settings."
+                    updateIfSignedIn(uid) { it.copy(notice = notice) }
+                }
+            }.onFailure { error ->
+                updateIfSignedIn(uid) { it.copy(error = error.message) }
+                photoURL?.let { users.deleteProfilePhoto(uid, it) }
+            }
+            updateIfSignedIn(uid) { it.copy(isSavingProfile = false) }
         }
+    }
+
+    fun updateProfilePhoto(jpeg: ByteArray) = changePhoto { uid, previous ->
+        val url = uploadPhoto(uid, jpeg)
+        try {
+            users.setPhotoURL(uid, url)
+        } catch (error: Exception) {
+            users.deleteProfilePhoto(uid, url)
+            throw error
+        }
+        previous?.let { users.deleteProfilePhoto(uid, it) }
+    }
+
+    fun removeProfilePhoto() = changePhoto { uid, previous ->
+        if (previous != null) {
+            users.setPhotoURL(uid, null)
+            users.deleteProfilePhoto(uid, previous)
+        }
+    }
+
+    fun showError(message: String) {
+        _state.update { it.copy(error = message) }
+    }
+
+    fun dismissNotice() {
+        _state.update { it.copy(notice = null) }
+    }
+
+    /** Runs [change] with the uid and the current photo, one change at a time. */
+    private fun changePhoto(change: suspend (String, String?) -> Unit) {
+        val session = _state.value
+        val uid = session.uid ?: return
+        val profile = session.profile ?: return
+        if (session.isUpdatingPhoto) return
+        _state.update { it.copy(isUpdatingPhoto = true, error = null) }
+        launchToTheEnd {
+            val problem = runCatching { change(uid, profile.photoURL) }.exceptionOrNull()?.message
+            updateIfSignedIn(uid) { it.copy(isUpdatingPhoto = false, error = problem ?: it.error) }
+        }
+    }
+
+    /**
+     * Not stopped when the app's screen closes: the photo file and the profile that points to it
+     * have to end up matching.
+     */
+    private fun launchToTheEnd(work: suspend () -> Unit) {
+        viewModelScope.launch { withContext(NonCancellable) { work() } }
+    }
+
+    private suspend fun uploadPhoto(uid: String, jpeg: ByteArray): String =
+        users.uploadProfilePhoto(uid, jpeg).also { AvatarImages.insert(it, jpeg) }
+
+    /** Someone may have signed out, or in as someone else, while work was going on. */
+    private fun updateIfSignedIn(uid: String, change: (SessionState) -> SessionState) {
+        _state.update { if (it.uid == uid) change(it) else it }
     }
 
     fun signOut(context: android.content.Context) {
@@ -103,9 +223,52 @@ class AppViewModel(
         _state.update { it.copy(answeringInvite = invite.chatId, inviteError = null) }
         viewModelScope.launch {
             val result = runCatching { chats.answerInvite(invite.chatId, accept) }
-            _state.update { it.copy(answeringInvite = null, inviteError = result.exceptionOrNull()?.message) }
+            val problem = result.exceptionOrNull()?.let {
+                ServerErrors.text(it, "Couldn't answer the invite. Try again.")
+            }
+            _state.update { it.copy(answeringInvite = null, inviteError = problem) }
             if (accept && result.isSuccess) onJoined(invite.chatId)
         }
+    }
+
+    /** Keeps these people's names, colors and photos current until sign out. */
+    fun followProfiles(uids: Set<String>) {
+        if (_state.value.isSignedIn) publicProfileListeners.follow(uids)
+    }
+
+    /** Pull to refresh and Try Again: listens to the chats anew. */
+    fun refreshChats() {
+        val uid = _state.value.uid ?: return
+        if (_state.value.profile == null || refreshJob?.isActive == true) return
+        _state.update { it.copy(isRefreshing = true, inviteError = null) }
+        refreshJob = viewModelScope.launch {
+            // Refreshing can be instant; the spinner stays long enough to be seen.
+            val minimum = launch { delay(MIN_SPINNER_MS) }
+            startChats(uid)
+            withTimeoutOrNull(REFRESH_TIMEOUT_MS) { chatsSettled.await() }
+            minimum.join()
+            _state.update { it.copy(isRefreshing = false) }
+        }
+    }
+
+    /** Takes a group the user just left off the list without waiting for the list's listener. */
+    fun removeLeftChat(chatId: String) {
+        _state.update { it.copy(chats = it.chats.filterNot { chat -> chat.id == chatId }) }
+    }
+
+    fun retryProfile() {
+        val uid = _state.value.uid ?: return
+        // Shows "Loading…" again, so the button visibly does something.
+        _state.update { it.copy(profileError = null) }
+        startProfile(uid)
+    }
+
+    /** The app came to the foreground: don't wait for the next retry. */
+    fun retryIfFailed() {
+        val session = _state.value
+        val uid = session.uid ?: return
+        if (session.profileError != null) startProfile(uid)
+        if (session.chatsError != null && session.profile != null) startChats(uid)
     }
 
     fun clearError() {
@@ -121,42 +284,55 @@ class AppViewModel(
         profileJob?.cancel()
         chatsJob?.cancel()
         invitesJob?.cancel()
+        refreshJob?.cancel()
+        publicProfileListeners.stop()
         _state.value = SessionState(uid = uid, phoneNumber = phone, profileLoaded = uid == null)
         if (uid.isNullOrBlank()) return
 
+        startProfile(uid)
+    }
+
+    private fun startProfile(uid: String) {
+        profileJob?.cancel()
         profileJob = viewModelScope.launch {
-            users.observeProfile(uid).collect { profile ->
-                _state.update { it.copy(profile = profile, profileLoaded = true) }
-                if (profile != null) startChats(uid)
-            }
+            users.observeProfile(uid)
+                .keepListening { problem -> _state.update { it.copy(profileError = problem) } }
+                .collect { profile ->
+                    _state.update { it.copy(profile = profile, profileLoaded = true) }
+                    if (profile != null && chatsJob?.isActive != true) startChats(uid)
+                }
         }
     }
 
+    /** Listens to the chats and invites, in place of any earlier listeners. */
     private fun startChats(uid: String) {
-        if (chatsJob?.isActive == true) return
         invitesJob?.cancel()
         invitesJob = viewModelScope.launch {
-            chats.observeMyInvites(uid).collect { list -> _state.update { it.copy(invites = list) } }
+            chats.observeMyInvites(uid).keepListening()
+                .collect { list -> _state.update { it.copy(invites = list) } }
         }
+        chatsJob?.cancel()
+        chatsSettled.complete(Unit)
+        val settled = CompletableDeferred<Unit>()
+        chatsSettled = settled
         chatsJob = viewModelScope.launch {
-            chats.observeChats(uid).collect { list ->
-                _state.update { it.copy(chats = list) }
-                prefetch(list.flatMap { it.memberIds }.toSet())
-            }
-        }
-    }
-
-    private suspend fun prefetch(uids: Set<String>) {
-        val missing = uids.filter { _state.value.publicProfiles[it] == null }
-        val loaded = missing.mapNotNull { id ->
-            users.fetchPublicProfile(id)?.let { id to it }
-        }.toMap()
-        if (loaded.isNotEmpty()) {
-            _state.update { it.copy(publicProfiles = it.publicProfiles + loaded) }
+            chats.observeChats(uid)
+                .keepListening { problem ->
+                    _state.update { it.copy(chatsError = problem) }
+                    if (problem != null) settled.complete(Unit)
+                }
+                .collect { list ->
+                    _state.update { it.copy(chats = list, chatsLoaded = true) }
+                    settled.complete(Unit)
+                    followProfiles(list.flatMap { it.memberIds }.toSet())
+                }
         }
     }
 
     companion object {
+        private const val MIN_SPINNER_MS = 500L
+        private const val REFRESH_TIMEOUT_MS = 15_000L
+
         val Factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T = AppViewModel() as T
