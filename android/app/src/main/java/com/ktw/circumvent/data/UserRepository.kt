@@ -56,40 +56,15 @@ class UserRepository(
         val userRef = db.collection("users").document(uid)
         val publicRef = db.collection("publicProfiles").document(uid)
         val phoneRef = db.collection("phoneNumbers").document(phoneNumber)
+        val now = FieldValue.serverTimestamp()
 
         if (existing == null) {
-            batch.set(
-                userRef,
-                mapOf(
-                    "uid" to uid,
-                    "phoneNumber" to phoneNumber,
-                    "displayName" to trimmed,
-                    "avatarColor" to avatarColor,
-                    "fcmTokens" to emptyMap<String, String>(),
-                    "createdAt" to FieldValue.serverTimestamp(),
-                    "updatedAt" to FieldValue.serverTimestamp(),
-                ),
-            )
+            batch.set(userRef, ProfileFields.newUser(uid, phoneNumber, trimmed, avatarColor, now))
         } else {
-            batch.update(
-                userRef,
-                mapOf(
-                    "displayName" to trimmed,
-                    "avatarColor" to avatarColor,
-                    "updatedAt" to FieldValue.serverTimestamp(),
-                ),
-            )
+            batch.update(userRef, ProfileFields.userUpdate(trimmed, avatarColor, now))
         }
 
-        batch.set(
-            publicRef,
-            mapOf(
-                "uid" to uid,
-                "displayName" to trimmed,
-                "avatarColor" to avatarColor,
-                "updatedAt" to FieldValue.serverTimestamp(),
-            ),
-        )
+        batch.set(publicRef, ProfileFields.publicCard(uid, trimmed, avatarColor, existing, now))
         batch.set(
             phoneRef,
             mapOf(
