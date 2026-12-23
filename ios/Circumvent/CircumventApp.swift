@@ -19,6 +19,7 @@ struct CircumventApp: App {
     var body: some Scene {
         WindowGroup {
             RootView()
+                .appliesAppAppearance()
                 .environment(authSession)
                 .environment(appSession)
                 .environment(mediaOutbox)
