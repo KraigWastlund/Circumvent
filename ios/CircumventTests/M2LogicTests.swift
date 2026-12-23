@@ -21,6 +21,33 @@ final class M2LogicTests: XCTestCase {
         XCTAssertTrue(TypingPresence.shouldPublish(lastPublishedAt: now.addingTimeInterval(-3), now: now))
     }
 
+    func testOpenChatOnlyUpdatesWhenTypingRunsOutOrTheDayChanges() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try XCTUnwrap(TimeZone(identifier: "America/Denver"))
+        let noon = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 12, day: 23, hour: 12)))
+        func showsChange(after seconds: TimeInterval, typingAt: [String: Date] = [:]) -> Bool {
+            TypingPresence.showsChange(
+                from: noon,
+                to: noon.addingTimeInterval(seconds),
+                typingAt: typingAt,
+                excluding: "me",
+                calendar: calendar
+            )
+        }
+        XCTAssertFalse(showsChange(after: 1))
+        XCTAssertFalse(showsChange(after: 3600))
+        XCTAssertTrue(showsChange(after: 12 * 3600))
+
+        XCTAssertFalse(showsChange(after: 6, typingAt: ["brenda": noon]))
+        XCTAssertTrue(showsChange(after: 7, typingAt: ["brenda": noon]))
+        XCTAssertFalse(showsChange(after: 7, typingAt: ["me": noon]))
+        // Already over before, so nothing was shown.
+        XCTAssertFalse(showsChange(after: 7, typingAt: ["brenda": noon.addingTimeInterval(-10)]))
+        // Started after the thread last updated.
+        XCTAssertFalse(showsChange(after: 101, typingAt: ["brenda": noon.addingTimeInterval(100)]))
+        XCTAssertTrue(showsChange(after: 107, typingAt: ["brenda": noon.addingTimeInterval(100)]))
+    }
+
     func testUnreadAndReadReceiptCopy() {
         let lastAt = Date(timeIntervalSince1970: 50)
         var chat = Chat(

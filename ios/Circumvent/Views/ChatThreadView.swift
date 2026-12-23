@@ -34,6 +34,8 @@ struct ChatThreadView: View {
     @State private var chatListener: ListenerRegistration?
     @State private var messagePager: MessagePager?
     @State private var lastTypingPublish: Date?
+    /// The time that typing lines and date lines are shown for. Only moved on when that changes
+    /// what they show: each change updates the whole thread.
     @State private var typingNow = Date()
     @State private var reactionTarget: Message?
     @State private var emojiReactionTarget: Message?
@@ -249,6 +251,8 @@ struct ChatThreadView: View {
                     rowsChanged(newValue.filter { changed.contains($0.id) }.map(\.rowId), proxy: proxy)
                 }
                 .onChange(of: chat) { oldValue, newValue in
+                    // So typing that is already over isn't shown until the next tick.
+                    if oldValue?.typingAt != newValue?.typingAt { updateTypingNow(Date()) }
                     // Read receipts / delivery status live on the chat document.
                     // Typing updates also change it but show nothing new in the list.
                     rowsChanged(statusChangedIds(oldChat: oldValue, newChat: newValue), proxy: proxy)
@@ -450,7 +454,7 @@ struct ChatThreadView: View {
             VoicePlayer.shared.leaveThread(chatId: chatId)
         }
         .onReceive(typingTicker) { date in
-            typingNow = date
+            updateTypingNow(date)
         }
     }
 
@@ -696,7 +700,7 @@ struct ChatThreadView: View {
     private func withDayDivider<Row: View>(_ day: Date?, @ViewBuilder row: () -> Row) -> some View {
         VStack(alignment: .leading, spacing: threadStyle.rowSpacing) {
             if let day {
-                // `typingNow` ticks while the chat is open, so "Today" turns over at midnight.
+                // `typingNow` moves on when the day changes, so "Today" turns over at midnight.
                 DayDividerRow(title: RelativeTimestamp.dayTitle(for: day, now: typingNow))
             }
             row()
@@ -858,6 +862,16 @@ struct ChatThreadView: View {
             now: typingNow
         )
         return TypingPresence.indicatorText(names: ids.map { memberNames[$0] ?? "Someone" })
+    }
+
+    private func updateTypingNow(_ now: Date) {
+        guard TypingPresence.showsChange(
+            from: typingNow,
+            to: now,
+            typingAt: chat?.typingAt ?? [:],
+            excluding: appSession.auth.userId ?? ""
+        ) else { return }
+        typingNow = now
     }
 
     private var pendingMedia: [PendingMedia] {

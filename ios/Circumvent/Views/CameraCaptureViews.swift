@@ -23,55 +23,17 @@ struct AttachmentButton: View {
     @State private var showGifPicker = false
     @State private var showLists = false
 
-    private var cameraAvailable: Bool {
-        UIImagePickerController.isSourceTypeAvailable(.camera)
-    }
-
     var body: some View {
-        Menu {
-            Button {
-                showLibrary = true
-            } label: {
-                Label("Photo Library", systemImage: "photo.on.rectangle")
-            }
-            if cameraAvailable {
-                Button(action: openCamera) {
-                    Label("Take Photo or Video", systemImage: "camera")
-                }
-            }
-            // Left out until the app has a KLIPY key.
-            if KlipyClient.shared != nil {
-                Button {
-                    showGifPicker = true
-                } label: {
-                    Label("GIF", systemImage: "play.square.stack")
-                }
-            }
-            Button(action: onPoll) {
-                Label("Poll", systemImage: "chart.bar.xaxis")
-            }
-            Button {
-                showLists = true
-            } label: {
-                Label("Lists", systemImage: "checklist")
-            }
-            Button(action: onFormat) {
-                Label(
-                    hasFormatting ? "Edit Formatting" : "Format Text",
-                    systemImage: hasFormatting ? "bold.italic.underline" : "textformat"
-                )
-            }
-        } label: {
-            Image(systemName: "plus.circle")
-                .font(.system(size: 26))
-                .frame(width: 36, height: 36)
-                .overlay(alignment: .topTrailing) {
-                    if hasFormatting { formattingBadge }
-                }
-                .contentShape(Rectangle())
-        }
-        .accessibilityLabel("Add photo, GIF, poll, list or formatting")
-        .accessibilityValue(hasFormatting ? "Draft has formatting" : "")
+        AttachmentMenu(
+            hasFormatting: hasFormatting,
+            onLibrary: { showLibrary = true },
+            onCamera: openCamera,
+            onGif: { showGifPicker = true },
+            onPoll: onPoll,
+            onLists: { showLists = true },
+            onFormat: onFormat
+        )
+        .equatable()
         .photosPicker(
             isPresented: $showLibrary,
             selection: $pickerItems,
@@ -122,17 +84,6 @@ struct AttachmentButton: View {
         }
     }
 
-    /// "Aa" on the + button. Stays inside the button's frame so the menu label doesn't clip it.
-    private var formattingBadge: some View {
-        Image(systemName: "textformat")
-            .font(.system(size: 9, weight: .bold))
-            .foregroundStyle(Color(.systemBackground))
-            .padding(.horizontal, 3)
-            .frame(height: 14)
-            .background(Color.accentColor, in: Capsule())
-            .overlay(Capsule().strokeBorder(Color(.systemBackground), lineWidth: 1))
-    }
-
     /// Asks for the camera first: without access the camera screen is just black.
     private func openCamera() {
         switch CameraPermission.current {
@@ -155,6 +106,79 @@ struct AttachmentButton: View {
         // A playing voice message would end up in the video.
         VoicePlayer.shared.pause()
         showCamera = true
+    }
+}
+
+/// The + button's menu. Updating a menu while it is open makes iOS fade its items out and in, so
+/// this is only updated when something it shows changes, not with every update of the thread.
+private struct AttachmentMenu: View, Equatable {
+    let hasFormatting: Bool
+    // Not compared, so these can be from an earlier update: they must only use state and objects.
+    let onLibrary: () -> Void
+    let onCamera: () -> Void
+    let onGif: () -> Void
+    let onPoll: () -> Void
+    let onLists: () -> Void
+    let onFormat: () -> Void
+
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.hasFormatting == rhs.hasFormatting
+    }
+
+    private var cameraAvailable: Bool {
+        UIImagePickerController.isSourceTypeAvailable(.camera)
+    }
+
+    var body: some View {
+        Menu {
+            Button(action: onLibrary) {
+                Label("Photo Library", systemImage: "photo.on.rectangle")
+            }
+            if cameraAvailable {
+                Button(action: onCamera) {
+                    Label("Take Photo or Video", systemImage: "camera")
+                }
+            }
+            // Left out until the app has a KLIPY key.
+            if KlipyClient.shared != nil {
+                Button(action: onGif) {
+                    Label("GIF", systemImage: "play.square.stack")
+                }
+            }
+            Button(action: onPoll) {
+                Label("Poll", systemImage: "chart.bar.xaxis")
+            }
+            Button(action: onLists) {
+                Label("Lists", systemImage: "checklist")
+            }
+            Button(action: onFormat) {
+                Label(
+                    hasFormatting ? "Edit Formatting" : "Format Text",
+                    systemImage: hasFormatting ? "bold.italic.underline" : "textformat"
+                )
+            }
+        } label: {
+            Image(systemName: "plus.circle")
+                .font(.system(size: 26))
+                .frame(width: 36, height: 36)
+                .overlay(alignment: .topTrailing) {
+                    if hasFormatting { formattingBadge }
+                }
+                .contentShape(Rectangle())
+        }
+        .accessibilityLabel("Add photo, GIF, poll, list or formatting")
+        .accessibilityValue(hasFormatting ? "Draft has formatting" : "")
+    }
+
+    /// "Aa" on the + button. Stays inside the button's frame so the menu label doesn't clip it.
+    private var formattingBadge: some View {
+        Image(systemName: "textformat")
+            .font(.system(size: 9, weight: .bold))
+            .foregroundStyle(Color(.systemBackground))
+            .padding(.horizontal, 3)
+            .frame(height: 14)
+            .background(Color.accentColor, in: Capsule())
+            .overlay(Capsule().strokeBorder(Color(.systemBackground), lineWidth: 1))
     }
 }
 
