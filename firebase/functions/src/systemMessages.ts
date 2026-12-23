@@ -1,6 +1,9 @@
 /** Message type of the "Kraig added Logan" thread line. Only the server can write it. */
 export const MEMBER_ADDED_TYPE = "memberAdded";
 
+/** Message type of thread lines about shared lists. See sharedListLines.ts. */
+export const LIST_CHANGE_TYPE = "listChange";
+
 /**
  * senderId of server-written messages. Deliberately not a real uid: the rules let a
  * message's sender delete it, and nobody may delete a system message.
@@ -19,7 +22,7 @@ export interface MemberAddition {
 }
 
 export function isSystemMessageType(type: unknown): boolean {
-  return type === MEMBER_ADDED_TYPE;
+  return type === MEMBER_ADDED_TYPE || type === LIST_CHANGE_TYPE;
 }
 
 function uidList(value: unknown): string[] {
@@ -86,6 +89,6 @@ export function memberAddedText(actorLabel: string | null, addedLabels: string[]
 }
 
 /** Same event, same document id, so a redelivered event can't post the line twice. */
-export function memberAddedMessageId(eventId: string): string {
-  return `${MEMBER_ADDED_TYPE}_${eventId.replace(/[^A-Za-z0-9_-]/g, "_")}`;
+export function eventMessageId(type: string, eventId: string): string {
+  return `${type}_${eventId.replace(/[^A-Za-z0-9_-]/g, "_")}`;
 }

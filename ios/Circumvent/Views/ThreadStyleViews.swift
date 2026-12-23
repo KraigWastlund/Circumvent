@@ -193,13 +193,33 @@ enum ProfileAccent {
 }
 
 /// Centered, subtle line for a chat event ("Kraig added Logan"). Looks the same in every
-/// thread style and has no actions.
+/// thread style. Its only action is opening the shared list it is about.
 struct SystemMessageRow: View {
     let text: String
+    var systemImage: String?
+    var onOpen: (() -> Void)?
     @Environment(\.threadSurface) private var surface
 
     var body: some View {
-        Text(text)
+        if let onOpen {
+            Button(action: onOpen) {
+                line.contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint("Opens the list.")
+        } else {
+            line
+        }
+    }
+
+    private var label: Text {
+        guard let systemImage else { return Text(text) }
+        return Text("\(Image(systemName: systemImage)) \(text)")
+    }
+
+    private var line: some View {
+        label
+            .accessibilityLabel(text)
             .font(.caption)
             .foregroundStyle(surface.captionStyle)
             .multilineTextAlignment(.center)

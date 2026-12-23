@@ -4,7 +4,12 @@ import {FieldValue, getFirestore, Timestamp, type DocumentReference} from "fireb
 import {getMessaging} from "firebase-admin/messaging";
 import {getStorage} from "firebase-admin/storage";
 import {logger} from "firebase-functions";
-import {onDocumentCreated, onDocumentUpdatedWithAuthContext, onDocumentWritten} from "firebase-functions/firestore";
+import {
+  onDocumentCreated,
+  onDocumentUpdatedWithAuthContext,
+  onDocumentWritten,
+  onDocumentWrittenWithAuthContext,
+} from "firebase-functions/firestore";
 import {onCall} from "firebase-functions/https";
 import {defineSecret} from "firebase-functions/params";
 import {onSchedule} from "firebase-functions/scheduler";
@@ -85,10 +90,11 @@ import {
   type ChatPayload,
   type DeviceToken,
 } from "./push";
+import {itemChange, listChange, postListChange} from "./sharedListLines";
 import {
+  eventMessageId,
   isSystemMessageType,
   MEMBER_ADDED_TYPE,
-  memberAddedMessageId,
   memberAddedText,
   memberAddition,
   memberLabel,
@@ -401,7 +407,7 @@ export const onChatMemberAdded = onDocumentUpdatedWithAuthContext(
       Promise.all(addedIds.map(label)),
     ]);
 
-    const messageRef = after.ref.collection("messages").doc(memberAddedMessageId(event.id));
+    const messageRef = after.ref.collection("messages").doc(eventMessageId(MEMBER_ADDED_TYPE, event.id));
     try {
       await messageRef.create({
         senderId: SYSTEM_SENDER_ID,
@@ -420,6 +426,53 @@ export const onChatMemberAdded = onDocumentUpdatedWithAuthContext(
       throw error;
     }
     logger.info("onChatMemberAdded: posted", {chatId, messageId: messageRef.id, addedCount: addedIds.length});
+  },
+);
+
+/**
+ * Posts "Kraig created the list Groceries" and the like in the thread. Like onChatMemberAdded,
+ * it never writes the chat document, so the preview, unread state and badge don't change.
+ */
+export const onSharedListWritten = onDocumentWrittenWithAuthContext(
+  {document: "chats/{chatId}/lists/{listId}", retry: true},
+  async (event) => {
+    const before = event.data?.before.data();
+    const change = listChange(before, event.data?.after.data());
+    if (!change) {
+      return;
+    }
+    const {chatId, listId} = event.params;
+    const result = await postListChange(getFirestore(), {
+      chatId,
+      listId,
+      eventId: event.id,
+      time: event.time,
+      authId: event.authId,
+      change,
+      ...(change.kind === "deleted" ? {deletedTitle: String(before?.title ?? "")} : {}),
+    }, displayNameFor);
+    logger.info(`onSharedListWritten: ${result}`, {chatId, listId, kind: change.kind});
+  },
+);
+
+/** Posts "Brenda added Milk to Groceries" and the like, combining quick changes. See sharedListLines.ts. */
+export const onSharedListItemWritten = onDocumentWrittenWithAuthContext(
+  {document: "chats/{chatId}/lists/{listId}/items/{itemId}", retry: true},
+  async (event) => {
+    const change = itemChange(event.data?.before.data(), event.data?.after.data());
+    if (!change) {
+      return;
+    }
+    const {chatId, listId} = event.params;
+    const result = await postListChange(getFirestore(), {
+      chatId,
+      listId,
+      eventId: event.id,
+      time: event.time,
+      authId: event.authId,
+      change,
+    }, displayNameFor);
+    logger.info(`onSharedListItemWritten: ${result}`, {chatId, listId, kind: change.kind});
   },
 );
 

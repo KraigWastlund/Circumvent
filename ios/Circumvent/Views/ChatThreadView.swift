@@ -71,6 +71,8 @@ struct ChatThreadView: View {
     @State private var pollDraft = PollDraft()
     /// Poll whose voters are listed.
     @State private var pollVotesTargetId: String?
+    /// Shared list opened from the thread line about it.
+    @State private var openList: SharedListLink?
     @State private var reportTarget: ReportTarget?
     @State private var showCamera = false
     @State private var viewerTarget: MediaViewerTarget?
@@ -374,6 +376,16 @@ struct ChatThreadView: View {
                 },
                 onUnpin: { setPinned(false, messageId: $0) }
             )
+        }
+        .sheet(item: $openList) { list in
+            NavigationStack {
+                SharedListView(chatId: chatId, list: list)
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("Done") { openList = nil }
+                        }
+                    }
+            }
         }
         .sheet(item: $reportTarget) { ReportView(target: $0) }
         .onChange(of: blockedUid) { _, blocked in
@@ -787,7 +799,11 @@ struct ChatThreadView: View {
         let canVote = !accessLost && blockedUid == nil
         let onVote: (Int) -> Void = { vote(for: $0, in: message) }
         if message.isSystem {
-            SystemMessageRow(text: MessageHelpers.previewText(for: message))
+            SystemMessageRow(
+                text: MessageHelpers.previewText(for: message),
+                systemImage: message.type == .listChange ? "checklist" : nil,
+                onOpen: accessLost ? nil : message.list.map { list in { openList = list } }
+            )
         } else if threadStyle == .bubbles {
             MessageBubbleView(
                 message: message,
@@ -1618,6 +1634,7 @@ struct ChatThreadView: View {
         advancedDraft = nil
         showPollComposer = false
         pollVotesTargetId = nil
+        openList = nil
         reportTarget = nil
         inspector = nil
         viewerTarget = nil

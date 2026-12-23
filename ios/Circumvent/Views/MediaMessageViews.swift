@@ -31,7 +31,7 @@ enum MediaViewerTarget: Identifiable, Equatable {
         switch message.type {
         case .image: self = .image(path: path, previewPath: message.thumbnailPath)
         case .video: self = .video(path: path)
-        case .text, .audio, .memberAdded: return nil
+        case .text, .audio, .memberAdded, .listChange: return nil
         }
     }
 }

@@ -162,6 +162,12 @@ rules_version = '2';
 //   isValidMessage, and senderId is 'system', which is nobody's uid.
 //   Fields: senderId ('system'), type, text, addedIds, actorId (optional), createdAt.
 //
+//   The same goes for type 'listChange' ("Brenda added Milk to Groceries"), written by the
+//   onSharedListWritten and onSharedListItemWritten Cloud Functions. The text changes when more
+//   changes are combined into the line.
+//   Fields: senderId ('system'), type, text, listId and listTitle (the list to open; not when it
+//   was deleted), actorId (optional), createdAt.
+//
 // Subcollection: chats/{chatId}/pins
 // Document ID: ID of the pinned message
 // Fields:
