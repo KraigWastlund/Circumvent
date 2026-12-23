@@ -1,5 +1,6 @@
 package com.ktw.circumvent
 
+import com.google.firebase.Timestamp
 import com.ktw.circumvent.data.FirestoreMapper
 import com.ktw.circumvent.model.Chat
 import com.ktw.circumvent.model.MessageType
@@ -54,6 +55,54 @@ class MappingAndRepositoryTest {
             FirestoreMapper.groupInvite(mapOf("chatId" to "g1", "uid" to "bob"))?.message,
         )
         assertNull(FirestoreMapper.groupInvite(mapOf("uid" to "bob")))
+    }
+
+    @Test
+    fun mediaMessageMapping() {
+        val message = FirestoreMapper.message(
+            "m1",
+            "c1",
+            mapOf(
+                "senderId" to "alice",
+                "type" to "video",
+                "createdAt" to 30L,
+                "mediaPath" to "chats/c1/media/alice/m1.mp4",
+                "thumbnailPath" to "chats/c1/media/alice/m1_thumb.jpg",
+                "width" to 720L,
+                "height" to 1280L,
+                "durationSeconds" to 12L,
+                "sizeBytes" to 4_000_000L,
+                "contentType" to "video/mp4",
+            ),
+        )
+        assertEquals("chats/c1/media/alice/m1_thumb.jpg", message?.thumbnailPath)
+        assertEquals(720, message?.width)
+        assertEquals(1280, message?.height)
+        assertEquals(12.0, message?.durationSeconds!!, 0.0)
+        assertEquals(4_000_000L, message.sizeBytes)
+        assertEquals("video/mp4", message.contentType)
+    }
+
+    @Test
+    fun messageIsAwaitingServerOnlyUntilItsTimestampIsSet() {
+        val unsent = mapOf("senderId" to "alice", "type" to "text", "text" to "Hello", "createdAt" to null)
+        assertTrue(FirestoreMapper.isAwaitingServer(unsent))
+        // Still being sent, and already has a reaction.
+        assertTrue(FirestoreMapper.isAwaitingServer(unsent + ("reactions" to mapOf("alice" to "heart"))))
+        // Delivered, with only a reaction waiting to be saved.
+        val delivered = unsent + mapOf("createdAt" to 30L, "reactions" to mapOf("alice" to "heart"))
+        assertFalse(FirestoreMapper.isAwaitingServer(delivered))
+        assertFalse(FirestoreMapper.isAwaitingServer(unsent - "createdAt"))
+    }
+
+    @Test
+    fun messageMappingKeepsSendingFlag() {
+        // `createdAt` as Firestore estimates it while the message is on its way.
+        val data = mapOf("senderId" to "alice", "type" to "text", "text" to "Hello", "createdAt" to Timestamp(30, 0))
+        val sending = FirestoreMapper.message("m1", "c1", data, isSending = true)
+        assertEquals(true, sending?.isSending)
+        assertEquals(30_000L, sending?.createdAtEpochMs)
+        assertEquals(false, FirestoreMapper.message("m1", "c1", data)?.isSending)
     }
 
     @Test
