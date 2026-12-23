@@ -6,6 +6,8 @@ export interface ChatMessagePayload {
   senderId?: unknown;
   type?: unknown;
   text?: unknown;
+  /** GIF messages are text messages ("GIF") that carry this map. */
+  gif?: unknown;
 }
 
 export interface ChatPayload {
@@ -110,6 +112,9 @@ export function notificationBody(message: ChatMessagePayload): string {
   }
   if (type === "audio") {
     return "Sent a voice message";
+  }
+  if (type === "text" && message.gif !== null && typeof message.gif === "object") {
+    return "Sent a GIF";
   }
   if (typeof message.text === "string" && message.text.trim().length > 0) {
     const trimmed = message.text.trim();

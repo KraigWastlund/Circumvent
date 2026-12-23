@@ -53,6 +53,12 @@ Firebase client config files are committed because this is a private repo and lo
 - After sign-in, iOS and Android register FCM tokens on `users/{uid}.fcmTokens` and remove the device token on Sign Out. Notification taps deep-link to `chatId`.
 - The `onMessageCreated` Cloud Function sends APNs/FCM payloads, excludes the sender and muted members, and prunes invalid tokens.
 
+## GIFs (iOS)
+
+- The GIF button next to the photo button opens a picker with trending GIFs and search, from [KLIPY](https://docs.klipy.com). It needs a KLIPY app key in `KlipyAPIKey` in `ios/Circumvent/Info.plist`; while that is empty the button is hidden. Received GIFs play either way.
+- A GIF is a `text` message that says "GIF" plus a `gif` map (`url`, `width`, `height`, `title`). App versions without GIF support show "GIF". GIF messages can be reacted to and deleted, not edited.
+- KLIPY's rules: the search placeholder must be "Search KLIPY", results stay in the order returned, and GIFs load straight from KLIPY's URLs, never from a stored copy. No user id is sent. Searches use the strictest content filter.
+
 ## M3 behavior (iOS)
 
 - The photo button next to the composer opens the system photo picker (up to 10 photos/videos at a time; no photo-library permission prompt is needed). Its menu also offers "Take Photo or Video", which opens the camera (clips up to 60 seconds, so they always fit the 50 MB cap).

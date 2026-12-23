@@ -379,6 +379,8 @@ struct StyledMessageRow: View {
                 compact: style == .compact,
                 onLongPress: onLongPress
             )
+        } else if message.isGif, let gif = message.gif {
+            GifBubbleContent(gif: gif, onLongPress: onLongPress)
         } else {
             MediaBubbleContent(message: message, onOpen: onOpenMedia, onLongPress: onLongPress)
         }
@@ -393,9 +395,9 @@ struct StyledMessageRow: View {
         }
     }
 
-    /// Rows whose content is not plain text: tombstones, photos/videos, voice messages.
+    /// Rows whose content is not plain text: tombstones, photos/videos, GIFs, voice messages.
     private var hasNonTextContent: Bool {
-        message.isDeleted || message.isMedia || message.isVoice
+        message.isDeleted || message.isMedia || message.isVoice || message.isGif
     }
 
     /// Over a background image, the profile color for this message's panel.
@@ -584,9 +586,11 @@ struct StyledMessageRow: View {
     private var stickyWidth: CGFloat {
         if message.isDeleted { return 210 * stickyTextScale }
         if message.isVoice { return 240 }
-        if message.isMedia {
+        if message.isMedia || message.isGif {
             // A very narrow photo still leaves room for the sender's name.
-            return max(160, ImageSizing.bubbleSize(width: message.width, height: message.height).width
+            let width = message.gif?.width ?? message.width
+            let height = message.gif?.height ?? message.height
+            return max(160, ImageSizing.bubbleSize(width: width, height: height).width
                 + Self.stickyPadding * 2)
         }
         return StickyNote.textWidth(characterCount: bodyText.count) * stickyTextScale

@@ -16,6 +16,8 @@ struct Message: Identifiable, Codable, Equatable, Hashable, Sendable {
     var sizeBytes: Int?
     /// Voice messages: bar heights 0...1 (decoded from the `waveform` hex string).
     var waveform: [Float]?
+    /// GIF messages are text messages ("GIF") that carry this; see `GifMessage`.
+    var gif: GifAttachment?
     var createdAt: Date
     /// When the sender last changed the text; nil when it was never edited.
     var editedAt: Date?
@@ -41,6 +43,7 @@ struct Message: Identifiable, Codable, Equatable, Hashable, Sendable {
         durationSeconds: Double? = nil,
         sizeBytes: Int? = nil,
         waveform: [Float]? = nil,
+        gif: GifAttachment? = nil,
         createdAt: Date,
         editedAt: Date? = nil,
         tapbacks: [String: Tapback] = [:],
@@ -62,6 +65,7 @@ struct Message: Identifiable, Codable, Equatable, Hashable, Sendable {
         self.durationSeconds = durationSeconds
         self.sizeBytes = sizeBytes
         self.waveform = waveform
+        self.gif = gif
         self.createdAt = createdAt
         self.editedAt = editedAt
         self.tapbacks = tapbacks
@@ -81,6 +85,9 @@ struct Message: Identifiable, Codable, Equatable, Hashable, Sendable {
 
     /// Live voice message. A deleted one is a tombstone and cannot be played.
     var isVoice: Bool { !isDeleted && type == .audio }
+
+    /// Live GIF. A deleted one is a tombstone.
+    var isGif: Bool { !isDeleted && gif != nil }
 
     /// Storage path of the JPEG to show in the bubble: the thumbnail when present,
     /// else the full photo. Videos without a poster frame return nil (never decode MP4 as an image).

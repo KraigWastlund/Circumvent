@@ -252,7 +252,7 @@ struct ChatThreadView: View {
             }
             Button("Cancel", role: .cancel) { deleteTarget = nil }
         } message: { message in
-            Text(message.isMedia || message.isVoice
+            Text(message.isMedia || message.isVoice || message.isGif
                  ? "This removes the \(deletionNoun(for: message)) for everyone in this chat."
                  : "This removes the message for everyone in this chat.")
         }
@@ -341,6 +341,7 @@ struct ChatThreadView: View {
                             onCaptured: sendCaptured,
                             onError: { errorMessage = $0 }
                         )
+                        GifButton(onPicked: sendGif)
                         ComposerTextField(text: $draft, controller: composer)
                             .onChange(of: draft) { _, value in
                                 handleDraftChange(value)
@@ -629,6 +630,7 @@ struct ChatThreadView: View {
     // MARK: Voice messages
 
     private func deletionNoun(for message: Message) -> String {
+        if message.isGif { return "GIF" }
         switch message.type {
         case .video: return "video"
         case .audio: return "voice message"
@@ -767,6 +769,18 @@ struct ChatThreadView: View {
         errorMessage = nil
         for item in items {
             mediaOutbox.send(item, chatId: chatId, senderId: uid)
+        }
+    }
+
+    private func sendGif(_ gif: GifAttachment) {
+        guard let uid = appSession.auth.userId else { return }
+        errorMessage = nil
+        Task {
+            do {
+                try await repository.sendGif(gif, chatId: chatId, senderId: uid)
+            } catch {
+                errorMessage = "Couldn't send that GIF. \(error.localizedDescription)"
+            }
         }
     }
 
@@ -1086,6 +1100,13 @@ struct MessageBubbleView: View {
         return Look(fill: fill, solid: fill, text: isOutgoing ? .white : .primary)
     }
 
+    /// Photos and GIFs have no fill, so a frame carries the sender's color.
+    private var mediaFrame: some View {
+        bubbleEdge(bubbleColorHex.map {
+            surface.isOverPhoto ? AvatarPalette.color(from: $0) : ProfileAccent.edgeOnThread($0)
+        }, lineWidth: 3)
+    }
+
     @ViewBuilder
     private func bubbleEdge(_ color: Color?, lineWidth: CGFloat) -> some View {
         if let color {
@@ -1124,12 +1145,10 @@ struct MessageBubbleView: View {
                     )
                 } else if message.isMedia {
                     MediaBubbleContent(message: message, onOpen: onOpenMedia, onLongPress: onLongPress)
-                        .overlay {
-                            // Photos have no fill, so a frame carries the sender's color.
-                            bubbleEdge(bubbleColorHex.map {
-                                surface.isOverPhoto ? AvatarPalette.color(from: $0) : ProfileAccent.edgeOnThread($0)
-                            }, lineWidth: 3)
-                        }
+                        .overlay { mediaFrame }
+                } else if message.isGif, let gif = message.gif {
+                    GifBubbleContent(gif: gif, onLongPress: onLongPress)
+                        .overlay { mediaFrame }
                 } else if message.isVoice {
                     let look = look
                     VoiceMessageBubble(

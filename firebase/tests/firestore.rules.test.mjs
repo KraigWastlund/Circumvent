@@ -794,6 +794,110 @@ describe("M3 image and video messages", () => {
   });
 });
 
+describe("GIF messages", () => {
+  const chatId = `${ALICE}_${BOB}`;
+  const URL = "https://static.klipy.com/ii/935d/14/af/um0L4dFH.gif";
+
+  async function seed() {
+    await seedFamily();
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      await setDoc(doc(context.firestore(), "chats", chatId), {
+        ...dmChat(), createdAt: new Date(), updatedAt: new Date(),
+      });
+    });
+  }
+
+  function gifMessage(gif = {}, extra = {}) {
+    return {
+      senderId: ALICE,
+      type: "text",
+      text: "GIF",
+      gif: {url: URL, width: 498, height: 280, title: "Hello", ...gif},
+      createdAt: serverTimestamp(),
+      ...extra,
+    };
+  }
+
+  it("lets a member send a GIF, others react to it, and the sender delete it", async () => {
+    await seed();
+    const alice = authed(ALICE, ALICE_PHONE);
+    const ref = doc(alice, "chats", chatId, "messages", "gif1");
+    await assertSucceeds(setDoc(ref, gifMessage()));
+    const bobRef = doc(authed(BOB, BOB_PHONE), "chats", chatId, "messages", "gif1");
+    await assertSucceeds(getDoc(bobRef));
+    await assertSucceeds(updateDoc(bobRef, {[`reactions.${BOB}`]: "laugh"}));
+    const tombstone = {
+      text: deleteField(),
+      reactions: deleteField(),
+      deleted: true,
+      deletedAt: serverTimestamp(),
+      deletedBy: ALICE,
+    };
+    await assertFails(updateDoc(ref, tombstone));
+    await assertSucceeds(updateDoc(ref, {...tombstone, gif: deleteField()}));
+  });
+
+  it("denies GIFs from other hosts, bad sizes, extra fields, and other text or types", async () => {
+    await seed();
+    const alice = authed(ALICE, ALICE_PHONE);
+    const bad = [
+      gifMessage({url: "https://evil.example/a.gif"}),
+      gifMessage({url: "http://static.klipy.com/a.gif"}),
+      gifMessage({url: "https://static.klipy.com.evil.example/a.gif"}),
+      gifMessage({url: "https://evil.example/x.klipy.com/a.gif"}),
+      gifMessage({url: `https://static.klipy.com/${"a".repeat(1000)}`}),
+      gifMessage({width: 0}),
+      gifMessage({height: "280"}),
+      gifMessage({title: "a".repeat(201)}),
+      gifMessage({tracker: "x"}),
+      gifMessage({}, {gif: URL}),
+      gifMessage({}, {text: "Look at this"}),
+      gifMessage({}, {
+        type: "image", text: undefined, mediaPath: `chats/${chatId}/media/${ALICE}/x.jpg`,
+      }),
+    ];
+    for (const [index, message] of bad.entries()) {
+      if (message.text === undefined) delete message.text;
+      await assertFails(setDoc(doc(alice, "chats", chatId, "messages", `bad${index}`), message));
+    }
+  });
+
+  it("allows reactions and read marks on fully filled GIF and video messages (expression limit)", async () => {
+    await seed();
+    const filled = {reactions: {[ALICE]: "heart"}, tapbacks: {[ALICE]: "heart"}, readBy: {[ALICE]: new Date()}};
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      const messages = (id) => doc(context.firestore(), "chats", chatId, "messages", id);
+      await setDoc(messages("gif"), {...gifMessage(), ...filled, createdAt: new Date()});
+      await setDoc(messages("vid"), {
+        senderId: ALICE, type: "video", text: "Caption", createdAt: new Date(), ...filled,
+        mediaPath: `chats/${chatId}/media/${ALICE}/vid.mp4`,
+        thumbnailPath: `chats/${chatId}/media/${ALICE}/vid_thumb.jpg`,
+        contentType: "video/mp4", width: 100, height: 100, durationSeconds: 3, sizeBytes: 1000,
+      });
+    });
+    const bob = authed(BOB, BOB_PHONE);
+    for (const id of ["gif", "vid"]) {
+      await assertSucceeds(updateDoc(doc(bob, "chats", chatId, "messages", id), {
+        [`reactions.${BOB}`]: "laugh", [`tapbacks.${BOB}`]: "laugh", [`readBy.${BOB}`]: serverTimestamp(),
+      }));
+    }
+  });
+
+  it("denies editing a GIF message or adding a GIF to a sent one", async () => {
+    await seed();
+    const alice = authed(ALICE, ALICE_PHONE);
+    const gifRef = doc(alice, "chats", chatId, "messages", "gif1");
+    await assertSucceeds(setDoc(gifRef, gifMessage()));
+    await assertFails(updateDoc(gifRef, {text: "Changed", editedAt: serverTimestamp()}));
+    await assertFails(updateDoc(gifRef, {"gif.url": "https://static.klipy.com/other.gif"}));
+    const textRef = doc(alice, "chats", chatId, "messages", "t1");
+    await assertSucceeds(setDoc(textRef, {
+      senderId: ALICE, type: "text", text: "GIF", createdAt: serverTimestamp(),
+    }));
+    await assertFails(updateDoc(textRef, {gif: gifMessage().gif}));
+  });
+});
+
 describe("delete for everyone (soft delete)", () => {
   const chatId = `${ALICE}_${BOB}`;
   const groupId = "group-1";

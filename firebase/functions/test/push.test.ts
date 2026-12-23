@@ -52,6 +52,12 @@ describe("notificationBody", () => {
     assert.equal(notificationBody({type: "audio"}), "Sent a voice message");
   });
 
+  it("summarizes GIF messages, which are text messages with a gif map", () => {
+    const gif = {url: "https://static.klipy.com/a.gif", width: 10, height: 10};
+    assert.equal(notificationBody({type: "text", text: "GIF", gif}), "Sent a GIF");
+    assert.equal(notificationBody({type: "text", text: "GIF"}), "GIF");
+  });
+
   it("uses trimmed text and truncates long previews", () => {
     assert.equal(notificationBody({type: "text", text: "  hello  "}), "hello");
     const longText = "a".repeat(130);

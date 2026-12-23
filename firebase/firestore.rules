@@ -74,6 +74,9 @@ rules_version = '2';
 //   - sizeBytes: int (optional; image < 15 MB, video < 50 MB, audio < 10 MB)
 //   - waveform: string (optional, audio only; up to 128 lowercase hex digits,
 //       one per bar, 0 = silent .. f = loudest)
+//   - gif: map (optional, text only, set on create; the text is then 'GIF', which app versions
+//       from before GIFs show): url (https, KLIPY host, max 1000 chars), width, height
+//       (1-20000 pixels), title (optional, max 200 chars). A GIF message can't be edited.
 //   - createdAt: timestamp (required, immutable)
 //   - editedAt: timestamp (optional, text only; server time of the sender's last edit)
 //   - reactions: map of uid -> 'thumbsUp' | 'heart' | 'laugh' | '👍' | '❤️' | '😂'
@@ -472,12 +475,23 @@ service cloud.firestore {
         );
     }
 
+    function isValidGif(gif) {
+      return gif is map
+        && gif.keys().hasOnly(['url', 'width', 'height', 'title'])
+        && gif.url is string
+        && gif.url.size() <= 1000
+        && gif.url.matches('^https://[a-z0-9-]+[.]klipy[.]com/[!-~]+$')
+        && isValidDimension(gif.width)
+        && isValidDimension(gif.height)
+        && (!('title' in gif) || (gif.title is string && gif.title.size() <= 200));
+    }
+
     function isValidMessage(data) {
       return data.keys().hasOnly([
           'senderId', 'type', 'text', 'mediaPath', 'createdAt',
           'reactions', 'tapbacks', 'readBy',
           'thumbnailPath', 'contentType', 'width', 'height', 'durationSeconds', 'sizeBytes',
-          'waveform', 'editedAt'
+          'waveform', 'editedAt', 'gif'
         ])
         && data.keys().hasAll(['senderId', 'type', 'createdAt'])
         && isValidUid(data.senderId)
@@ -488,8 +502,10 @@ service cloud.firestore {
             && data.text is string
             && data.text.size() >= 1
             && data.text.size() <= 4000
-            && !('mediaPath' in data))
+            && !('mediaPath' in data)
+            && (!('gif' in data) || (data.text == 'GIF' && isValidGif(data.gif))))
           || (data.type in ['image', 'video', 'audio']
+            && !('gif' in data)
             && data.mediaPath is string
             && data.mediaPath.size() >= 1
             && data.mediaPath.size() <= 500
@@ -535,6 +551,7 @@ service cloud.firestore {
     function isTextEditBySender() {
       return resource.data.senderId == request.auth.uid
         && resource.data.type == 'text'
+        && !('gif' in resource.data)
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['text', 'editedAt'])
         && request.resource.data.editedAt == request.time
         && request.resource.data.text is string
