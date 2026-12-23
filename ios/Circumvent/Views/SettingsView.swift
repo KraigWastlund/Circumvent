@@ -86,6 +86,15 @@ struct SettingsView: View {
                 }
 
                 Section {
+                    AlertSoundLink(target: .allChats)
+                } header: {
+                    Text("Notifications")
+                } footer: {
+                    Text("Plays for new messages. To give a chat its own sound, open the chat's info.")
+                        .foregroundStyle(Color.smallPrint)
+                }
+
+                Section {
                     Toggle(isOn: $liveMode) {
                         Label("Live Mode", systemImage: "waveform")
                     }

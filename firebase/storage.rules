@@ -31,6 +31,12 @@ rules_version = '2';
 // - Write/delete: only the owner ({uid} == auth uid). A new object name is used
 //   per upload so download URLs change and caches never serve a stale photo.
 //
+// Alert sounds:
+//   alertSounds/{fileName}               the catalog everyone can pick from
+// - Read: any signed-in user. Written only by scripts/publish-alert-sounds.mjs.
+//   customAlertSounds/{uid}/{fileName}   custom-{id}.caf, audio/x-caf, < 5 MB
+// - Read, create, delete: only the person who made the sound ({uid} == auth uid).
+//
 // - Everything else is denied.
 
 service firebase.storage {
@@ -119,6 +125,20 @@ service firebase.storage {
         && request.resource.size > 0
         && request.resource.size < 2 * 1024 * 1024;
       allow delete: if isOwnFolder(uid);
+    }
+
+    match /alertSounds/{fileName} {
+      allow read: if isAuthenticated();
+      allow write: if false;
+    }
+
+    match /customAlertSounds/{uid}/{fileName} {
+      allow read, delete: if isOwnFolder(uid);
+      allow create, update: if isOwnFolder(uid)
+        && fileName.matches('^custom-[A-Za-z0-9-]{1,64}[.]caf$')
+        && request.resource.contentType == 'audio/x-caf'
+        && request.resource.size > 0
+        && request.resource.size < 5 * 1024 * 1024;
     }
 
     match /{allPaths=**} {

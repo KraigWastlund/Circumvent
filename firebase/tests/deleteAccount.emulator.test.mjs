@@ -54,6 +54,8 @@ it("deletes the caller everywhere, leaves everyone else alone, and can be repeat
     await db.doc(`phoneNumbers/${phone}`).set({uid, displayName: uid});
     await db.doc(`users/${uid}/events/e1`).set({kind: "birthday", title: "Grandma", createdBy: uid});
     await bucket.file(`profilePhotos/${uid}/a.jpg`).save("x", {contentType: "image/jpeg"});
+    await db.doc(`alertSoundSettings/${uid}`).set({defaultSound: "custom-a.caf"});
+    await bucket.file(`customAlertSounds/${uid}/custom-a.caf`).save("x", {contentType: "audio/x-caf"});
   }
   const members = {memberIds: [me, "bob"], memberPhones: {[me]: PHONE, bob: "+15555550101"}, updatedAt: now};
   await db.doc("chats/dm").set({...members, isGroup: false, typingAt: {[me]: now}});
@@ -70,11 +72,14 @@ it("deletes the caller everywhere, leaves everyone else alone, and can be repeat
 
   assert.deepEqual((await deleteMyAccount()).data, {deleted: true});
 
-  for (const path of [`users/${me}`, `users/${me}/events/e1`, `publicProfiles/${me}`, `phoneNumbers/${PHONE}`]) {
+  for (const path of [`users/${me}`, `users/${me}/events/e1`, `publicProfiles/${me}`, `phoneNumbers/${PHONE}`,
+    `alertSoundSettings/${me}`]) {
     assert.equal(await exists(path), false, path);
   }
   assert.equal(await exists(`deletedAccounts/${me}`), true);
   assert.deepEqual((await bucket.getFiles({prefix: "profilePhotos/"}))[0].map((f) => f.name), ["profilePhotos/bob/a.jpg"]);
+  assert.deepEqual((await bucket.getFiles({prefix: "customAlertSounds/"}))[0].map((f) => f.name),
+    ["customAlertSounds/bob/custom-a.caf"]);
   await assert.rejects(adminAuth.getUser(me), {code: "auth/user-not-found"});
 
   for (const collection of ["chats/other/invites", "chats/other/joinRequests", "blocks"]) {
@@ -93,7 +98,8 @@ it("deletes the caller everywhere, leaves everyone else alone, and can be repeat
   assert.deepEqual(dm.memberIds, [me, "bob"]);
   assert.deepEqual(dm.memberPhones, {[me]: "Deleted account", bob: "+15555550101"});
   assert.equal(await exists("chats/group/messages/m1"), true);
-  for (const path of ["users/bob", "users/bob/events/e1", "publicProfiles/bob", "phoneNumbers/+15555550101"]) {
+  for (const path of ["users/bob", "users/bob/events/e1", "publicProfiles/bob", "phoneNumbers/+15555550101",
+    "alertSoundSettings/bob"]) {
     assert.equal(await exists(path), true, path);
   }
 

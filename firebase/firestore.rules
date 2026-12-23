@@ -222,6 +222,23 @@ rules_version = '2';
 //   markers and deleting your own messages (with their pins) keep working. Someone you blocked can't invite you to a
 //   group (the invite functions check that). Groups you already share are not affected.
 //
+// Collection: alertSounds
+// Document ID: file name of the sound (letters, digits, _ and -, then .caf, .wav or .aiff; never
+//   starting with "custom-"). The file is in Storage at alertSounds/{file name}.
+// Fields: name (shown in the app), order (number), version (changes when the file does)
+//   The catalog of sounds everyone can pick. Written only by scripts/publish-alert-sounds.mjs.
+//
+// Collection: alertSoundSettings
+// Document ID: Firebase Auth uid
+// Fields (all optional except updatedAt):
+//   - defaultSound: sound for chats without their own: a sound's file name, or "default" for the
+//       iPhone's own sound
+//   - chatSounds: map of chatId -> sound, as above
+//   - customSounds: map of file name ("custom-{id}.caf") -> {name, createdAt}: the sounds this
+//       person made, stored at customAlertSounds/{uid}/{file name}
+//   - updatedAt: timestamp (required)
+//   Private to that person. onMessageCreated reads it to pick the sound of their pushes.
+//
 // Collection: reports
 //   Written only by the reportUser Cloud Function. No client access.
 //
@@ -1090,6 +1107,34 @@ service cloud.firestore {
           allow delete: if isChatMember(chatId) && isOpenChat(chatDoc(chatId).data);
         }
       }
+    }
+
+    match /alertSounds/{fileName} {
+      allow read: if isAuthenticated();
+      allow write: if false;
+    }
+
+    // Only the map sizes are checked: rules can't loop over a map, and the entries affect
+    // nobody but the person writing them. The function checks a sound before using it.
+    function isValidAlertSound(value) {
+      return value is string
+        && (value == 'default' || value.matches('^[A-Za-z0-9_-]{1,80}[.](caf|wav|aiff)$'));
+    }
+
+    function isValidAlertSoundSettings(data) {
+      return data.keys().hasOnly(['defaultSound', 'chatSounds', 'customSounds', 'updatedAt'])
+        && (!('defaultSound' in data) || isValidAlertSound(data.defaultSound))
+        && (!('chatSounds' in data) || (data.chatSounds is map && data.chatSounds.size() <= 1000))
+        && (!('customSounds' in data) || (data.customSounds is map && data.customSounds.size() <= 50))
+        && data.updatedAt == request.time;
+    }
+
+    match /alertSoundSettings/{uid} {
+      allow get: if isOwner(uid);
+      allow create, update: if isOwner(uid)
+        && isValidAlertSoundSettings(request.resource.data)
+        && !isDeletedAccount(uid);
+      allow list, delete: if false;
     }
 
     match /blocks/{uid} {

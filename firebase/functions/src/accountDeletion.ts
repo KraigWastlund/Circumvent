@@ -23,11 +23,12 @@ import {requireAuthUid, type CallableRequestLike} from "./members";
  */
 export const DELETED_ACCOUNT_LABEL = "Deleted account";
 
-export type DeletionStep = "identity" | "photos" | "chats" | "signIn";
+export type DeletionStep = "identity" | "files" | "chats" | "signIn";
 
 export interface AccountDeletionDeps {
   deleteIdentity(uid: string): Promise<void>;
-  deleteProfilePhotos(uid: string): Promise<void>;
+  /** Their profile photo and the alert sounds they made. */
+  deleteOwnFiles(uid: string): Promise<void>;
   leaveChats(uid: string): Promise<void>;
   deleteSignIn(uid: string): Promise<void>;
   onStepFailed(uid: string, step: DeletionStep, error: unknown): void;
@@ -41,7 +42,7 @@ export async function handleDeleteMyAccount(
   const uid = requireAuthUid(request);
   const steps: Array<[DeletionStep, (uid: string) => Promise<void>]> = [
     ["identity", deps.deleteIdentity],
-    ["photos", deps.deleteProfilePhotos],
+    ["files", deps.deleteOwnFiles],
     ["chats", deps.leaveChats],
     ["signIn", deps.deleteSignIn],
   ];
@@ -64,6 +65,7 @@ export async function deleteIdentity(db: Firestore, uid: string): Promise<void> 
   phones.docs.forEach((phone) => batch.delete(phone.ref));
   batch.delete(db.collection("publicProfiles").doc(uid));
   batch.delete(db.collection("users").doc(uid)); // Holds the push tokens.
+  batch.delete(db.collection("alertSoundSettings").doc(uid));
   batch.delete(db.collection("searchRateLimits").doc(uid));
   batch.delete(db.collection("reportRateLimits").doc(uid));
   batch.delete(db.collection("inviteRateLimits").doc(uid));

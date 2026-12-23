@@ -121,6 +121,7 @@ struct ChatInfoView: View {
                             }
                         }
                     ))
+                    AlertSoundLink(target: .chat(chat.id))
                 } footer: {
                     Text("You'll still be notified when someone mentions you with @.")
                 }
