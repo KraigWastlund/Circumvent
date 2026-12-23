@@ -226,6 +226,66 @@ struct DayDividerRow: View {
     }
 }
 
+/// Above the first message that arrived since the user last read the thread.
+struct UnreadDividerRow: View {
+    @Environment(\.threadSurface) private var surface
+
+    var body: some View {
+        HStack(spacing: 8) {
+            line
+            Text("Unread")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(surface.captionStyle)
+                .modifier(PhotoChip())
+                .layoutPriority(1)
+            line
+        }
+        .padding(.vertical, 6)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Unread messages")
+        .accessibilityAddTraits(.isHeader)
+    }
+
+    private var line: some View {
+        Rectangle()
+            .fill(Color.accentFill)
+            .frame(height: 1)
+    }
+}
+
+/// Floats over the thread while the last read message is further up.
+struct JumpToLastReadButton: View {
+    /// Older messages are loading on the way there.
+    let isLoading: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 6) {
+                if isLoading {
+                    ProgressView()
+                        .controlSize(.small)
+                        .tint(.onAccentFill)
+                } else {
+                    Image(systemName: "arrow.up")
+                }
+                Text("Last read")
+            }
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(Color.onAccentFill)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+            .background(Color.accentFill, in: Capsule())
+            .shadow(color: .black.opacity(0.25), radius: 4, y: 2)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(isLoading)
+        .accessibilityLabel(isLoading ? "Loading older messages" : "Jump to last read message")
+    }
+}
+
 /// One message row for the Left Aligned, Compact, Notes and Sticky Note styles.
 /// (Bubbles uses `MessageBubbleView`.)
 struct StyledMessageRow: View {

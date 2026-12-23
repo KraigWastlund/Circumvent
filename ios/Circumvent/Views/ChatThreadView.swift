@@ -76,6 +76,15 @@ struct ChatThreadView: View {
     @State private var viewerTarget: MediaViewerTarget?
     /// Per-frame scroll bookkeeping. A plain class so scrolling does not re-render the view.
     @State private var autoScroll = ChatAutoScrollTracker()
+    /// Where the user left off, when they came back to messages they hadn't read.
+    @State private var unreadJump = UnreadJump()
+    /// That spot is above the visible part of the thread.
+    @State private var showsJumpToLastRead = false
+    /// Older messages are loading to get to that spot.
+    @State private var isFindingLastRead = false
+    /// The thread was opened with its chat known, so what was unread is noted. Until then
+    /// nothing is marked read.
+    @State private var hasNotedUnread = false
     /// Style this device saved before styles were shared; shown until a shared one is set.
     @State private var localThreadStyle: ThreadStyle?
     @State private var showPaywall = false
@@ -157,7 +166,10 @@ struct ChatThreadView: View {
                             // A date line already separates people, so rows below one get no extra space.
                             let senderChanges = ThreadGrouping.senderChangeIds(messages).subtracting(dayStarts)
                             ForEach(messages) { message in
-                                withDayDivider(dayStarts.contains(message.id) ? message.createdAt : nil) {
+                                withDividers(
+                                    day: dayStarts.contains(message.id) ? message.createdAt : nil,
+                                    isFirstUnread: message.id == unreadJump.dividerId
+                                ) {
                                     messageRow(
                                         for: message,
                                         startsRun: runStarts.contains(message.id),
@@ -179,7 +191,7 @@ struct ChatThreadView: View {
                                 }
                             }
                             ForEach(pendingMedia, id: \.rowId) { item in
-                                withDayDivider(dayStarts.contains(item.id) ? item.createdAt : nil) {
+                                withDividers(day: dayStarts.contains(item.id) ? item.createdAt : nil) {
                                     PendingMediaBubble(
                                         item: item,
                                         onRetry: { mediaOutbox.retry(item.id) },
@@ -235,6 +247,7 @@ struct ChatThreadView: View {
                 }
                 .onDisappear {
                     autoScroll.cancelDelayedScroll()
+                    autoScroll.cancelSettledCheck()
                     jumpTask?.cancel()
                     _ = autoScroll.state.endJump(now: Date())
                     highlightedMessageId = nil
@@ -271,6 +284,14 @@ struct ChatThreadView: View {
                     // Read receipts / delivery status live on the chat document.
                     // Typing updates also change it but show nothing new in the list.
                     rowsChanged(statusChangedIds(oldChat: oldValue, newChat: newValue), proxy: proxy)
+                }
+                .overlay(alignment: .top) {
+                    if showsJumpToLastRead {
+                        JumpToLastReadButton(isLoading: isFindingLastRead) { jumpToLastRead(proxy: proxy) }
+                            .padding(.top, 4)
+                            .padding(.horizontal, 12)
+                            .transition(.opacity)
+                    }
                 }
             }
 
@@ -444,11 +465,15 @@ struct ChatThreadView: View {
         .task {
             loadLocalThreadStyle()
             VoicePlayer.shared.setThread(chatId: chatId, messages: messages, currentUid: appSession.auth.userId ?? "")
+            // First: marking the chat read moves on what was read.
+            noteUnread()
             startListening()
             markRead()
         }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active { markRead() }
+            guard phase == .active else { return }
+            noteUnread()
+            markRead()
         }
         .onAppear {
             ActiveChatTracker.shared.viewingChatId = chatId
@@ -723,14 +748,17 @@ struct ChatThreadView: View {
         }
     }
 
-    /// A row, with its day's date line above it when `day` is set. They are one row to the
-    /// list, so scrolling to a message and auto-scroll see them together.
-    private func withDayDivider<Row: View>(_ day: Date?, @ViewBuilder row: () -> Row) -> some View {
+    /// A row, with its day's date line above it when `day` is set, and the "Unread" line. They
+    /// are one row to the list, so scrolling to a message and auto-scroll see them together.
+    private func withDividers<Row: View>(
+        day: Date?, isFirstUnread: Bool = false, @ViewBuilder row: () -> Row
+    ) -> some View {
         VStack(alignment: .leading, spacing: threadStyle.rowSpacing) {
             if let day {
                 // `typingNow` moves on when the day changes, so "Today" turns over at midnight.
                 DayDividerRow(title: RelativeTimestamp.dayTitle(for: day, now: typingNow))
             }
+            if isFirstUnread { UnreadDividerRow() }
             row()
         }
     }
@@ -920,6 +948,7 @@ struct ChatThreadView: View {
         )
         perform(action, proxy: proxy)
         if autoScroll.state.shouldLoadOlder(contentMinY: frame.minY) { messagePager?.loadOlder() }
+        checkLastReadPosition()
     }
 
     /// Older messages were added above: keep what is on screen where it was.
@@ -1063,33 +1092,40 @@ struct ChatThreadView: View {
         _ = autoScroll.state.endJump(now: Date())
         highlightedMessageId = nil
         jumpTask = Task { @MainActor in
-            guard await loadMessage(id, waitsForChat: waitsForChat) else { return }
-            autoScroll.cancelDelayedScroll()
-            autoScroll.state.beginJump(now: Date())
-            scrollToMessage(id, proxy: proxy)
-            try? await Task.sleep(for: .milliseconds(400))
-            guard !Task.isCancelled else { return }
-            // Rows far away are only measured on the way there, so the first scroll can end a
-            // bit off. Leave it if the user has taken over.
-            if autoScroll.state.jumpInFlight { scrollToMessage(id, proxy: proxy) }
-            highlightedMessageId = id
-            try? await Task.sleep(for: .milliseconds(400))
-            guard !Task.isCancelled else { return }
-            perform(autoScroll.state.endJump(now: Date()), proxy: proxy)
-            messagePager?.insertHeldPage()
-            try? await Task.sleep(for: .seconds(1))
-            guard !Task.isCancelled else { return }
-            highlightedMessageId = nil
+            let isLoaded = await loadOlder(waitsForChat: waitsForChat) { messages.contains { $0.id == id } }
+            guard isLoaded else { return }
+            await land(on: id, anchor: .center, highlights: true, proxy: proxy)
         }
     }
 
-    /// Loads older pages until the message is in the thread. False when it never gets there or
-    /// the user starts scrolling in the meantime.
-    private func loadMessage(_ id: String, waitsForChat: Bool) async -> Bool {
-        if messages.contains(where: { $0.id == id }) { return true }
+    /// Scrolls to a loaded message and stays there until the list has settled.
+    private func land(on id: String, anchor: UnitPoint, highlights: Bool, proxy: ScrollViewProxy) async {
+        autoScroll.cancelDelayedScroll()
+        autoScroll.state.beginJump(now: Date())
+        scrollToMessage(id, anchor: anchor, proxy: proxy)
+        try? await Task.sleep(for: .milliseconds(400))
+        guard !Task.isCancelled else { return }
+        // Rows far away are only measured on the way there, so the first scroll can end a
+        // bit off. Leave it if the user has taken over.
+        if autoScroll.state.jumpInFlight { scrollToMessage(id, anchor: anchor, proxy: proxy) }
+        if highlights { highlightedMessageId = id }
+        try? await Task.sleep(for: .milliseconds(400))
+        guard !Task.isCancelled else { return }
+        perform(autoScroll.state.endJump(now: Date()), proxy: proxy)
+        messagePager?.insertHeldPage()
+        guard highlights else { return }
+        try? await Task.sleep(for: .seconds(1))
+        guard !Task.isCancelled else { return }
+        highlightedMessageId = nil
+    }
+
+    /// Loads older pages until `isLoaded`. False when it never gets there or the user starts
+    /// scrolling in the meantime.
+    private func loadOlder(waitsForChat: Bool = false, until isLoaded: () -> Bool) async -> Bool {
+        if isLoaded() { return true }
         var loadedCount = messages.count
         var lastProgress = Date()
-        while !messages.contains(where: { $0.id == id }) {
+        while !isLoaded() {
             guard hasOlderMessages || waitsForChat, Date().timeIntervalSince(lastProgress) < 10 else { return false }
             messagePager?.loadOlder()
             try? await Task.sleep(for: .milliseconds(100))
@@ -1104,11 +1140,84 @@ struct ChatThreadView: View {
         return !Task.isCancelled && !autoScroll.state.isUserManipulating
     }
 
-    private func scrollToMessage(_ id: String, proxy: ScrollViewProxy) {
+    private func scrollToMessage(_ id: String, anchor: UnitPoint, proxy: ScrollViewProxy) {
         // A message taller than the screen starts at its top.
         let isTall = (autoScroll.rowHeights[id] ?? 0) > autoScroll.viewportHeight
         withAnimation(.easeInOut(duration: 0.3)) {
-            proxy.scrollTo(id, anchor: isTall ? .top : .center)
+            proxy.scrollTo(id, anchor: isTall ? .top : anchor)
+        }
+    }
+
+    // MARK: Last read message
+
+    /// The user opened the thread or came back to the app. Call before `markRead`, which moves
+    /// on what was read.
+    private func noteUnread() {
+        guard let uid = appSession.auth.userId, let currentChat else { return }
+        // The thread's own copy stops updating while it is off screen.
+        let listed = appSession.chatList.first { $0.id == chatId }
+        let readAt = [currentChat, listed].compactMap { $0?.lastReadAt[uid] }.max()
+        hasNotedUnread = true
+        unreadJump.cameBack(readAt: readAt, now: Date())
+        updateUnreadJump()
+    }
+
+    private func updateUnreadJump() {
+        guard let uid = appSession.auth.userId else { return }
+        var next = unreadJump
+        next.messagesChanged(messages, hasOlder: hasOlderMessages, currentUid: uid)
+        if next != unreadJump { unreadJump = next }
+        checkLastReadPosition()
+    }
+
+    /// Shows or hides the button. Runs on every scroll frame.
+    private func checkLastReadPosition() {
+        guard unreadJump.isWaiting else { return }
+        // Scrolled up to it, maybe just past it.
+        if autoScroll.state.isUserManipulating,
+           unreadJump.isOnScreen(rowFrames: autoScroll.rowFrames, viewportHeight: autoScroll.viewportHeight) {
+            lastReadSeen()
+            return
+        }
+        // Other than that only where the list comes to rest counts: a thread that opens, or gets
+        // new messages, passes other places on its way to the bottom.
+        autoScroll.whenSettled {
+            guard unreadJump.isWaiting else { return }
+            switch unreadJump.position(
+                orderedIds: messages.map(\.id),
+                rowFrames: autoScroll.rowFrames,
+                viewportHeight: autoScroll.viewportHeight
+            ) {
+            case .above: setShowsJumpToLastRead(true)
+            case .onScreen: lastReadSeen()
+            case .below: setShowsJumpToLastRead(false)
+            case .unknown: break
+            }
+        }
+    }
+
+    private func lastReadSeen() {
+        unreadJump.visited()
+        setShowsJumpToLastRead(false)
+    }
+
+    private func setShowsJumpToLastRead(_ shows: Bool) {
+        guard shows != showsJumpToLastRead else { return }
+        withAnimation(.easeOut(duration: 0.2)) { showsJumpToLastRead = shows }
+    }
+
+    /// Scrolls to where the user left off, loading back to it first.
+    private func jumpToLastRead(proxy: ScrollViewProxy) {
+        jumpTask?.cancel()
+        _ = autoScroll.state.endJump(now: Date())
+        highlightedMessageId = nil
+        isFindingLastRead = true
+        jumpTask = Task { @MainActor in
+            let isLoaded = await loadOlder { unreadJump.spot?.isLoaded == true }
+            isFindingLastRead = false
+            guard isLoaded, let spot = unreadJump.spot else { return }
+            // A bit down the screen, so the last read message shows above it.
+            await land(on: spot.firstUnreadId, anchor: UnitPoint(x: 0.5, y: 0.3), highlights: false, proxy: proxy)
         }
     }
 
@@ -1445,6 +1554,10 @@ struct ChatThreadView: View {
             case .available(let chat):
                 accessLost = false
                 self.chat = chat
+                if !hasNotedUnread {
+                    noteUnread()
+                    markRead()
+                }
                 Task { await appSession.prefetchProfiles(for: [chat]) }
             case .lost:
                 // Signing out also ends access; that isn't leaving the chat.
@@ -1480,6 +1593,7 @@ struct ChatThreadView: View {
             let messages = mediaOutbox.confirmingDelivered(loaded)
             if hasOlder != hasOlderMessages { hasOlderMessages = hasOlder }
             if messages != self.messages { self.messages = messages }
+            updateUnreadJump()
             // People who left the group or deleted their account aren't in memberIds.
             let senders = Set(messages.filter { !$0.isSystem }.map(\.senderId))
             Task { await appSession.prefetchProfiles(uids: senders) }
@@ -1560,7 +1674,7 @@ struct ChatThreadView: View {
     /// Only while the app is on screen: a message arriving just after the phone is locked
     /// hasn't been read, and must stay in the badge.
     private func markRead() {
-        guard scenePhase == .active, !accessLost, !hasLeft, let uid = appSession.auth.userId else { return }
+        guard scenePhase == .active, hasNotedUnread, !accessLost, !hasLeft, let uid = appSession.auth.userId else { return }
         Task { try? await repository.markRead(chatId: chatId, uid: uid) }
     }
 
@@ -1746,6 +1860,29 @@ final class ChatAutoScrollTracker {
     /// Pending "20 s after the last touch" scroll, if any.
     var delayedScrollTask: Task<Void, Never>?
     var delayedScrollDeadline: Date?
+
+    private var settledTask: Task<Void, Never>?
+    private var lastMove = Date.distantPast
+
+    /// Runs `action` once the list has been still for a moment. Call on every move; only the
+    /// first call's action is kept until it has run.
+    func whenSettled(_ action: @escaping () -> Void) {
+        lastMove = Date()
+        guard settledTask == nil else { return }
+        settledTask = Task { @MainActor [weak self] in
+            while let self, Date().timeIntervalSince(self.lastMove) < 0.3 {
+                try? await Task.sleep(for: .milliseconds(100))
+                guard !Task.isCancelled else { return }
+            }
+            self?.settledTask = nil
+            action()
+        }
+    }
+
+    func cancelSettledCheck() {
+        settledTask?.cancel()
+        settledTask = nil
+    }
 
     func cancelDelayedScroll() {
         delayedScrollTask?.cancel()
