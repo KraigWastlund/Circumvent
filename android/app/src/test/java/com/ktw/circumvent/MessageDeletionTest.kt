@@ -176,9 +176,9 @@ class MessageDeletionTest {
         assertEquals(emptyMap<String, Tapback>(), message.tapbacks)
         assertEquals(emptyList<ReadReceipt>(), message.readReceipts)
 
-        // A voice message shows once it is deleted, but not before.
-        assertTrue(FirestoreMapper.message("m1", "c1", data + ("type" to "audio"))!!.isDeleted)
-        assertNull(FirestoreMapper.message("m1", "c1", data + ("type" to "audio") - "deleted"))
+        // A kind this version doesn't know shows once it is deleted, but not before.
+        assertTrue(FirestoreMapper.message("m1", "c1", data + ("type" to "hologram"))!!.isDeleted)
+        assertNull(FirestoreMapper.message("m1", "c1", data + ("type" to "hologram") - "deleted"))
         assertFalse(FirestoreMapper.message("m1", "c1", data - "deleted")!!.isDeleted)
     }
 

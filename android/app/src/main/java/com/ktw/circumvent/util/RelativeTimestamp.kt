@@ -63,6 +63,24 @@ object RelativeTimestamp {
         return "${day.format(DateTimeFormatter.ofPattern(pattern, locale))} $time"
     }
 
+    /**
+     * The date line between days in a chat: "Today", "Yesterday", "Mon, Dec 21", and with the
+     * year when it isn't this year.
+     */
+    fun dayTitle(
+        epochMs: Long,
+        nowMs: Long = System.currentTimeMillis(),
+        zone: ZoneId = ZoneId.systemDefault(),
+        locale: Locale = Locale.getDefault(),
+    ): String {
+        val day = Instant.ofEpochMilli(epochMs).atZone(zone).toLocalDate()
+        val today = Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate()
+        if (day == today) return "Today"
+        if (day == today.minusDays(1)) return "Yesterday"
+        val pattern = if (day.year == today.year) "EEE, MMM d" else "EEE, MMM d, yyyy"
+        return day.format(DateTimeFormatter.ofPattern(pattern, locale))
+    }
+
     private fun isSameDay(left: Calendar, right: Calendar): Boolean =
         left.get(Calendar.YEAR) == right.get(Calendar.YEAR) &&
             left.get(Calendar.DAY_OF_YEAR) == right.get(Calendar.DAY_OF_YEAR)

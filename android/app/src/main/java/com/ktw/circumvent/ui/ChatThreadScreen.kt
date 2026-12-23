@@ -51,12 +51,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -86,8 +88,10 @@ import com.ktw.circumvent.util.ReadReceiptLogic
 import com.ktw.circumvent.util.RelativeTimestamp
 import com.ktw.circumvent.util.TapbackAggregate
 import com.ktw.circumvent.util.TapbackLogic
+import com.ktw.circumvent.util.ThreadDays
 import com.ktw.circumvent.util.TypingPresence
 import com.ktw.circumvent.util.waitingIn
+import java.time.ZoneId
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
@@ -153,6 +157,8 @@ fun ChatThreadScreen(
     val followed = remember(people, state.invites) { people + state.invites.map { it.uid } }
     LaunchedEffect(followed) { onShowPeople(followed) }
     val myName = session.uid?.let(session::profileFor)?.displayName
+    val zone = ZoneId.systemDefault()
+    val dayStarts = remember(state.messages, zone) { ThreadDays.startIds(state.messages, zone) }
 
     DisposableEffect(chatId) {
         ActiveChatTracker.viewingChatId = chatId
@@ -296,40 +302,46 @@ fun ChatThreadScreen(
                         return@items
                     }
                     val chat = state.chat
-                    MessageBubble(
-                        message = message,
-                        outgoing = message.senderId == session.uid,
-                        senderName = session.profileFor(message.senderId)?.displayName ?: "Family",
-                        showSender = chat?.isGroup == true && message.senderId != session.uid,
-                        senderColorHex = session.profileFor(message.senderId)?.avatarColor,
-                        senderPhotoURL = session.profileFor(message.senderId)?.photoURL,
-                        statusText = if (chat != null) {
-                            ReadReceiptLogic.statusText(
-                                message,
-                                state.messages,
-                                chat,
-                                session.uid.orEmpty(),
-                                names,
-                            )
-                        } else {
-                            null
-                        },
-                        currentUid = session.uid.orEmpty(),
-                        menuOpen = menuMessage?.id == message.id,
-                        onLongPress = {
-                            if (!state.accessLost) {
-                                menuTarget = null
-                                reactionTarget = message
-                            }
-                        },
-                        onMenuTarget = { menuTarget = it },
-                        onOpenMedia = {
-                            VoicePlayer.shared.pause()
-                            recorder.interrupt()
-                            viewedMessageId = message.id
-                        },
-                        onInspect = { inspector = it },
-                    )
+                    Column {
+                        if (message.id in dayStarts) {
+                            // `nowEpochMs` keeps ticking, so "Today" turns over at midnight.
+                            DayDivider(RelativeTimestamp.dayTitle(message.createdAtEpochMs, state.nowEpochMs, zone))
+                        }
+                        MessageBubble(
+                            message = message,
+                            outgoing = message.senderId == session.uid,
+                            senderName = session.profileFor(message.senderId)?.displayName ?: "Family",
+                            showSender = chat?.isGroup == true && message.senderId != session.uid,
+                            senderColorHex = session.profileFor(message.senderId)?.avatarColor,
+                            senderPhotoURL = session.profileFor(message.senderId)?.photoURL,
+                            statusText = if (chat != null) {
+                                ReadReceiptLogic.statusText(
+                                    message,
+                                    state.messages,
+                                    chat,
+                                    session.uid.orEmpty(),
+                                    names,
+                                )
+                            } else {
+                                null
+                            },
+                            currentUid = session.uid.orEmpty(),
+                            menuOpen = menuMessage?.id == message.id,
+                            onLongPress = {
+                                if (!state.accessLost) {
+                                    menuTarget = null
+                                    reactionTarget = message
+                                }
+                            },
+                            onMenuTarget = { menuTarget = it },
+                            onOpenMedia = {
+                                VoicePlayer.shared.pause()
+                                recorder.interrupt()
+                                viewedMessageId = message.id
+                            },
+                            onInspect = { inspector = it },
+                        )
+                    }
                 }
                 // Same key as the message it becomes, so that takes its place in the list.
                 items(pendingMedia, key = { it.id }, contentType = { "pending" }) { item ->
@@ -510,6 +522,22 @@ private fun ThreadTitle(chat: Chat?, session: SessionState, titleFor: (Chat) -> 
         }
         Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
+}
+
+/** Centered date line above the first message of a day. */
+@Composable
+private fun DayDivider(title: String) {
+    Text(
+        title,
+        style = MaterialTheme.typography.labelMedium,
+        fontWeight = FontWeight.SemiBold,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        textAlign = TextAlign.Center,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 6.dp)
+            .semantics { heading() },
+    )
 }
 
 @OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)

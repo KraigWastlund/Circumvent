@@ -22,7 +22,8 @@ object ChatIdentity {
 
     /** Everyone a chat shows: its members, and people who left but wrote or reacted to [messages]. */
     fun people(chat: Chat?, messages: List<Message>): Set<String> =
-        chat?.memberIds.orEmpty().toSet() + messages.flatMap { it.tapbacks.keys + it.senderId }
+        chat?.memberIds.orEmpty().toSet() +
+            messages.filterNot { it.type.isSystem }.flatMap { it.tapbacks.keys + it.senderId }
 
     fun displayTitle(
         chat: Chat,
