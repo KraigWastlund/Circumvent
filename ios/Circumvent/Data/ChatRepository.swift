@@ -61,15 +61,47 @@ final class ChatRepository {
         }
     }
 
-    func listenToMessages(chatId: String, onChange: @escaping ([Message]) -> Void) -> ListenerRegistration {
-        db.collection("chats").document(chatId).collection("messages")
-            .order(by: "createdAt")
-            .addSnapshotListener { snapshot, _ in
-                let messages = snapshot?.documents.compactMap { document in
+    /// Listens to one part of a chat's messages. `MessagePager` puts the parts together.
+    func listenToMessages(
+        chatId: String,
+        range: MessageRange,
+        onChange: @escaping (MessagePageSnapshot) -> Void
+    ) -> ListenerRegistration {
+        // Metadata changes too: they tell when the server has confirmed the local copy.
+        messagesQuery(chatId: chatId, range: range)
+            .addSnapshotListener(includeMetadataChanges: true) { snapshot, _ in
+                // An error (e.g. no longer a member) is not "no messages": keep what is shown.
+                guard let snapshot else { return }
+                let messages = snapshot.documents.compactMap { document in
                     FirestoreMapper.message(id: document.documentID, chatId: chatId, data: document.data(with: .estimate))
-                } ?? []
-                onChange(messages)
+                }
+                onChange(MessagePageSnapshot(
+                    messages: messages,
+                    documentCount: snapshot.documents.count,
+                    oldest: snapshot.documents.first.flatMap { document in
+                        // No estimate: the server hasn't stamped a message that is still being sent.
+                        (document.data(with: .none)["createdAt"] as? Timestamp).map {
+                            MessageCursor(id: document.documentID, createdAt: $0)
+                        }
+                    },
+                    isFromCache: snapshot.metadata.isFromCache
+                ))
             }
+    }
+
+    func messagesQuery(chatId: String, range: MessageRange) -> Query {
+        // The ID breaks ties between messages with the same time, so a page can't skip one.
+        let ordered = db.collection("chats").document(chatId).collection("messages")
+            .order(by: "createdAt")
+            .order(by: FieldPath.documentID())
+        switch range {
+        case .newest(let limit):
+            return ordered.limit(toLast: limit)
+        case .from(let cursor):
+            return ordered.start(at: [cursor.createdAt, cursor.id])
+        case .before(let cursor, let limit):
+            return ordered.end(before: [cursor.createdAt, cursor.id]).limit(toLast: limit)
+        }
     }
 
     func openOrCreateChat(
