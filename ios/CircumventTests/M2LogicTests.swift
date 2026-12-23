@@ -205,6 +205,65 @@ final class ComposerInputViewTests: XCTestCase {
         XCTAssertEqual(box.bounds.height, oneLine, accuracy: 1)
     }
 
+    // MARK: Pasting photos (#34)
+
+    private func photo(width: CGFloat) -> Data {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        return UIGraphicsImageRenderer(size: CGSize(width: width, height: 20), format: format).pngData {
+            UIColor.red.setFill()
+            $0.fill(CGRect(x: 0, y: 0, width: width, height: 20))
+        }
+    }
+
+    func testPlaceholderSaysMessage() {
+        let (box, _) = makeBox()
+        XCTAssertEqual(box.subviews.compactMap { ($0 as? UILabel)?.text }, ["Message"])
+        XCTAssertEqual(box.textView.accessibilityLabel, "Message")
+    }
+
+    func testPastedPhotosAreHandedOverInOrder() throws {
+        let (box, reported) = makeBox()
+        let pasteboard = UIPasteboard.withUniqueName()
+        defer { UIPasteboard.remove(withName: pasteboard.name) }
+        pasteboard.items = [["public.png": photo(width: 30)], ["public.png": photo(width: 40)]]
+        let pasted = expectation(description: "photos")
+        var photos: [Data?] = []
+        box.onPastePhotos = { photos = $0; pasted.fulfill() }
+        // Also after a send replaced the text view.
+        box.textView.insertText(sent)
+        _ = box.takeText()
+        box.textView.pasteboard = pasteboard
+
+        XCTAssertTrue(box.textView.canPerformAction(#selector(UIResponder.paste(_:)), withSender: nil))
+        box.textView.paste(nil)
+        wait(for: [pasted], timeout: 5)
+        let widths = try photos.map { try ImageProcessor.prepareUpload(from: XCTUnwrap($0)).full.pixelSize.width }
+        XCTAssertEqual(widths, [30, 40])
+        XCTAssertEqual(box.textView.text, "")
+        XCTAssertEqual(reported(), "")
+    }
+
+    func testPhotoHandedOverByTheSystemIsPasted() {
+        let (box, _) = makeBox()
+        let pasted = expectation(description: "photo")
+        let data = photo(width: 30)
+        box.onPastePhotos = { XCTAssertEqual($0, [data]); pasted.fulfill() }
+        let provider = NSItemProvider(item: data as NSData, typeIdentifier: "public.png")
+        XCTAssertTrue(box.textView.canPaste([provider]))
+        box.textView.paste(itemProviders: [provider])
+        wait(for: [pasted], timeout: 5)
+    }
+
+    func testOnlyPhotosWithoutTextArePastedAsPhotos() {
+        XCTAssertTrue(PastedPhotos.shouldPaste(itemTypes: [["public.heic"]]))
+        XCTAssertTrue(PastedPhotos.shouldPaste(itemTypes: [["public.url", "public.jpeg"]]))
+        XCTAssertFalse(PastedPhotos.shouldPaste(itemTypes: [["public.utf8-plain-text"]]))
+        XCTAssertFalse(PastedPhotos.shouldPaste(itemTypes: [["public.utf8-plain-text", "public.png"]]))
+        XCTAssertFalse(PastedPhotos.shouldPaste(itemTypes: [["public.mpeg-4"]]))
+        XCTAssertFalse(PastedPhotos.shouldPaste(itemTypes: []))
+    }
+
     func testFailedSendPutsTheTextBack() {
         let (box, _) = makeBox()
         box.textView.insertText(sent)

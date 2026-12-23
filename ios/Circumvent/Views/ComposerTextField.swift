@@ -1,11 +1,15 @@
 import SwiftUI
 import UIKit
+import ImageIO
+import UniformTypeIdentifiers
 
 /// The message field: a pill for one line, a rounded rectangle as it grows. Past the line
 /// limit it scrolls inside and follows the cursor.
 struct ComposerTextField: View {
     @Binding var text: String
     var controller: ComposerController?
+    /// Photos pasted into the box, in order. Nil stands for one that couldn't be read.
+    var onPastePhotos: (([Data?]) -> Void)?
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
@@ -17,6 +21,7 @@ struct ComposerTextField: View {
         ComposerTextInput(
             text: $text,
             controller: controller,
+            onPastePhotos: onPastePhotos,
             maxLines: Self.maxLines(
                 isShortScreen: verticalSizeClass == .compact,
                 isAccessibilitySize: dynamicTypeSize.isAccessibilitySize
@@ -61,6 +66,7 @@ final class ComposerController {
 private struct ComposerTextInput: UIViewRepresentable {
     @Binding var text: String
     let controller: ComposerController?
+    let onPastePhotos: (([Data?]) -> Void)?
     let maxLines: Int
 
     func makeUIView(context: Context) -> ComposerInputView {
@@ -70,6 +76,7 @@ private struct ComposerTextInput: UIViewRepresentable {
     func updateUIView(_ view: ComposerInputView, context: Context) {
         controller?.inputView = view
         view.onTextChange = { text = $0 }
+        view.onPastePhotos = onPastePhotos
         view.showText(text)
     }
 
@@ -88,6 +95,9 @@ private struct ComposerTextInput: UIViewRepresentable {
 /// `DictationEcho`.
 final class ComposerInputView: UIView, UITextViewDelegate, NSTextStorageDelegate {
     var onTextChange: ((String) -> Void)?
+    var onPastePhotos: (([Data?]) -> Void)? {
+        didSet { textView.onPastePhotos = onPastePhotos }
+    }
     private(set) var textView = ComposerTextView()
 
     private let placeholder = UILabel()
@@ -103,7 +113,7 @@ final class ComposerInputView: UIView, UITextViewDelegate, NSTextStorageDelegate
     init(now: @escaping () -> Date = Date.init) {
         self.now = now
         super.init(frame: .zero)
-        placeholder.text = "iMessage"
+        placeholder.text = "Message"
         placeholder.font = .preferredFont(forTextStyle: .body)
         placeholder.adjustsFontForContentSizeCategory = true
         placeholder.textColor = .placeholderText
@@ -232,6 +242,7 @@ final class ComposerInputView: UIView, UITextViewDelegate, NSTextStorageDelegate
     private func install(_ view: ComposerTextView) {
         textView = view
         view.delegate = self
+        view.onPastePhotos = onPastePhotos
         view.textStorage.delegate = self
         view.accessibilityLabel = placeholder.text
         placeholder.isHidden = false
@@ -268,6 +279,10 @@ final class ComposerTextView: UITextView {
     /// A paste is in progress. Pasted text is always meant, even right after sending the same.
     private(set) var isPasting = false
 
+    /// Takes pasted photos, which a plain text view would ignore.
+    var onPastePhotos: (([Data?]) -> Void)?
+    var pasteboard = UIPasteboard.general
+
     var isDictating: Bool { textInputMode?.primaryLanguage == "dictation" }
 
     init() {
@@ -285,9 +300,88 @@ final class ComposerTextView: UITextView {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
+    /// Offers Paste for a photo too. Looks only at the types, so iOS doesn't ask for permission.
+    override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
+        if action == #selector(paste(_:)), onPastePhotos != nil,
+           PastedPhotos.shouldPaste(itemTypes: pasteboard.types(forItemSet: nil) ?? []) {
+            return true
+        }
+        return super.canPerformAction(action, withSender: sender)
+    }
+
     override func paste(_ sender: Any?) {
+        if onPastePhotos != nil,
+           PastedPhotos.shouldPaste(itemTypes: pasteboard.types(forItemSet: nil) ?? []),
+           pastePhotos(from: pasteboard.itemProviders) {
+            return
+        }
         isPasting = true
         super.paste(sender)
         isPasting = false
+    }
+
+    // The system can also hand over what is pasted directly, without `paste(_:)`.
+
+    override func canPaste(_ itemProviders: [NSItemProvider]) -> Bool {
+        if onPastePhotos != nil,
+           PastedPhotos.shouldPaste(itemTypes: itemProviders.map(\.registeredTypeIdentifiers)) {
+            return true
+        }
+        return super.canPaste(itemProviders)
+    }
+
+    override func paste(itemProviders: [NSItemProvider]) {
+        if pastePhotos(from: itemProviders) { return }
+        super.paste(itemProviders: itemProviders)
+    }
+
+    /// False when there is no photo to paste, or when there is text to paste instead.
+    private func pastePhotos(from providers: [NSItemProvider]) -> Bool {
+        guard let onPastePhotos,
+              PastedPhotos.shouldPaste(itemTypes: providers.map(\.registeredTypeIdentifiers)) else {
+            return false
+        }
+        PastedPhotos.load(from: providers, completion: onPastePhotos)
+        return true
+    }
+}
+
+/// Finds and reads the photos in a paste.
+enum PastedPhotos {
+    /// Same limit as the photo picker.
+    static let maxCount = 10
+
+    private static let readableTypes = Set(CGImageSourceCopyTypeIdentifiers() as? [String] ?? [])
+
+    /// The first type of an item that `ImageProcessor` can decode.
+    static func photoType(in types: [String]) -> String? {
+        types.first { readableTypes.contains($0) && UTType($0)?.conforms(to: .image) == true }
+    }
+
+    /// Text wins when both are there: copying from a document can add a picture of the text.
+    /// A web image's address is a URL, not text, so that still counts as a photo.
+    static func shouldPaste(itemTypes: [[String]]) -> Bool {
+        let hasText = itemTypes.joined().contains { UTType($0)?.conforms(to: .plainText) == true }
+        return !hasText && itemTypes.contains { photoType(in: $0) != nil }
+    }
+
+    /// Starts reading right away, while the user's paste still allows it. Calls back on the
+    /// main queue with the photos in order, nil for any that couldn't be read.
+    static func load(from providers: [NSItemProvider], completion: @escaping ([Data?]) -> Void) {
+        let photos = providers
+            .compactMap { provider in photoType(in: provider.registeredTypeIdentifiers).map { (provider, $0) } }
+            .prefix(maxCount)
+        var results = [Data?](repeating: nil, count: photos.count)
+        let group = DispatchGroup()
+        for (index, photo) in photos.enumerated() {
+            group.enter()
+            _ = photo.0.loadDataRepresentation(forTypeIdentifier: photo.1) { data, _ in
+                DispatchQueue.main.async {
+                    results[index] = data
+                    group.leave()
+                }
+            }
+        }
+        group.notify(queue: .main) { completion(results) }
     }
 }
