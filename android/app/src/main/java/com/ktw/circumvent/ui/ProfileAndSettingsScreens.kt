@@ -2,12 +2,8 @@ package com.ktw.circumvent.ui
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -49,6 +45,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ktw.circumvent.data.AvatarImages
 import com.ktw.circumvent.model.AvatarPalette
 import com.ktw.circumvent.util.PhoneNumberNormalizer
+import com.ktw.circumvent.util.RgbColor
 
 @Composable
 fun ProfileSetupScreen(appViewModel: AppViewModel) {
@@ -87,7 +84,7 @@ fun ProfileSetupScreen(appViewModel: AppViewModel) {
                 .fillMaxWidth()
                 .padding(top = 20.dp),
         )
-        ColorPicker(selected = color, onSelect = { color = it })
+        ProfileColorPicker(name = name.ifBlank { "You" }, selected = color, onSelect = { color = it })
         session.error?.let {
             Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 12.dp))
         }
@@ -151,7 +148,7 @@ fun SettingsScreen(
                     .fillMaxWidth()
                     .padding(top = 16.dp),
             )
-            ColorPicker(selected = color, onSelect = { color = it })
+            ProfileColorPicker(name = name.ifBlank { "You" }, selected = color, onSelect = { color = it })
             session.profile?.phoneNumber?.let {
                 Text(
                     "Phone ${PhoneNumberNormalizer.prettyE164(it)}",
@@ -200,7 +197,7 @@ fun AvatarCircle(
             val fontSize = with(LocalDensity.current) { (size * 0.36f).dp.toSp() }
             Text(
                 AvatarPalette.initials(name),
-                color = Color.White,
+                color = if (AvatarPalette.usesDarkInitials(colorHex)) Color.Black else Color.White,
                 fontSize = fontSize,
                 lineHeight = fontSize,
                 fontWeight = FontWeight.SemiBold,
@@ -218,27 +215,7 @@ private fun rememberAvatarPhoto(url: String?): ImageBitmap? {
     return photo
 }
 
-@Composable
-fun ColorPicker(selected: String, onSelect: (String) -> Unit) {
-    Row(
-        modifier = Modifier.padding(top = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        AvatarPalette.colors.forEach { hex ->
-            Box(
-                modifier = Modifier
-                    .size(28.dp)
-                    .clip(CircleShape)
-                    .background(parseHex(hex))
-                    .then(if (hex == selected) Modifier.border(2.dp, MaterialTheme.colorScheme.onSurface, CircleShape) else Modifier)
-                    .clickable { onSelect(hex) },
-            )
-        }
-    }
-}
-
 fun parseHex(hex: String): Color {
-    val cleaned = hex.removePrefix("#")
-    val value = cleaned.toLongOrNull(16) ?: return Color(0xFF2E6150)
-    return Color(0xFF000000 or value)
+    val rgb = RgbColor.parse(hex) ?: return Color(0xFF2E6150)
+    return Color(rgb.red, rgb.green, rgb.blue)
 }
