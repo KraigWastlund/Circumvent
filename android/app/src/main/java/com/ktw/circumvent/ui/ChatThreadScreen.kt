@@ -43,10 +43,12 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -59,6 +61,7 @@ import com.ktw.circumvent.model.Message
 import com.ktw.circumvent.model.MessageHelpers
 import com.ktw.circumvent.model.Tapback
 import com.ktw.circumvent.push.ActiveChatTracker
+import com.ktw.circumvent.util.MediaViewerTarget
 import com.ktw.circumvent.util.ReadReceiptLogic
 import com.ktw.circumvent.util.RelativeTimestamp
 import com.ktw.circumvent.util.TapbackAggregate
@@ -80,6 +83,11 @@ fun ChatThreadScreen(
     var reactionTarget by remember { mutableStateOf<Message?>(null) }
     var emojiReactionTarget by remember { mutableStateOf<Message?>(null) }
     var inspector by remember { mutableStateOf<TapbackAggregate?>(null) }
+    // The message whose photo or video is open full screen. Kept when the phone is turned.
+    var viewedMessageId by rememberSaveable { mutableStateOf<String?>(null) }
+    val viewerTarget = viewedMessageId?.let { id ->
+        state.messages.firstOrNull { it.id == id }?.let(MediaViewerTarget::of)
+    }
     val names = state.chat?.memberIds.orEmpty().associateWith { uid ->
         session.publicProfiles[uid]?.displayName ?: "Family"
     }
@@ -118,6 +126,8 @@ fun ChatThreadScreen(
 
     Box(Modifier.fillMaxSize()) {
     Scaffold(
+        // TalkBack shouldn't reach the chat behind a full-screen photo or video.
+        modifier = if (viewerTarget != null) Modifier.clearAndSetSemantics {} else Modifier,
         topBar = {
             TopAppBar(
                 title = { Text(state.chat?.let(titleFor) ?: "Chat") },
@@ -168,6 +178,7 @@ fun ChatThreadScreen(
                         },
                         currentUid = session.uid.orEmpty(),
                         onLongPress = { reactionTarget = message },
+                        onOpenMedia = { viewedMessageId = message.id },
                         onInspect = { inspector = it },
                     )
                 }
@@ -289,6 +300,10 @@ fun ChatThreadScreen(
             },
         )
     }
+
+    viewerTarget?.let { target ->
+        MediaViewer(target, onClose = { viewedMessageId = null })
+    }
     }
 }
 
@@ -302,6 +317,7 @@ private fun MessageBubble(
     statusText: String?,
     currentUid: String,
     onLongPress: () -> Unit,
+    onOpenMedia: () -> Unit,
     onInspect: (TapbackAggregate) -> Unit,
 ) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = if (outgoing) Arrangement.End else Arrangement.Start) {
@@ -309,7 +325,10 @@ private fun MessageBubble(
             if (showSender) {
                 Text(senderName, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Text(
+            val media = MediaViewerTarget.of(message)
+            if (media != null) {
+                MediaBubble(message, media, onOpen = onOpenMedia, onLongPress = onLongPress)
+            } else Text(
                 text = MessageHelpers.previewText(message),
                 color = if (outgoing) Color.White else MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier

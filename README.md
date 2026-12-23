@@ -8,7 +8,7 @@ Circumvent v1 is a private family messaging app with native clients and a Fireba
 
 v1 covers Phone SMS Auth, Firestore, Storage, FCM/APNs, Crashlytics, text/image/basic video messages, typing indicators, read receipts, and tapbacks (any emoji).
 
-This repository includes the M0 scaffold, **M1** (phone auth, profiles, 1:1/group chats, and real-time text messaging), and **M2** (typing indicators, read receipts, tapbacks, mute, and push notifications), and **M3 on iOS** (photo and basic video sharing; Android media is paused). Builds and tests run locally. There is no GitHub Actions CI.
+This repository includes the M0 scaffold, **M1** (phone auth, profiles, 1:1/group chats, and real-time text messaging), and **M2** (typing indicators, read receipts, tapbacks, mute, and push notifications), and **M3 on iOS** (photo and basic video sharing; Android shows photos and videos but can't send them yet). Builds and tests run locally. There is no GitHub Actions CI.
 
 ## Directory layout
 
