@@ -27,6 +27,7 @@ struct RootView: View {
             if phase == .active {
                 appSession.retryChatListIfFailed()
                 appSession.updateBadge()
+                AlertSoundLibrary.shared.retryIfNeeded()
             }
         }
         .onChange(of: authSession.userId) { _, uid in

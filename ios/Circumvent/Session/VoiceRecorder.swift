@@ -164,7 +164,7 @@ final class VoiceRecorder {
     }
 
     /// Stops and returns the recording, or nil if it was too short (it is then deleted).
-    func finish() -> VoiceRecording? {
+    func finish(minDuration: TimeInterval = VoiceLimits.minDuration) -> VoiceRecording? {
         guard phase != .idle, let recorder, let fileURL else {
             reset()
             return nil
@@ -174,7 +174,7 @@ final class VoiceRecorder {
         let waveform = VoiceWaveform.downsample(levels)
         reset()
         let size = (try? FileManager.default.attributesOfItem(atPath: fileURL.path)[.size] as? Int) ?? 0
-        guard duration >= VoiceLimits.minDuration, size > 0 else {
+        guard duration >= minDuration, size > 0 else {
             try? FileManager.default.removeItem(at: fileURL)
             return nil
         }

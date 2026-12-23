@@ -1,3 +1,5 @@
+import {SYSTEM_SOUND} from "./alertSounds";
+
 export type MessageType = "text" | "image" | "video" | "audio";
 
 /** "thumbsUp", "heart", "laugh", or any single emoji. */
@@ -300,6 +302,8 @@ export function buildPushMessages(input: {
   devices: DeviceToken[];
   /** uid -> unread chats. */
   badges: Map<string, number>;
+  /** uid -> sound file name. Anyone missing hears the iPhone's own sound. */
+  sounds?: Map<string, string>;
   title: string;
   body: string;
   chatId: string;
@@ -325,7 +329,7 @@ export function buildPushMessages(input: {
         payload: {
           aps: {
             alert: {title: input.title, body: input.body},
-            sound: "default",
+            sound: input.sounds?.get(uid) ?? SYSTEM_SOUND,
             category: MESSAGE_CATEGORY,
             ...(badge === undefined ? {} : {badge}),
           },

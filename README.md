@@ -90,6 +90,13 @@ The gift button on the chat list shows all of them; Chat info shows one chat's. 
 
 The app stores when the next reminder is due in `remindAt`. The `sendEventReminders` function runs every five minutes (Cloud Scheduler), pushes the due ones, and moves birthdays on to next year. People who muted the chat get no reminder. Whole days are reminded about at 9 AM in the time zone of whoever added them. The date rules are in both `FamilyEvent.swift` and `functions/src/events.ts`, with the same test cases.
 
+## Alert sounds (iOS)
+
+- Alert Sound in Settings sets the sound of new-message notifications; the same row under Mute in Chat info sets it for one chat. Choices are private, in `alertSoundSettings/{uid}`. `onMessageCreated` uses the recipient's sound for the chat, then their default, then the iPhone's, and sends the file name in `aps.sound`. Birthday and event reminders keep the iPhone's sound.
+- iOS plays a push's sound from the app's `Library/Sounds`. `AlertSoundLibrary` keeps that folder the same as the server while the app is running. If a file isn't there yet, iOS plays its own sound.
+- The sounds everyone can pick are in `firebase/alertSounds`. To add, replace, rename or remove one, change the files and `catalog.json` there and run `node firebase/scripts/publish-alert-sounds.mjs --project circumvent-ktw --apply`. No new build is needed.
+- People can record a sound or choose an audio file. It is converted to a `.caf` under 30 seconds and stored in `customAlertSounds/{uid}`, which only they can read. Deleting a sound puts the chats that used it back on the default, in the same write.
+
 ## On This Day (iOS)
 
 The chat list shows photos sent in the user's chats on today's date in earlier years, and nothing when there are none. For each chat and earlier year since the chat was created, `OnThisDayPhotos` listens to that one day's messages (a `createdAt` range, so no composite index is needed). Only photos the server has confirmed are shown, so a photo deleted while the phone was offline never comes back. Photos from blocked people are left out.
@@ -204,7 +211,7 @@ Enable the Phone sign-in provider in Firebase Authentication, and add Auth test 
 
 ## Deleting an account
 
-Settings > Delete Account calls the `deleteMyAccount` Cloud Function, which deletes the profile, public card, phone lookup, push tokens, profile photo, requests to join groups, private birthdays and events, and sign-in account, and takes the person out of their groups. Every step can be repeated, so the app offers to try again after a failure. `deletedAccounts/{uid}` stays behind (uid and time only) so a device that is still signed in can't recreate the profile. Signing up again with the same number makes a new account. In 1:1 chats the uid stays and the phone number becomes "Deleted account". Messages and photos already sent, and birthdays and events shared with a chat, are kept.
+Settings > Delete Account calls the `deleteMyAccount` Cloud Function, which deletes the profile, public card, phone lookup, push tokens, profile photo, alert sounds, requests to join groups, private birthdays and events, and sign-in account, and takes the person out of their groups. Every step can be repeated, so the app offers to try again after a failure. `deletedAccounts/{uid}` stays behind (uid and time only) so a device that is still signed in can't recreate the profile. Signing up again with the same number makes a new account. In 1:1 chats the uid stays and the phone number becomes "Deleted account". Messages and photos already sent, and birthdays and events shared with a chat, are kept.
 
 ## Security rules
 

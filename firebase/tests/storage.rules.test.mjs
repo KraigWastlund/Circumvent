@@ -398,3 +398,36 @@ describe("chat backgrounds", () => {
     await assertFails(uploadBytes(ref(alice, `chats/${DM}/background/a.jpg`), bytes(15 * MB), JPEG));
   });
 });
+
+describe("alert sounds", () => {
+  const CAF = {contentType: "audio/x-caf"};
+  const mine = `customAlertSounds/${ALICE}/custom-1.caf`;
+
+  it("lets signed-in users read the catalog, and nobody write it", async () => {
+    await seedObject("alertSounds/chime.wav", bytes(64), {contentType: "audio/wav"});
+    await assertSucceeds(getBytes(ref(storageFor(BOB), "alertSounds/chime.wav")));
+    await assertFails(getBytes(ref(testEnv.unauthenticatedContext().storage(), "alertSounds/chime.wav")));
+    await assertFails(uploadBytes(ref(storageFor(BOB), "alertSounds/new.caf"), bytes(64), CAF));
+    await assertFails(deleteObject(ref(storageFor(BOB), "alertSounds/chime.wav")));
+  });
+
+  it("keeps custom sounds private to the person who made them", async () => {
+    await assertSucceeds(uploadBytes(ref(storageFor(ALICE), mine), bytes(64), CAF));
+    await assertSucceeds(getBytes(ref(storageFor(ALICE), mine)));
+    for (const storage of [storageFor(BOB), testEnv.unauthenticatedContext().storage()]) {
+      await assertFails(getBytes(ref(storage, mine)));
+      await assertFails(uploadBytes(ref(storage, mine), bytes(64), CAF));
+      await assertFails(deleteObject(ref(storage, mine)));
+    }
+    await assertSucceeds(deleteObject(ref(storageFor(ALICE), mine)));
+  });
+
+  it("denies other names, types and sizes", async () => {
+    const alice = storageFor(ALICE);
+    await assertFails(uploadBytes(ref(alice, `customAlertSounds/${ALICE}/chime.caf`), bytes(64), CAF));
+    await assertFails(uploadBytes(ref(alice, `customAlertSounds/${ALICE}/custom-1.mp3`), bytes(64), CAF));
+    await assertFails(uploadBytes(ref(alice, mine), bytes(64), M4A));
+    await assertFails(uploadBytes(ref(alice, mine), bytes(0), CAF));
+    await assertFails(uploadBytes(ref(alice, mine), bytes(5 * MB), CAF));
+  });
+});
