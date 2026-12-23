@@ -1,11 +1,12 @@
 package com.ktw.circumvent.data
 
 import com.google.firebase.firestore.DocumentSnapshot
+import com.google.firebase.firestore.FieldPath
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
-import com.google.firebase.firestore.MetadataChanges
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.ListenerRegistration
+import com.google.firebase.firestore.MetadataChanges
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.QuerySnapshot
 import com.google.firebase.firestore.WriteBatch
@@ -28,12 +29,18 @@ import com.ktw.circumvent.util.MediaException
 import com.ktw.circumvent.util.MediaMessageDraft
 import com.ktw.circumvent.util.FormattedText
 import com.ktw.circumvent.util.MessageCipher
+import com.ktw.circumvent.util.MessageCursor
 import com.ktw.circumvent.util.MessageDeletion
+import com.ktw.circumvent.util.MessagePageSnapshot
+import com.ktw.circumvent.util.MessagePager
+import com.ktw.circumvent.util.MessageRange
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
@@ -82,9 +89,32 @@ class ChatRepository(
         documentReading(chat, exists = data != null, fromCache = snapshot.metadata.isFromCache)
     }
 
-    fun observeMessages(chatId: String): Flow<Reading<List<Message>>> = callbackFlow<QuerySnapshot> {
-        val registration = db.collection("chats").document(chatId).collection("messages")
-            .orderBy("createdAt", Query.Direction.ASCENDING)
+    /**
+     * Listens to one part of a chat's messages in [scope] and returns how to stop. [MessagePager]
+     * puts the parts together. After an error it listens again; [onProblem] is as in
+     * [keepListening], for the newest messages only.
+     */
+    fun listenToMessages(
+        chatId: String,
+        range: MessageRange,
+        scope: CoroutineScope,
+        onProblem: (String?) -> Unit,
+        onChange: (MessagePageSnapshot) -> Unit,
+    ): () -> Unit {
+        val isOlderPage = range is MessageRange.Before
+        val job = scope.launch {
+            observeMessages(chatId, range)
+                .keepListening { if (!isOlderPage) onProblem(it) }
+                .collect { onChange(it) }
+        }
+        return { job.cancel() }
+    }
+
+    private fun observeMessages(
+        chatId: String,
+        range: MessageRange,
+    ): Flow<Reading<MessagePageSnapshot>> = callbackFlow<QuerySnapshot> {
+        val registration = messagesQuery(chatId, range)
             .addSnapshotListener(MetadataChanges.INCLUDE) { snapshot, error ->
                 if (snapshot == null) {
                     close(error ?: IllegalStateException("Messages are unavailable."))
@@ -94,20 +124,45 @@ class ChatRepository(
             }
         awaitClose { registration.remove() }
     }.readWith(keys) { snapshot ->
-        val messages = snapshot.documents.mapNotNull { document ->
-            document.estimatedData?.let { data ->
-                FirestoreMapper.message(
-                    id = document.id,
-                    chatId = chatId,
-                    data = data,
-                    // `data` leaves an unconfirmed server timestamp null.
-                    isSending = document.metadata.hasPendingWrites() &&
-                        FirestoreMapper.isAwaitingServer(document.data.orEmpty()),
-                    keys = keys,
-                )
-            }
+        val documents = snapshot.documents
+        val fromCache = snapshot.metadata.isFromCache
+        val page = MessagePageSnapshot(
+            messages = documents.mapNotNull { document ->
+                document.estimatedData?.let { data ->
+                    FirestoreMapper.message(
+                        id = document.id,
+                        chatId = chatId,
+                        data = data,
+                        // `data` leaves an unconfirmed server timestamp null.
+                        isSending = document.metadata.hasPendingWrites() &&
+                            FirestoreMapper.isAwaitingServer(document.data.orEmpty()),
+                        keys = keys,
+                    )
+                }
+            },
+            documentCount = documents.size,
+            // Null while the server hasn't stamped a message that is still being sent.
+            oldest = documents.firstOrNull()?.let { document ->
+                document.getTimestamp("createdAt")?.let { MessageCursor(document.id, it) }
+            },
+            isFromCache = fromCache,
+        )
+        // MessagePager itself waits for the server before it takes an older page from this phone.
+        val isUnresolved = documents.isEmpty() && fromCache && range !is MessageRange.Before
+        if (isUnresolved) Reading.Unresolved else Reading.Value(page, fromCache)
+    }
+
+    private fun messagesQuery(chatId: String, range: MessageRange): Query {
+        // The ID breaks ties between messages with the same time, so a page can't skip one.
+        val ordered = db.collection("chats").document(chatId).collection("messages")
+            .orderBy("createdAt", Query.Direction.ASCENDING)
+            .orderBy(FieldPath.documentId(), Query.Direction.ASCENDING)
+        return when (range) {
+            is MessageRange.Newest -> ordered.limitToLast(range.limit.toLong())
+            is MessageRange.From -> ordered.startAt(range.start.createdAt, range.start.id)
+            is MessageRange.Before ->
+                ordered.endBefore(range.end.createdAt, range.end.id).limitToLast(range.limit.toLong())
         }
-        listReading(messages, snapshot.metadata.isFromCache)
     }
 
     /** Groups [uid] is invited to and hasn't answered yet, newest first. */

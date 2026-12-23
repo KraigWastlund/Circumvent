@@ -25,7 +25,6 @@ import com.ktw.circumvent.model.Message
 import com.ktw.circumvent.model.PublicProfile
 import com.ktw.circumvent.model.Tapback
 import com.ktw.circumvent.model.ThreadStyle
-import com.ktw.circumvent.push.ActiveChatTracker
 import com.ktw.circumvent.util.ChatIdentity
 import com.ktw.circumvent.util.ContactPick
 import com.ktw.circumvent.util.DirectoryPerson
@@ -42,6 +41,7 @@ import com.ktw.circumvent.util.ReportReason
 import com.ktw.circumvent.util.ReportTarget
 import com.ktw.circumvent.util.MessageDeletion
 import com.ktw.circumvent.util.MessageEditing
+import com.ktw.circumvent.util.MessagePager
 import com.ktw.circumvent.util.TapbackLogic
 import com.ktw.circumvent.util.TypingPresence
 import kotlinx.coroutines.CancellationException
@@ -61,7 +61,10 @@ import kotlinx.coroutines.withContext
 data class ThreadState(
     val chat: Chat? = null,
     val invites: List<GroupInvite> = emptyList(),
+    /** The loaded part of the chat, oldest first. */
     val messages: List<Message> = emptyList(),
+    val hasOlderMessages: Boolean = false,
+    val olderPageCount: Int = 0,
     /** The messages can't be read. They are retried, and [messages] keeps what it had. */
     val messagesFailed: Boolean = false,
     /** The first is the one being edited. More only when saving failed during another edit. */
@@ -108,6 +111,27 @@ class ChatThreadViewModel(
     private var lastTypingPublishAt: Long? = null
     private var ticker: Job? = null
     private var searchJob: Job? = null
+    private val pager = MessagePager(
+        scope = viewModelScope,
+        listen = { range, onChange ->
+            chats.listenToMessages(
+                chatId,
+                range,
+                viewModelScope,
+                onProblem = { problem -> _state.update { it.copy(messagesFailed = problem != null) } },
+                onChange = onChange,
+            )
+        },
+        onChange = { loaded ->
+            _state.update {
+                it.copy(
+                    messages = loaded.messages,
+                    hasOlderMessages = loaded.hasOlder,
+                    olderPageCount = loaded.olderPageCount,
+                )
+            }
+        },
+    )
 
     init {
         viewModelScope.launch {
@@ -128,15 +152,7 @@ class ChatThreadViewModel(
                     }
                 }
         }
-        viewModelScope.launch {
-            chats.observeMessages(chatId)
-                .keepListening { problem -> _state.update { it.copy(messagesFailed = problem != null) } }
-                .collect { messages ->
-                    _state.update { it.copy(messages = messages) }
-                    // Not while the chat is only waiting behind another screen.
-                    if (ActiveChatTracker.viewingChatId == chatId) markRead()
-                }
-        }
+        pager.start()
         viewModelScope.launch {
             chats.observeInvites(chatId).keepListening()
                 .collect { invites -> _state.update { it.copy(invites = invites) } }
@@ -149,6 +165,9 @@ class ChatThreadViewModel(
         }
         markRead()
     }
+
+    /** Loads the messages before the oldest loaded one, unless that is already happening. */
+    fun loadOlderMessages() = pager.loadOlder()
 
     fun onDraftChanged(value: String) {
         val trimmed = value.trim()
@@ -539,6 +558,7 @@ class ChatThreadViewModel(
 
     override fun onCleared() {
         ticker?.cancel()
+        pager.stop()
         super.onCleared()
     }
 

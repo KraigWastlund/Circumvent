@@ -15,15 +15,17 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -45,6 +47,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -80,6 +83,7 @@ import com.ktw.circumvent.util.MediaLimits
 import com.ktw.circumvent.util.MediaViewerTarget
 import com.ktw.circumvent.util.MessageDeletion
 import com.ktw.circumvent.util.MessageEditing
+import com.ktw.circumvent.util.MessagePager
 import com.ktw.circumvent.util.ModerationLogic
 import com.ktw.circumvent.util.PendingMedia
 import com.ktw.circumvent.util.ReadReceiptLogic
@@ -109,9 +113,10 @@ fun ChatThreadScreen(
     viewModel: ChatThreadViewModel = viewModel(factory = ChatThreadViewModel.factory(chatId, session.uid.orEmpty())),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    val listState = rememberLazyListState()
     val outbox by MediaOutbox.shared.items.collectAsStateWithLifecycle()
     val pendingMedia = remember(outbox, state.messages) { outbox.waitingIn(chatId, state.messages) }
+    val listState = rememberSaveable(chatId, saver = LazyListState.Saver) { LazyListState() }
+    val autoScroll = remember(listState) { ChatAutoScrollController(listState, state.messages, pendingMedia) }
     val photoLibrary = rememberLauncherForActivityResult(
         ActivityResultContracts.PickMultipleVisualMedia(MediaLimits.MAX_PICKED),
     ) { uris ->
@@ -198,17 +203,10 @@ fun ChatThreadScreen(
         isRecording = recorder.phase == VoiceRecorder.Phase.Recording,
     )
 
-    // A sending photo that becomes a message leaves this the same, so the chat stays where it is.
-    val rowCount = state.messages.size + pendingMedia.size
-    LaunchedEffect(rowCount) {
-        if (rowCount > 0) listState.animateScrollToItem(rowCount - 1)
+    // Not for older messages: only something new at the bottom has to be marked read.
+    LaunchedEffect(state.messages.lastOrNull()?.id) {
+        viewModel.markRead()
     }
-    // The last row grows when its photo's shape is known, or to say why it failed.
-    LaunchedEffect(pendingMedia.lastOrNull()?.let { Triple(it.width, it.height, it.phase is PendingMedia.Phase.Failed) }) {
-        val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index
-        if (pendingMedia.isNotEmpty() && lastVisible == rowCount - 1) listState.animateScrollToItem(rowCount - 1)
-    }
-    LaunchedEffect(state.messages.size) { viewModel.markRead() }
     LaunchedEffect(state.left) {
         if (state.left) onLeft()
     }
@@ -313,6 +311,26 @@ fun ChatThreadScreen(
         return
     }
 
+    ChatAutoScrollEffects(
+        controller = autoScroll,
+        messages = state.messages,
+        pendingMedia = pendingMedia,
+        chat = state.chat,
+        currentUid = session.uid.orEmpty(),
+        names = names,
+        menuOpen = menuMessage != null,
+    )
+    if (state.hasOlderMessages) {
+        LoadOlderWhenNearTop(
+            listState = listState,
+            autoScroll = autoScroll,
+            // With the loading row.
+            rowCount = pendingMedia.size + state.messages.size + 1,
+            olderPageCount = state.olderPageCount,
+            onLoadOlder = viewModel::loadOlderMessages,
+        )
+    }
+
     Box(
         Modifier
             .fillMaxSize()
@@ -366,10 +384,32 @@ fun ChatThreadScreen(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
+                    .then(autoScroll.touchModifier)
                     .padding(horizontal = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(style.rowSpacing.dp),
+                // Newest first from the bottom up, so the chat opens at the newest message and the
+                // keyboard doesn't cover it. A chat that doesn't fill the screen starts at the top.
+                reverseLayout = true,
+                verticalArrangement = Arrangement.spacedBy(style.rowSpacing.dp, Alignment.Top),
             ) {
-                items(state.messages, key = { it.id }) { message ->
+                // Same key as the message it becomes, so that takes its place in the list.
+                items(pendingMedia.asReversed(), key = { it.id }, contentType = { "pending" }) { item ->
+                    val isFirstAfterSomeoneElse = item.id == pendingMedia.first().id &&
+                        ThreadGrouping.changesSender(state.messages.lastOrNull(), item.senderId)
+                    Box(Modifier.padding(top = if (isFirstAfterSomeoneElse) style.senderChangeSpacing.dp else 0.dp)) {
+                        PendingMediaBubble(
+                            item,
+                            voiceColors = if (style == ThreadStyle.BUBBLES) {
+                                threadBubbleColors(session.profileFor(item.senderId)?.avatarColor, outgoing = true)
+                            } else {
+                                plainVoiceColors()
+                            },
+                            onRetry = { MediaOutbox.shared.retry(item.id) },
+                            onDiscard = { MediaOutbox.shared.discard(item.id) },
+                            leadingInset = style.pendingMediaInset,
+                        )
+                    }
+                }
+                items(state.messages.asReversed(), key = { it.id }) { message ->
                     val outgoing = message.senderId == session.uid
                     val profile = session.profileFor(message.senderId)
                     val statusText = state.chat?.let { chat ->
@@ -457,22 +497,14 @@ fun ChatThreadScreen(
                         }
                     }
                 }
-                // Same key as the message it becomes, so that takes its place in the list.
-                items(pendingMedia, key = { it.id }, contentType = { "pending" }) { item ->
-                    val isFirstAfterSomeoneElse = item.id == pendingMedia.first().id &&
-                        ThreadGrouping.changesSender(state.messages.lastOrNull(), item.senderId)
-                    Box(Modifier.padding(top = if (isFirstAfterSomeoneElse) style.senderChangeSpacing.dp else 0.dp)) {
-                        PendingMediaBubble(
-                            item,
-                            voiceColors = if (style == ThreadStyle.BUBBLES) {
-                                threadBubbleColors(session.profileFor(item.senderId)?.avatarColor, outgoing = true)
-                            } else {
-                                plainVoiceColors()
-                            },
-                            onRetry = { MediaOutbox.shared.retry(item.id) },
-                            onDiscard = { MediaOutbox.shared.discard(item.id) },
-                            leadingInset = style.pendingMediaInset,
-                        )
+                if (state.hasOlderMessages) {
+                    item(key = "loadingOlder") {
+                        Box(
+                            Modifier.fillMaxWidth().padding(vertical = 12.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
+                        }
                     }
                 }
             }
@@ -689,6 +721,33 @@ private fun DayDivider(title: String) {
             textAlign = TextAlign.Center,
             modifier = Modifier.photoChip().semantics { heading() },
         )
+    }
+}
+
+/**
+ * Asks for older messages when the user gets near the oldest loaded one. Looks again after every
+ * page, in case that one didn't fill the space.
+ */
+@Composable
+private fun LoadOlderWhenNearTop(
+    listState: LazyListState,
+    autoScroll: ChatAutoScrollController,
+    rowCount: Int,
+    olderPageCount: Int,
+    onLoadOlder: () -> Unit,
+) {
+    LaunchedEffect(listState, autoScroll, rowCount, olderPageCount) {
+        snapshotFlow {
+            val layout = listState.layoutInfo
+            val rows = layout.visibleItemsInfo
+            // Until the new rows are laid out, the old layout would still say "near the top".
+            layout.totalItemsCount == rowCount && MessagePager.shouldLoadOlder(
+                // Not simply the last one: the order varies while the rows don't fill the screen.
+                rowsAbove = rowCount - 1 - (rows.maxOfOrNull { it.index } ?: 0),
+                visibleRows = rows.size,
+                isScrolledUp = !autoScroll.isAtBottom,
+            )
+        }.collect { if (it) onLoadOlder() }
     }
 }
 
