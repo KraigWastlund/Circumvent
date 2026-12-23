@@ -10,6 +10,8 @@ struct SettingsView: View {
     @State private var hasLoadedProfile = false
     @State private var isSaving = false
     @State private var isSigningOut = false
+    @State private var confirmsDeletion = false
+    @State private var isDeletingAccount = false
     @State private var crashReportsEnabled = AppDiagnostics.crashReportsEnabled
     @State private var showFeedback = false
     @State private var showMoreApps = false
@@ -72,6 +74,11 @@ struct SettingsView: View {
                         appSession.signOut()
                         dismiss()
                     }
+                }
+
+                Section {
+                    Button("Delete Account", role: .destructive) { confirmsDeletion = true }
+                        .accessibilityIdentifier("deleteAccount")
                 }
 
                 Section {
@@ -202,6 +209,12 @@ struct SettingsView: View {
                     Button("Done") { done() }
                 }
             }
+            .alert("Delete your account?", isPresented: $confirmsDeletion) {
+                Button("Delete Account", role: .destructive) { deleteAccount() }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text(AccountDeletion.warning)
+            }
             .sheet(isPresented: $showFeedback) {
                 ChatterificFeedbackSheet()
             }
@@ -235,8 +248,15 @@ struct SettingsView: View {
         dismiss()
     }
 
+    private func deleteAccount() {
+        isDeletingAccount = true
+        dismiss()
+        let session = appSession
+        Task { await session.deleteAccount() }
+    }
+
     private func saveAfterClose() {
-        guard hasLoadedProfile, !isSigningOut,
+        guard hasLoadedProfile, !isSigningOut, !isDeletingAccount,
               let saved = appSession.profile,
               let unsaved = edit.unsaved(comparedTo: saved) else { return }
         let session = appSession

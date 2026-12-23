@@ -32,6 +32,17 @@ rules_version = '2';
 //   - uid: string (required, immutable)
 //   - displayName: string (required, 1-40 chars)
 //
+// Collection: deletedAccounts
+// Document ID: Firebase Auth uid
+// Fields:
+//   - deletedAt: timestamp
+//   Written only by the deleteMyAccount Cloud Function, which also deletes the three
+//   documents above. Those can't be created again for a uid listed here: another device can
+//   stay signed in for up to an hour, and a phoneNumbers entry it recreated would keep the
+//   person from signing up again with that number.
+//   In a deleted person's 1:1 chats memberIds keeps their uid and their memberPhones entry
+//   becomes "Deleted account".
+//
 // Collection: chats
 // Document ID: dmKey for 1:1 (`{smallerUid}_{largerUid}`), auto-id for groups
 // Fields:
@@ -138,6 +149,10 @@ service cloud.firestore {
     function authPhoneMatches(phone) {
       return !('phone_number' in request.auth.token)
         || request.auth.token.phone_number == phone;
+    }
+
+    function isDeletedAccount(uid) {
+      return exists(/databases/$(database)/documents/deletedAccounts/$(uid));
     }
 
     function chatDoc(chatId) {
@@ -600,7 +615,8 @@ service cloud.firestore {
         && isValidUser(request.resource.data, uid)
         && authPhoneMatches(request.resource.data.phoneNumber)
         && request.resource.data.createdAt == request.time
-        && request.resource.data.updatedAt == request.time;
+        && request.resource.data.updatedAt == request.time
+        && !isDeletedAccount(uid);
       allow update: if isOwner(uid)
         && isValidUser(request.resource.data, uid)
         && request.resource.data.createdAt == resource.data.createdAt
@@ -615,7 +631,8 @@ service cloud.firestore {
       allow list: if false;
       allow create: if isOwner(uid)
         && isValidPublicProfile(request.resource.data, uid)
-        && request.resource.data.updatedAt == request.time;
+        && request.resource.data.updatedAt == request.time
+        && !isDeletedAccount(uid);
       allow update: if isOwner(uid)
         && isValidPublicProfile(request.resource.data, uid)
         && request.resource.data.uid == resource.data.uid
@@ -630,12 +647,18 @@ service cloud.firestore {
         && isValidE164(e164)
         && isValidPhoneLookup(request.resource.data)
         && request.resource.data.uid == request.auth.uid
-        && authPhoneMatches(e164);
+        && authPhoneMatches(e164)
+        && !isDeletedAccount(request.auth.uid);
       allow update: if isAuthenticated()
         && resource.data.uid == request.auth.uid
         && isValidPhoneLookup(request.resource.data)
         && request.resource.data.uid == resource.data.uid;
       allow delete: if false;
+    }
+
+    match /deletedAccounts/{uid} {
+      allow get: if isOwner(uid);
+      allow list, write: if false;
     }
 
     match /chats/{chatId} {

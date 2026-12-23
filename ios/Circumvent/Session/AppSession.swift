@@ -24,6 +24,7 @@ final class AppSession {
     var profileError: String?
     private(set) var isUpdatingPhoto = false
     var pendingChatId: String?
+    private(set) var accountDeletion: AccountDeletion = .idle
 
     private var profileListener: ListenerRegistration?
     private var chatsListener: ListenerRegistration?
@@ -70,6 +71,7 @@ final class AppSession {
         profileError = nil
         isUpdatingPhoto = false
         didRegisterForPush = false
+        accountDeletion = .idle
 
         guard let uid = auth.userId else {
             profileLoaded = true
@@ -78,17 +80,22 @@ final class AppSession {
 
         profileListener = users.listenToProfile(uid: uid, onChange: { [weak self] profile in
             guard let self else { return }
+            let hadProfile = self.profile != nil
             self.profile = profile
+            guard profile != nil else {
+                // Loading, not profile setup, until it's known why the profile went away.
+                if hadProfile { self.profileLoaded = false }
+                self.resolveMissingProfile(uid: uid)
+                return
+            }
             self.profileLoaded = true
-            if profile != nil {
-                self.startChatListener(uid: uid)
-                // Register once per sign-in. Doing it on every profile snapshot
-                // rewrote the push token (and updatedAt) each time the profile
-                // document changed, which fed back into this listener.
-                if !self.didRegisterForPush {
-                    self.didRegisterForPush = true
-                    PushNotificationService.shared.registerAfterSignIn()
-                }
+            self.startChatListener(uid: uid)
+            // Register once per sign-in. Doing it on every profile snapshot
+            // rewrote the push token (and updatedAt) each time the profile
+            // document changed, which fed back into this listener.
+            if !self.didRegisterForPush {
+                self.didRegisterForPush = true
+                PushNotificationService.shared.registerAfterSignIn()
             }
         }, onUnresolved: { [weak self] in
             guard let self else { return }
@@ -214,8 +221,11 @@ final class AppSession {
     /// Ensures a live listener on each member's public card (one per uid per
     /// sign-in), so name, color, and photo changes are reflected everywhere.
     func prefetchProfiles(for chats: [Chat]) async {
+        await prefetchProfiles(uids: Set(chats.flatMap(\.memberIds)))
+    }
+
+    func prefetchProfiles(uids ids: Set<String>) async {
         guard auth.userId != nil else { return }
-        let ids = Set(chats.flatMap(\.memberIds))
         await ensurePublicProfileListeners(for: ids)
     }
 
@@ -251,6 +261,52 @@ final class AppSession {
             refreshForAuthChange()
             PushNotificationService.shared.updateBadge(count: 0)
         }
+    }
+
+    /// No profile means a new account, or one that was deleted without its sign-in: from
+    /// another device, or by a deletion that stopped partway.
+    private func resolveMissingProfile(uid: String) {
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            let isDeleted = await self.users.isAccountDeleted(uid: uid)
+            guard self.auth.userId == uid, self.profile == nil else { return }
+            if isDeleted, self.accountDeletion == .idle {
+                self.accountDeletion = .unfinished
+            }
+            self.profileLoaded = true
+        }
+    }
+
+    /// Deletes this person's account and signs out. A failure stays on screen with a way to
+    /// try again.
+    @MainActor
+    func deleteAccount() async {
+        guard let uid = auth.userId, accountDeletion != .deleting else { return }
+        accountDeletion = .deleting
+        do {
+            try await users.deleteMyAccount()
+        } catch {
+            guard auth.userId == uid else { return }
+            accountDeletion = .failed(AccountDeletion.message(for: UserRepository.deletionFailure(for: error)))
+            return
+        }
+        guard auth.userId == uid else { return }
+        await PushNotificationService.shared.deleteDeviceToken()
+        try? auth.signOut()
+        refreshForAuthChange()
+        PushNotificationService.shared.updateBadge(count: 0)
+    }
+
+    /// Only while the profile is still there. After that, going back would mean an app
+    /// without a profile.
+    var canCancelAccountDeletion: Bool {
+        if case .failed = accountDeletion { return profile != nil }
+        return false
+    }
+
+    func cancelAccountDeletion() {
+        guard canCancelAccountDeletion else { return }
+        accountDeletion = .idle
     }
 
     func consumePendingChatId() -> String? {

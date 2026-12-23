@@ -860,6 +860,9 @@ struct ChatThreadView: View {
         }
         messageListener = repository.listenToMessages(chatId: chatId) { messages in
             self.messages = messages
+            // People who left the group or deleted their account aren't in memberIds.
+            let senders = Set(messages.filter { !$0.isSystem }.map(\.senderId))
+            Task { await appSession.prefetchProfiles(uids: senders) }
             dropTargetsDeletedRemotely(messages)
             mediaOutbox.reconcile(chatId: chatId, messageIds: messages.map(\.id))
         }

@@ -224,6 +224,66 @@ describe("publicProfiles and phoneNumbers", () => {
   });
 });
 
+describe("deleted accounts", () => {
+  // What deleteMyAccount leaves behind for Alice.
+  async function deleteAlice() {
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      const db = context.firestore();
+      await setDoc(doc(db, "deletedAccounts", ALICE), {deletedAt: new Date()});
+    });
+  }
+
+  it("stops a device that is still signed in from recreating the profile", async () => {
+    await deleteAlice();
+    const db = authed(ALICE, ALICE_PHONE);
+    await assertFails(setDoc(doc(db, "users", ALICE), userDoc(ALICE, ALICE_PHONE)));
+    await assertFails(setDoc(doc(db, "publicProfiles", ALICE), publicDoc(ALICE)));
+    await assertFails(setDoc(doc(db, "phoneNumbers", ALICE_PHONE), {uid: ALICE, displayName: "Alice"}));
+  });
+
+  it("lets the same number sign up again as a new account", async () => {
+    await deleteAlice();
+    const db = authed("alice2", ALICE_PHONE);
+    const batch = writeBatch(db);
+    batch.set(doc(db, "users", "alice2"), userDoc("alice2", ALICE_PHONE));
+    batch.set(doc(db, "publicProfiles", "alice2"), publicDoc("alice2"));
+    batch.set(doc(db, "phoneNumbers", ALICE_PHONE), {uid: "alice2", displayName: "Member"});
+    await assertSucceeds(batch.commit());
+  });
+
+  it("shows the marker to its owner only, and nobody can write it", async () => {
+    await deleteAlice();
+    const alice = authed(ALICE, ALICE_PHONE);
+    const bob = authed(BOB, BOB_PHONE);
+    await assertSucceeds(getDoc(doc(alice, "deletedAccounts", ALICE)));
+    await assertSucceeds(getDoc(doc(bob, "deletedAccounts", BOB)));
+    await assertFails(getDoc(doc(bob, "deletedAccounts", ALICE)));
+    await assertFails(deleteDoc(doc(alice, "deletedAccounts", ALICE)));
+    await assertFails(setDoc(doc(bob, "deletedAccounts", BOB), {deletedAt: serverTimestamp()}));
+  });
+
+  it("keeps the other person's 1:1 chat working", async () => {
+    const chatId = `${ALICE}_${BOB}`;
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      await setDoc(doc(context.firestore(), "chats", chatId), {
+        ...dmChat(),
+        memberPhones: {[ALICE]: "Deleted account", [BOB]: BOB_PHONE},
+      });
+    });
+    await deleteAlice();
+    const bob = authed(BOB, BOB_PHONE);
+    const batch = writeBatch(bob);
+    batch.set(doc(bob, "chats", chatId, "messages", "m1"), {
+      senderId: BOB, type: "text", text: "Hi", createdAt: serverTimestamp(),
+    });
+    batch.update(doc(bob, "chats", chatId), {
+      lastMessageText: "Hi", lastMessageSenderId: BOB, lastMessageAt: serverTimestamp(), updatedAt: serverTimestamp(),
+    });
+    await assertSucceeds(batch.commit());
+    await assertSucceeds(updateDoc(doc(bob, "chats", chatId), {[`lastReadAt.${BOB}`]: serverTimestamp()}));
+  });
+});
+
 describe("chats/{chatId}", () => {
   it("lets a member create and read a deterministic 1:1 chat", async () => {
     await seedFamily();

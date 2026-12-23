@@ -1,0 +1,111 @@
+/**
+ * Deletes the caller's account. The order matters:
+ *
+ * 1. The identity documents go in one atomic batch, so the person is either fully there
+ *    or can't be found by anyone. The same batch leaves a deletedAccounts/{uid} marker,
+ *    which stops another signed-in device from recreating the profile and tells the app
+ *    to offer to finish if a later step fails.
+ * 2. Chats come after that, when nobody can add the person to a group any more.
+ * 3. The sign-in account goes last. While it exists the person can sign in and try again.
+ *
+ * Every step can be repeated, so a retry simply runs all of them again.
+ *
+ * Messages and photos already sent are not touched.
+ */
+import type {Auth} from "firebase-admin/auth";
+import {FieldPath, FieldValue, type Firestore} from "firebase-admin/firestore";
+import {HttpsError} from "firebase-functions/https";
+import {requireAuthUid, type CallableRequestLike} from "./members";
+
+/**
+ * Stands in for the phone number in the person's 1:1 chats. The rules need both members to
+ * stay in a 1:1 chat with a memberPhones entry each. Apps that find no profile show this
+ * entry as the chat's title.
+ */
+export const DELETED_ACCOUNT_LABEL = "Deleted account";
+
+export type DeletionStep = "identity" | "photos" | "chats" | "signIn";
+
+export interface AccountDeletionDeps {
+  deleteIdentity(uid: string): Promise<void>;
+  deleteProfilePhotos(uid: string): Promise<void>;
+  leaveChats(uid: string): Promise<void>;
+  deleteSignIn(uid: string): Promise<void>;
+  onStepFailed(uid: string, step: DeletionStep, error: unknown): void;
+}
+
+export async function handleDeleteMyAccount(
+  request: CallableRequestLike,
+  deps: AccountDeletionDeps,
+): Promise<{deleted: true}> {
+  // Only ever the caller: nothing in the request data is read.
+  const uid = requireAuthUid(request);
+  const steps: Array<[DeletionStep, (uid: string) => Promise<void>]> = [
+    ["identity", deps.deleteIdentity],
+    ["photos", deps.deleteProfilePhotos],
+    ["chats", deps.leaveChats],
+    ["signIn", deps.deleteSignIn],
+  ];
+  for (const [step, run] of steps) {
+    try {
+      await run(uid);
+    } catch (error) {
+      deps.onStepFailed(uid, step, error);
+      throw new HttpsError("internal", "Your account wasn't completely deleted. Try again.");
+    }
+  }
+  return {deleted: true};
+}
+
+export async function deleteIdentity(db: Firestore, uid: string): Promise<void> {
+  // By uid, not by the number in the profile, which a retry can't read any more.
+  const phones = await db.collection("phoneNumbers").where("uid", "==", uid).get();
+  const batch = db.batch();
+  batch.set(db.collection("deletedAccounts").doc(uid), {deletedAt: FieldValue.serverTimestamp()});
+  phones.docs.forEach((phone) => batch.delete(phone.ref));
+  batch.delete(db.collection("publicProfiles").doc(uid));
+  batch.delete(db.collection("users").doc(uid)); // Holds the push tokens.
+  batch.delete(db.collection("searchRateLimits").doc(uid));
+  await batch.commit();
+}
+
+/**
+ * Takes the person out of every group, and their phone number out of 1:1 chats. Leaves
+ * updatedAt alone so chats don't jump up in other people's lists.
+ */
+export async function leaveChats(db: Firestore, uid: string): Promise<void> {
+  const chats = await db.collection("chats").where("memberIds", "array-contains", uid).get();
+  const phone = new FieldPath("memberPhones", uid);
+  const typing = new FieldPath("typingAt", uid);
+  const writer = db.bulkWriter();
+  const writes = chats.docs.map((chat) => (
+    chat.get("isGroup") === true
+      ? writer.update(
+        chat.ref,
+        "memberIds", FieldValue.arrayRemove(uid),
+        phone, FieldValue.delete(),
+        typing, FieldValue.delete(),
+        new FieldPath("lastReadAt", uid), FieldValue.delete(),
+        new FieldPath("mutedBy", uid), FieldValue.delete(),
+      )
+      : writer.update(chat.ref, phone, DELETED_ACCOUNT_LABEL, typing, FieldValue.delete())
+  ));
+  // allSettled first, so no write is left unhandled when one of them fails.
+  const results = Promise.allSettled(writes);
+  await writer.close();
+  const failed = (await results).find((result) => result.status === "rejected");
+  if (failed) {
+    throw failed.reason;
+  }
+}
+
+export async function deleteSignIn(auth: Pick<Auth, "deleteUser">, uid: string): Promise<void> {
+  try {
+    await auth.deleteUser(uid);
+  } catch (error) {
+    if ((error as {code?: unknown}).code !== "auth/user-not-found") {
+      throw error;
+    }
+    // Already deleted by an earlier try whose answer never reached the app.
+  }
+}

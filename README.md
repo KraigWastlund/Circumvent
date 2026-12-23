@@ -139,6 +139,10 @@ npx -y firebase-tools@latest --project demo-circumvent \
 npx -y firebase-tools@latest --project demo-circumvent emulators:exec --only firestore "npm run test:rules"
 npx -y firebase-tools@latest --project demo-circumvent emulators:exec --only firestore,storage "npm run test:storage-rules"
 
+# Account deletion, with the real function against the emulators
+npx -y firebase-tools@latest --project demo-circumvent \
+  emulators:exec --only auth,functions,firestore,storage "npm run test:delete-account"
+
 # Start local emulators
 npx -y firebase-tools@latest emulators:start
 ```
@@ -151,6 +155,10 @@ npx -y firebase-tools@latest deploy --only firestore,storage,functions
 ```
 
 Enable the Phone sign-in provider in Firebase Authentication, and add Auth test phone numbers before using live SMS.
+
+## Deleting an account
+
+Settings > Delete Account calls the `deleteMyAccount` Cloud Function, which deletes the profile, public card, phone lookup, push tokens, profile photo and sign-in account, and takes the person out of their groups. Every step can be repeated, so the app offers to try again after a failure. `deletedAccounts/{uid}` stays behind (uid and time only) so a device that is still signed in can't recreate the profile. Signing up again with the same number makes a new account. In 1:1 chats the uid stays and the phone number becomes "Deleted account". Messages and photos already sent are kept.
 
 ## Security rules
 
