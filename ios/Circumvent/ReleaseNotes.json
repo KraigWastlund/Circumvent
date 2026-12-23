@@ -1,5 +1,11 @@
 [
   {
+    "build": 11,
+    "version": "0.1.0",
+    "date": "2026-12-22",
+    "notes": "The message box now empties after you send dictated text, even if iOS adds words late. This replaces the build 8 fix, which didn't work on every phone. To test: dictate a message, tap Send right away, and check that the box stays empty."
+  },
+  {
     "build": 10,
     "version": "0.1.0",
     "date": "2026-12-22",
