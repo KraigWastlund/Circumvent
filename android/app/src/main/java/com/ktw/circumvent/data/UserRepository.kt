@@ -7,6 +7,7 @@ import com.google.firebase.storage.FirebaseStorage
 import com.google.firebase.storage.StorageException
 import com.google.firebase.storage.StorageMetadata
 import com.ktw.circumvent.model.PhoneLookup
+import com.ktw.circumvent.model.ProfileEdit
 import com.ktw.circumvent.model.PublicProfile
 import com.ktw.circumvent.model.UserProfile
 import com.ktw.circumvent.util.PhoneNumberNormalizer
@@ -77,7 +78,7 @@ class UserRepository(
         initialPhotoURL: String? = null,
     ) {
         val trimmed = displayName.trim()
-        require(trimmed.length in 1..40) { "Enter a name between 1 and 40 characters." }
+        require(ProfileEdit.isValidName(trimmed)) { ProfileEdit.INVALID_NAME }
 
         val batch = db.batch()
         val userRef = db.collection("users").document(uid)

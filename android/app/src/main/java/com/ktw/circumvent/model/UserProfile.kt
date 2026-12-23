@@ -28,6 +28,28 @@ data class PublicProfile(
 /** What others see of this profile. */
 fun UserProfile.publicCard() = PublicProfile(uid, displayName, avatarColor, updatedAtEpochMs, photoURL)
 
+/** What was changed in Settings; null for what wasn't touched. */
+data class ProfileEdit(val displayName: String? = null, val avatarColor: String? = null) {
+    /** False for a changed name that can't be saved. */
+    val hasValidName: Boolean get() = displayName == null || isValidName(displayName)
+
+    /**
+     * The profile to save, or null if nothing changed. A name that can't be saved keeps the old
+     * one, so it doesn't hold back a new color.
+     */
+    fun appliedTo(saved: UserProfile): UserProfile? {
+        val name = displayName?.trim()?.takeIf(::isValidName) ?: saved.displayName
+        val color = avatarColor?.takeUnless { it.equals(saved.avatarColor, ignoreCase = true) } ?: saved.avatarColor
+        return saved.copy(displayName = name, avatarColor = color).takeIf { it != saved }
+    }
+
+    companion object {
+        const val INVALID_NAME = "Enter a name between 1 and 40 characters."
+
+        fun isValidName(name: String): Boolean = name.trim().length in 1..40
+    }
+}
+
 data class PhoneLookup(
     val e164: String,
     val uid: String,

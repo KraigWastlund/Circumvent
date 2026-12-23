@@ -13,6 +13,7 @@ import com.ktw.circumvent.data.UserRepository
 import com.ktw.circumvent.data.keepListening
 import com.ktw.circumvent.model.Chat
 import com.ktw.circumvent.model.GroupInvite
+import com.ktw.circumvent.model.ProfileEdit
 import com.ktw.circumvent.model.PublicProfile
 import com.ktw.circumvent.model.UserProfile
 import com.ktw.circumvent.model.publicCard
@@ -52,6 +53,7 @@ data class SessionState(
     val error: String? = null,
     val isSavingProfile: Boolean = false,
     val isUpdatingPhoto: Boolean = false,
+    val isSigningOut: Boolean = false,
     /** Shown in a dialog, whatever screen is open. */
     val notice: String? = null,
     val pendingChatId: String? = null,
@@ -144,6 +146,31 @@ class AppViewModel(
         }
     }
 
+    /**
+     * Saves what was changed in Settings as it closes, unless it closes because of signing out.
+     * A failure pops up on the chat list, or wherever the user is by then.
+     */
+    fun saveProfileAfterClose(edit: ProfileEdit) {
+        val session = _state.value
+        val uid = session.uid ?: return
+        val saved = session.profile ?: return
+        if (session.isSigningOut) return
+        val changed = edit.appliedTo(saved) ?: return
+        val phone = session.phoneNumber
+        if (phone.isNullOrBlank()) {
+            showNotice("Couldn't save your profile. Your account is missing a verified phone number.")
+            return
+        }
+        launchToTheEnd {
+            runCatching {
+                users.saveProfile(uid, phone, changed.displayName, changed.avatarColor, saved)
+            }.onFailure { error ->
+                val notice = "Couldn't save your profile. ${ServerErrors.text(error, "Try again in Settings.")}"
+                updateIfSignedIn(uid) { it.copy(notice = notice) }
+            }
+        }
+    }
+
     fun updateProfilePhoto(jpeg: ByteArray) = changePhoto { uid, previous ->
         val url = uploadPhoto(uid, jpeg)
         try {
@@ -205,8 +232,13 @@ class AppViewModel(
     }
 
     fun signOut(context: android.content.Context) {
+        if (_state.value.isSigningOut) return
+        _state.update { it.copy(isSigningOut = true) }
         viewModelScope.launch {
-            com.ktw.circumvent.push.PushNotifications.removeTokenForSignOut(context)
+            // Offline this would wait for a connection, and signing out with it.
+            withTimeoutOrNull(SIGN_OUT_TIMEOUT_MS) {
+                com.ktw.circumvent.push.PushNotifications.removeTokenForSignOut(context)
+            }
             auth.signOut()
         }
     }
@@ -339,6 +371,7 @@ class AppViewModel(
     companion object {
         private const val MIN_SPINNER_MS = 500L
         private const val REFRESH_TIMEOUT_MS = 15_000L
+        private const val SIGN_OUT_TIMEOUT_MS = 5_000L
 
         val Factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")

@@ -84,7 +84,11 @@ private fun SignedInNav(appViewModel: AppViewModel) {
                     appViewModel.answerInvite(invite, accept) { chatId -> navController.navigate("thread/$chatId") }
                 },
                 onNewChat = { navController.navigate("new") },
-                onSettings = { navController.navigate("settings") },
+                onSettings = {
+                    // An earlier photo problem.
+                    appViewModel.clearError()
+                    navController.navigate("settings")
+                },
                 onRefresh = appViewModel::refreshChats,
             )
         }
@@ -106,7 +110,7 @@ private fun SignedInNav(appViewModel: AppViewModel) {
             val context = androidx.compose.ui.platform.LocalContext.current
             SettingsScreen(
                 session = session,
-                onSave = { name, color -> appViewModel.saveProfile(name, color) },
+                onSaveChanges = appViewModel::saveProfileAfterClose,
                 onPhotoPicked = appViewModel::updateProfilePhoto,
                 onPhotoRemoved = appViewModel::removeProfilePhoto,
                 onPhotoError = appViewModel::showError,

@@ -1,14 +1,20 @@
 package com.ktw.circumvent.ui
 
+import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -17,6 +23,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -48,10 +55,12 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ktw.circumvent.data.AvatarImages
 import com.ktw.circumvent.data.SavedVoiceSettings
 import com.ktw.circumvent.model.AvatarPalette
+import com.ktw.circumvent.model.ProfileEdit
 import com.ktw.circumvent.util.PhoneNumberNormalizer
 import com.ktw.circumvent.util.RgbColor
 
@@ -106,19 +115,38 @@ fun ProfileSetupScreen(appViewModel: AppViewModel) {
     }
 }
 
+/** [onSaveChanges] is called whenever this screen is left, with what was changed, if anything. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(
     session: SessionState,
-    onSave: (String, String) -> Unit,
+    onSaveChanges: (ProfileEdit) -> Unit,
     onPhotoPicked: (ByteArray) -> Unit,
     onPhotoRemoved: () -> Unit,
     onPhotoError: (String) -> Unit,
     onSignOut: () -> Unit,
     onBack: () -> Unit,
 ) {
-    var name by rememberSaveable { mutableStateOf(session.profile?.displayName.orEmpty()) }
-    var color by rememberSaveable { mutableStateOf(session.profile?.avatarColor ?: AvatarPalette.colors.first()) }
+    // Null until touched, so leaving never puts back something changed on another device.
+    var editedName by rememberSaveable { mutableStateOf<String?>(null) }
+    var editedColor by rememberSaveable { mutableStateOf<String?>(null) }
+    val name = editedName ?: session.profile?.displayName.orEmpty()
+    val color = editedColor ?: session.profile?.avatarColor ?: AvatarPalette.colors.first()
+    val hasValidName = ProfileEdit(displayName = editedName).hasValidName
+    val activity = LocalActivity.current
+
+    // Back, a tapped notification, and leaving the app, which may never come back.
+    LifecycleStartEffect(Unit) {
+        onStopOrDispose {
+            // Turning the phone isn't leaving: the edits carry over.
+            if (activity?.isChangingConfigurations != true) {
+                val edit = ProfileEdit(editedName, editedColor)
+                onSaveChanges(edit)
+                if (edit.hasValidName) editedName = null
+                editedColor = null
+            }
+        }
+    }
 
     Scaffold(
         topBar = {
@@ -136,45 +164,67 @@ fun SettingsScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
+                .consumeWindowInsets(padding)
+                .imePadding()
                 .verticalScroll(rememberScrollState())
                 .padding(24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(24.dp),
         ) {
-            AvatarCircle(name.ifBlank { "You" }, color, 72, session.profile?.photoURL)
-            ProfilePhotoMenu(
-                hasPhoto = session.profile?.photoURL != null,
-                isBusy = session.isUpdatingPhoto,
-                onPicked = onPhotoPicked,
-                onRemove = onPhotoRemoved,
-                onError = onPhotoError,
-            )
-            OutlinedTextField(
-                value = name,
-                onValueChange = { name = it },
-                label = { Text("Display name") },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 16.dp),
-            )
-            ProfileColorPicker(name = name.ifBlank { "You" }, selected = color, onSelect = { color = it })
-            session.profile?.phoneNumber?.let {
-                Text(
-                    "Phone ${PhoneNumberNormalizer.prettyE164(it)}",
-                    modifier = Modifier.padding(top = 12.dp),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                AvatarCircle(name.ifBlank { "You" }, color, 72, session.profile?.photoURL)
+                ProfilePhotoMenu(
+                    hasPhoto = session.profile?.photoURL != null,
+                    isBusy = session.isUpdatingPhoto,
+                    onPicked = onPhotoPicked,
+                    onRemove = onPhotoRemoved,
+                    onError = onPhotoError,
                 )
+                session.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { editedName = it },
+                    label = { Text("Display name") },
+                    isError = !hasValidName,
+                    supportingText = if (hasValidName) {
+                        null
+                    } else {
+                        { Text("${ProfileEdit.INVALID_NAME} Until then, your old name is kept.") }
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 16.dp),
+                )
+                ProfileColorPicker(name = name.ifBlank { "You" }, selected = color, onSelect = { editedColor = it })
+                session.profile?.phoneNumber?.let {
+                    Text(
+                        "Phone ${PhoneNumberNormalizer.prettyE164(it)}",
+                        modifier = Modifier.padding(top = 12.dp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
-            Button(
-                onClick = { onSave(name, color) },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 16.dp),
-            ) { Text("Save profile") }
             VoiceSettingsSection()
-            TextButton(onClick = onSignOut, modifier = Modifier.padding(top = 8.dp)) {
-                Text("Sign out", color = MaterialTheme.colorScheme.error)
-            }
-            session.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            SettingsSection("Account") { SignOutRow(session.isSigningOut, onSignOut) }
+        }
+    }
+}
+
+/** A titled group of rows, with an optional explanation below them. */
+@Composable
+private fun SettingsSection(title: String, footer: String? = null, rows: @Composable ColumnScope.() -> Unit) {
+    Column(Modifier.fillMaxWidth()) {
+        Text(
+            title,
+            style = MaterialTheme.typography.titleSmall,
+            modifier = Modifier.semantics { heading() },
+        )
+        rows()
+        if (footer != null) {
+            Text(
+                footer,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }
@@ -184,12 +234,16 @@ private fun VoiceSettingsSection() {
     val context = LocalContext.current
     val settings = remember { SavedVoiceSettings(context) }
     var isLiveMode by remember { mutableStateOf(settings.isLiveMode) }
-    Column(Modifier.fillMaxWidth().padding(top = 24.dp)) {
-        Text(
-            "Voice Messages",
-            style = MaterialTheme.typography.titleSmall,
-            modifier = Modifier.semantics { heading() },
-        )
+    SettingsSection(
+        title = "Voice Messages",
+        footer = if (isLiveMode) {
+            "Hold the mic button while you talk and let go to send. Slide left to cancel. " +
+                "New voice messages play as they arrive while you're viewing that chat."
+        } else {
+            "Tap the mic button to start recording, then tap Send. Turn on Live Mode to hold to record " +
+                "and play new voice messages automatically while you're viewing that chat."
+        },
+    ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
@@ -203,16 +257,37 @@ private fun VoiceSettingsSection() {
             Text("Live Mode", modifier = Modifier.weight(1f))
             Switch(checked = isLiveMode, onCheckedChange = null)
         }
-        Text(
-            if (isLiveMode) {
-                "Hold the mic button while you talk and let go to send. Slide left to cancel. " +
-                    "New voice messages play as they arrive while you're viewing that chat."
-            } else {
-                "Tap the mic button to start recording, then tap Send. Turn on Live Mode to hold to record " +
-                    "and play new voice messages automatically while you're viewing that chat."
+    }
+}
+
+/** Asks before signing out. */
+@Composable
+private fun SignOutRow(isSigningOut: Boolean, onSignOut: () -> Unit) {
+    var confirm by rememberSaveable { mutableStateOf(false) }
+    Text(
+        if (isSigningOut) "Signing out…" else "Sign out",
+        color = MaterialTheme.colorScheme.error,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(enabled = !isSigningOut, role = Role.Button) { confirm = true }
+            .padding(vertical = 14.dp),
+    )
+    if (confirm) {
+        AlertDialog(
+            onDismissRequest = { confirm = false },
+            title = { Text("Sign out of Yak Yak?") },
+            text = { Text("You can sign back in with your phone number.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirm = false
+                    onSignOut()
+                }) {
+                    Text("Sign out", color = MaterialTheme.colorScheme.error)
+                }
             },
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            dismissButton = {
+                TextButton(onClick = { confirm = false }) { Text("Cancel") }
+            },
         )
     }
 }
