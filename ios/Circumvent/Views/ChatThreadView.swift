@@ -152,7 +152,8 @@ struct ChatThreadView: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     VStack(spacing: 0) {
-                        LazyVStack(alignment: .leading, spacing: threadStyle.rowSpacing) {
+                        // Not lazy itself: see `ThreadSegments`.
+                        VStack(alignment: .leading, spacing: threadStyle.rowSpacing) {
                             let runStarts = threadStyle == .leftAligned
                                 ? ThreadGrouping.runStartIds(messages)
                                 : []
@@ -167,47 +168,55 @@ struct ChatThreadView: View {
                             )
                             // A date line already separates people, so rows below one get no extra space.
                             let senderChanges = ThreadGrouping.senderChangeIds(messages).subtracting(dayStarts)
-                            ForEach(messages) { message in
-                                withDividers(
-                                    day: dayStarts.contains(message.id) ? message.createdAt : nil,
-                                    isFirstUnread: message.id == unreadJump.dividerId
-                                ) {
-                                    messageRow(
-                                        for: message,
-                                        startsRun: runStarts.contains(message.id),
-                                        onOpenOriginal: { jumpToOriginal(of: message, proxy: proxy) }
-                                    )
-                                    .modifier(ReplyJumpHighlight(isOn: highlightedMessageId == message.id))
-                                }
-                                .padding(.top, senderChanges.contains(message.id) ? threadStyle.senderChangeSpacing : 0)
-                                .id(message.id)
-                                .modifier(ChatRowFoldTracking { fold in
-                                    rowGeometryChanged(id: message.id, fold: fold, proxy: proxy)
-                                } onDisappear: {
-                                    autoScroll.forgetRow(message.id)
-                                })
-                                .onGeometryChange(for: CGRect.self) { geometry in
-                                    geometry.frame(in: .named(Self.scrollSpace))
-                                } action: { frame in
-                                    autoScroll.rowFrames[message.id] = frame
+                            ForEach(autoScroll.segments.update(messages)) { segment in
+                                ThreadSegmentStack(isLazy: !segment.isLong, spacing: threadStyle.rowSpacing) {
+                                    ForEach(segment.messages) { message in
+                                        withDividers(
+                                            day: dayStarts.contains(message.id) ? message.createdAt : nil,
+                                            isFirstUnread: message.id == unreadJump.dividerId
+                                        ) {
+                                            messageRow(
+                                                for: message,
+                                                startsRun: runStarts.contains(message.id),
+                                                onOpenOriginal: { jumpToOriginal(of: message, proxy: proxy) }
+                                            )
+                                            .modifier(ReplyJumpHighlight(isOn: highlightedMessageId == message.id))
+                                        }
+                                        .padding(.top, senderChanges.contains(message.id) ? threadStyle.senderChangeSpacing : 0)
+                                        .id(message.id)
+                                        .modifier(ChatRowFoldTracking { fold in
+                                            rowGeometryChanged(id: message.id, fold: fold, proxy: proxy)
+                                        } onDisappear: {
+                                            autoScroll.forgetRow(message.id)
+                                        })
+                                        .onGeometryChange(for: CGRect.self) { geometry in
+                                            geometry.frame(in: .named(Self.scrollSpace))
+                                        } action: { frame in
+                                            autoScroll.rowFrames[message.id] = frame
+                                        }
+                                    }
                                 }
                             }
-                            ForEach(pendingMedia, id: \.rowId) { item in
-                                withDividers(day: dayStarts.contains(item.id) ? item.createdAt : nil) {
-                                    PendingMediaBubble(
-                                        item: item,
-                                        onRetry: { mediaOutbox.retry(item.id) },
-                                        onDiscard: { mediaOutbox.discard(item.id) },
-                                        leadingInset: pendingMediaLeadingInset
-                                    )
+                            if !pendingMedia.isEmpty {
+                                LazyVStack(alignment: .leading, spacing: threadStyle.rowSpacing) {
+                                    ForEach(pendingMedia, id: \.rowId) { item in
+                                        withDividers(day: dayStarts.contains(item.id) ? item.createdAt : nil) {
+                                            PendingMediaBubble(
+                                                item: item,
+                                                onRetry: { mediaOutbox.retry(item.id) },
+                                                onDiscard: { mediaOutbox.discard(item.id) },
+                                                leadingInset: pendingMediaLeadingInset
+                                            )
+                                        }
+                                        .padding(.top, dayStarts.contains(item.id) ? 0 : pendingMediaTopSpacing(for: item))
+                                        .id(item.rowId)
+                                        .modifier(ChatRowFoldTracking { fold in
+                                            rowGeometryChanged(id: item.rowId, fold: fold, proxy: proxy)
+                                        } onDisappear: {
+                                            autoScroll.forgetRow(item.rowId)
+                                        })
+                                    }
                                 }
-                                .padding(.top, dayStarts.contains(item.id) ? 0 : pendingMediaTopSpacing(for: item))
-                                .id(item.rowId)
-                                .modifier(ChatRowFoldTracking { fold in
-                                    rowGeometryChanged(id: item.rowId, fold: fold, proxy: proxy)
-                                } onDisappear: {
-                                    autoScroll.forgetRow(item.rowId)
-                                })
                             }
                         }
                         .padding(.horizontal, 12)
@@ -249,6 +258,8 @@ struct ChatThreadView: View {
                 }
                 .onDisappear {
                     autoScroll.cancelDelayedScroll()
+                    autoScroll.cancelFinishScroll()
+                    autoScroll.forgetRestingPlace()
                     autoScroll.cancelSettledCheck()
                     jumpTask?.cancel()
                     _ = autoScroll.state.endJump(now: Date())
@@ -957,13 +968,24 @@ struct ChatThreadView: View {
         let frame = autoScroll.contentFrame
         let viewport = autoScroll.viewportHeight
         guard viewport > 0 else { return }
+        let heightChange = frame.height - (autoScroll.lastContentHeight ?? frame.height)
+        autoScroll.lastContentHeight = frame.height
         let action = autoScroll.state.geometryChanged(
             contentHeight: frame.height,
             viewportHeight: viewport,
             distanceFromBottom: frame.maxY - viewport,
             now: Date()
         )
-        perform(action, proxy: proxy)
+        if action == .scrollNow, heightChange < -1 {
+            // Nothing new: rows out of sight above turned out shorter. An animated scroll would
+            // lay them out again on its way, and then this starts over.
+            if autoScroll.state.beginScrollToBottom(now: Date()) {
+                proxy.scrollTo(Self.bottomAnchorId, anchor: .bottom)
+            }
+        } else {
+            perform(action, proxy: proxy)
+        }
+        autoScroll.contentMoved(heightChanged: abs(heightChange) > 1, proxy: proxy)
         if autoScroll.state.shouldLoadOlder(contentMinY: frame.minY) { messagePager?.loadOlder() }
         checkLastReadPosition()
     }
@@ -1054,10 +1076,11 @@ struct ChatThreadView: View {
         DispatchQueue.main.async {
             autoScroll.scrollScheduled = false
             // The user may have grabbed the list in the meantime: hold it until they let go.
-            guard autoScroll.state.beginScrollToBottom() else { return }
+            guard autoScroll.state.beginScrollToBottom(now: Date()) else { return }
             withAnimation(.easeOut(duration: 0.2)) {
                 proxy.scrollTo(Self.bottomAnchorId, anchor: .bottom)
             }
+            autoScroll.finishScrollToBottom { proxy.scrollTo(Self.bottomAnchorId, anchor: .bottom) }
         }
     }
 
@@ -1128,6 +1151,14 @@ struct ChatThreadView: View {
         if highlights { highlightedMessageId = id }
         try? await Task.sleep(for: .milliseconds(400))
         guard !Task.isCancelled else { return }
+        // Rows above a very long message can still have changed size on the way to its top.
+        for _ in 0..<3 {
+            guard autoScroll.state.jumpInFlight, isTall(id),
+                  let minY = autoScroll.rowFrames[id]?.minY, abs(minY) > 1 else { break }
+            proxy.scrollTo(id, anchor: .top)
+            try? await Task.sleep(for: .milliseconds(50))
+            guard !Task.isCancelled else { return }
+        }
         perform(autoScroll.state.endJump(now: Date()), proxy: proxy)
         messagePager?.insertHeldPage()
         guard highlights else { return }
@@ -1159,10 +1190,13 @@ struct ChatThreadView: View {
 
     private func scrollToMessage(_ id: String, anchor: UnitPoint, proxy: ScrollViewProxy) {
         // A message taller than the screen starts at its top.
-        let isTall = (autoScroll.rowHeights[id] ?? 0) > autoScroll.viewportHeight
         withAnimation(.easeInOut(duration: 0.3)) {
-            proxy.scrollTo(id, anchor: isTall ? .top : anchor)
+            proxy.scrollTo(id, anchor: isTall(id) ? .top : anchor)
         }
+    }
+
+    private func isTall(_ id: String) -> Bool {
+        (autoScroll.rowHeights[id] ?? 0) > autoScroll.viewportHeight
     }
 
     // MARK: Last read message
@@ -1842,6 +1876,7 @@ private struct AdvancedDraft: Identifiable {
 /// it changes every scroll frame and must not trigger view updates.
 final class ChatAutoScrollTracker {
     var state = ChatAutoScroll()
+    var segments = ThreadSegments()
     var contentFrame: CGRect = .zero
     var viewportHeight: CGFloat = 0
     /// Laid-out rows only: true when part of the row is hidden below the visible area.
@@ -1875,10 +1910,64 @@ final class ChatAutoScrollTracker {
     }
 
     private var correctPlaceTask: Task<Void, Never>?
+
+    var lastContentHeight: CGFloat?
+    /// The row to hold on to while the list rests, and where it is.
+    private var restingPlace: (id: String, minY: CGFloat)?
+    private var restTask: Task<Void, Never>?
+
+    /// Call whenever the content moved or changed size. A lazy stack that is out of sight above
+    /// a very long message can change its mind about its height while the list is at rest, which
+    /// moves everything below it. This puts the message back.
+    func contentMoved(heightChanged: Bool, proxy: ScrollViewProxy) {
+        if heightChanged, let place = restingPlace, !state.isUserManipulating, !state.isAtBottom, !state.jumpInFlight {
+            // The rows' new frames arrive in the same update as the content's.
+            DispatchQueue.main.async { [weak self] in
+                guard let self, !self.state.isUserManipulating, !self.state.jumpInFlight,
+                      let frame = self.rowFrames[place.id], abs(frame.minY - place.minY) > 1 else { return }
+                let room = self.viewportHeight - frame.height
+                guard abs(room) > 1 else { return }
+                proxy.scrollTo(place.id, anchor: UnitPoint(x: 0.5, y: place.minY / room))
+            }
+        }
+        restingPlace = nil
+        restTask?.cancel()
+        restTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(100))
+            guard !Task.isCancelled, let self, !self.state.isUserManipulating, !self.state.isAtBottom,
+                  !self.state.jumpInFlight else { return }
+            // Only a row taller than the screen has a stack out of sight right above it.
+            self.restingPlace = self.rowFrames
+                .first { $0.value.height > self.viewportHeight && $0.value.minY < self.viewportHeight && $0.value.maxY > 0 }
+                .map { ($0.key, $0.value.minY) }
+        }
+    }
+
+    func forgetRestingPlace() {
+        restTask?.cancel()
+        restingPlace = nil
+    }
     var scrollScheduled = false
     /// Pending "20 s after the last touch" scroll, if any.
     var delayedScrollTask: Task<Void, Never>?
     var delayedScrollDeadline: Date?
+
+    private var finishScrollTask: Task<Void, Never>?
+
+    /// Rows that are measured during the scroll to the bottom can leave it short of the bottom,
+    /// far short when a very long message was just added. Scrolls the rest of the way, unless
+    /// the user or a jump has moved the list since.
+    func finishScrollToBottom(_ scroll: @escaping () -> Void) {
+        finishScrollTask?.cancel()
+        finishScrollTask = Task { @MainActor [weak self] in
+            for _ in 0..<4 {
+                try? await Task.sleep(for: .milliseconds(300))
+                guard !Task.isCancelled, let self, self.state.isAtBottom, !self.state.isUserManipulating,
+                      !self.state.isMenuOpen, !self.state.jumpInFlight else { return }
+                if self.state.distanceFromBottom > 1 { scroll() }
+            }
+        }
+    }
 
     private var settledTask: Task<Void, Never>?
     private var lastMove = Date.distantPast
@@ -1898,6 +1987,11 @@ final class ChatAutoScrollTracker {
         }
     }
 
+    func cancelFinishScroll() {
+        finishScrollTask?.cancel()
+        finishScrollTask = nil
+    }
+
     func cancelSettledCheck() {
         settledTask?.cancel()
         settledTask = nil
@@ -1907,6 +2001,22 @@ final class ChatAutoScrollTracker {
         delayedScrollTask?.cancel()
         delayedScrollTask = nil
         delayedScrollDeadline = nil
+    }
+}
+
+/// The rows of one `ThreadSegments.Segment`.
+private struct ThreadSegmentStack<Rows: View>: View {
+    let isLazy: Bool
+    let spacing: CGFloat
+    @ViewBuilder let rows: Rows
+
+    var body: some View {
+        if isLazy {
+            LazyVStack(alignment: .leading, spacing: spacing) { rows }
+        } else {
+            VStack(alignment: .leading, spacing: spacing) { rows }
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
     }
 }
 

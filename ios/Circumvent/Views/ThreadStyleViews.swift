@@ -66,6 +66,70 @@ enum ThreadDays {
     }
 }
 
+/// Splits the thread into stretches of ordinary messages, each shown in a lazy stack, and
+/// stretches of very long ones, shown in a plain stack.
+///
+/// A lazy stack guesses the height of rows it hasn't laid out from those it has. One message
+/// that is several screens tall makes it think every row is, and scrolling away from that
+/// message then lays out a hundred or more rows at once to find its place: the thread freezes.
+/// Long messages aren't lazy at all because the list has to know their height to scroll to
+/// the bottom or to a message.
+struct ThreadSegments {
+    struct Segment: Identifiable, Equatable {
+        let id: Int
+        let isLong: Bool
+        var messages: [Message]
+    }
+
+    /// Around a screen of text.
+    static let longTextLength = 1200
+    static let longLineCount = 30
+    /// Only the newest are set apart: they stay in memory, also when scrolled away. In a chat
+    /// with this many, long rows are what the lazy stack should expect anyway.
+    static let maxLongMessages = 20
+
+    private var segmentIds: [String: Int] = [:]
+    private var nextId = 0
+
+    static func isLong(_ message: Message) -> Bool {
+        guard !message.isDeleted, let text = message.text else { return false }
+        let units = text.utf16
+        return units.count > longTextLength || units.lazy.filter { $0 == 10 }.count >= longLineCount
+    }
+
+    /// The segments in order, none of them empty. A segment keeps its id while messages are
+    /// added before or after it, so its rows stay the same views.
+    mutating func update(_ messages: [Message]) -> [Segment] {
+        let longIds = Set(messages.reversed().lazy.filter(Self.isLong).prefix(Self.maxLongMessages).map(\.id))
+        var groups: [(isLong: Bool, messages: [Message])] = []
+        for message in messages {
+            let isLong = longIds.contains(message.id)
+            if groups.last?.isLong == isLong {
+                groups[groups.count - 1].messages.append(message)
+            } else {
+                groups.append((isLong, [message]))
+            }
+        }
+        var used = Set<Int>()
+        var newIds: [String: Int] = [:]
+        var segments: [Segment] = []
+        for group in groups {
+            let id: Int
+            if let known = group.messages.compactMap({ segmentIds[$0.id] }).first(where: { !used.contains($0) }) {
+                id = known
+            } else {
+                id = nextId
+                nextId += 1
+            }
+            used.insert(id)
+            for message in group.messages { newIds[message.id] = id }
+            segments.append(Segment(id: id, isLong: group.isLong, messages: group.messages))
+        }
+        segmentIds = newIds
+        return segments
+    }
+}
+
 /// Reaction counts under a message; tap one to see who reacted.
 struct TapbackSummaryRow: View {
     @Environment(\.threadSurface) private var surface
