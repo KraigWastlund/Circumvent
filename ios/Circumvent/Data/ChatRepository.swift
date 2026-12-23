@@ -51,13 +51,17 @@ final class ChatRepository {
             }
     }
 
-    func listenToChat(chatId: String, onChange: @escaping (Chat?) -> Void) -> ListenerRegistration {
-        db.collection("chats").document(chatId).addSnapshotListener { snapshot, _ in
-            guard let snapshot, snapshot.exists, let data = snapshot.data(with: .estimate) else {
-                onChange(nil)
-                return
+    func listenToChat(chatId: String, uid: String, onChange: @escaping (ChatAccess) -> Void) -> ListenerRegistration {
+        db.collection("chats").document(chatId).addSnapshotListener { snapshot, error in
+            let chat = snapshot.flatMap { snapshot in
+                snapshot.data(with: .estimate).flatMap { FirestoreMapper.chat(id: snapshot.documentID, data: $0) }
             }
-            onChange(FirestoreMapper.chat(id: snapshot.documentID, data: data))
+            onChange(ChatAccess.resolve(
+                chat: chat,
+                uid: uid,
+                isFromCache: snapshot?.metadata.isFromCache ?? true,
+                error: error
+            ))
         }
     }
 
@@ -65,9 +69,11 @@ final class ChatRepository {
         db.collection("chats").document(chatId).collection("messages")
             .order(by: "createdAt")
             .addSnapshotListener { snapshot, _ in
-                let messages = snapshot?.documents.compactMap { document in
+                // An error (e.g. no longer a member) is not "no messages": keep what is shown.
+                guard let snapshot else { return }
+                let messages = snapshot.documents.compactMap { document in
                     FirestoreMapper.message(id: document.documentID, chatId: chatId, data: document.data(with: .estimate))
-                } ?? []
+                }
                 onChange(messages)
             }
     }
@@ -398,15 +404,47 @@ final class ChatRepository {
         ])
     }
 
-    func leaveGroup(chat: Chat, uid: String) async throws {
-        guard chat.isGroup else { return }
-        let memberIds = chat.memberIds.filter { $0 != uid }
-        var memberPhones = chat.memberPhones
-        memberPhones.removeValue(forKey: uid)
-        try await db.collection("chats").document(chat.id).updateData([
-            "memberIds": memberIds,
-            "memberPhones": memberPhones,
-            "updatedAt": FieldValue.serverTimestamp()
-        ])
+    /// A transaction, so it only succeeds once the server has it. Offline it fails instead of
+    /// waiting forever, and nothing on this device looks like you left until you have.
+    func leaveGroup(chatId: String, uid: String) async throws {
+        let ref = db.collection("chats").document(chatId)
+        _ = try await db.runTransaction { transaction, _ -> Any? in
+            transaction.updateData([
+                "memberIds": FieldValue.arrayRemove([uid]),
+                "memberPhones.\(uid)": FieldValue.delete(),
+                "updatedAt": FieldValue.serverTimestamp()
+            ], forDocument: ref)
+            return nil
+        }
+    }
+}
+
+/// What a chat listener update says about the current user's access to the chat.
+enum ChatAccess: Equatable {
+    case available(Chat)
+    /// Not a member any more, or the chat is gone.
+    case lost
+    /// Nothing certain yet (offline, a passing error, only an old local copy).
+    case unknown
+
+    static func resolve(chat: Chat?, uid: String, isFromCache: Bool, error: Error?) -> ChatAccess {
+        if let error { return isPermissionDenied(error) ? .lost : .unknown }
+        guard let chat else { return .unknown }
+        if chat.memberIds.contains(uid) { return .available(chat) }
+        // The local copy can be from before the user was added back.
+        return isFromCache ? .unknown : .lost
+    }
+
+    static func isPermissionDenied(_ error: Error) -> Bool {
+        let error = error as NSError
+        return error.domain == FirestoreErrorDomain
+            && error.code == FirestoreErrorCode.permissionDenied.rawValue
+    }
+
+    /// Error line for a message that didn't send, without Firestore's raw "permissions" text.
+    static func sendErrorText(_ error: Error, what: String) -> String {
+        isPermissionDenied(error)
+            ? "Couldn't send \(what). You may no longer be in this chat."
+            : "Couldn't send \(what). \(error.localizedDescription)"
     }
 }

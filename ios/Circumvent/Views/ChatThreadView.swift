@@ -9,8 +9,15 @@ struct ChatThreadView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.openURL) private var openURL
     let chatId: String
+    /// The user left this group from Info; take the thread off the screen.
+    var onLeft: () -> Void = {}
 
     @State private var chat: Chat?
+    /// The server says the user is no longer in this chat (or it is gone).
+    @State private var accessLost = false
+    /// Leaving from Info is under way, or done once `hasLeft` is set.
+    @State private var isLeaving = false
+    @State private var hasLeft = false
     @State private var messages: [Message] = []
     @State private var draft = ""
     /// Formatting of the draft after the advanced composer was closed without sending. The
@@ -66,6 +73,11 @@ struct ChatThreadView: View {
     /// listener's first snapshot.
     private var currentChat: Chat? {
         chat ?? appSession.chatList.first { $0.id == chatId }
+    }
+
+    /// Access was lost some other way than leaving from here, which closes the thread.
+    private var showsAccessLost: Bool {
+        accessLost && !isLeaving
     }
 
     private var threadStyle: ThreadStyle {
@@ -162,12 +174,16 @@ struct ChatThreadView: View {
                 }
             }
 
-            bottomBar
-                .layoutPriority(1)
+            if showsAccessLost {
+                accessLostNotice
+            } else {
+                bottomBar
+                    .layoutPriority(1)
+            }
         }
         .modifier(ChatBackgroundLayer(isSet: backgroundPath != nil, image: backgroundImage))
         .task(id: backgroundPath) { await loadBackground() }
-        .navigationTitle(chat.map { appSession.title(for: $0) } ?? "Chat")
+        .navigationTitle(currentChat.map { appSession.title(for: $0) } ?? "Chat")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if let chat, !chat.isGroup {
@@ -187,14 +203,25 @@ struct ChatThreadView: View {
                 }
             }
             ToolbarItem(placement: .topBarTrailing) {
-                Button("Info") { showInfo = true }
+                if !showsAccessLost {
+                    Button("Info") { showInfo = true }
+                        .disabled(currentChat == nil)
+                }
             }
         }
-        .sheet(isPresented: $showInfo) {
-            if let chat {
+        .sheet(isPresented: $showInfo, onDismiss: {
+            // After the sheet is gone, so the thread isn't popped from under it.
+            if hasLeft { onLeft() }
+        }) {
+            if let chat = currentChat {
                 ChatInfoView(
                     chat: chat,
                     sharedThreadStyle: chat.threadStyle,
+                    isLeaving: $isLeaving,
+                    onLeft: {
+                        hasLeft = true
+                        showInfo = false
+                    },
                     onSaveFailedAfterClose: { errorMessage = $0 }
                 )
             }
@@ -291,6 +318,9 @@ struct ChatThreadView: View {
         } message: {
             Text(TapbackLogic.inspectorText(userIds: inspector?.userIds ?? [], names: memberNames))
         }
+        .onChange(of: showsAccessLost) { _, lost in
+            if lost { closeEverythingOpen() }
+        }
         .onChange(of: appSession.auth.userId) { _, _ in
             loadLocalThreadStyle()
         }
@@ -317,6 +347,17 @@ struct ChatThreadView: View {
         .onReceive(typingTicker) { date in
             typingNow = date
         }
+    }
+
+    /// Takes the place of the composer once the user can't use this chat any more.
+    private var accessLostNotice: some View {
+        Text("You're no longer in this chat, so you can't send or get messages here.")
+            .font(.subheadline)
+            .foregroundStyle(.secondary)
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity)
+            .padding()
+            .background { Rectangle().fill(.bar).ignoresSafeArea(edges: .bottom) }
     }
 
     /// Typing and error lines and the composer. Over a background image they get a bar behind them.
@@ -448,7 +489,7 @@ struct ChatThreadView: View {
             ? MessageDeletion.tombstoneText(for: message, names: knownNames)
             : nil
         let onLongPress = {
-            guard MessageDeletion.canReact(to: message) else { return }
+            guard !accessLost, MessageDeletion.canReact(to: message) else { return }
             reactionTarget = message
         }
         let onInspect: (TapbackAggregate) -> Void = { inspector = $0 }
@@ -803,7 +844,7 @@ struct ChatThreadView: View {
             do {
                 try await repository.sendGif(gif, chatId: chatId, senderId: uid)
             } catch {
-                errorMessage = "Couldn't send that GIF. \(error.localizedDescription)"
+                errorMessage = ChatAccess.sendErrorText(error, what: "that GIF")
             }
         }
     }
@@ -852,10 +893,18 @@ struct ChatThreadView: View {
     }
 
     private func startListening() {
-        chatListener = repository.listenToChat(chatId: chatId) { chat in
-            self.chat = chat
-            if let chat {
+        guard let uid = appSession.auth.userId else { return }
+        chatListener = repository.listenToChat(chatId: chatId, uid: uid) { access in
+            switch access {
+            case .available(let chat):
+                accessLost = false
+                self.chat = chat
                 Task { await appSession.prefetchProfiles(for: [chat]) }
+            case .lost:
+                // Signing out also ends access; that isn't leaving the chat.
+                if appSession.auth.userId == uid { accessLost = true }
+            case .unknown:
+                break
             }
         }
         messageListener = repository.listenToMessages(chatId: chatId) { messages in
@@ -863,6 +912,23 @@ struct ChatThreadView: View {
             dropTargetsDeletedRemotely(messages)
             mediaOutbox.reconcile(chatId: chatId, messageIds: messages.map(\.id))
         }
+    }
+
+    /// Access was lost: nothing opened from this thread can be used or saved any more.
+    private func closeEverythingOpen() {
+        showInfo = false
+        showCamera = false
+        showMicDenied = false
+        reactionTarget = nil
+        selectTextTarget = nil
+        editDraft = nil
+        deleteTarget = nil
+        advancedDraft = nil
+        inspector = nil
+        viewerTarget = nil
+        errorMessage = nil
+        holdActive = false
+        recorder.cancel()
     }
 
     private func handleDraftChange(_ value: String) {
@@ -887,12 +953,12 @@ struct ChatThreadView: View {
 
     private func clearTyping() {
         lastTypingPublish = nil
-        guard let uid = appSession.auth.userId else { return }
+        guard !accessLost, !hasLeft, let uid = appSession.auth.userId else { return }
         Task { try? await repository.setTyping(chatId: chatId, uid: uid, isTyping: false) }
     }
 
     private func markRead() {
-        guard let uid = appSession.auth.userId else { return }
+        guard !accessLost, !hasLeft, let uid = appSession.auth.userId else { return }
         Task { try? await repository.markRead(chatId: chatId, uid: uid) }
     }
 
@@ -1009,7 +1075,7 @@ struct ChatThreadView: View {
                 try await repository.sendText(chatId: chatId, senderId: uid, text: message)
             } catch {
                 keepDraft(message)
-                errorMessage = error.localizedDescription
+                errorMessage = ChatAccess.sendErrorText(error, what: "that message")
             }
         }
     }
