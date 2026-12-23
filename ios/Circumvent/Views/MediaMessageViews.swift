@@ -239,13 +239,23 @@ struct PendingMediaBubble: View {
 struct MediaViewer: View {
     let target: MediaViewerTarget
     @Environment(\.dismiss) private var dismiss
+    /// How far a swipe down has pulled the photo away from its resting place.
+    @State private var swipeOffset: CGSize = .zero
 
     var body: some View {
+        let chromeOpacity = PhotoSwipeDismiss.backgroundOpacity(for: swipeOffset)
         ZStack(alignment: .topTrailing) {
-            Color.black.ignoresSafeArea()
+            Color.black
+                .opacity(chromeOpacity)
+                .ignoresSafeArea()
             switch target {
             case .image(let path, let previewPath):
-                ZoomableStorageImage(path: path, previewPath: previewPath)
+                ZoomableStorageImage(
+                    path: path,
+                    previewPath: previewPath,
+                    swipeOffset: $swipeOffset,
+                    onSwipeAway: closeWithoutAnimation
+                )
             case .video(let path):
                 StorageVideoPlayer(path: path)
             }
@@ -259,14 +269,58 @@ struct MediaViewer: View {
                     .padding()
             }
             .accessibilityLabel("Close")
+            .opacity(chromeOpacity)
         }
         .statusBarHidden()
+        // Lets the chat show through as the black background fades during a swipe.
+        .presentationBackground(.clear)
+    }
+
+    /// The photo has already left the screen, so skip the cover's own slide-down.
+    private func closeWithoutAnimation() {
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) { dismiss() }
+    }
+}
+
+/// Decides when a drag on a full-screen photo closes the viewer.
+enum PhotoSwipeDismiss {
+    static let dismissDistance: CGFloat = 120
+    static let flickDistance: CGFloat = 20
+    static let flickVelocity: CGFloat = 800
+    /// Upward speed at release that means the person changed their mind.
+    static let cancelVelocity: CGFloat = -200
+    static let fadeDistance: CGFloat = 350
+
+    /// Only a mostly-downward drag on a photo that isn't zoomed in starts a dismissal.
+    static func shouldBegin(translation: CGSize, scale: CGFloat) -> Bool {
+        scale <= 1 && translation.height > abs(translation.width)
+    }
+
+    /// Far enough, or fast enough, and not heading back up.
+    static func shouldDismiss(translation: CGSize, velocity: CGSize) -> Bool {
+        guard velocity.height > cancelVelocity else { return false }
+        if translation.height >= dismissDistance { return true }
+        return translation.height >= flickDistance && velocity.height >= flickVelocity
+    }
+
+    static func backgroundOpacity(for offset: CGSize) -> Double {
+        1 - Double(min(max(offset.height / fadeDistance, 0), 1))
     }
 }
 
 struct ZoomableStorageImage: View {
     let path: String
     let previewPath: String?
+    @Binding var swipeOffset: CGSize
+    /// Called once a swipe down has carried the photo off screen.
+    let onSwipeAway: () -> Void
+
+    /// What the current drag does. Chosen when it starts so it can't change meaning midway.
+    private enum DragMode {
+        case pan, swipeAway, ignored
+    }
 
     @State private var image: UIImage?
     @State private var failed = false
@@ -274,6 +328,12 @@ struct ZoomableStorageImage: View {
     @State private var lastScale: CGFloat = 1
     @State private var offset: CGSize = .zero
     @State private var lastOffset: CGSize = .zero
+    @State private var dragMode: DragMode?
+    @State private var isLeaving = false
+    @State private var containerHeight: CGFloat = 0
+    // These reset even when the system cancels a gesture, which skips onEnded.
+    @GestureState private var isDragging = false
+    @GestureState private var isMagnifying = false
 
     var body: some View {
         Group {
@@ -283,8 +343,6 @@ struct ZoomableStorageImage: View {
                     .scaledToFit()
                     .scaleEffect(scale)
                     .offset(offset)
-                    .gesture(magnify.simultaneously(with: pan))
-                    .onTapGesture(count: 2, perform: toggleZoom)
                     .accessibilityLabel("Photo")
             } else if failed {
                 Label("Couldn't load photo", systemImage: "exclamationmark.triangle")
@@ -293,7 +351,20 @@ struct ZoomableStorageImage: View {
                 ProgressView().tint(.white)
             }
         }
+        .offset(swipeOffset)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        // The whole screen takes gestures, including the black bars around the photo.
+        .contentShape(Rectangle())
+        .gesture(magnify.simultaneously(with: drag))
+        .onTapGesture(count: 2, perform: toggleZoom)
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { containerHeight = $0 }
+        .onChange(of: isDragging) { _, dragging in
+            guard !dragging else { return }
+            // Next turn, so a normal release is always judged by onEnded first.
+            DispatchQueue.main.async {
+                if !isDragging { finishDrag() }
+            }
+        }
         .task(id: path) {
             if let previewPath, let preview = MediaImageCache.shared.cachedImage(for: previewPath) {
                 image = preview
@@ -308,7 +379,14 @@ struct ZoomableStorageImage: View {
 
     private var magnify: some Gesture {
         MagnifyGesture()
+            .updating($isMagnifying) { _, state, _ in state = true }
             .onChanged { value in
+                guard image != nil, !isLeaving else { return }
+                if let dragMode, dragMode != .pan {
+                    // A second finger landed: this is a zoom, not a swipe.
+                    self.dragMode = .pan
+                    springBack()
+                }
                 scale = min(max(lastScale * value.magnification, 1), 5)
             }
             .onEnded { _ in
@@ -317,19 +395,64 @@ struct ZoomableStorageImage: View {
             }
     }
 
-    private var pan: some Gesture {
+    private var drag: some Gesture {
         DragGesture()
+            .updating($isDragging) { _, state, _ in state = true }
             .onChanged { value in
-                guard scale > 1 else { return }
-                offset = CGSize(
-                    width: lastOffset.width + value.translation.width,
-                    height: lastOffset.height + value.translation.height
-                )
+                guard !isLeaving else { return }
+                let mode = dragMode ?? startingMode(for: value.translation)
+                dragMode = mode
+                switch mode {
+                case .pan:
+                    guard scale > 1 else { return }
+                    offset = CGSize(
+                        width: lastOffset.width + value.translation.width,
+                        height: lastOffset.height + value.translation.height
+                    )
+                case .swipeAway:
+                    swipeOffset = CGSize(width: value.translation.width, height: max(value.translation.height, 0))
+                case .ignored:
+                    break
+                }
             }
-            .onEnded { _ in lastOffset = offset }
+            .onEnded { value in
+                if dragMode == .swipeAway,
+                   PhotoSwipeDismiss.shouldDismiss(translation: value.translation, velocity: value.velocity) {
+                    leave()
+                }
+                finishDrag()
+            }
+    }
+
+    private func startingMode(for translation: CGSize) -> DragMode {
+        if scale > 1 || isMagnifying { return .pan }
+        return PhotoSwipeDismiss.shouldBegin(translation: translation, scale: scale) ? .swipeAway : .ignored
+    }
+
+    /// Runs when a drag ends or is cancelled; safe to call twice.
+    private func finishDrag() {
+        dragMode = nil
+        lastOffset = offset
+        if !isLeaving { springBack() }
+    }
+
+    private func springBack() {
+        guard swipeOffset != .zero else { return }
+        withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) { swipeOffset = .zero }
+    }
+
+    /// Carries the photo off the bottom of the screen, then closes the viewer.
+    private func leave() {
+        isLeaving = true
+        withAnimation(.easeOut(duration: 0.2)) {
+            swipeOffset.height = max(containerHeight * 1.2, PhotoSwipeDismiss.fadeDistance)
+        } completion: {
+            onSwipeAway()
+        }
     }
 
     private func toggleZoom() {
+        guard image != nil, !isLeaving else { return }
         withAnimation(.easeInOut(duration: 0.2)) {
             if scale > 1 {
                 scale = 1

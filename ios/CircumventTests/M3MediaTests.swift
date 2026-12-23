@@ -404,3 +404,37 @@ final class VoiceMessageTests: XCTestCase {
         XCTAssertEqual(VoiceSettings.recordingMode(defaults: defaults), .holdToRecord)
     }
 }
+
+final class PhotoSwipeDismissTests: XCTestCase {
+    private func size(_ width: CGFloat, _ height: CGFloat) -> CGSize {
+        CGSize(width: width, height: height)
+    }
+
+    func testOnlyDownwardDragOnUnzoomedPhotoBegins() {
+        XCTAssertTrue(PhotoSwipeDismiss.shouldBegin(translation: size(4, 12), scale: 1))
+        XCTAssertFalse(PhotoSwipeDismiss.shouldBegin(translation: size(4, 12), scale: 2.5))
+        XCTAssertFalse(PhotoSwipeDismiss.shouldBegin(translation: size(4, -12), scale: 1))
+        XCTAssertFalse(PhotoSwipeDismiss.shouldBegin(translation: size(-12, 4), scale: 1))
+    }
+
+    func testLongSwipeDismissesAndShortSwipeDoesNot() {
+        XCTAssertTrue(PhotoSwipeDismiss.shouldDismiss(translation: size(0, 150), velocity: .zero))
+        XCTAssertFalse(PhotoSwipeDismiss.shouldDismiss(translation: size(0, 60), velocity: .zero))
+    }
+
+    func testFastFlickDismissesEvenWhenShort() {
+        XCTAssertTrue(PhotoSwipeDismiss.shouldDismiss(translation: size(0, 60), velocity: size(0, 1200)))
+        XCTAssertFalse(PhotoSwipeDismiss.shouldDismiss(translation: size(0, 5), velocity: size(0, 1200)))
+    }
+
+    func testPushingBackUpCancels() {
+        XCTAssertFalse(PhotoSwipeDismiss.shouldDismiss(translation: size(0, 200), velocity: size(0, -600)))
+    }
+
+    func testBackgroundFadesWithDistance() {
+        XCTAssertEqual(PhotoSwipeDismiss.backgroundOpacity(for: .zero), 1)
+        XCTAssertEqual(PhotoSwipeDismiss.backgroundOpacity(for: size(0, 175)), 0.5, accuracy: 0.001)
+        XCTAssertEqual(PhotoSwipeDismiss.backgroundOpacity(for: size(0, 900)), 0)
+        XCTAssertEqual(PhotoSwipeDismiss.backgroundOpacity(for: size(0, -50)), 1)
+    }
+}
