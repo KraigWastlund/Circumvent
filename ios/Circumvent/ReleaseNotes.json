@@ -1,5 +1,11 @@
 [
   {
+    "build": 12,
+    "version": "0.1.0",
+    "date": "2026-12-22",
+    "notes": "Set a background photo for a chat: open Chat info or Group info and tap Choose Background. Everyone in the chat sees the same photo, and anyone in the chat can change or remove it. Everyone needs this build to see it.\nMessages are now see-through over a background photo, in every thread style, and still show each sender's profile color. Chats without a background look the same as before.\nTo test: set a photo, try each thread style, and check that messages are easy to read, including in dark mode and with the keyboard open."
+  },
+  {
     "build": 11,
     "version": "0.1.0",
     "date": "2026-12-22",
