@@ -1,5 +1,11 @@
 [
   {
+    "build": 30,
+    "version": "1.0",
+    "date": "2026-12-23",
+    "notes": "Tap someone in a chat's member list to open their profile. There you can give that person their own alert sounds: one for while Yak Yak is open and one for notifications. They work in every chat you share, or you can pick different ones for a single chat. Only you hear them. Like other alert sounds, they need Yak Yak Plus."
+  },
+  {
     "build": 29,
     "version": "1.0",
     "date": "2026-12-23",
