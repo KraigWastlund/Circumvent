@@ -160,7 +160,7 @@ fun ChatThreadScreen(
                         outgoing = message.senderId == session.uid,
                         senderName = session.profileFor(message.senderId)?.displayName ?: "Family",
                         showSender = chat?.isGroup == true && message.senderId != session.uid,
-                        senderColorHex = session.profileFor(message.senderId)?.avatarColor ?: AvatarPalette.colors.first(),
+                        senderColorHex = session.profileFor(message.senderId)?.avatarColor,
                         senderPhotoURL = session.profileFor(message.senderId)?.photoURL,
                         statusText = if (chat != null) {
                             ReadReceiptLogic.statusText(
@@ -327,7 +327,8 @@ private fun MessageBubble(
     outgoing: Boolean,
     senderName: String,
     showSender: Boolean,
-    senderColorHex: String,
+    /** Null until the sender's profile has loaded. */
+    senderColorHex: String?,
     senderPhotoURL: String?,
     statusText: String?,
     currentUid: String,
@@ -342,22 +343,20 @@ private fun MessageBubble(
         if (showSender) {
             // Raised to line up with the bubble rather than the time below it.
             Box(Modifier.padding(end = 6.dp, bottom = 16.dp)) {
-                AvatarCircle(senderName, senderColorHex, 28, senderPhotoURL)
+                AvatarCircle(senderName, senderColorHex ?: AvatarPalette.colors.first(), 28, senderPhotoURL)
             }
         }
         Column(horizontalAlignment = if (outgoing) Alignment.End else Alignment.Start) {
             if (showSender) {
                 Text(senderName, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+            val colors = profileBubbleColors(senderColorHex) ?: defaultBubbleColors(outgoing)
             Text(
                 text = MessageHelpers.previewText(message),
-                color = if (outgoing) Color.White else MaterialTheme.colorScheme.onSurface,
+                color = colors.text,
                 modifier = Modifier
                     .widthIn(max = 280.dp)
-                    .background(
-                        if (outgoing) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
-                        RoundedCornerShape(18.dp),
-                    )
+                    .background(colors.fill, RoundedCornerShape(18.dp))
                     .combinedClickable(onClick = {}, onLongClick = onLongPress)
                     .padding(horizontal = 12.dp, vertical = 8.dp),
             )

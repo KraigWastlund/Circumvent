@@ -16,6 +16,10 @@ data class RgbColor(val red: Int, val green: Int, val blue: Int) {
     val contrastWithWhite: Double
         get() = 1.05 / (0.2126 * linear(red) + 0.7152 * linear(green) + 0.0722 * linear(blue) + 0.05)
 
+    /** Black text reads better on this color than white. The better one is always at least 4.5:1. */
+    val prefersDarkText: Boolean
+        get() = 21 / contrastWithWhite > contrastWithWhite
+
     private fun linear(part: Int): Double {
         val value = part / 255.0
         return if (value <= 0.03928) value / 12.92 else ((value + 0.055) / 1.055).pow(2.4)
