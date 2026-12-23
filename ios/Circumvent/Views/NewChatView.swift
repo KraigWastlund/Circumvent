@@ -72,6 +72,7 @@ struct NewChatView: View {
                         Text("Not on Yak Yak yet")
                     } footer: {
                         Text("They won't be in this chat. You can add them to a group after they join.")
+                            .foregroundStyle(Color.smallPrint)
                     }
                 }
 
@@ -114,12 +115,12 @@ struct NewChatView: View {
                 if invitee.name != nil {
                     Text(PhoneNumberNormalizer.prettyE164(invitee.e164))
                         .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color.smallPrint)
                 }
             }
             Spacer()
             if invited.contains(invitee.id) {
-                Text("Invited").foregroundStyle(.secondary)
+                Text("Invited").foregroundStyle(Color.smallPrint)
             } else if MFMessageComposeViewController.canSendText() {
                 Button("Invite") { composingInvite = invitee }
                     .buttonStyle(.borderless)

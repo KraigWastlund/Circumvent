@@ -150,6 +150,7 @@ struct ChatListView: View {
 
 struct ChatRowView: View {
     @Environment(AppSession.self) private var appSession
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let chat: Chat
 
     private static let avatarSize: CGFloat = 54
@@ -159,22 +160,25 @@ struct ChatRowView: View {
         HStack(spacing: Self.spacing) {
             avatar
             VStack(alignment: .leading, spacing: 4) {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text(appSession.title(for: chat))
-                        .font(.headline.weight(isUnread ? .bold : .medium))
-                        .lineLimit(2)
-                    if chat.isMuted(by: currentUid) {
-                        Image(systemName: "bell.slash.fill")
-                            .font(.caption)
-                            .foregroundStyle(Color.smallPrint)
-                            .accessibilityLabel("Muted")
+                if dynamicTypeSize.isAccessibilitySize {
+                    // Large text: the name gets the full width, with the time below it.
+                    title
+                        .lineLimit(4)
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        mutedIcon
+                        time
+                            .lineLimit(2)
                     }
-                    Spacer(minLength: 4)
-                    Text(RelativeTimestamp.string(from: chat.lastMessageAt ?? chat.updatedAt))
-                        .font(.caption.weight(isUnread ? .semibold : .regular))
-                        .foregroundStyle(isUnread ? Color.accentColor : .smallPrint)
-                        .lineLimit(1)
-                        .fixedSize()
+                } else {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        title
+                            .lineLimit(2)
+                        mutedIcon
+                        Spacer(minLength: 4)
+                        time
+                            .lineLimit(1)
+                            .fixedSize()
+                    }
                 }
                 HStack(spacing: 8) {
                     preview
@@ -196,6 +200,27 @@ struct ChatRowView: View {
         // Start the separator at the text, not at the initials inside an avatar.
         .alignmentGuide(.listRowSeparatorLeading) { _ in Self.avatarSize + Self.spacing }
         .accessibilityElement(children: .combine)
+    }
+
+    private var title: some View {
+        Text(appSession.title(for: chat))
+            .font(.headline.weight(isUnread ? .bold : .medium))
+    }
+
+    @ViewBuilder
+    private var mutedIcon: some View {
+        if chat.isMuted(by: currentUid) {
+            Image(systemName: "bell.slash.fill")
+                .font(.caption)
+                .foregroundStyle(Color.smallPrint)
+                .accessibilityLabel("Muted")
+        }
+    }
+
+    private var time: some View {
+        Text(RelativeTimestamp.string(from: chat.lastMessageAt ?? chat.updatedAt))
+            .font(.caption.weight(isUnread ? .semibold : .regular))
+            .foregroundStyle(isUnread ? Color.accentColor : .smallPrint)
     }
 
     @ViewBuilder
