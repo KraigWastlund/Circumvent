@@ -264,13 +264,6 @@ final class ChatAutoScrollTests: XCTestCase {
         XCTAssertTrue(ChatAutoScroll.hasChangesBelowFold(changedIds: ["a"], orderedIds: ["a"], rowBelowFold: [:]))
         XCTAssertFalse(ChatAutoScroll.hasChangesBelowFold(changedIds: [], orderedIds: ["a"], rowBelowFold: [:]))
     }
-}
-
-private extension ChatAutoScroll {
-    func newInformationBelowFoldCopy(now: Date) -> Action {
-        var copy = self
-        return copy.newInformationBelowFold(now: now)
-    }
 
     // MARK: - Jumping to a quoted message
 
@@ -302,5 +295,12 @@ private extension ChatAutoScroll {
         XCTAssertFalse(state.jumpInFlight)
         XCTAssertFalse(state.isAtBottom)
         XCTAssertEqual(state.endJump(now: at(1)), .none)
+    }
+}
+
+private extension ChatAutoScroll {
+    func newInformationBelowFoldCopy(now: Date) -> Action {
+        var copy = self
+        return copy.newInformationBelowFold(now: now)
     }
 }
