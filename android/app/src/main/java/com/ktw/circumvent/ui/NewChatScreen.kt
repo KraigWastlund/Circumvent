@@ -167,6 +167,16 @@ fun NewChatScreen(
                     value = state.groupName,
                     onValueChange = viewModel::onGroupNameChanged,
                     label = { Text("Group name (optional)") },
+                    supportingText = {
+                        Text(
+                            if (state.people.recipients.size > 1) {
+                                "Leave blank to name the group after its members. People join when they accept your invite."
+                            } else {
+                                "Leave blank for a one-on-one chat, or add a name to start a group. " +
+                                    "People join a group when they accept your invite."
+                            },
+                        )
+                    },
                     modifier = Modifier.fillMaxWidth(),
                 )
             }

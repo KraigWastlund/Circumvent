@@ -7,6 +7,7 @@ import com.google.firebase.auth.FirebaseAuth
 import com.ktw.circumvent.data.AvatarImages
 import com.ktw.circumvent.data.ChatRepository
 import com.ktw.circumvent.data.PublicProfileListeners
+import com.ktw.circumvent.data.ServerErrors
 import com.ktw.circumvent.data.UserRepository
 import com.ktw.circumvent.data.keepListening
 import com.ktw.circumvent.model.Chat
@@ -222,7 +223,10 @@ class AppViewModel(
         _state.update { it.copy(answeringInvite = invite.chatId, inviteError = null) }
         viewModelScope.launch {
             val result = runCatching { chats.answerInvite(invite.chatId, accept) }
-            _state.update { it.copy(answeringInvite = null, inviteError = result.exceptionOrNull()?.message) }
+            val problem = result.exceptionOrNull()?.let {
+                ServerErrors.text(it, "Couldn't answer the invite. Try again.")
+            }
+            _state.update { it.copy(answeringInvite = null, inviteError = problem) }
             if (accept && result.isSuccess) onJoined(invite.chatId)
         }
     }
@@ -236,7 +240,7 @@ class AppViewModel(
     fun refreshChats() {
         val uid = _state.value.uid ?: return
         if (_state.value.profile == null || refreshJob?.isActive == true) return
-        _state.update { it.copy(isRefreshing = true) }
+        _state.update { it.copy(isRefreshing = true, inviteError = null) }
         refreshJob = viewModelScope.launch {
             // Refreshing can be instant; the spinner stays long enough to be seen.
             val minimum = launch { delay(MIN_SPINNER_MS) }

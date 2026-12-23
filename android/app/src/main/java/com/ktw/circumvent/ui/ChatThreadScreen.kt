@@ -92,7 +92,9 @@ fun ChatThreadScreen(
     val people = remember(state.chat, state.messages) { ChatIdentity.people(state.chat, state.messages) }
     val names = people.associateWith { uid -> session.profileFor(uid)?.displayName ?: "Family" }
 
-    LaunchedEffect(people) { onShowPeople(people) }
+    // Group info also names the people who are invited.
+    val followed = remember(people, state.invites) { people + state.invites.map { it.uid } }
+    LaunchedEffect(followed) { onShowPeople(followed) }
 
     DisposableEffect(chatId) {
         ActiveChatTracker.viewingChatId = chatId

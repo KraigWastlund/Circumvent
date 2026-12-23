@@ -36,7 +36,9 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.Measured
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -97,6 +99,18 @@ fun ChatListScreen(
             ) {
                 // Also a list without chats, because only something that scrolls can be pulled down.
                 LazyColumn(Modifier.fillMaxSize()) {
+                    // First, because the invite it is about can be gone, leaving an empty list.
+                    session.inviteError?.let { error ->
+                        item {
+                            Text(
+                                error,
+                                color = MaterialTheme.colorScheme.error,
+                                modifier = Modifier
+                                    .padding(horizontal = 16.dp, vertical = 8.dp)
+                                    .semantics { liveRegion = LiveRegionMode.Polite },
+                            )
+                        }
+                    }
                     if (status != ChatListStatus.LIST) {
                         item {
                             Box(Modifier.fillParentMaxSize(), contentAlignment = Alignment.Center) {
@@ -110,13 +124,6 @@ fun ChatListScreen(
                             enabled = session.answeringInvite == null,
                             onAnswer = { accept -> onAnswerInvite(invite, accept) },
                         )
-                    }
-                    if (status == ChatListStatus.LIST) {
-                        session.inviteError?.let { error ->
-                            item {
-                                Text(error, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 16.dp))
-                            }
-                        }
                     }
                     items(session.chats, key = { it.id }) { chat ->
                         ChatRow(

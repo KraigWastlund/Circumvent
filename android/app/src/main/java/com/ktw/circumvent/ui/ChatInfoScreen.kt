@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.AlertDialog
@@ -34,10 +35,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.ktw.circumvent.model.AvatarPalette
 import com.ktw.circumvent.model.Chat
 import com.ktw.circumvent.model.GroupInvite
+import com.ktw.circumvent.model.PublicProfile
+import com.ktw.circumvent.model.notYetIn
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -55,6 +59,7 @@ fun ChatInfoScreen(
 ) {
     // The phone's Back button closes this screen, not the whole chat.
     BackHandler(onBack = onBack)
+    val openInvites = invites.notYetIn(chat)
     var confirmLeave by rememberSaveable { mutableStateOf(false) }
 
     if (confirmLeave) {
@@ -143,23 +148,19 @@ fun ChatInfoScreen(
                     }
                 }
                 item { Text("Members", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(bottom = 8.dp)) }
-                items(chat.memberIds) { uid ->
-                    val profile = session.profileFor(uid)
-                    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        AvatarCircle(profile?.displayName ?: "Member", profile?.avatarColor ?: AvatarPalette.colors.first(), 36, profile?.photoURL)
-                        Text(profile?.displayName ?: "Family member", modifier = Modifier.padding(start = 12.dp))
-                    }
-                }
-                // Names of people who aren't members yet aren't loaded here, so only the count is shown.
-                val openInvites = invites.count { it.uid !in chat.memberIds }
-                if (openInvites > 0) {
+                items(chat.memberIds) { uid -> PersonRow(session.profileFor(uid)) }
+                if (openInvites.isNotEmpty()) {
                     item {
-                        Text(
-                            if (openInvites == 1) "1 person is invited and hasn't joined yet."
-                            else "$openInvites people are invited and haven't joined yet.",
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                        Column(Modifier.padding(top = 16.dp, bottom = 8.dp)) {
+                            Text("Invited", style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                "They can't see this chat until they accept.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
+                    items(openInvites) { PersonRow(session.profileFor(it.uid)) }
                 }
                 if (chat.isGroup) {
                     item {
@@ -168,6 +169,8 @@ fun ChatInfoScreen(
                             onValueChange = onPhoneChanged,
                             enabled = !info.isInviting,
                             label = { Text("Invite by phone number") },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(top = 12.dp),
@@ -195,5 +198,13 @@ fun ChatInfoScreen(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun PersonRow(profile: PublicProfile?) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        AvatarCircle(profile?.displayName ?: "Member", profile?.avatarColor ?: AvatarPalette.colors.first(), 36, profile?.photoURL)
+        Text(profile?.displayName ?: "Family member", modifier = Modifier.padding(start = 12.dp))
     }
 }

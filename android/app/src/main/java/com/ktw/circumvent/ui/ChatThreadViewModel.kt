@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.google.firebase.functions.FirebaseFunctionsException
 import com.ktw.circumvent.data.ChatAccess
 import com.ktw.circumvent.data.ChatRepository
+import com.ktw.circumvent.data.ServerErrors
 import com.ktw.circumvent.data.UserRepository
 import com.ktw.circumvent.data.isPermissionDenied
 import com.ktw.circumvent.data.keepListening
@@ -229,25 +230,10 @@ class ChatThreadViewModel(
                     updateInfo { it.copy(phone = "", inviteStatus = "Invited ${lookup.displayName}.") }
                 }
             }.onFailure { error ->
-                _state.update { it.withInfoError(inviteErrorText(error)) }
+                _state.update { it.withInfoError(ServerErrors.text(error, INVITE_FAILED)) }
             }
             updateInfo { it.copy(isInviting = false) }
         }
-    }
-
-    /** The server's own explanation when it gave one, otherwise a plain message. */
-    private fun inviteErrorText(error: Throwable): String {
-        val explained = (error as? FirebaseFunctionsException)?.takeIf {
-            it.code in setOf(
-                FirebaseFunctionsException.Code.INVALID_ARGUMENT,
-                FirebaseFunctionsException.Code.FAILED_PRECONDITION,
-                FirebaseFunctionsException.Code.PERMISSION_DENIED,
-                FirebaseFunctionsException.Code.NOT_FOUND,
-                FirebaseFunctionsException.Code.ALREADY_EXISTS,
-                FirebaseFunctionsException.Code.RESOURCE_EXHAUSTED,
-            )
-        }
-        return explained?.message ?: "Couldn't send the invite. Check your connection and try again."
     }
 
     fun leave() {
@@ -269,6 +255,7 @@ class ChatThreadViewModel(
 
     companion object {
         private const val NAME_SAVE_WAIT_MS = 3_000L
+        private const val INVITE_FAILED = "Couldn't send the invite. Check your connection and try again."
 
         fun factory(chatId: String, currentUid: String) = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
@@ -353,7 +340,13 @@ class NewChatViewModel(
         }.onSuccess { chat ->
             _state.update { it.copy(createdChatId = chat.id) }
         }.onFailure { error ->
-            _state.update { it.copy(error = error.message) }
+            // Only groups are created by a server function; other errors already say what to do.
+            val problem = if (error is FirebaseFunctionsException) {
+                ServerErrors.text(error, "Couldn't create the group. Try again.")
+            } else {
+                error.message
+            }
+            _state.update { it.copy(error = problem) }
         }
     }
 
