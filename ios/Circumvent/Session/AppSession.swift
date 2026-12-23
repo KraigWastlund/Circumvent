@@ -100,6 +100,9 @@ final class AppSession {
         blockedUids = []
         closedChat = nil
 
+        let soundsUid = auth.userId
+        Task { @MainActor in AlertSoundLibrary.shared.setUser(soundsUid) }
+
         guard let uid = auth.userId else {
             profileLoaded = true
             return
@@ -310,6 +313,7 @@ final class AppSession {
         Task {
             await PushNotificationService.shared.removeTokenForSignOut()
             try? auth.signOut()
+            await AlertSoundLibrary.shared.forgetCustomSounds()
             refreshForAuthChange()
             PushNotificationService.shared.updateBadge(count: 0)
         }
@@ -350,6 +354,7 @@ final class AppSession {
         guard auth.userId == uid else { return }
         await PushNotificationService.shared.deleteDeviceToken()
         try? auth.signOut()
+        AlertSoundLibrary.shared.forgetCustomSounds()
         refreshForAuthChange()
         PushNotificationService.shared.updateBadge(count: 0)
     }

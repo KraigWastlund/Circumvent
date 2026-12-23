@@ -64,11 +64,13 @@
 		7C1A000000000000000BB003 /* MemberNameSearchViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A000000000000000BB006 /* MemberNameSearchViews.swift */; };
 		7D6600000000000000660004 /* MessageSearchViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D6600000000000000660104 /* MessageSearchViews.swift */; };
 		7D7000000000000000700004 /* EventViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D7000000000000000700104 /* EventViews.swift */; };
+		7D1300000000000001300006 /* AlertSoundViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1300000000000001301006 /* AlertSoundViews.swift */; };
 		7D1E00000000000060610004 /* ModerationRepository.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1E00000000000060610003 /* ModerationRepository.swift */; };
 		7C1A000000000000000BB003 /* MemberNameSearchViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A000000000000000BB006 /* MemberNameSearchViews.swift */; };
 		7D1E00000000000060610006 /* ModerationViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1E00000000000060610005 /* ModerationViews.swift */; };
 		7C1A00000000000000000090 /* UserProfile.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A00000000000000000130 /* UserProfile.swift */; };
 		7D7000000000000000700001 /* FamilyEvent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D7000000000000000700101 /* FamilyEvent.swift */; };
+		7D1300000000000001300001 /* AlertSound.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1300000000000001301001 /* AlertSound.swift */; };
 		7C1A000000000000062AA001 /* GroupInvite.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A000000000000062AA002 /* GroupInvite.swift */; };
 		7C1A00000000000000000091 /* PhoneNumberNormalizer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A00000000000000000131 /* PhoneNumberNormalizer.swift */; };
 		7C1A00000000000000000092 /* ChatIdentity.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A00000000000000000132 /* ChatIdentity.swift */; };
@@ -80,6 +82,8 @@
 		7C1A00000000000000000097 /* UserRepository.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A00000000000000000137 /* UserRepository.swift */; };
 		7C1A00000000000000000098 /* ChatRepository.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A00000000000000000138 /* ChatRepository.swift */; };
 		7D1E00000000000000690003 /* SharedListRepository.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1E00000000000000690004 /* SharedListRepository.swift */; };
+		7D1300000000000001300002 /* AlertSoundConverter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1300000000000001301002 /* AlertSoundConverter.swift */; };
+		7D1300000000000001300003 /* AlertSoundRepository.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1300000000000001301003 /* AlertSoundRepository.swift */; };
 		7C1A00000000000000000099 /* PhoneAuthService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A00000000000000000139 /* PhoneAuthService.swift */; };
 		7C1A0000000000000000009A /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A0000000000000000013A /* AppDelegate.swift */; };
 		7C1A0000000000000000009B /* FirebaseAuthURL.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A0000000000000000013B /* FirebaseAuthURL.swift */; };
@@ -132,6 +136,7 @@
 		7D1E0000000000000000B003 /* MessageEditingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1E0000000000000000B004 /* MessageEditingTests.swift */; };
 		7D6600000000000000660005 /* MessageSearchTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D6600000000000000660105 /* MessageSearchTests.swift */; };
 		7D7000000000000000700005 /* FamilyEventTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D7000000000000000700105 /* FamilyEventTests.swift */; };
+		7D1300000000000001300007 /* AlertSoundTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1300000000000001301007 /* AlertSoundTests.swift */; };
 		7D640000000000000000B003 /* MessageReplyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D640000000000000000B004 /* MessageReplyTests.swift */; };
 		7D670000000000000000B003 /* PollMessageTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D670000000000000000B004 /* PollMessageTests.swift */; };
 		7D680000000000000000B003 /* MessagePinsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D680000000000000000B004 /* MessagePinsTests.swift */; };
@@ -149,6 +154,8 @@
 		7C1A000000000000000000C4 /* MediaOutbox.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A00000000000000000164 /* MediaOutbox.swift */; };
 		7D6600000000000000660003 /* MessageSearch.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D6600000000000000660103 /* MessageSearch.swift */; };
 		7D7000000000000000700003 /* EventList.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D7000000000000000700103 /* EventList.swift */; };
+		7D1300000000000001300004 /* AlertSoundLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1300000000000001301004 /* AlertSoundLibrary.swift */; };
+		7D1300000000000001300005 /* AlertSoundPreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1300000000000001301005 /* AlertSoundPreview.swift */; };
 		7D7200000000000000720003 /* OnThisDayPhotos.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D7200000000000000720004 /* OnThisDayPhotos.swift */; };
 		7D1E00000000000000490001 /* MediaExporter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1E00000000000000490002 /* MediaExporter.swift */; };
 		7C1A00000000000000000204 /* VoicePlayer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A00000000000000000205 /* VoicePlayer.swift */; };
@@ -288,6 +295,7 @@
 		7C1A00000000000000000123 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		7C1A00000000000000000130 /* UserProfile.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UserProfile.swift; sourceTree = "<group>"; };
 		7D7000000000000000700101 /* FamilyEvent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FamilyEvent.swift; sourceTree = "<group>"; };
+		7D1300000000000001301001 /* AlertSound.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AlertSound.swift; sourceTree = "<group>"; };
 		7C1A000000000000062AA002 /* GroupInvite.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GroupInvite.swift; sourceTree = "<group>"; };
 		7C1A00000000000000000131 /* PhoneNumberNormalizer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneNumberNormalizer.swift; sourceTree = "<group>"; };
 		7C1A00000000000000000132 /* ChatIdentity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatIdentity.swift; sourceTree = "<group>"; };
@@ -299,6 +307,8 @@
 		7C1A00000000000000000137 /* UserRepository.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UserRepository.swift; sourceTree = "<group>"; };
 		7C1A00000000000000000138 /* ChatRepository.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatRepository.swift; sourceTree = "<group>"; };
 		7D1E00000000000000690004 /* SharedListRepository.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SharedListRepository.swift; sourceTree = "<group>"; };
+		7D1300000000000001301002 /* AlertSoundConverter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AlertSoundConverter.swift; sourceTree = "<group>"; };
+		7D1300000000000001301003 /* AlertSoundRepository.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AlertSoundRepository.swift; sourceTree = "<group>"; };
 		7C1A00000000000000000139 /* PhoneAuthService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneAuthService.swift; sourceTree = "<group>"; };
 		7C1A0000000000000000013A /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
 		7C1A0000000000000000013B /* FirebaseAuthURL.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FirebaseAuthURL.swift; sourceTree = "<group>"; };
@@ -321,6 +331,7 @@
 		7C1A000000000000000BB006 /* MemberNameSearchViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MemberNameSearchViews.swift; sourceTree = "<group>"; };
 		7D6600000000000000660104 /* MessageSearchViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessageSearchViews.swift; sourceTree = "<group>"; };
 		7D7000000000000000700104 /* EventViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EventViews.swift; sourceTree = "<group>"; };
+		7D1300000000000001301006 /* AlertSoundViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AlertSoundViews.swift; sourceTree = "<group>"; };
 		7D1E00000000000060610003 /* ModerationRepository.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModerationRepository.swift; sourceTree = "<group>"; };
 		7C1A000000000000000BB006 /* MemberNameSearchViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MemberNameSearchViews.swift; sourceTree = "<group>"; };
 		7D1E00000000000060610005 /* ModerationViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModerationViews.swift; sourceTree = "<group>"; };
@@ -368,6 +379,7 @@
 		7D1E0000000000000000B004 /* MessageEditingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessageEditingTests.swift; sourceTree = "<group>"; };
 		7D6600000000000000660105 /* MessageSearchTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessageSearchTests.swift; sourceTree = "<group>"; };
 		7D7000000000000000700105 /* FamilyEventTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FamilyEventTests.swift; sourceTree = "<group>"; };
+		7D1300000000000001301007 /* AlertSoundTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AlertSoundTests.swift; sourceTree = "<group>"; };
 		7D640000000000000000B004 /* MessageReplyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessageReplyTests.swift; sourceTree = "<group>"; };
 		7D670000000000000000B004 /* PollMessageTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PollMessageTests.swift; sourceTree = "<group>"; };
 		7D680000000000000000B004 /* MessagePinsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessagePinsTests.swift; sourceTree = "<group>"; };
@@ -385,6 +397,8 @@
 		7C1A00000000000000000164 /* MediaOutbox.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaOutbox.swift; sourceTree = "<group>"; };
 		7D6600000000000000660103 /* MessageSearch.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessageSearch.swift; sourceTree = "<group>"; };
 		7D7000000000000000700103 /* EventList.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EventList.swift; sourceTree = "<group>"; };
+		7D1300000000000001301004 /* AlertSoundLibrary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AlertSoundLibrary.swift; sourceTree = "<group>"; };
+		7D1300000000000001301005 /* AlertSoundPreview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AlertSoundPreview.swift; sourceTree = "<group>"; };
 		7D7200000000000000720004 /* OnThisDayPhotos.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnThisDayPhotos.swift; sourceTree = "<group>"; };
 		7D1E00000000000000490002 /* MediaExporter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaExporter.swift; sourceTree = "<group>"; };
 		7C1A00000000000000000205 /* VoicePlayer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoicePlayer.swift; sourceTree = "<group>"; };
@@ -540,6 +554,7 @@
 				7D1E0000000000000000B004 /* MessageEditingTests.swift */,
 				7D6600000000000000660105 /* MessageSearchTests.swift */,
 				7D7000000000000000700105 /* FamilyEventTests.swift */,
+				7D1300000000000001301007 /* AlertSoundTests.swift */,
 				7D640000000000000000B004 /* MessageReplyTests.swift */,
 				7D670000000000000000B004 /* PollMessageTests.swift */,
 				7D680000000000000000B004 /* MessagePinsTests.swift */,
@@ -574,6 +589,7 @@
 				7D1E00000000000000300002 /* RichText.swift */,
 				7C1A00000000000000000130 /* UserProfile.swift */,
 				7D7000000000000000700101 /* FamilyEvent.swift */,
+				7D1300000000000001301001 /* AlertSound.swift */,
 				7C1A000000000000062AA002 /* GroupInvite.swift */,
 				7D1E0000000000000073F004 /* ThreadStyle.swift */,
 			);
@@ -595,6 +611,7 @@
 				7C1A000000000000000BB006 /* MemberNameSearchViews.swift */,
 				7D6600000000000000660104 /* MessageSearchViews.swift */,
 				7D7000000000000000700104 /* EventViews.swift */,
+				7D1300000000000001301006 /* AlertSoundViews.swift */,
 				7D1E00000000000060610005 /* ModerationViews.swift */,
 				7C1A0000000000000000019D /* ThreadStyleViews.swift */,
 				7C45000000000000000AA002 /* MessageMenuOverlay.swift */,
@@ -653,6 +670,8 @@
 				7C1A00000000000000000164 /* MediaOutbox.swift */,
 				7D6600000000000000660103 /* MessageSearch.swift */,
 				7D7000000000000000700103 /* EventList.swift */,
+				7D1300000000000001301004 /* AlertSoundLibrary.swift */,
+				7D1300000000000001301005 /* AlertSoundPreview.swift */,
 				7D7200000000000000720004 /* OnThisDayPhotos.swift */,
 				7D1E00000000000000490002 /* MediaExporter.swift */,
 				7C1A00000000000000000205 /* VoicePlayer.swift */,
@@ -669,6 +688,8 @@
 				7C1A00000000000000000137 /* UserRepository.swift */,
 				7C1A00000000000000000138 /* ChatRepository.swift */,
 				7D1E00000000000000690004 /* SharedListRepository.swift */,
+				7D1300000000000001301002 /* AlertSoundConverter.swift */,
+				7D1300000000000001301003 /* AlertSoundRepository.swift */,
 				7C1A00000000000000000162 /* MediaProcessor.swift */,
 				7C1A00000000000000000163 /* MediaRepository.swift */,
 				7D1F000000000000000000C5 /* KlipyClient.swift */,
@@ -969,6 +990,7 @@
 				7C1A0000000000000000006A /* ChatListView.swift in Sources */,
 				7C1A00000000000000000090 /* UserProfile.swift in Sources */,
 				7D7000000000000000700001 /* FamilyEvent.swift in Sources */,
+				7D1300000000000001300001 /* AlertSound.swift in Sources */,
 				7C1A000000000000062AA001 /* GroupInvite.swift in Sources */,
 				7C1A00000000000000000091 /* PhoneNumberNormalizer.swift in Sources */,
 				7C1A00000000000000000092 /* ChatIdentity.swift in Sources */,
@@ -980,6 +1002,8 @@
 				7C1A00000000000000000097 /* UserRepository.swift in Sources */,
 				7C1A00000000000000000098 /* ChatRepository.swift in Sources */,
 				7D1E00000000000000690003 /* SharedListRepository.swift in Sources */,
+				7D1300000000000001300002 /* AlertSoundConverter.swift in Sources */,
+				7D1300000000000001300003 /* AlertSoundRepository.swift in Sources */,
 				7C1A00000000000000000099 /* PhoneAuthService.swift in Sources */,
 				7C1A0000000000000000009A /* AppDelegate.swift in Sources */,
 				7C1A0000000000000000009B /* FirebaseAuthURL.swift in Sources */,
@@ -1002,6 +1026,7 @@
 				7C1A000000000000000BB003 /* MemberNameSearchViews.swift in Sources */,
 				7D6600000000000000660004 /* MessageSearchViews.swift in Sources */,
 				7D7000000000000000700004 /* EventViews.swift in Sources */,
+				7D1300000000000001300006 /* AlertSoundViews.swift in Sources */,
 				7D1E00000000000060610004 /* ModerationRepository.swift in Sources */,
 				7C1A000000000000000BB003 /* MemberNameSearchViews.swift in Sources */,
 				7D1E00000000000060610006 /* ModerationViews.swift in Sources */,
@@ -1043,6 +1068,8 @@
 				7C1A000000000000000000C4 /* MediaOutbox.swift in Sources */,
 				7D6600000000000000660003 /* MessageSearch.swift in Sources */,
 				7D7000000000000000700003 /* EventList.swift in Sources */,
+				7D1300000000000001300004 /* AlertSoundLibrary.swift in Sources */,
+				7D1300000000000001300005 /* AlertSoundPreview.swift in Sources */,
 				7D7200000000000000720003 /* OnThisDayPhotos.swift in Sources */,
 				7D1E00000000000000490001 /* MediaExporter.swift in Sources */,
 				7C1A00000000000000000204 /* VoicePlayer.swift in Sources */,
@@ -1106,6 +1133,7 @@
 				7D1E0000000000000000B003 /* MessageEditingTests.swift in Sources */,
 				7D6600000000000000660005 /* MessageSearchTests.swift in Sources */,
 				7D7000000000000000700005 /* FamilyEventTests.swift in Sources */,
+				7D1300000000000001300007 /* AlertSoundTests.swift in Sources */,
 				7D640000000000000000B003 /* MessageReplyTests.swift in Sources */,
 				7D670000000000000000B003 /* PollMessageTests.swift in Sources */,
 				7D680000000000000000B003 /* MessagePinsTests.swift in Sources */,

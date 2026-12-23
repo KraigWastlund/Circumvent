@@ -2630,3 +2630,63 @@ describe("birthdays and events", () => {
     await assertSucceeds(deleteDoc(shared(bob, "e1", dmId)));
   });
 });
+
+describe("alert sounds", () => {
+  const settings = (db, uid = ALICE) => doc(db, "alertSoundSettings", uid);
+  let alice;
+  let bob;
+
+  beforeEach(() => {
+    alice = authed(ALICE, ALICE_PHONE);
+    bob = authed(BOB, BOB_PHONE);
+  });
+
+  it("lets signed-in users read the catalog, and nobody write it", async () => {
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      await setDoc(doc(context.firestore(), "alertSounds", "chime.wav"), {name: "Chime", order: 1, version: "a"});
+    });
+    await assertSucceeds(getDocs(collection(alice, "alertSounds")));
+    await assertFails(getDocs(collection(testEnv.unauthenticatedContext().firestore(), "alertSounds")));
+    await assertFails(setDoc(doc(alice, "alertSounds", "x.wav"), {name: "X", order: 1, version: "a"}));
+    await assertFails(deleteDoc(doc(alice, "alertSounds", "chime.wav")));
+  });
+
+  it("lets people read and change only their own choices", async () => {
+    // The merge writes the app does.
+    const now = {updatedAt: serverTimestamp()};
+    await assertSucceeds(getDoc(settings(alice)));
+    await assertSucceeds(setDoc(settings(alice), {chatSounds: {c1: "chime.wav"}, ...now}, {merge: true}));
+    await assertSucceeds(setDoc(settings(alice), {defaultSound: "default", ...now}, {merge: true}));
+    await assertSucceeds(setDoc(settings(alice), {
+      customSounds: {"custom-1.caf": {name: "Dog", createdAt: serverTimestamp()}}, ...now,
+    }, {merge: true}));
+    await assertSucceeds(setDoc(settings(alice), {
+      customSounds: {"custom-1.caf": deleteField()}, chatSounds: {c1: deleteField()},
+      defaultSound: deleteField(), ...now,
+    }, {merge: true}));
+    assert.deepEqual((await getDoc(settings(alice))).data().chatSounds, {});
+
+    await assertFails(getDoc(settings(bob)));
+    await assertFails(setDoc(settings(bob), {defaultSound: "chime.wav", ...now}, {merge: true}));
+    await assertFails(deleteDoc(settings(bob)));
+    await assertFails(getDocs(collection(alice, "alertSoundSettings")));
+  });
+
+  it("denies malformed choices, and a deleted account", async () => {
+    const now = {updatedAt: serverTimestamp()};
+    for (const bad of [
+      {defaultSound: "../x.caf", ...now},
+      {defaultSound: 3, ...now},
+      {chatSounds: "chime.wav", ...now},
+      {customSounds: Object.fromEntries(Array.from({length: 51}, (_, i) => [`custom-${i}.caf`, {name: "x"}])), ...now},
+      {other: 1, ...now},
+      {defaultSound: "chime.wav"},
+    ]) {
+      await assertFails(setDoc(settings(alice), bad));
+    }
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      await setDoc(doc(context.firestore(), "deletedAccounts", ALICE), {deletedAt: new Date()});
+    });
+    await assertFails(setDoc(settings(alice), {defaultSound: "chime.wav", ...now}));
+  });
+});

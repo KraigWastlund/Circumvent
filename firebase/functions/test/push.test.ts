@@ -142,6 +142,7 @@ describe("FCM fan-out payload", () => {
         {uid: "dan", deviceId: "ios-3", token: "tok-c"},
       ],
       badges: new Map([["bob", 3], ["cara", 0]]),
+      sounds: new Map([["cara", "chime.wav"]]),
       title: "Brenda",
       body: "Dinner at 6",
       chatId: "alice_bob",
@@ -154,6 +155,7 @@ describe("FCM fan-out payload", () => {
     assert.equal(payload.data.chatId, "alice_bob");
     assert.equal(payload.android.notification.channelId, "messages");
     assert.equal(payload.apns.payload.aps.sound, "default");
+    assert.equal(messages[1].apns.payload.aps.sound, "chime.wav");
     // The iOS app adds the Reply action to this category.
     assert.equal(payload.apns.payload.aps.category, "message");
     assert.equal(payload.apns.payload.aps.badge, 3);

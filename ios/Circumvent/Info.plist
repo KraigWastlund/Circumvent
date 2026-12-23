@@ -46,7 +46,7 @@
 	<key>NSCameraUsageDescription</key>
 	<string>Yak Yak uses the camera to take photos and videos you send, and your profile photo.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Yak Yak uses the microphone to record voice messages and the sound in videos you send.</string>
+	<string>Yak Yak uses the microphone to record voice messages, the sound in videos you send, and your own alert sounds.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>Yak Yak saves photos and videos from your chats to your photo library when you tap Save.</string>
 	<key>UIApplicationSceneManifest</key>

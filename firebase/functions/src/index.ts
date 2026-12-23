@@ -13,6 +13,7 @@ import {
   handleDeleteMyAccount,
   leaveChats,
 } from "./accountDeletion";
+import {alertSoundFor} from "./alertSounds";
 import {
   buildReminderMessages,
   eventOwner,
@@ -148,11 +149,27 @@ async function unreadCounts(uids: string[]): Promise<Map<string, number>> {
   return counts;
 }
 
+/** Each person's alert sound for the chat. If they can't be loaded, everyone hears the iPhone's own. */
+async function alertSounds(uids: string[], chatId: string): Promise<Map<string, string>> {
+  try {
+    const db = getFirestore();
+    const snaps = await db.getAll(...uids.map((uid) => db.collection("alertSoundSettings").doc(uid)));
+    return new Map(snaps.map((snap) => [snap.id, alertSoundFor(snap.data(), chatId)]));
+  } catch (error) {
+    logger.warn("onMessageCreated: failed to load alert sounds", {
+      chatId,
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return new Map();
+  }
+}
+
 /**
  * Production FCM fan-out for new chat messages.
  * Loads chat members and the sender display name, skips the sender and muted
  * recipients (unless the message mentions them), sends to registered device tokens with
- * each person's unread chat count as the badge, and prunes stale tokens.
+ * each person's unread chat count as the badge and their own alert sound, and prunes stale
+ * tokens.
  */
 export const onMessageCreated = onDocumentCreated(
   "chats/{chatId}/messages/{messageId}",
@@ -214,9 +231,15 @@ export const onMessageCreated = onDocumentCreated(
       return;
     }
 
+    const deviceUids = [...new Set(devices.map((device) => device.uid))];
+    const [badges, sounds] = await Promise.all([
+      unreadCounts(deviceUids),
+      alertSounds(deviceUids, chatId),
+    ]);
     const messages = buildPushMessages({
       devices,
-      badges: await unreadCounts([...new Set(devices.map((device) => device.uid))]),
+      badges,
+      sounds,
       title: copy.title,
       body: copy.body,
       chatId,
@@ -434,15 +457,17 @@ export const addGroupMemberByUid = onCall(async (request) => {
 });
 
 /**
- * Deletes the caller's own account: profile, phone lookup, push tokens, photo, group
+ * Deletes the caller's own account: profile, phone lookup, push tokens, photo, alert sounds, group
  * memberships and sign-in. See accountDeletion.ts for the order and what a retry does.
  */
 export const deleteMyAccount = onCall({timeoutSeconds: 120}, async (request) => {
   const db = getFirestore();
   const response = await handleDeleteMyAccount(request, {
     deleteIdentity: (uid) => deleteIdentity(db, uid),
-    deleteProfilePhotos: async (uid) => {
-      await getStorage().bucket().deleteFiles({prefix: `profilePhotos/${uid}/`});
+    deleteOwnFiles: async (uid) => {
+      for (const folder of ["profilePhotos", "customAlertSounds"]) {
+        await getStorage().bucket().deleteFiles({prefix: `${folder}/${uid}/`});
+      }
     },
     leaveChats: (uid) => leaveChats(db, uid),
     deleteSignIn: (uid) => deleteSignIn(getAuth(), uid),
