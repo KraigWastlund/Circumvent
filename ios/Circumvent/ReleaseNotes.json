@@ -1,5 +1,17 @@
 [
   {
+    "build": 9,
+    "version": "0.1.0",
+    "date": "2026-12-22",
+    "notes": "Take a photo or video right in a chat: tap the photo button, then Take Photo or Video. Videos can be up to 60 seconds.\nFind people by name when adding someone to a group. In Group info, type at least 2 letters under Add member. Adding by phone number still works.\nSettings now has What's New, which lists the notes for every build."
+  },
+  {
+    "build": 8,
+    "version": "0.1.0",
+    "date": "2026-12-22",
+    "notes": "The app is now called Yak Yak.\nWhen someone is added to a group, the chat shows it, for example \"Kraig added Logan\".\nSwipe down on the messages to close the keyboard.\nPress and hold a text message to Copy it, or choose Select Text to copy just part of it.\nThe message box now stays empty after you send dictated text.\nIn Group info, the group name now saves when you tap Done. The Save name button is gone."
+  },
+  {
     "build": 7,
     "version": "0.1.0",
     "date": "2026-12-22",
