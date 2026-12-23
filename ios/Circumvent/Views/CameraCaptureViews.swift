@@ -2,8 +2,9 @@ import PhotosUI
 import SwiftUI
 import UIKit
 
-/// The composer's + button: photo library, camera, GIF and formatting in one menu.
+/// The composer's + button: photo library, camera, GIF, shared lists and formatting in one menu.
 struct AttachmentButton: View {
+    let chatId: String
     /// Shared with the thread, which holds back voice auto-play while the camera is open.
     @Binding var showCamera: Bool
     /// The draft has formatting, which the message box itself doesn't show.
@@ -19,6 +20,7 @@ struct AttachmentButton: View {
     @State private var pickerItems: [PhotosPickerItem] = []
     @State private var showCameraDenied = false
     @State private var showGifPicker = false
+    @State private var showLists = false
 
     private var cameraAvailable: Bool {
         UIImagePickerController.isSourceTypeAvailable(.camera)
@@ -44,6 +46,11 @@ struct AttachmentButton: View {
                     Label("GIF", systemImage: "play.square.stack")
                 }
             }
+            Button {
+                showLists = true
+            } label: {
+                Label("Lists", systemImage: "checklist")
+            }
             Button(action: onFormat) {
                 Label(
                     hasFormatting ? "Edit Formatting" : "Format Text",
@@ -59,7 +66,7 @@ struct AttachmentButton: View {
                 }
                 .contentShape(Rectangle())
         }
-        .accessibilityLabel("Add photo, GIF or formatting")
+        .accessibilityLabel("Add photo, GIF, list or formatting")
         .accessibilityValue(hasFormatting ? "Draft has formatting" : "")
         .photosPicker(
             isPresented: $showLibrary,
@@ -89,6 +96,16 @@ struct AttachmentButton: View {
         .sheet(isPresented: $showGifPicker) {
             if let client = KlipyClient.shared {
                 GifPickerView(client: client, onPicked: onGif)
+            }
+        }
+        .sheet(isPresented: $showLists) {
+            NavigationStack {
+                SharedListsView(chatId: chatId)
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("Done") { showLists = false }
+                        }
+                    }
             }
         }
         .alert("Camera Access Needed", isPresented: $showCameraDenied) {

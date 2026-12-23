@@ -55,6 +55,12 @@ Firebase client config files are committed because this is a private repo and lo
 - After sign-in, iOS and Android register FCM tokens on `users/{uid}.fcmTokens` and remove the device token on Sign Out. Notification taps deep-link to `chatId`.
 - The `onMessageCreated` Cloud Function sends APNs/FCM payloads, excludes the sender and muted members, and prunes invalid tokens.
 
+## Shared lists (iOS)
+
+- Lists in Chat Info or the composer's + menu shows the chat's shared lists, such as groceries. Any member can make or delete a list and add, check off, uncheck and remove items; everyone sees changes live.
+- Lists live in `chats/{chatId}/lists/{listId}` and their items in the `items` subcollection. Items show who checked them off. Changes made offline are sent later, except deleting a list, which needs a connection.
+- List changes don't send push notifications or move the chat up the chat list. In a 1:1 chat where someone is blocked, lists are read-only.
+
 ## GIFs (iOS)
 
 - GIF in the composer's + menu opens a picker with trending GIFs and search, from [KLIPY](https://docs.klipy.com). It needs a KLIPY app key in `KlipyAPIKey` in `ios/Circumvent/Info.plist`; while that is empty the menu item is hidden. Received GIFs play either way.

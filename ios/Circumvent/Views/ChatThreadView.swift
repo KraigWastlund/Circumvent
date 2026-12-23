@@ -476,6 +476,7 @@ struct ChatThreadView: View {
                     // layout don't jump under a held mic.
                     HStack(alignment: .bottom, spacing: 8) {
                         AttachmentButton(
+                            chatId: chatId,
                             showCamera: $showCamera,
                             hasFormatting: formattedDraft != nil,
                             onPicked: sendPicked,

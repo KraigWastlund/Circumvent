@@ -73,6 +73,11 @@ struct ChatInfoView: View {
                     } label: {
                         Label("Photos & Videos", systemImage: "photo.on.rectangle.angled")
                     }
+                    NavigationLink {
+                        SharedListsView(chatId: chat.id)
+                    } label: {
+                        Label("Lists", systemImage: "checklist")
+                    }
                 }
 
                 Section {
@@ -228,7 +233,7 @@ struct ChatInfoView: View {
                 setBackground(item)
             }
             .onAppear {
-                // Also runs when coming back from the album; keep a name being typed.
+                // Also runs when coming back from the album or lists; keep a name being typed.
                 if !hasLoadedTitle {
                     title = chat.title ?? ""
                     hasLoadedTitle = true

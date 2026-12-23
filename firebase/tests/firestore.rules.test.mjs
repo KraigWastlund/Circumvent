@@ -499,6 +499,114 @@ describe("chats/{chatId}/invites/{uid}", () => {
   });
 });
 
+describe("chats/{chatId}/lists/{listId}", () => {
+  const dmId = `${ALICE}_${BOB}`;
+  let alice;
+  let bob;
+
+  const listRef = (db, id = "groceries", chatId = "group-1") => doc(db, "chats", chatId, "lists", id);
+  const itemRef = (db, id = "milk", listId = "groceries", chatId = "group-1") =>
+    doc(db, "chats", chatId, "lists", listId, "items", id);
+  const newList = (uid) => ({title: "Groceries", createdBy: uid, createdAt: serverTimestamp()});
+  const newItem = (uid) => ({text: "Milk", addedBy: uid, createdAt: serverTimestamp(), done: false});
+  const checked = (uid) => ({done: true, doneBy: uid, doneAt: serverTimestamp()});
+  const unchecked = {done: false, doneBy: deleteField(), doneAt: deleteField()};
+
+  beforeEach(async () => {
+    await seedGroup();
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      const db = context.firestore();
+      await setDoc(doc(db, "chats", dmId), {...dmChat(), createdAt: new Date(), updatedAt: new Date()});
+      for (const chatId of ["group-1", dmId]) {
+        await setDoc(listRef(db, "groceries", chatId), {...newList(ALICE), createdAt: new Date()});
+        await setDoc(itemRef(db, "milk", "groceries", chatId), {...newItem(ALICE), createdAt: new Date()});
+      }
+    });
+    alice = authed(ALICE, ALICE_PHONE);
+    bob = authed(BOB, BOB_PHONE);
+  });
+
+  it("lets any member read, add, check off, uncheck and remove, whoever added it", async () => {
+    await assertSucceeds(getDocs(collection(bob, "chats", "group-1", "lists")));
+    await assertSucceeds(getDocs(collection(bob, "chats", "group-1", "lists", "groceries", "items")));
+    await assertSucceeds(setDoc(listRef(bob, "packing"), newList(BOB)));
+    await assertSucceeds(setDoc(itemRef(bob, "eggs"), newItem(BOB)));
+    await assertSucceeds(updateDoc(itemRef(bob), checked(BOB)));
+    // Two people checking it off at once: neither gets an error.
+    await assertSucceeds(updateDoc(itemRef(alice), checked(ALICE)));
+    await assertSucceeds(updateDoc(itemRef(bob), unchecked));
+    await assertSucceeds(updateDoc(itemRef(alice), unchecked));
+    await assertSucceeds(deleteDoc(itemRef(bob)));
+    await assertSucceeds(deleteDoc(itemRef(alice)));
+  });
+
+  it("denies everyone outside the chat", async () => {
+    for (const db of [authed("eve", "+15555550104"), testEnv.unauthenticatedContext().firestore()]) {
+      await assertFails(getDocs(collection(db, "chats", "group-1", "lists")));
+      await assertFails(getDocs(collection(db, "chats", "group-1", "lists", "groceries", "items")));
+      await assertFails(setDoc(listRef(db, "x"), newList("eve")));
+      await assertFails(setDoc(itemRef(db, "x"), newItem("eve")));
+      await assertFails(updateDoc(itemRef(db), checked("eve")));
+      await assertFails(deleteDoc(itemRef(db)));
+      await assertFails(deleteDoc(listRef(db)));
+    }
+  });
+
+  it("rejects malformed lists and items, and writing as someone else", async () => {
+    for (const bad of [
+      {title: ""}, {title: "x".repeat(81)}, {title: 5}, {createdBy: ALICE}, {createdAt: new Date(0)}, {extra: 1},
+    ]) {
+      await assertFails(setDoc(listRef(bob, "bad"), {...newList(BOB), ...bad}));
+    }
+    for (const bad of [
+      {text: ""}, {text: "x".repeat(501)}, {text: 5}, {addedBy: ALICE}, {createdAt: new Date(0)},
+      {done: true}, {doneBy: BOB}, {extra: 1},
+    ]) {
+      await assertFails(setDoc(itemRef(bob, "bad"), {...newItem(BOB), ...bad}));
+    }
+    await assertFails(updateDoc(listRef(bob), {title: "Mine"}));
+    for (const bad of [
+      {text: "Beer"}, {addedBy: BOB}, {done: true}, checked(ALICE), {...checked(BOB), doneAt: new Date(0)},
+      {...checked(BOB), text: "Beer"}, {done: "yes"}, {doneBy: BOB},
+    ]) {
+      await assertFails(updateDoc(itemRef(bob), bad));
+    }
+    // Checking off something that was removed doesn't bring back half of it.
+    await assertFails(setDoc(itemRef(bob, "gone"), checked(BOB)));
+  });
+
+  it("deletes a list with a full batch of items, and takes no more items after that", async () => {
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      const batch = writeBatch(context.firestore());
+      for (let i = 0; i < 399; i++) {
+        batch.set(itemRef(context.firestore(), `i${i}`), {...newItem(ALICE), createdAt: new Date()});
+      }
+      await batch.commit();
+    });
+    const batch = writeBatch(bob);
+    for (let i = 0; i < 399; i++) batch.delete(itemRef(bob, `i${i}`));
+    batch.delete(listRef(bob));
+    await assertSucceeds(batch.commit());
+    await assertFails(setDoc(itemRef(alice, "late"), newItem(ALICE)));
+  });
+
+  it("is read-only in a 1:1 chat where someone is blocked", async () => {
+    await assertSucceeds(updateDoc(itemRef(bob, "milk", "groceries", dmId), checked(BOB)));
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      await setDoc(doc(context.firestore(), "blocks", ALICE), {uids: [BOB], updatedAt: new Date()});
+      await setDoc(doc(context.firestore(), "blockedBy", BOB), {uids: [ALICE], updatedAt: new Date()});
+    });
+    for (const [db, uid] of [[alice, ALICE], [bob, BOB]]) {
+      await assertSucceeds(getDoc(listRef(db, "groceries", dmId)));
+      await assertFails(setDoc(listRef(db, "x", dmId), newList(uid)));
+      await assertFails(setDoc(itemRef(db, "x", "groceries", dmId), newItem(uid)));
+      await assertFails(updateDoc(itemRef(db, "milk", "groceries", dmId), checked(uid)));
+      await assertFails(deleteDoc(itemRef(db, "milk", "groceries", dmId)));
+      await assertFails(deleteDoc(listRef(db, "groceries", dmId)));
+    }
+  });
+});
+
 describe("chats/{chatId}/messages/{messageId}", () => {
   async function seedDm() {
     await seedFamily();
