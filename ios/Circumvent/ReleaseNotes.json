@@ -1,5 +1,11 @@
 [
   {
+    "build": 15,
+    "version": "0.1.0",
+    "date": "2026-12-23",
+    "notes": "Send GIFs: tap the GIF button beside the message box to see trending GIFs or search for one, then tap a GIF to send it. It plays right in the chat, in every thread style. GIFs come from KLIPY.\nYou can react to a GIF, and delete one you sent. GIFs can't be edited.\nEveryone needs this build to see GIFs. Older builds show the word \"GIF\".\nTo test: search for a GIF, send it, and check that it plays for you and for the other person."
+  },
+  {
     "build": 14,
     "version": "0.1.0",
     "date": "2026-12-22",
