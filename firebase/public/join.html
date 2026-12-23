@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Join a group on Yak Yak</title>
+<meta property="og:title" content="Join a group on Yak Yak">
+<meta property="og:description" content="Open this link on your iPhone or iPad to ask to join.">
+<style>
+  :root { color-scheme: light dark; }
+  body { font: 18px/1.5 -apple-system, system-ui, sans-serif; margin: 0 auto; max-width: 26rem; padding: 18vh 1.5rem 2rem; text-align: center; }
+  h1 { font-size: 1.7rem; line-height: 1.2; }
+  a { display: block; margin: 2rem 0; padding: .9rem; border-radius: 14px; background: #0a5fd1; color: #fff; font-weight: 600; text-decoration: none; }
+  [hidden] { display: none; }
+</style>
+</head>
+<body>
+<main id="ok" hidden>
+  <h1>Join a group on Yak Yak</h1>
+  <p>Someone in the group will approve you before you're in.</p>
+  <a id="open">Open Yak Yak</a>
+  <p>Don't have Yak Yak on this iPhone or iPad? Ask the person who sent you this link to help you get it. Then open the link again.</p>
+</main>
+<main id="bad">
+  <h1>This link isn't complete</h1>
+  <p>Ask the person who sent it to share it again.</p>
+</main>
+<script>
+  // The code is after the #, so it is never sent to the web server.
+  function show() {
+    const code = location.hash.slice(1);
+    const ok = /^[A-Za-z0-9_-]{22}$/.test(code);
+    if (ok) document.getElementById("open").href = "yakyak://join/" + code;
+    document.getElementById("ok").hidden = !ok;
+    document.getElementById("bad").hidden = ok;
+  }
+  addEventListener("hashchange", show);
+  show();
+</script>
+</body>
+</html>

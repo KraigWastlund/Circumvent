@@ -96,6 +96,30 @@ final class ChatRepository {
         listenToInvites(db.collection("chats").document(chatId).collection("invites"), onChange: onChange)
     }
 
+    /// The code of the group's join link, or nil while it is off. Members only.
+    func listenToJoinLink(chatId: String, onChange: @escaping (String?) -> Void) -> ListenerRegistration {
+        db.collection("chats").document(chatId).collection("joinLink").document("current")
+            .addSnapshotListener { snapshot, error in
+                guard let snapshot else {
+                    print("The join link couldn't be loaded: \(error?.localizedDescription ?? "unknown error")")
+                    return
+                }
+                onChange(snapshot.data()?["code"] as? String)
+            }
+    }
+
+    /// People who asked to join with the group's link, longest waiting first. Members only.
+    func listenToJoinRequests(chatId: String, onChange: @escaping ([String]) -> Void) -> ListenerRegistration {
+        db.collection("chats").document(chatId).collection("joinRequests").order(by: "createdAt")
+            .addSnapshotListener { snapshot, error in
+                guard let snapshot else {
+                    print("Requests to join couldn't be loaded: \(error?.localizedDescription ?? "unknown error")")
+                    return
+                }
+                onChange(snapshot.documents.map(\.documentID))
+            }
+    }
+
     private func listenToInvites(_ query: Query, onChange: @escaping ([GroupInvite]) -> Void) -> ListenerRegistration {
         query.addSnapshotListener { snapshot, error in
             guard let snapshot else {

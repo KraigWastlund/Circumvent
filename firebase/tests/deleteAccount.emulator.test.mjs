@@ -63,6 +63,7 @@ it("deletes the caller everywhere, leaves everyone else alone, and can be repeat
   });
   for (const uid of [me, "bob"]) {
     await db.doc(`chats/other/invites/${uid}`).set({chatId: "other", uid, invitedBy: "cara", createdAt: now});
+    await db.doc(`chats/other/joinRequests/${uid}`).set({chatId: "other", uid, createdAt: now});
     await db.doc(`blocks/${uid}`).set({uids: ["cara"], updatedAt: now});
   }
   await db.doc("chats/group/messages/m1").set({senderId: me, type: "text", text: "Hi"});
@@ -76,7 +77,7 @@ it("deletes the caller everywhere, leaves everyone else alone, and can be repeat
   assert.deepEqual((await bucket.getFiles({prefix: "profilePhotos/"}))[0].map((f) => f.name), ["profilePhotos/bob/a.jpg"]);
   await assert.rejects(adminAuth.getUser(me), {code: "auth/user-not-found"});
 
-  for (const collection of ["chats/other/invites", "blocks"]) {
+  for (const collection of ["chats/other/invites", "chats/other/joinRequests", "blocks"]) {
     assert.equal(await exists(`${collection}/${me}`), false, collection);
     assert.equal(await exists(`${collection}/bob`), true, collection);
   }

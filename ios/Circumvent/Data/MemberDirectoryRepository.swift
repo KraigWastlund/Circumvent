@@ -46,6 +46,25 @@ final class MemberDirectoryRepository: Sendable {
         let joined: Bool
     }
 
+    private struct JoinLinkSwitch: Encodable, Sendable {
+        let chatId: String
+        let enabled: Bool
+    }
+
+    private struct JoinLinkSwitchResponse: Decodable, Sendable {
+        let code: String?
+    }
+
+    private struct JoinCode: Encodable, Sendable {
+        let code: String
+    }
+
+    private struct JoinRequestAnswer: Encodable, Sendable {
+        let chatId: String
+        let uid: String
+        let accept: Bool
+    }
+
     private var functions: Functions { Functions.functions() }
 
     func searchByName(_ query: String) async throws -> [DirectoryPerson] {
@@ -103,7 +122,40 @@ final class MemberDirectoryRepository: Sendable {
         }
     }
 
-    private enum Operation { case search, invite, answer }
+    /// Turns the group's join link on or off.
+    func setJoinLink(chatId: String, enabled: Bool) async throws {
+        let _: JoinLinkSwitchResponse = try await callJoinLink(
+            "setJoinLink", JoinLinkSwitch(chatId: chatId, enabled: enabled)
+        )
+    }
+
+    /// The group's name and where the user stands with it.
+    func openJoinLink(code: String) async throws -> JoinLinkInfo {
+        try await callJoinLink("openJoinLink", JoinCode(code: code))
+    }
+
+    func requestToJoin(code: String) async throws -> JoinLinkInfo {
+        try await callJoinLink("requestToJoin", JoinCode(code: code))
+    }
+
+    /// Lets someone who asked into the group, or declines.
+    func answerJoinRequest(chatId: String, uid: String, accept: Bool) async throws {
+        let _: InviteAnswerResponse = try await callJoinLink(
+            "answerJoinRequest", JoinRequestAnswer(chatId: chatId, uid: uid, accept: accept)
+        )
+    }
+
+    private func callJoinLink<Request: Encodable, Response: Decodable>(
+        _ name: String, _ request: Request
+    ) async throws -> Response {
+        do {
+            return try await functions.httpsCallable(name, requestAs: Request.self, responseAs: Response.self).call(request)
+        } catch {
+            throw Self.mapped(error, operation: .joinLink)
+        }
+    }
+
+    private enum Operation { case search, invite, answer, joinLink }
 
     private static func mapped(_ error: Error, operation: Operation) -> MemberDirectoryError {
         let nsError = error as NSError
@@ -127,6 +179,7 @@ final class MemberDirectoryRepository: Sendable {
             case .search: return MemberDirectoryError(failure: .other("Name search isn't available yet."))
             case .invite: return MemberDirectoryError(failure: .personNotFound)
             case .answer: return MemberDirectoryError(failure: .inviteGone)
+            case .joinLink: return MemberDirectoryError(failure: .server(serverMessage))
             }
         case .unavailable, .deadlineExceeded:
             return MemberDirectoryError(failure: .unavailable)
@@ -137,6 +190,7 @@ final class MemberDirectoryRepository: Sendable {
             case .search: return MemberDirectoryError(failure: .other("Search failed. Try again."))
             case .invite: return MemberDirectoryError(failure: .other("Couldn't send the invite. Try again."))
             case .answer: return MemberDirectoryError(failure: .other("Couldn't answer the invite. Try again."))
+            case .joinLink: return MemberDirectoryError(failure: .other("That didn't work. Try again."))
             }
         }
     }

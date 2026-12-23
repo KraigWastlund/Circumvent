@@ -77,16 +77,17 @@ export async function deleteIdentity(db: Firestore, uid: string): Promise<void> 
 
 /**
  * Takes the person out of every group, their phone number out of 1:1 chats, and deletes
- * their unanswered group invites. Leaves
+ * their unanswered group invites and requests to join. Leaves
  * updatedAt alone so chats don't jump up in other people's lists.
  */
 export async function leaveChats(db: Firestore, uid: string): Promise<void> {
   const chats = await db.collection("chats").where("memberIds", "array-contains", uid).get();
   const invites = await db.collectionGroup("invites").where("uid", "==", uid).get();
+  const requests = await db.collectionGroup("joinRequests").where("uid", "==", uid).get();
   const phone = new FieldPath("memberPhones", uid);
   const typing = new FieldPath("typingAt", uid);
   const writer = db.bulkWriter();
-  const writes = [...invites.docs.map((invite) => writer.delete(invite.ref)), ...chats.docs.map((chat) => (
+  const writes = [...[...invites.docs, ...requests.docs].map((doc) => writer.delete(doc.ref)), ...chats.docs.map((chat) => (
     chat.get("isGroup") === true
       ? writer.update(
         chat.ref,

@@ -22,7 +22,11 @@ struct CircumventApp: App {
                 .environment(appSession)
                 .environment(mediaOutbox)
                 .onOpenURL { url in
-                    _ = AuthURLHandler.handle(url)
+                    if let code = JoinLink.code(from: url) {
+                        appSession.openedJoinLink = OpenedJoinLink(code: code)
+                    } else {
+                        _ = AuthURLHandler.handle(url)
+                    }
                 }
         }
     }
