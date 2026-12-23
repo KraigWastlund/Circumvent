@@ -16,7 +16,7 @@ struct Tapback: RawRepresentable, Codable, Hashable, Sendable {
     static let party = Tapback(stored: "🎉")
     static let clap = Tapback(stored: "👏")
 
-    /// Offered directly in the long-press menu, in this order.
+    /// Offered in the long-press menu until the person's most used ones replace them.
     static let quickPicks: [Tapback] = [
         .thumbsUp, .heart, .laugh, .thumbsDown, .surprised, .sad, .thanks, .party, .clap
     ]

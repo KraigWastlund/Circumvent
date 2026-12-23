@@ -232,6 +232,39 @@ final class M2LogicTests: XCTestCase {
         XCTAssertEqual(aggregates.last?.includesCurrentUser, true)
     }
 
+    func testQuickReactionsShowTheMostUsedFirst() throws {
+        let fire = try XCTUnwrap(Tapback.fromWire("🔥"))
+        let check = try XCTUnwrap(Tapback.fromWire("✅"))
+        XCTAssertEqual(TapbackLogic.quickPicks(counts: [:]), Tapback.quickPicks)
+        // The defaults fill the row, without repeating what is already there.
+        XCTAssertEqual(
+            TapbackLogic.quickPicks(counts: [.party: 2, fire: 5, .heart: 2, check: 0]),
+            [fire, .heart, .party, .thumbsUp, .laugh, .thumbsDown, .surprised, .sad, .thanks]
+        )
+
+        // More different ones than there are spots: the least used are left out.
+        let animals = try ["🐶", "🐱", "🐭", "🐹", "🐰", "🦊", "🐻", "🐼", "🐨", "🐯"].map {
+            try XCTUnwrap(Tapback.fromWire($0))
+        }
+        let counts = Dictionary(uniqueKeysWithValues: animals.enumerated().map { ($1, 20 - $0) })
+        XCTAssertEqual(TapbackLogic.quickPicks(counts: counts), Array(animals.prefix(9)))
+        // The user's own reaction is still offered, so it can be removed.
+        XCTAssertEqual(
+            TapbackLogic.menuChoices(current: .heart, counts: counts),
+            Array(animals.prefix(9)) + [.heart]
+        )
+        XCTAssertEqual(TapbackLogic.menuChoices(current: animals[0], counts: counts), Array(animals.prefix(9)))
+    }
+
+    func testProfileReadsReactionCounts() {
+        var data: [String: Any] = [
+            "phoneNumber": "+15555550100", "displayName": "Dad", "createdAt": Date(), "updatedAt": Date()
+        ]
+        XCTAssertEqual(FirestoreMapper.userProfile(id: "u", data: data)?.reactionCounts, [:])
+        data["reactionCounts"] = ["heart": 3, "🎉": NSNumber(value: 2), "fire": 9, "laugh": "x", "👏": 0] as [String: Any]
+        XCTAssertEqual(FirestoreMapper.userProfile(id: "u", data: data)?.reactionCounts, [.heart: 3, .party: 2])
+    }
+
     func testFirstReactionInTypedText() {
         XCTAssertEqual(TapbackLogic.firstReaction(in: "ok 👩🏽‍❤️‍💋‍👨🏽🎉")?.emoji, "👩🏽‍❤️‍💋‍👨🏽")
         XCTAssertEqual(TapbackLogic.firstReaction(in: "👍"), .thumbsUp)

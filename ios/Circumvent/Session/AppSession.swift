@@ -154,6 +154,13 @@ final class AppSession {
         }
     }
 
+    /// The profile listener shows the result. Not tied to the reaction itself: a count that
+    /// can't be saved must never keep a reaction from being sent.
+    func countReaction(_ tapback: Tapback) {
+        guard let uid = auth.userId else { return }
+        Task { try? await users.countReaction(tapback, uid: uid) }
+    }
+
     /// The blocks listener shows the result.
     func setBlocked(_ blocked: Bool, uid: String) async throws {
         try await moderation.setBlocked(blocked, uid: uid)

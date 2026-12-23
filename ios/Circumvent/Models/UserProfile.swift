@@ -8,6 +8,8 @@ struct UserProfile: Identifiable, Codable, Equatable, Hashable, Sendable {
     var avatarColor: String
     var photoURL: String?
     var fcmTokens: [String: String]
+    /// How often this person added each reaction. Private to them.
+    var reactionCounts: [Tapback: Int]
     var createdAt: Date
     var updatedAt: Date
 
@@ -18,6 +20,7 @@ struct UserProfile: Identifiable, Codable, Equatable, Hashable, Sendable {
         avatarColor: String,
         photoURL: String? = nil,
         fcmTokens: [String: String] = [:],
+        reactionCounts: [Tapback: Int] = [:],
         createdAt: Date,
         updatedAt: Date
     ) {
@@ -27,6 +30,7 @@ struct UserProfile: Identifiable, Codable, Equatable, Hashable, Sendable {
         self.avatarColor = avatarColor
         self.photoURL = photoURL
         self.fcmTokens = fcmTokens
+        self.reactionCounts = reactionCounts
         self.createdAt = createdAt
         self.updatedAt = updatedAt
     }
