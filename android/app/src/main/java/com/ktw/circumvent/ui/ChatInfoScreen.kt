@@ -1,6 +1,5 @@
 package com.ktw.circumvent.ui
 
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -30,7 +29,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.ktw.circumvent.model.AvatarPalette
 import com.ktw.circumvent.model.Chat
-import com.ktw.circumvent.util.PhoneNumberNormalizer
+import com.ktw.circumvent.model.GroupInvite
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -38,7 +37,8 @@ fun ChatInfoScreen(
     chat: Chat,
     session: SessionState,
     onRename: (String) -> Unit,
-    onAddMember: (String) -> Unit,
+    invites: List<GroupInvite>,
+    onInvite: (String) -> Unit,
     onLeave: () -> Unit,
     onMuteChanged: (Boolean) -> Unit,
     onBack: () -> Unit,
@@ -96,12 +96,18 @@ fun ChatInfoScreen(
                 val profile = session.publicProfiles[uid]
                 Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     AvatarCircle(profile?.displayName ?: "Member", profile?.avatarColor ?: AvatarPalette.colors.first(), 36)
-                    Column(Modifier.padding(start = 12.dp)) {
-                        Text(profile?.displayName ?: "Family member")
-                        chat.memberPhones[uid]?.let {
-                            Text(PhoneNumberNormalizer.prettyE164(it), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
+                    Text(profile?.displayName ?: "Family member", modifier = Modifier.padding(start = 12.dp))
+                }
+            }
+            // Names of people who aren't members yet aren't loaded here, so only the count is shown.
+            val openInvites = invites.count { it.uid !in chat.memberIds }
+            if (openInvites > 0) {
+                item {
+                    Text(
+                        if (openInvites == 1) "1 person is invited and hasn't joined yet."
+                        else "$openInvites people are invited and haven't joined yet.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
             }
             if (chat.isGroup) {
@@ -109,13 +115,13 @@ fun ChatInfoScreen(
                     OutlinedTextField(
                         value = phone,
                         onValueChange = { phone = it },
-                        label = { Text("Add member by phone") },
+                        label = { Text("Invite by phone number") },
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(top = 12.dp),
                     )
-                    Button(onClick = { onAddMember(phone); phone = "" }, modifier = Modifier.padding(top = 8.dp)) {
-                        Text("Add member")
+                    Button(onClick = { onInvite(phone); phone = "" }, modifier = Modifier.padding(top = 8.dp)) {
+                        Text("Invite")
                     }
                     TextButton(onClick = onLeave, modifier = Modifier.padding(top = 16.dp)) {
                         Text("Leave group", color = MaterialTheme.colorScheme.error)

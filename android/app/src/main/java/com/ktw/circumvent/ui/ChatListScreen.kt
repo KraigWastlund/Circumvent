@@ -17,12 +17,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.NotificationsOff
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -33,6 +35,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.ktw.circumvent.model.AvatarPalette
 import com.ktw.circumvent.model.Chat
+import com.ktw.circumvent.model.GroupInvite
 import com.ktw.circumvent.util.ChatIdentity
 import com.ktw.circumvent.util.ReadReceiptLogic
 import com.ktw.circumvent.util.RelativeTimestamp
@@ -43,6 +46,7 @@ fun ChatListScreen(
     session: SessionState,
     titleFor: (Chat) -> String,
     onOpenChat: (String) -> Unit,
+    onAnswerInvite: (GroupInvite, Boolean) -> Unit,
     onNewChat: () -> Unit,
     onSettings: () -> Unit,
 ) {
@@ -63,7 +67,7 @@ fun ChatListScreen(
             )
         },
     ) { innerPadding ->
-        if (session.chats.isEmpty()) {
+        if (session.chats.isEmpty() && session.invites.isEmpty()) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -86,6 +90,18 @@ fun ChatListScreen(
                     .fillMaxSize()
                     .padding(innerPadding),
             ) {
+                items(session.invites, key = { "invite-${it.chatId}" }) { invite ->
+                    InviteRow(
+                        invite = invite,
+                        enabled = session.answeringInvite == null,
+                        onAnswer = { accept -> onAnswerInvite(invite, accept) },
+                    )
+                }
+                session.inviteError?.let { error ->
+                    item {
+                        Text(error, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 16.dp))
+                    }
+                }
                 items(session.chats, key = { it.id }) { chat ->
                     ChatRow(
                         chat = chat,
@@ -96,6 +112,18 @@ fun ChatListScreen(
                     )
                 }
             }
+        }
+    }
+}
+
+/** "Kraig invited you to “Family”", with Join and Decline. */
+@Composable
+private fun InviteRow(invite: GroupInvite, enabled: Boolean, onAnswer: (Boolean) -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+        Text(invite.message, style = MaterialTheme.typography.titleMedium)
+        Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Button(onClick = { onAnswer(true) }, enabled = enabled) { Text("Join") }
+            TextButton(onClick = { onAnswer(false) }, enabled = enabled) { Text("Decline") }
         }
     }
 }

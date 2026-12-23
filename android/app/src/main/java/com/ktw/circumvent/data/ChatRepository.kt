@@ -4,7 +4,9 @@ import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.Query
+import com.google.firebase.functions.FirebaseFunctions
 import com.ktw.circumvent.model.Chat
+import com.ktw.circumvent.model.GroupInvite
 import com.ktw.circumvent.model.Message
 import com.ktw.circumvent.model.MessageType
 import com.ktw.circumvent.model.PhoneLookup
@@ -16,6 +18,7 @@ import kotlinx.coroutines.tasks.await
 
 class ChatRepository(
     private val db: FirebaseFirestore = FirebaseFirestore.getInstance(),
+    private val functions: FirebaseFunctions = FirebaseFunctions.getInstance(),
 ) {
     fun observeChats(uid: String): Flow<List<Chat>> = callbackFlow {
         val registration: ListenerRegistration = db.collection("chats")
@@ -51,9 +54,32 @@ class ChatRepository(
         awaitClose { registration.remove() }
     }
 
+    /** Groups [uid] is invited to and hasn't answered yet, newest first. */
+    fun observeMyInvites(uid: String): Flow<List<GroupInvite>> =
+        observeInvites(db.collectionGroup("invites").whereEqualTo("uid", uid))
+
+    /** People invited to a group who haven't answered yet. Members only. */
+    fun observeInvites(chatId: String): Flow<List<GroupInvite>> =
+        observeInvites(db.collection("chats").document(chatId).collection("invites"))
+
+    private fun observeInvites(query: Query): Flow<List<GroupInvite>> = callbackFlow {
+        val registration = query.addSnapshotListener { snapshot, _ ->
+            if (snapshot == null) return@addSnapshotListener
+            trySend(
+                snapshot.documents
+                    .mapNotNull { document -> document.data?.let(FirestoreMapper::groupInvite) }
+                    .sortedByDescending { it.createdAtEpochMs },
+            )
+        }
+        awaitClose { registration.remove() }
+    }
+
+    /**
+     * Opens the 1:1 chat with one person, or creates a group. A new group starts with only the
+     * current user in it; the recipients get an invite and join when they accept.
+     */
     suspend fun openOrCreateChat(
         currentUid: String,
-        currentPhone: String,
         recipients: List<PhoneLookup>,
         groupTitle: String?,
     ): Chat {
@@ -66,11 +92,9 @@ class ChatRepository(
         val trimmedTitle = groupTitle?.trim().orEmpty()
         val named = trimmedTitle.isNotEmpty()
         val isGroup = unique.size > 1 || named
-        val memberIds = ChatIdentity.sortedMemberIds(listOf(currentUid) + unique.map { it.uid })
-        val memberPhones = mutableMapOf(currentUid to currentPhone)
-        unique.forEach { memberPhones[it.uid] = it.e164 }
 
         if (!isGroup) {
+            val memberIds = ChatIdentity.sortedMemberIds(listOf(currentUid) + unique.map { it.uid })
             val chatId = ChatIdentity.dmKey(memberIds[0], memberIds[1])
             val ref = db.collection("chats").document(chatId)
             val existing = ref.get().await()
@@ -81,7 +105,6 @@ class ChatRepository(
                 ref.set(
                     mapOf(
                         "memberIds" to memberIds,
-                        "memberPhones" to memberPhones,
                         "isGroup" to false,
                         "dmKey" to chatId,
                         "createdBy" to currentUid,
@@ -101,7 +124,6 @@ class ChatRepository(
                 ?: Chat(
                     id = chatId,
                     memberIds = memberIds,
-                    memberPhones = memberPhones,
                     isGroup = false,
                     dmKey = chatId,
                     createdBy = currentUid,
@@ -110,23 +132,18 @@ class ChatRepository(
                 )
         }
 
-        val ref = db.collection("chats").document()
-        val payload = mutableMapOf<String, Any>(
-            "memberIds" to memberIds,
-            "memberPhones" to memberPhones,
-            "isGroup" to true,
-            "createdBy" to currentUid,
-            "createdAt" to FieldValue.serverTimestamp(),
-            "updatedAt" to FieldValue.serverTimestamp(),
-        )
-        if (named) payload["title"] = trimmedTitle.take(80)
-        ref.set(payload).await()
+        val title = trimmedTitle.ifEmpty { ChatIdentity.defaultGroupTitle(unique.map { it.displayName }) }.take(80)
+        val response = functions.getHttpsCallable("createGroup")
+            .call(mapOf("title" to title, "uids" to unique.map { it.uid }))
+            .await()
+        val chatId = checkNotNull((response.getData() as? Map<*, *>)?.get("chatId") as? String) {
+            "Couldn't create the group. Try again."
+        }
         return Chat(
-            id = ref.id,
-            memberIds = memberIds,
-            memberPhones = memberPhones,
+            id = chatId,
+            memberIds = listOf(currentUid),
             isGroup = true,
-            title = trimmedTitle.ifBlank { null },
+            title = title,
             createdBy = currentUid,
             createdAtEpochMs = System.currentTimeMillis(),
             updatedAtEpochMs = System.currentTimeMillis(),
@@ -203,23 +220,27 @@ class ChatRepository(
         ).await()
     }
 
-    suspend fun addMember(chat: Chat, lookup: PhoneLookup) {
-        if (!chat.isGroup || chat.memberIds.contains(lookup.uid)) return
-        db.collection("chats").document(chat.id).update(
-            mapOf(
-                "memberIds" to (chat.memberIds + lookup.uid),
-                "memberPhones" to (chat.memberPhones + (lookup.uid to lookup.e164)),
-                "updatedAt" to FieldValue.serverTimestamp(),
-            ),
-        ).await()
+    /** Invites someone to a group. They become a member only if they accept. */
+    suspend fun invite(chatId: String, uid: String) {
+        functions.getHttpsCallable("inviteToGroup")
+            .call(mapOf("chatId" to chatId, "uids" to listOf(uid)))
+            .await()
+    }
+
+    /** Joins the group, or declines the invite. */
+    suspend fun answerInvite(chatId: String, accept: Boolean) {
+        functions.getHttpsCallable("respondToGroupInvite")
+            .call(mapOf("chatId" to chatId, "accept" to accept))
+            .await()
     }
 
     suspend fun leaveGroup(chat: Chat, uid: String) {
         if (!chat.isGroup) return
         db.collection("chats").document(chat.id).update(
             mapOf(
-                "memberIds" to chat.memberIds.filterNot { it == uid },
-                "memberPhones" to chat.memberPhones.filterKeys { it != uid },
+                "memberIds" to FieldValue.arrayRemove(uid),
+                // Phone numbers stored by older app versions.
+                "memberPhones.$uid" to FieldValue.delete(),
                 "updatedAt" to FieldValue.serverTimestamp(),
             ),
         ).await()
