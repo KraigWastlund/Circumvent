@@ -4,6 +4,7 @@ struct ChatListView: View {
     @Environment(AppSession.self) private var appSession
     @State private var showNewChat = false
     @State private var showSettings = false
+    @State private var showEvents = false
     /// Open chat on iPhone.
     @State private var path: [String] = []
     @State private var closedChatNotice: String?
@@ -35,6 +36,9 @@ struct ChatListView: View {
         }
         .sheet(isPresented: $showSettings) {
             SettingsView()
+        }
+        .sheet(isPresented: $showEvents) {
+            EventsSheet()
         }
         .alert("Profile", isPresented: Binding(
             get: { appSession.profileError != nil && !showSettings },
@@ -195,6 +199,14 @@ struct ChatListView: View {
                     Image(systemName: "gearshape")
                 }
                 .accessibilityLabel("Settings")
+            }
+            ToolbarItem(placement: .topBarLeading) {
+                Button {
+                    showEvents = true
+                } label: {
+                    Image(systemName: "gift")
+                }
+                .accessibilityLabel("Birthdays & Events")
             }
             ToolbarItem(placement: .topBarTrailing) {
                 Button {

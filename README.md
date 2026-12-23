@@ -83,6 +83,12 @@ Firebase client config files are committed because this is a private repo and lo
 - While sending, an outgoing bubble shows the local preview with Preparing / Uploading NN% / Sending… If something fails (offline, permission, timeout after about 60 seconds without network), the bubble stays with the reason, **Retry**, and **Discard**. Leaving the thread does not cancel a send. Pending sends live in memory only and are cleared on sign-out or app termination.
 - In the thread, photos render inline as thumbnails sized to their aspect ratio. Tap a photo to open a full-screen viewer (pinch to zoom, drag, double-tap to toggle zoom). Videos show the poster frame, a play button, and the duration. Tap one to play it full screen with AVKit. Long-press any media bubble for tapbacks, as with text.
 
+## Birthdays and events (iOS)
+
+The gift button on the chat list shows all of them; Chat info shows one chat's. Each one is either private (`users/{uid}/events`) or shared with one chat (`chats/{chatId}/events`), where any member can change or delete it. New ones start as "Only me" unless added from Chat info. Birthdays have no year.
+
+The app stores when the next reminder is due in `remindAt`. The `sendEventReminders` function runs every five minutes (Cloud Scheduler), pushes the due ones, and moves birthdays on to next year. People who muted the chat get no reminder. Whole days are reminded about at 9 AM in the time zone of whoever added them. The date rules are in both `FamilyEvent.swift` and `functions/src/events.ts`, with the same test cases.
+
 ## Privacy manifest (iOS)
 
 `ios/Circumvent/PrivacyInfo.xcprivacy` declares the data Yak Yak collects and the Apple "required reason" APIs its own code uses (UserDefaults, `CA92.1`). Update it when a feature sends a new kind of data off the phone or uses another of those APIs, and keep the App Store privacy answers the same. Firebase and KraigKit ship their own manifests.
@@ -165,6 +171,9 @@ npx -y firebase-tools@latest --project demo-circumvent \
 # Group invite functions and the phone number cleanup script
 npx -y firebase-tools@latest --project demo-circumvent emulators:exec --only firestore "npm run test:group-invites"
 
+# Birthday and event reminders
+npx -y firebase-tools@latest --project demo-circumvent emulators:exec --only firestore "npm run test:event-reminders"
+
 # Start local emulators
 npx -y firebase-tools@latest emulators:start
 ```
@@ -180,7 +189,7 @@ Enable the Phone sign-in provider in Firebase Authentication, and add Auth test 
 
 ## Deleting an account
 
-Settings > Delete Account calls the `deleteMyAccount` Cloud Function, which deletes the profile, public card, phone lookup, push tokens, profile photo and sign-in account, and takes the person out of their groups. Every step can be repeated, so the app offers to try again after a failure. `deletedAccounts/{uid}` stays behind (uid and time only) so a device that is still signed in can't recreate the profile. Signing up again with the same number makes a new account. In 1:1 chats the uid stays and the phone number becomes "Deleted account". Messages and photos already sent are kept.
+Settings > Delete Account calls the `deleteMyAccount` Cloud Function, which deletes the profile, public card, phone lookup, push tokens, profile photo, private birthdays and events, and sign-in account, and takes the person out of their groups. Every step can be repeated, so the app offers to try again after a failure. `deletedAccounts/{uid}` stays behind (uid and time only) so a device that is still signed in can't recreate the profile. Signing up again with the same number makes a new account. In 1:1 chats the uid stays and the phone number becomes "Deleted account". Messages and photos already sent, and birthdays and events shared with a chat, are kept.
 
 ## Security rules
 

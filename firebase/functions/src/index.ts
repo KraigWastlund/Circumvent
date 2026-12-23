@@ -1,17 +1,25 @@
 import {initializeApp} from "firebase-admin/app";
 import {getAuth} from "firebase-admin/auth";
-import {FieldValue, getFirestore} from "firebase-admin/firestore";
+import {FieldValue, getFirestore, Timestamp, type DocumentReference} from "firebase-admin/firestore";
 import {getMessaging} from "firebase-admin/messaging";
 import {getStorage} from "firebase-admin/storage";
 import {logger} from "firebase-functions";
 import {onDocumentCreated, onDocumentUpdatedWithAuthContext} from "firebase-functions/firestore";
 import {onCall} from "firebase-functions/https";
+import {onSchedule} from "firebase-functions/scheduler";
 import {
   deleteIdentity,
   deleteSignIn,
   handleDeleteMyAccount,
   leaveChats,
 } from "./accountDeletion";
+import {
+  buildReminderMessages,
+  eventOwner,
+  nextReminder,
+  parseEvent,
+  reminderCopy,
+} from "./events";
 import {
   handleAddGroupMemberByUid,
   handleCreateGroup,
@@ -39,8 +47,10 @@ import {
 import {
   buildPushMessages,
   groupTokensByUid,
+  mutedUids,
   notificationCopy,
   staleTokensFromResponses,
+  stringList,
   tokenEntries,
   uniqueTokens,
   UNREAD_FIELDS,
@@ -550,3 +560,90 @@ export const reportUser = onCall(async (request) => {
   logger.info("reportUser", {uid: request.auth?.uid, reportId: response.reportId});
   return response;
 });
+
+/** Most reminders sent in one run. The rest go out in the next one, five minutes later. */
+const REMINDERS_PER_RUN = 200;
+
+/** Everyone to remind: the chat's members who haven't muted it, or the person whose event it is. */
+async function reminderRecipients(owner: {chatId: string} | {uid: string}): Promise<string[]> {
+  if ("uid" in owner) {
+    return [owner.uid];
+  }
+  const db = getFirestore();
+  const chat = (await db.collection("chats").doc(owner.chatId).get()).data();
+  if (!chat) {
+    return [];
+  }
+  const memberIds = stringList(chat.memberIds);
+  if (chat.isGroup !== true) {
+    // Like messages, nothing from a 1:1 chat where one person blocked the other.
+    for (const uid of memberIds) {
+      const blocked = stringList((await db.collection("blocks").doc(uid).get()).get("uids"));
+      if (memberIds.some((member) => blocked.includes(member))) {
+        return [];
+      }
+    }
+  }
+  const muted = mutedUids(chat.mutedBy);
+  return memberIds.filter((uid) => !muted.has(uid));
+}
+
+async function sendReminder(ref: DocumentReference, now: Date): Promise<void> {
+  const db = getFirestore();
+  // Moves remindAt on before sending, so an overlapping or repeated run can't send it twice.
+  const copy = await db.runTransaction(async (tx) => {
+    const data = (await tx.get(ref)).data();
+    if (!(data?.remindAt instanceof Timestamp) || data.remindAt.toDate() > now) {
+      return undefined; // Deleted, changed or already sent since the query.
+    }
+    const event = parseEvent(data);
+    const next = event && nextReminder(event, now);
+    tx.update(ref, {remindAt: next ? Timestamp.fromDate(next) : FieldValue.delete()});
+    return event && reminderCopy(event, data.remindAt.toDate(), now);
+  });
+  const owner = eventOwner(ref.path);
+  if (!copy || !owner) {
+    return;
+  }
+  const uids = await reminderRecipients(owner);
+  if (uids.length === 0) {
+    return;
+  }
+  const users = await db.getAll(...uids.map((uid) => db.collection("users").doc(uid)));
+  const devices = uniqueTokens(users.flatMap((user) => tokenEntries(user.id, user.get("fcmTokens"))));
+  if (devices.length === 0) {
+    return;
+  }
+  const messages = buildReminderMessages(devices, copy, "chatId" in owner ? owner.chatId : undefined);
+  const response = await getMessaging().sendEach(messages);
+  await pruneStaleTokens(staleTokensFromResponses(devices, response.responses));
+  logger.info("sendEventReminders: sent", {
+    eventId: ref.id,
+    successCount: response.successCount,
+    failureCount: response.failureCount,
+  });
+}
+
+/** Pushes the reminders for birthdays and events that are due. See events.ts. */
+export const sendEventReminders = onSchedule(
+  {schedule: "every 5 minutes", timeoutSeconds: 300, maxInstances: 1},
+  async () => {
+    const now = new Date();
+    const due = await getFirestore()
+      .collectionGroup("events")
+      .where("remindAt", "<=", Timestamp.fromDate(now))
+      .orderBy("remindAt")
+      .limit(REMINDERS_PER_RUN)
+      .get();
+    for (const doc of due.docs) {
+      try {
+        await sendReminder(doc.ref, now);
+      } catch (error) {
+        logger.error("sendEventReminders: reminder failed", {
+          eventId: doc.id,
+          error: error instanceof Error ? error.message : String(error),
+        });
+      }
+    }
+  },
+);

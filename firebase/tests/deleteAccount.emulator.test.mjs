@@ -52,6 +52,7 @@ it("deletes the caller everywhere, leaves everyone else alone, and can be repeat
     await db.doc(`users/${uid}`).set({uid, phoneNumber: phone, displayName: uid, fcmTokens: {d: "t"}});
     await db.doc(`publicProfiles/${uid}`).set({uid, displayName: uid});
     await db.doc(`phoneNumbers/${phone}`).set({uid, displayName: uid});
+    await db.doc(`users/${uid}/events/e1`).set({kind: "birthday", title: "Grandma", createdBy: uid});
     await bucket.file(`profilePhotos/${uid}/a.jpg`).save("x", {contentType: "image/jpeg"});
   }
   const members = {memberIds: [me, "bob"], memberPhones: {[me]: PHONE, bob: "+15555550101"}, updatedAt: now};
@@ -68,7 +69,7 @@ it("deletes the caller everywhere, leaves everyone else alone, and can be repeat
 
   assert.deepEqual((await deleteMyAccount()).data, {deleted: true});
 
-  for (const path of [`users/${me}`, `publicProfiles/${me}`, `phoneNumbers/${PHONE}`]) {
+  for (const path of [`users/${me}`, `users/${me}/events/e1`, `publicProfiles/${me}`, `phoneNumbers/${PHONE}`]) {
     assert.equal(await exists(path), false, path);
   }
   assert.equal(await exists(`deletedAccounts/${me}`), true);
@@ -91,7 +92,7 @@ it("deletes the caller everywhere, leaves everyone else alone, and can be repeat
   assert.deepEqual(dm.memberIds, [me, "bob"]);
   assert.deepEqual(dm.memberPhones, {[me]: "Deleted account", bob: "+15555550101"});
   assert.equal(await exists("chats/group/messages/m1"), true);
-  for (const path of ["users/bob", "publicProfiles/bob", "phoneNumbers/+15555550101"]) {
+  for (const path of ["users/bob", "users/bob/events/e1", "publicProfiles/bob", "phoneNumbers/+15555550101"]) {
     assert.equal(await exists(path), true, path);
   }
 

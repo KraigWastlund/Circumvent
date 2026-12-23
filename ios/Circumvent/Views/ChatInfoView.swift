@@ -78,6 +78,11 @@ struct ChatInfoView: View {
                     } label: {
                         Label("Lists", systemImage: "checklist")
                     }
+                    NavigationLink {
+                        EventsView(chatId: chat.id)
+                    } label: {
+                        Label("Birthdays & Events", systemImage: "gift")
+                    }
                 }
 
                 Section {

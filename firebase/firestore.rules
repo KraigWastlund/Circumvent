@@ -167,6 +167,24 @@ rules_version = '2';
 //   - doneBy: uid string (only while done; who checked it off)
 //   - doneAt: timestamp (only while done; server time)
 //
+// Subcollections: chats/{chatId}/events (birthdays and events shared with that chat)
+//                 users/{uid}/events (private to that person)
+// Document ID: auto-id
+// Fields:
+//   - kind: 'birthday' | 'event' (required)
+//   - title: string (required, 1-80 chars; for a birthday, whose it is)
+//   - date: string (required; 'MM-DD' for a birthday, which has no year, else 'YYYY-MM-DD')
+//   - time: 'HH:MM' (optional, events only; without it the event lasts all day)
+//   - timeZone: string (required; IANA name, the zone of date and time)
+//   - reminder: 'hour' (with a time only) | 'sameDay' (without a time only) | 'day' | 'week'
+//   - remindAt: timestamp (optional; when the next reminder is due). Set by the app, then moved
+//       to next year (birthdays) or removed (events) by the sendEventReminders Cloud Function.
+//   - createdBy: uid string (required, immutable)
+//   - createdAt: timestamp (required, immutable)
+//   - updatedAt: timestamp (required)
+//   Any member of the chat can add, change and delete its events, so they can still be managed
+//   after whoever added them leaves. In a blocked 1:1 chat they can only be deleted.
+//
 // Collection: blocks
 // Document ID: uid of the person who blocks
 // Fields: uids (list of the uids they blocked, oldest first), updatedAt
@@ -821,6 +839,47 @@ service cloud.firestore {
           || (after.done == false && !('doneBy' in after) && !('doneAt' in after)));
     }
 
+    function isValidEvent(data) {
+      return data.keys().hasOnly([
+          'kind', 'title', 'date', 'time', 'timeZone', 'reminder', 'remindAt',
+          'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasAll([
+          'kind', 'title', 'date', 'timeZone', 'reminder', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && data.title is string
+        && data.title.size() >= 1
+        && data.title.size() <= 80
+        && data.date is string
+        && (
+          (data.kind == 'birthday'
+            && data.date.matches('^(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$')
+            && !('time' in data))
+          || (data.kind == 'event'
+            && data.date.matches('^2[0-9]{3}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$'))
+        )
+        && (!('time' in data) || (
+          data.time is string && data.time.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$')
+        ))
+        && data.timeZone is string
+        && data.timeZone.matches('^[A-Za-z0-9_+/-]{1,64}$')
+        && data.reminder in ('time' in data ? ['hour', 'day', 'week'] : ['sameDay', 'day', 'week'])
+        && (!('remindAt' in data) || isValidTimestamp(data.remindAt))
+        && data.updatedAt == request.time;
+    }
+
+    function isNewEvent() {
+      return isValidEvent(request.resource.data)
+        && request.resource.data.createdBy == request.auth.uid
+        && request.resource.data.createdAt == request.time;
+    }
+
+    function isEventEdit() {
+      return isValidEvent(request.resource.data)
+        && request.resource.data.createdBy == resource.data.createdBy
+        && request.resource.data.createdAt == resource.data.createdAt;
+    }
+
     match /users/{uid} {
       allow get: if isOwner(uid);
       allow list: if false;
@@ -837,6 +896,12 @@ service cloud.firestore {
         && request.resource.data.uid == resource.data.uid
         && request.resource.data.updatedAt == request.time;
       allow delete: if false;
+
+      match /events/{eventId} {
+        allow read, delete: if isOwner(uid);
+        allow create: if isOwner(uid) && isNewEvent() && !isDeletedAccount(uid);
+        allow update: if isOwner(uid) && isEventEdit();
+      }
     }
 
     match /publicProfiles/{uid} {
@@ -909,6 +974,12 @@ service cloud.firestore {
       match /invites/{invitedUid} {
         allow read: if isChatMember(chatId);
         allow write: if false;
+      }
+
+      match /events/{eventId} {
+        allow read, delete: if isChatMember(chatId);
+        allow create: if isChatMember(chatId) && isNewEvent() && isOpenChat(chatDoc(chatId).data);
+        allow update: if isChatMember(chatId) && isEventEdit() && isOpenChat(chatDoc(chatId).data);
       }
 
       match /messages/{messageId} {
