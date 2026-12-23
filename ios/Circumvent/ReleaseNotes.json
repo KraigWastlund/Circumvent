@@ -1,5 +1,11 @@
 [
   {
+    "build": 21,
+    "version": "1.0",
+    "date": "2026-12-23",
+    "notes": "Invite people to a group with a link or QR code: open the group's info and tap Create Link and QR Code, then share it. Whoever opens it sees only the group's name and can ask to join.\nAnyone in the group can approve or decline. Requests show at the top of the chat and in the group's info. Phone numbers aren't shown.\nTurn the link off any time in the group's info. The old link and QR code then stop working for good."
+  },
+  {
     "build": 20,
     "version": "1.0",
     "date": "2026-12-23",
