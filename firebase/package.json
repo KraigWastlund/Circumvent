@@ -9,6 +9,7 @@
     "test:all-rules": "node --test --test-concurrency=1 tests/firestore.rules.test.mjs tests/storage.rules.test.mjs",
     "test:delete-account": "npm --prefix functions run build && node --test tests/deleteAccount.emulator.test.mjs",
     "test:group-invites": "npm --prefix functions run build && node --test tests/groupInvites.emulator.test.mjs",
+    "test:join-links": "npm --prefix functions run build && node --test tests/joinLinks.emulator.test.mjs",
     "test:event-reminders": "npm --prefix functions run build && node --test tests/eventReminders.emulator.test.mjs"
   },
   "devDependencies": {

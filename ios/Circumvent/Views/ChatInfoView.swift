@@ -31,6 +31,12 @@ struct ChatInfoView: View {
     @State private var invites: [GroupInvite] = []
     @State private var invitesListener: ListenerRegistration?
     @State private var inviteStatus: String?
+    /// Code of the group's join link; nil while it is off.
+    @State private var joinCode: String?
+    @State private var joinLinkListener: ListenerRegistration?
+    /// People who asked to join with the link.
+    @State private var joinRequests: [String] = []
+    @State private var joinRequestsListener: ListenerRegistration?
     @State private var backgroundItem: PhotosPickerItem?
     @State private var isSavingBackground = false
     @State private var backgroundError: String?
@@ -63,6 +69,20 @@ struct ChatInfoView: View {
                     } footer: {
                         if let nameError {
                             Text(nameError).foregroundStyle(.red)
+                        }
+                    }
+                }
+
+                if !openJoinRequests.isEmpty {
+                    Section("Asked to join") {
+                        ForEach(openJoinRequests, id: \.self) { uid in
+                            JoinRequestRow(
+                                chatId: chat.id,
+                                uid: uid,
+                                name: appSession.profile(for: uid)?.displayName ?? "this person"
+                            ) {
+                                personRow(uid)
+                            }
                         }
                     }
                 }
@@ -150,6 +170,7 @@ struct ChatInfoView: View {
                 }
 
                 if chat.isGroup {
+                    JoinLinkSection(chatId: chat.id, groupTitle: chat.title, code: joinCode)
                     MemberNameSearchSection(
                         chatId: chat.id,
                         memberIds: chat.memberIds,
@@ -254,6 +275,10 @@ struct ChatInfoView: View {
                 chatListener = nil
                 invitesListener?.remove()
                 invitesListener = nil
+                joinLinkListener?.remove()
+                joinLinkListener = nil
+                joinRequestsListener?.remove()
+                joinRequestsListener = nil
             }
         }
         .interactiveDismissDisabled(isLeaving)
@@ -370,6 +395,10 @@ struct ChatInfoView: View {
         invites.filter { !chat.memberIds.contains($0.uid) }
     }
 
+    private var openJoinRequests: [String] {
+        joinRequests.filter { !chat.memberIds.contains($0) }
+    }
+
     private func personRow(_ uid: String) -> some View {
         HStack {
             AvatarView(
@@ -389,13 +418,20 @@ struct ChatInfoView: View {
         }
     }
 
-    /// Keeps the members and open invites current while the sheet is open. A group name
+    /// Keeps the members, open invites, join link and requests to join current while the sheet is open. A group name
     /// being typed is kept.
     private func startListening() {
         if chat.isGroup, invitesListener == nil {
             invitesListener = chats.listenToInvites(chatId: chat.id) { updated in
                 invites = updated
                 Task { await appSession.prefetchProfiles(uids: Set(updated.map(\.uid))) }
+            }
+        }
+        if chat.isGroup, joinLinkListener == nil {
+            joinLinkListener = chats.listenToJoinLink(chatId: chat.id) { joinCode = $0 }
+            joinRequestsListener = chats.listenToJoinRequests(chatId: chat.id) { uids in
+                joinRequests = uids
+                Task { await appSession.prefetchProfiles(uids: Set(uids)) }
             }
         }
         guard chatListener == nil, let uid = appSession.auth.userId else { return }

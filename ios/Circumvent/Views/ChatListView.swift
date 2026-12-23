@@ -43,6 +43,12 @@ struct ChatListView: View {
         .sheet(isPresented: $showEvents) {
             EventsSheet()
         }
+        .sheet(item: Binding(
+            get: { appSession.openedJoinLink },
+            set: { appSession.openedJoinLink = $0 }
+        )) { link in
+            JoinGroupView(code: link.code)
+        }
         .alert("Profile", isPresented: Binding(
             get: { appSession.profileError != nil && !showSettings },
             set: { if !$0 { appSession.profileError = nil } }

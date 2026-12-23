@@ -54,6 +54,7 @@
 		7C1A000000000000000BB001 /* MemberSearchLogic.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A000000000000000BB004 /* MemberSearchLogic.swift */; };
 		7D6600000000000000660001 /* MessageSearchLogic.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D6600000000000000660101 /* MessageSearchLogic.swift */; };
 		7C1A00000000000000500002 /* NewChatLogic.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A00000000000000500001 /* NewChatLogic.swift */; };
+		7C1A00000000000007510001 /* JoinLink.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A00000000000007500001 /* JoinLink.swift */; };
 		7D1E0000000000000059B001 /* AccountDeletion.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1E0000000000000059F001 /* AccountDeletion.swift */; };
 		7D1E00000000000060610002 /* ModerationLogic.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1E00000000000060610001 /* ModerationLogic.swift */; };
 		7D1E00000000000000180001 /* ChatListRowLogic.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1E00000000000000180002 /* ChatListRowLogic.swift */; };
@@ -62,6 +63,7 @@
 		7D6600000000000000660002 /* MessageSearchStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D6600000000000000660102 /* MessageSearchStore.swift */; };
 		7D7000000000000000700002 /* EventRepository.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D7000000000000000700102 /* EventRepository.swift */; };
 		7C1A000000000000000BB003 /* MemberNameSearchViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A000000000000000BB006 /* MemberNameSearchViews.swift */; };
+		7C1A00000000000007510002 /* JoinLinkViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A00000000000007500002 /* JoinLinkViews.swift */; };
 		7D6600000000000000660004 /* MessageSearchViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D6600000000000000660104 /* MessageSearchViews.swift */; };
 		7D7000000000000000700004 /* EventViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D7000000000000000700104 /* EventViews.swift */; };
 		7D1E00000000000060610004 /* ModerationRepository.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1E00000000000060610003 /* ModerationRepository.swift */; };
@@ -94,6 +96,7 @@
 		7C1A00000000000000000171 /* ProfilePhotoViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A00000000000000000170 /* ProfilePhotoViews.swift */; };
 		7C1A000000000000000000A2 /* PhoneAndChatTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A00000000000000000142 /* PhoneAndChatTests.swift */; };
 		7C1A00000000000000500006 /* NewChatLogicTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A00000000000000500005 /* NewChatLogicTests.swift */; };
+		7C1A00000000000007510003 /* JoinLinkTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A00000000000007500003 /* JoinLinkTests.swift */; };
 		7C1A000000000000000000A3 /* MappingAndSessionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A00000000000000000143 /* MappingAndSessionTests.swift */; };
 		7C1A000000000000000000B0 /* TypingPresence.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A00000000000000000150 /* TypingPresence.swift */; };
 		7C1A000000000000000000B1 /* ReadReceiptLogic.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A00000000000000000151 /* ReadReceiptLogic.swift */; };
@@ -248,6 +251,7 @@
 		7C1A000000000000000BB004 /* MemberSearchLogic.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MemberSearchLogic.swift; sourceTree = "<group>"; };
 		7D6600000000000000660101 /* MessageSearchLogic.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessageSearchLogic.swift; sourceTree = "<group>"; };
 		7C1A00000000000000500001 /* NewChatLogic.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NewChatLogic.swift; sourceTree = "<group>"; };
+		7C1A00000000000007500001 /* JoinLink.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JoinLink.swift; sourceTree = "<group>"; };
 		7D1E0000000000000059F001 /* AccountDeletion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountDeletion.swift; sourceTree = "<group>"; };
 		7D1E00000000000060610001 /* ModerationLogic.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModerationLogic.swift; sourceTree = "<group>"; };
 		7D1E00000000000000180002 /* ChatListRowLogic.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatListRowLogic.swift; sourceTree = "<group>"; };
@@ -256,6 +260,7 @@
 		7D6600000000000000660102 /* MessageSearchStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessageSearchStore.swift; sourceTree = "<group>"; };
 		7D7000000000000000700102 /* EventRepository.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EventRepository.swift; sourceTree = "<group>"; };
 		7C1A000000000000000BB006 /* MemberNameSearchViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MemberNameSearchViews.swift; sourceTree = "<group>"; };
+		7C1A00000000000007500002 /* JoinLinkViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JoinLinkViews.swift; sourceTree = "<group>"; };
 		7D6600000000000000660104 /* MessageSearchViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessageSearchViews.swift; sourceTree = "<group>"; };
 		7D7000000000000000700104 /* EventViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EventViews.swift; sourceTree = "<group>"; };
 		7D1E00000000000060610003 /* ModerationRepository.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModerationRepository.swift; sourceTree = "<group>"; };
@@ -266,6 +271,7 @@
 		7C1A00000000000000000170 /* ProfilePhotoViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProfilePhotoViews.swift; sourceTree = "<group>"; };
 		7C1A00000000000000000142 /* PhoneAndChatTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneAndChatTests.swift; sourceTree = "<group>"; };
 		7C1A00000000000000500005 /* NewChatLogicTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NewChatLogicTests.swift; sourceTree = "<group>"; };
+		7C1A00000000000007500003 /* JoinLinkTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JoinLinkTests.swift; sourceTree = "<group>"; };
 		7C1A00000000000000000143 /* MappingAndSessionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MappingAndSessionTests.swift; sourceTree = "<group>"; };
 		7C1A00000000000000000150 /* TypingPresence.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TypingPresence.swift; sourceTree = "<group>"; };
 		7C1A00000000000000000151 /* ReadReceiptLogic.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReadReceiptLogic.swift; sourceTree = "<group>"; };
@@ -429,6 +435,7 @@
 				7C1A0000000000000000010C /* DomainModelTests.swift */,
 				7C1A00000000000000000142 /* PhoneAndChatTests.swift */,
 				7C1A00000000000000500005 /* NewChatLogicTests.swift */,
+				7C1A00000000000007500003 /* JoinLinkTests.swift */,
 				7C1A00000000000000000143 /* MappingAndSessionTests.swift */,
 				7C1A00000000000000000155 /* M2LogicTests.swift */,
 				7C1A00000000000000000166 /* M3MediaTests.swift */,
@@ -496,6 +503,7 @@
 				7D1E00000000000000070008 /* ComposerTextField.swift */,
 				7C1A00000000000000000140 /* ChatInfoView.swift */,
 				7C1A000000000000000BB006 /* MemberNameSearchViews.swift */,
+				7C1A00000000000007500002 /* JoinLinkViews.swift */,
 				7D6600000000000000660104 /* MessageSearchViews.swift */,
 				7D7000000000000000700104 /* EventViews.swift */,
 				7D1E00000000000060610005 /* ModerationViews.swift */,
@@ -589,6 +597,7 @@
 				7C1A000000000000000BB004 /* MemberSearchLogic.swift */,
 				7D6600000000000000660101 /* MessageSearchLogic.swift */,
 				7C1A00000000000000500001 /* NewChatLogic.swift */,
+				7C1A00000000000007500001 /* JoinLink.swift */,
 				7D1E0000000000000059F001 /* AccountDeletion.swift */,
 				7D1E00000000000060610001 /* ModerationLogic.swift */,
 				7D1E00000000000000180002 /* ChatListRowLogic.swift */,
@@ -833,6 +842,7 @@
 				7C1A000000000000000BB001 /* MemberSearchLogic.swift in Sources */,
 				7D6600000000000000660001 /* MessageSearchLogic.swift in Sources */,
 				7C1A00000000000000500002 /* NewChatLogic.swift in Sources */,
+				7C1A00000000000007510001 /* JoinLink.swift in Sources */,
 				7D1E0000000000000059B001 /* AccountDeletion.swift in Sources */,
 				7D1E00000000000060610002 /* ModerationLogic.swift in Sources */,
 				7D1E00000000000000180001 /* ChatListRowLogic.swift in Sources */,
@@ -841,6 +851,7 @@
 				7D6600000000000000660002 /* MessageSearchStore.swift in Sources */,
 				7D7000000000000000700002 /* EventRepository.swift in Sources */,
 				7C1A000000000000000BB003 /* MemberNameSearchViews.swift in Sources */,
+				7C1A00000000000007510002 /* JoinLinkViews.swift in Sources */,
 				7D6600000000000000660004 /* MessageSearchViews.swift in Sources */,
 				7D7000000000000000700004 /* EventViews.swift in Sources */,
 				7D1E00000000000060610004 /* ModerationRepository.swift in Sources */,
@@ -921,6 +932,7 @@
 				7C1A0000000000000000006B /* DomainModelTests.swift in Sources */,
 				7C1A000000000000000000A2 /* PhoneAndChatTests.swift in Sources */,
 				7C1A00000000000000500006 /* NewChatLogicTests.swift in Sources */,
+				7C1A00000000000007510003 /* JoinLinkTests.swift in Sources */,
 				7C1A000000000000000000A3 /* MappingAndSessionTests.swift in Sources */,
 				7C1A000000000000000000B5 /* M2LogicTests.swift in Sources */,
 				7C1A000000000000000000C6 /* M3MediaTests.swift in Sources */,

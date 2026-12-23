@@ -53,6 +53,9 @@ struct ChatThreadView: View {
     /// Everyone's pinned messages in this chat, newest pin first.
     @State private var pins: [MessagePin] = []
     @State private var pinsListener: ListenerRegistration?
+    /// People who asked to join with the group's link.
+    @State private var joinRequests: [String] = []
+    @State private var joinRequestsListener: ListenerRegistration?
     @State private var showPins = false
     /// Pinned message picked in the list; jumped to once the list has closed.
     @State private var pickedPinId: String?
@@ -127,6 +130,7 @@ struct ChatThreadView: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            joinRequestsBar
             pinnedBar
             ScrollViewReader { proxy in
                 ScrollView {
@@ -441,6 +445,7 @@ struct ChatThreadView: View {
         .onDisappear {
             chatListener?.remove()
             pinsListener?.remove()
+            joinRequestsListener?.remove()
             messagePager?.stop()
             quotedOriginals.stop()
             // On iPad, switching chats can show the next one before this one goes away.
@@ -1075,6 +1080,16 @@ struct ChatThreadView: View {
         }
     }
 
+    @ViewBuilder
+    private var joinRequestsBar: some View {
+        let waiting = joinRequests.filter { currentChat?.memberIds.contains($0) == false }
+        if !waiting.isEmpty, !showsAccessLost {
+            JoinRequestsBar(names: waiting.map { appSession.profile(for: $0)?.displayName ?? "Someone" }) {
+                showInfo = true
+            }
+        }
+    }
+
     // MARK: Pinned messages
 
     /// Like the message box, pins can't be changed in a 1:1 chat with someone you blocked.
@@ -1417,6 +1432,11 @@ struct ChatThreadView: View {
             if pins != self.pins { self.pins = pins }
             watchOriginalsNotLoaded()
             Task { await appSession.prefetchProfiles(uids: Set(pins.map(\.pinnedBy))) }
+        }
+        // Always empty in 1:1 chats, which have no link.
+        joinRequestsListener = repository.listenToJoinRequests(chatId: chatId) { uids in
+            if uids != joinRequests { joinRequests = uids }
+            Task { await appSession.prefetchProfiles(uids: Set(uids)) }
         }
         let pager = messagePager ?? MessagePager { [repository, chatId] range, onChange in
             let listener = repository.listenToMessages(chatId: chatId, range: range, onChange: onChange)

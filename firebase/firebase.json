@@ -25,6 +25,19 @@
       ]
     }
   ],
+  "hosting": {
+    "public": "public",
+    "cleanUrls": true,
+    "headers": [
+      {
+        "source": "**",
+        "headers": [
+          {"key": "Referrer-Policy", "value": "no-referrer"},
+          {"key": "X-Robots-Tag", "value": "noindex"}
+        ]
+      }
+    ]
+  },
   "emulators": {
     "auth": {
       "port": 9099

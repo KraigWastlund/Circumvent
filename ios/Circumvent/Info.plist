@@ -30,6 +30,16 @@
 				<string>app-1-380693005110-ios-366734c1038eb84bd0a997</string>
 			</array>
 		</dict>
+		<dict>
+			<key>CFBundleTypeRole</key>
+			<string>Editor</string>
+			<key>CFBundleURLName</key>
+			<string>com.ktw.circumvent.join</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>yakyak</string>
+			</array>
+		</dict>
 	</array>
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>

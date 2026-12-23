@@ -192,16 +192,20 @@ export function eventOwner(path: string): {chatId: string} | {uid: string} | und
   return collection === "chats" ? {chatId: id} : collection === "users" ? {uid: id} : undefined;
 }
 
-/** One message per device. Leaves the badge alone. Tapping it opens the chat, if it has one. */
+/**
+ * One message per device, for reminders and requests to join. Leaves the badge alone.
+ * Tapping it opens the chat, if it has one.
+ */
 export function buildReminderMessages(
   devices: DeviceToken[],
   copy: {title: string; body: string},
   chatId: string | undefined,
+  type = "eventReminder",
 ) {
   return devices.map(({token}) => ({
     token,
     notification: copy,
-    data: {type: "eventReminder", ...(chatId ? {chatId} : {})},
+    data: {type, ...(chatId ? {chatId} : {})},
     android: {priority: "high" as const, notification: {channelId: "messages", sound: "default"}},
     apns: {payload: {aps: {alert: copy, sound: "default"}}},
   }));

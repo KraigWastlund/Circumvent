@@ -34,6 +34,8 @@ export interface GroupTransaction {
   createGroup(creatorUid: string, title: string): string;
   createInvite(invite: GroupInvite): void;
   deleteInvite(chatId: string, uid: string): void;
+  /** Drops the person's request to join, if they made one with the group's link. */
+  deleteJoinRequest(chatId: string, uid: string): void;
   /** Writes memberIds and a server updatedAt. */
   updateMembers(chatId: string, memberIds: string[]): void;
   /** Notes who invited the new member, for the "Kraig added Logan" thread line. */
@@ -51,7 +53,7 @@ export interface InviteResult {
   invited: string[];
 }
 
-function parseChatId(value: unknown): string {
+export function parseChatId(value: unknown): string {
   if (!isValidDocId(value, 1500)) {
     throw new HttpsError("invalid-argument", "Missing or invalid chat.");
   }
@@ -77,17 +79,17 @@ function parseTitle(value: unknown): string {
   return title;
 }
 
-function groupFull(): HttpsError {
+export function groupFull(): HttpsError {
   return new HttpsError("failed-precondition", `This group is full (${MAX_GROUP_MEMBERS} members).`);
 }
 
-function memberIdsOf(chat: Data | undefined): string[] {
+export function memberIdsOf(chat: Data | undefined): string[] {
   return chat && Array.isArray(chat.memberIds)
     ? chat.memberIds.filter((id): id is string => typeof id === "string" && id.length > 0)
     : [];
 }
 
-function trimmed(value: unknown): string | undefined {
+export function trimmed(value: unknown): string | undefined {
   const text = typeof value === "string" ? value.trim() : "";
   return text.length > 0 ? text : undefined;
 }
@@ -263,6 +265,7 @@ export async function handleRespondToGroupInvite(
       tx.recordAdder(chatId, callerUid, openInvite.invitedBy);
     }
     tx.deleteInvite(chatId, callerUid);
+    tx.deleteJoinRequest(chatId, callerUid);
     return "joined";
   });
   if (outcome === "gone") {

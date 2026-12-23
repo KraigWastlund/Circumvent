@@ -9,6 +9,12 @@ struct MessageLocation: Equatable {
     var messageId: String
 }
 
+/// A group's join link the person opened. Each opening counts, also of the same link.
+struct OpenedJoinLink: Identifiable {
+    let id = UUID()
+    var code: String
+}
+
 @Observable
 final class AppSession {
     let auth: AuthSession
@@ -32,6 +38,8 @@ final class AppSession {
     var profileError: String?
     private(set) var isUpdatingPhoto = false
     var pendingChatId: String?
+    /// Kept through sign-in and profile setup; the chat list shows it.
+    var openedJoinLink: OpenedJoinLink?
     /// Search result being opened. Its chat takes it and scrolls there.
     var messageToOpen: MessageLocation?
     private(set) var accountDeletion: AccountDeletion = .idle

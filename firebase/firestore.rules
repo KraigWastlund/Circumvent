@@ -85,6 +85,21 @@ rules_version = '2';
 //   - createdAt: timestamp
 //   Readable by the invited person (who can't read the chat yet) and the group's members.
 //
+// Subcollection: chats/{chatId}/joinLink
+// Document ID: 'current'. Exists while the group's join link (or QR code) is on.
+// Written only by the setJoinLink Cloud Function. Readable by the group's members.
+// Fields: code: string, createdAt: timestamp
+//
+// Collection: joinLinks/{code}
+//   {chatId, createdAt}. Finds the group behind a code. No client access: the openJoinLink and
+//   requestToJoin functions read it, and tell whoever has the link only the group's name.
+//
+// Subcollection: chats/{chatId}/joinRequests
+// Document ID: uid of the person who asked to join with the link
+// Written only by Cloud Functions; deleted when a member answers (answerJoinRequest).
+// Readable by the group's members.
+// Fields: chatId: string, uid: string, createdAt: timestamp
+//
 // Subcollection: chats/{chatId}/messages
 // Document ID: auto-id
 // Fields:
@@ -990,6 +1005,16 @@ service cloud.firestore {
       allow delete: if false;
 
       match /invites/{invitedUid} {
+        allow read: if isChatMember(chatId);
+        allow write: if false;
+      }
+
+      match /joinLink/{linkId} {
+        allow read: if isChatMember(chatId);
+        allow write: if false;
+      }
+
+      match /joinRequests/{requesterUid} {
         allow read: if isChatMember(chatId);
         allow write: if false;
       }

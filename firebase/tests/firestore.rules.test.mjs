@@ -499,6 +499,48 @@ describe("chats/{chatId}/invites/{uid}", () => {
   });
 });
 
+describe("join links", () => {
+  const paths = [
+    ["chats", "group-1", "joinLink", "current"],
+    ["chats", "group-1", "joinRequests", "dana"],
+  ];
+
+  beforeEach(async () => {
+    await seedGroup();
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      const db = context.firestore();
+      await setDoc(doc(db, ...paths[0]), {code: "x", createdAt: new Date()});
+      await setDoc(doc(db, ...paths[1]), {chatId: "group-1", uid: "dana", createdAt: new Date()});
+      await setDoc(doc(db, "joinLinks", "x"), {chatId: "group-1", createdAt: new Date()});
+    });
+  });
+
+  it("shows the link and the requests to members only", async () => {
+    const bob = authed(BOB, BOB_PHONE);
+    // Not even the person who asked: they can't see the group yet.
+    const dana = authed("dana", "+15555550103");
+    for (const path of paths) {
+      await assertSucceeds(getDoc(doc(bob, ...path)));
+      await assertSucceeds(getDocs(collection(bob, ...path.slice(0, 3))));
+      await assertFails(getDoc(doc(dana, ...path)));
+      await assertFails(getDocs(collection(dana, ...path.slice(0, 3))));
+      await assertFails(getDoc(doc(testEnv.unauthenticatedContext().firestore(), ...path)));
+    }
+    await assertFails(getDocs(collectionGroup(dana, "joinRequests")));
+  });
+
+  it("keeps codes and every write on the server", async () => {
+    for (const db of [authed(ALICE, ALICE_PHONE), authed("dana", "+15555550103")]) {
+      for (const path of [...paths, ["joinLinks", "x"]]) {
+        await assertFails(setDoc(doc(db, ...path), {chatId: "group-1", code: "y"}));
+        await assertFails(deleteDoc(doc(db, ...path)));
+      }
+      await assertFails(getDoc(doc(db, "joinLinks", "x")));
+      await assertFails(getDocs(collection(db, "joinLinks")));
+    }
+  });
+});
+
 describe("chats/{chatId}/lists/{listId}", () => {
   const dmId = `${ALICE}_${BOB}`;
   let alice;

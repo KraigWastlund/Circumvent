@@ -25,8 +25,16 @@ import {
   handleCreateGroup,
   handleInviteToGroup,
   handleRespondToGroupInvite,
-  type GroupDeps,
+  type GroupTransaction,
 } from "./groupInvites";
+import {
+  handleAnswerJoinRequest,
+  handleOpenJoinLink,
+  handleRequestToJoin,
+  handleSetJoinLink,
+  joinRequestCopy,
+  type JoinLinkTransaction,
+} from "./joinLinks";
 import {
   applyRateLimit,
   handleSearchUsersByName,
@@ -306,7 +314,7 @@ export const onChatMemberAdded = onDocumentUpdatedWithAuthContext(
  * catch-all deny keeps clients from reading or resetting it.
  */
 const SEARCH_RATE_LIMIT_COLLECTION = "searchRateLimits";
-/** Same, for creating groups and sending invites. */
+/** Same, for creating groups, sending invites and using join links. */
 const INVITE_RATE_LIMIT_COLLECTION = "inviteRateLimits";
 
 async function consumeQuota(
@@ -358,12 +366,16 @@ export const searchUsersByName = onCall(async (request) => {
   return response;
 });
 
-const groupDeps: GroupDeps = {
-  consumeInviteQuota: (uid) => consumeQuota(INVITE_RATE_LIMIT_COLLECTION, uid),
-  runTransaction: (fn) => {
+const groupDeps = {
+  consumeInviteQuota: (uid: string) => consumeQuota(INVITE_RATE_LIMIT_COLLECTION, uid),
+  runTransaction: <T>(fn: (tx: GroupTransaction & JoinLinkTransaction) => Promise<T>): Promise<T> => {
     const db = getFirestore();
     const chatRef = (chatId: string) => db.collection("chats").doc(chatId);
     const inviteRef = (chatId: string, uid: string) => chatRef(chatId).collection("invites").doc(uid);
+    const requestRef = (chatId: string, uid: string) => chatRef(chatId).collection("joinRequests").doc(uid);
+    // Members read the link here; joinLinks/{code} finds the group and is server-only.
+    const linkRef = (chatId: string) => chatRef(chatId).collection("joinLink").doc("current");
+    const codeRef = (code: string) => db.collection("joinLinks").doc(code);
     return db.runTransaction((tx) => fn({
       getChat: async (chatId) => (await tx.get(chatRef(chatId))).data(),
       getUser: async (uid) => (await tx.get(db.collection("users").doc(uid))).data(),
@@ -389,6 +401,25 @@ const groupDeps: GroupDeps = {
       },
       deleteInvite: (chatId, uid) => {
         tx.delete(inviteRef(chatId, uid));
+      },
+      deleteJoinRequest: (chatId, uid) => {
+        tx.delete(requestRef(chatId, uid));
+      },
+      listJoinRequestUids: async (chatId) => (
+        (await tx.get(chatRef(chatId).collection("joinRequests"))).docs.map((doc) => doc.id)
+      ),
+      createJoinRequest: (chatId, uid) => {
+        tx.create(requestRef(chatId, uid), {chatId, uid, createdAt: FieldValue.serverTimestamp()});
+      },
+      getJoinCode: async (chatId) => (await tx.get(linkRef(chatId))).get("code"),
+      getJoinCodeChatId: async (code) => (await tx.get(codeRef(code))).get("chatId"),
+      createJoinLink: (chatId, code) => {
+        tx.create(codeRef(code), {chatId, createdAt: FieldValue.serverTimestamp()});
+        tx.create(linkRef(chatId), {code, createdAt: FieldValue.serverTimestamp()});
+      },
+      deleteJoinLink: (chatId, code) => {
+        tx.delete(codeRef(code));
+        tx.delete(linkRef(chatId));
       },
       updateMembers: (chatId, memberIds) => {
         tx.update(chatRef(chatId), {memberIds, updatedAt: FieldValue.serverTimestamp()});
@@ -430,6 +461,61 @@ export const respondToGroupInvite = onCall(async (request) => {
 export const addGroupMemberByUid = onCall(async (request) => {
   const response = await handleAddGroupMemberByUid(request, groupDeps);
   logger.info("addGroupMemberByUid: invited", {uid: request.auth?.uid, invited: response.uid});
+  return response;
+});
+
+/** Turns a group's join link on or off, for any member. */
+export const setJoinLink = onCall(async (request) => {
+  const response = await handleSetJoinLink(request, groupDeps);
+  logger.info("setJoinLink", {uid: request.auth?.uid, enabled: response.code !== null});
+  return response;
+});
+
+/** The group's name and where the caller stands, for someone who opened a join link. */
+export const openJoinLink = onCall((request) => handleOpenJoinLink(request, groupDeps));
+
+/** Pushes "Pat asked to join" to members, except those who muted the group or blocked that person. */
+async function notifyJoinRequest(chatId: string, chat: ChatPayload, requesterUid: string): Promise<void> {
+  const db = getFirestore();
+  const blockedBy = stringList((await db.collection("blockedBy").doc(requesterUid).get()).get("uids"));
+  const uids = unmutedRecipientIds(chat.memberIds, requesterUid, chat.mutedBy)
+    .filter((uid) => !blockedBy.includes(uid));
+  if (uids.length === 0) {
+    return;
+  }
+  const users = await db.getAll(...uids.map((uid) => db.collection("users").doc(uid)));
+  const devices = uniqueTokens(users.flatMap((user) => tokenEntries(user.id, user.get("fcmTokens"))));
+  if (devices.length === 0) {
+    return;
+  }
+  const copy = joinRequestCopy(chat.title, memberLabel(await displayNameFor(requesterUid)));
+  const response = await getMessaging().sendEach(buildReminderMessages(devices, copy, chatId, "joinRequest"));
+  await pruneStaleTokens(staleTokensFromResponses(devices, response.responses));
+}
+
+/** Asks to join the group behind a link. A member has to approve. */
+export const requestToJoin = onCall(async (request) => {
+  const response = await handleRequestToJoin(request, {
+    ...groupDeps,
+    notifyMembers: async (chatId, chat, requesterUid) => {
+      try {
+        await notifyJoinRequest(chatId, chat, requesterUid);
+      } catch (error) {
+        logger.error("requestToJoin: could not notify the group", {
+          chatId,
+          error: error instanceof Error ? error.message : String(error),
+        });
+      }
+    },
+  });
+  logger.info("requestToJoin", {uid: request.auth?.uid, status: response.status});
+  return response;
+});
+
+/** Approves or declines a request to join, for any member. */
+export const answerJoinRequest = onCall(async (request) => {
+  const response = await handleAnswerJoinRequest(request, groupDeps);
+  logger.info("answerJoinRequest", {uid: request.auth?.uid, joined: response.joined});
   return response;
 });
 

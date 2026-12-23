@@ -22,9 +22,10 @@ async function rejectsWithCode(promise: Promise<unknown>, code: string): Promise
 }
 
 /** In-memory store. Like Firestore, a transaction that throws writes nothing, and reads after writes fail. */
-function fakeStore(options: {chats?: Record<string, Data>; users?: string[]; invites?: GroupInvite[]; quota?: boolean; blockedBy?: Record<string, Data>}) {
+function fakeStore(options: {chats?: Record<string, Data>; users?: string[]; invites?: GroupInvite[]; quota?: boolean; requests?: string[]; blockedBy?: Record<string, Data>}) {
   const chats: Record<string, Data> = {...options.chats};
   const invites = new Map<string, GroupInvite>((options.invites ?? []).map((i) => [`${i.chatId}/${i.uid}`, i]));
+  const requests = new Set(options.requests ?? []);
   const adders: Array<{chatId: string; addedUid: string; actorId: string}> = [];
   const users = new Set(options.users ?? ["me", "b", "newbie", "other"]);
   const deps: GroupDeps = {
@@ -51,6 +52,7 @@ function fakeStore(options: {chats?: Record<string, Data>; users?: string[]; inv
         },
         createInvite: (i) => writes.push(() => invites.set(`${i.chatId}/${i.uid}`, i)),
         deleteInvite: (chatId, uid) => writes.push(() => invites.delete(`${chatId}/${uid}`)),
+        deleteJoinRequest: (chatId, uid) => writes.push(() => requests.delete(`${chatId}/${uid}`)),
         updateMembers: (chatId, memberIds) => writes.push(() => { chats[chatId] = {...chats[chatId], memberIds}; }),
         recordAdder: (chatId, addedUid, actorId) => writes.push(() => adders.push({chatId, addedUid, actorId})),
       });
@@ -58,7 +60,7 @@ function fakeStore(options: {chats?: Record<string, Data>; users?: string[]; inv
       return result;
     },
   };
-  return {chats, invites, adders, deps};
+  return {chats, invites, requests, adders, deps};
 }
 
 const group = (memberIds: string[], extra: Data = {}): Data => ({isGroup: true, memberIds, title: "Fam", ...extra});
@@ -214,6 +216,14 @@ describe("respondToGroupInvite", () => {
     // A second tap changes nothing.
     assert.deepEqual(await handleRespondToGroupInvite(as("newbie", {chatId: "c", accept: true}), store.deps), {joined: true});
     assert.equal(store.adders.length, 1);
+  });
+
+  it("also drops the request to join of someone who had asked", async () => {
+    const store = fakeStore({
+      chats: {c: group(["me"])}, invites: [openInvite], requests: ["c/newbie", "c/other"],
+    });
+    await handleRespondToGroupInvite(as("newbie", {chatId: "c", accept: true}), store.deps);
+    assert.deepEqual([...store.requests], ["c/other"]);
   });
 
   it("only removes the invite when they decline", async () => {
