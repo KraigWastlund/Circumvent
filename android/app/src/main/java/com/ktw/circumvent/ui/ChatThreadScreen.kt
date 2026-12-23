@@ -61,6 +61,7 @@ import com.ktw.circumvent.model.Message
 import com.ktw.circumvent.model.MessageHelpers
 import com.ktw.circumvent.model.Tapback
 import com.ktw.circumvent.push.ActiveChatTracker
+import com.ktw.circumvent.util.ChatIdentity
 import com.ktw.circumvent.util.ReadReceiptLogic
 import com.ktw.circumvent.util.RelativeTimestamp
 import com.ktw.circumvent.util.TapbackAggregate
@@ -73,6 +74,7 @@ fun ChatThreadScreen(
     chatId: String,
     session: SessionState,
     titleFor: (Chat) -> String,
+    onShowPeople: (Set<String>) -> Unit,
     onBack: () -> Unit,
     viewModel: ChatThreadViewModel = viewModel(factory = ChatThreadViewModel.factory(chatId, session.uid.orEmpty())),
 ) {
@@ -82,9 +84,10 @@ fun ChatThreadScreen(
     var reactionTarget by remember { mutableStateOf<Message?>(null) }
     var emojiReactionTarget by remember { mutableStateOf<Message?>(null) }
     var inspector by remember { mutableStateOf<TapbackAggregate?>(null) }
-    val names = state.chat?.memberIds.orEmpty().associateWith { uid ->
-        session.publicProfiles[uid]?.displayName ?: "Family"
-    }
+    val people = remember(state.chat, state.messages) { ChatIdentity.people(state.chat, state.messages) }
+    val names = people.associateWith { uid -> session.profileFor(uid)?.displayName ?: "Family" }
+
+    LaunchedEffect(people) { onShowPeople(people) }
 
     DisposableEffect(chatId) {
         ActiveChatTracker.viewingChatId = chatId
@@ -155,7 +158,7 @@ fun ChatThreadScreen(
                     MessageBubble(
                         message = message,
                         outgoing = message.senderId == session.uid,
-                        senderName = session.publicProfiles[message.senderId]?.displayName ?: "Family",
+                        senderName = session.profileFor(message.senderId)?.displayName ?: "Family",
                         showSender = chat?.isGroup == true && message.senderId != session.uid,
                         senderColorHex = session.profileFor(message.senderId)?.avatarColor ?: AvatarPalette.colors.first(),
                         senderPhotoURL = session.profileFor(message.senderId)?.photoURL,

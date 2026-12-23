@@ -4,9 +4,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.firestore.FirebaseFirestoreException
 import com.ktw.circumvent.data.AvatarImages
 import com.ktw.circumvent.data.ChatRepository
+import com.ktw.circumvent.data.PublicProfileListeners
 import com.ktw.circumvent.data.UserRepository
 import com.ktw.circumvent.data.keepListening
 import com.ktw.circumvent.model.Chat
@@ -86,6 +86,10 @@ class AppViewModel(
     private var chatsJob: Job? = null
     private var invitesJob: Job? = null
     private var refreshJob: Job? = null
+
+    private val publicProfileListeners = PublicProfileListeners(viewModelScope, users::observePublicProfile) { uid, profile ->
+        _state.update { it.copy(publicProfiles = it.publicProfiles + (uid to profile)) }
+    }
 
     /** Completed when the current chat list listener delivers chats or fails. */
     private var chatsSettled = CompletableDeferred<Unit>()
@@ -223,6 +227,11 @@ class AppViewModel(
         }
     }
 
+    /** Keeps these people's names, colors and photos current until sign out. */
+    fun followProfiles(uids: Set<String>) {
+        if (_state.value.isSignedIn) publicProfileListeners.follow(uids)
+    }
+
     /** Pull to refresh and Try Again: listens to the chats anew. */
     fun refreshChats() {
         val uid = _state.value.uid ?: return
@@ -267,6 +276,7 @@ class AppViewModel(
         chatsJob?.cancel()
         invitesJob?.cancel()
         refreshJob?.cancel()
+        publicProfileListeners.stop()
         _state.value = SessionState(uid = uid, phoneNumber = phone, profileLoaded = uid == null)
         if (uid.isNullOrBlank()) return
 
@@ -305,23 +315,8 @@ class AppViewModel(
                 .collect { list ->
                     _state.update { it.copy(chats = list, chatsLoaded = true) }
                     settled.complete(Unit)
-                    // On its own, so a slow or offline lookup doesn't hold up the chat list.
-                    launch { prefetch(list.flatMap { it.memberIds }.toSet()) }
+                    followProfiles(list.flatMap { it.memberIds }.toSet())
                 }
-        }
-    }
-
-    private suspend fun prefetch(uids: Set<String>) {
-        val missing = uids.filter { _state.value.publicProfiles[it] == null }
-        val loaded = missing.mapNotNull { id ->
-            try {
-                users.fetchPublicProfile(id)?.let { id to it }
-            } catch (_: FirebaseFirestoreException) {
-                null // Offline and never loaded before; tried again when the list changes.
-            }
-        }.toMap()
-        if (loaded.isNotEmpty()) {
-            _state.update { it.copy(publicProfiles = it.publicProfiles + loaded) }
         }
     }
 

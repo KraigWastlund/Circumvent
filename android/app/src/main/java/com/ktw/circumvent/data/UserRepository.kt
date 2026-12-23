@@ -47,10 +47,19 @@ class UserRepository(
         awaitClose { registration.remove() }
     }
 
-    suspend fun fetchPublicProfile(uid: String): PublicProfile? {
-        val snapshot = db.collection("publicProfiles").document(uid).get().await()
-        val data = snapshot.estimatedData ?: return null
-        return FirestoreMapper.publicProfile(uid, data)
+    /** What others see of someone. Null only when the server says it doesn't exist. */
+    fun observePublicProfile(uid: String): Flow<Reading<PublicProfile?>> = callbackFlow {
+        val registration = db.collection("publicProfiles").document(uid)
+            .addSnapshotListener { snapshot, error ->
+                if (snapshot == null) {
+                    close(error ?: IllegalStateException("This profile is unavailable."))
+                    return@addSnapshotListener
+                }
+                val data = snapshot.estimatedData
+                val profile = data?.let { FirestoreMapper.publicProfile(uid, it) }
+                trySend(documentReading(profile, exists = data != null, fromCache = snapshot.metadata.isFromCache))
+            }
+        awaitClose { registration.remove() }
     }
 
     suspend fun lookupPhone(e164: String): PhoneLookup? {
