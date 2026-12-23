@@ -45,7 +45,7 @@ struct ChatThreadView: View {
     @State private var deleteTarget: Message?
     /// ID of the message being replied to; goes with the next thing sent.
     @State private var replyTargetId: String?
-    /// Message a tapped quote just jumped to.
+    /// Message a tapped quote or a search result just jumped to.
     @State private var highlightedMessageId: String?
     @State private var jumpTask: Task<Void, Never>?
     /// Originals that replies quote but that aren't in the loaded part of the chat.
@@ -210,6 +210,11 @@ struct ChatThreadView: View {
                     jumpTask?.cancel()
                     _ = autoScroll.state.endJump(now: Date())
                     highlightedMessageId = nil
+                }
+                .onChange(of: appSession.messageToOpen, initial: true) { _, location in
+                    guard let location, location.chatId == chatId else { return }
+                    appSession.messageToOpen = nil
+                    jump(to: location.messageId, waitsForChat: true, proxy: proxy)
                 }
                 .onChange(of: messages) { oldValue, newValue in
                     if ChatAutoScroll.hasOlderRowsAdded(old: oldValue, new: newValue) { keepPlace(proxy) }
@@ -906,11 +911,17 @@ struct ChatThreadView: View {
     /// Scrolls to the message `reply` quotes and highlights it for a moment.
     private func jumpToOriginal(of reply: Message, proxy: ScrollViewProxy) {
         guard let id = reply.replyToId else { return }
+        jump(to: id, proxy: proxy)
+    }
+
+    /// Scrolls to a message, loading back to it first, and highlights it for a moment.
+    /// - Parameter waitsForChat: The chat may just have been opened and have no messages yet.
+    private func jump(to id: String, waitsForChat: Bool = false, proxy: ScrollViewProxy) {
         jumpTask?.cancel()
         _ = autoScroll.state.endJump(now: Date())
         highlightedMessageId = nil
         jumpTask = Task { @MainActor in
-            guard await loadMessage(id) else { return }
+            guard await loadMessage(id, waitsForChat: waitsForChat) else { return }
             autoScroll.cancelDelayedScroll()
             autoScroll.state.beginJump(now: Date())
             scrollToMessage(id, proxy: proxy)
@@ -932,12 +943,12 @@ struct ChatThreadView: View {
 
     /// Loads older pages until the message is in the thread. False when it never gets there or
     /// the user starts scrolling in the meantime.
-    private func loadMessage(_ id: String) async -> Bool {
+    private func loadMessage(_ id: String, waitsForChat: Bool) async -> Bool {
         if messages.contains(where: { $0.id == id }) { return true }
         var loadedCount = messages.count
         var lastProgress = Date()
         while !messages.contains(where: { $0.id == id }) {
-            guard hasOlderMessages, Date().timeIntervalSince(lastProgress) < 10 else { return false }
+            guard hasOlderMessages || waitsForChat, Date().timeIntervalSince(lastProgress) < 10 else { return false }
             messagePager?.loadOlder()
             try? await Task.sleep(for: .milliseconds(100))
             guard !Task.isCancelled, !autoScroll.state.isUserManipulating else { return false }

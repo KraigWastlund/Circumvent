@@ -3,6 +3,12 @@ import Observation
 import UIKit
 import FirebaseFirestore
 
+/// A message in one of the user's chats.
+struct MessageLocation: Equatable {
+    var chatId: String
+    var messageId: String
+}
+
 @Observable
 final class AppSession {
     let auth: AuthSession
@@ -26,6 +32,8 @@ final class AppSession {
     var profileError: String?
     private(set) var isUpdatingPhoto = false
     var pendingChatId: String?
+    /// Search result being opened. Its chat takes it and scrolls there.
+    var messageToOpen: MessageLocation?
     private(set) var accountDeletion: AccountDeletion = .idle
     /// People the signed-in user blocked, oldest first.
     private(set) var blockedUids: [String] = []
@@ -87,6 +95,7 @@ final class AppSession {
         profileError = nil
         isUpdatingPhoto = false
         didRegisterForPush = false
+        messageToOpen = nil
         accountDeletion = .idle
         blockedUids = []
         closedChat = nil

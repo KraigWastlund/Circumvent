@@ -29,7 +29,9 @@ struct RootView: View {
                 appSession.updateBadge()
             }
         }
-        .onChange(of: authSession.userId) { _, _ in
+        .onChange(of: authSession.userId) { _, uid in
+            // Signed out: the messages saved for search go too.
+            if uid == nil { MessageSearchStore().removeAll() }
             mediaOutbox.discardAll()
             appSession.refreshForAuthChange()
         }

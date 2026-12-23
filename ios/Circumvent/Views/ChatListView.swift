@@ -7,6 +7,8 @@ struct ChatListView: View {
     /// Open chat on iPhone.
     @State private var path: [String] = []
     @State private var closedChatNotice: String?
+    @State private var searchText = ""
+    @State private var messageSearch = MessageSearch()
     /// Open chat on iPad.
     @State private var selectedChatId: String?
     @State private var columnVisibility: NavigationSplitViewVisibility = .all
@@ -59,6 +61,24 @@ struct ChatListView: View {
         .onAppear {
             openPendingChat(appSession.pendingChatId)
         }
+        // This whole screen: an open chat doesn't count, only signing out.
+        .onDisappear { messageSearch.reset() }
+    }
+
+    private var isSearching: Bool {
+        !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    private func updateSearch() {
+        // An unloaded list isn't "no chats": search would delete what it saved for them.
+        guard let uid = appSession.auth.userId, appSession.chatListLoaded || !isSearching else { return }
+        messageSearch.search(searchText, uid: uid, chatIds: Set(appSession.chatList.map(\.id)))
+    }
+
+    /// Opens the chat at the message. The search stays, to come back to.
+    private func openResult(_ result: MessageSearchResult) {
+        appSession.messageToOpen = MessageLocation(chatId: result.chatId, messageId: result.message.id)
+        open(result.chatId)
     }
 
     private var stackLayout: some View {
@@ -136,7 +156,9 @@ struct ChatListView: View {
     /// The chat list screen around `list`: empty state, error banner, title, and buttons.
     private func listColumn(@ViewBuilder list: () -> some View) -> some View {
         Group {
-            if appSession.chatList.isEmpty && appSession.groupInvites.isEmpty {
+            if isSearching {
+                MessageSearchResultsView(search: messageSearch, text: searchText, onOpen: openResult)
+            } else if appSession.chatList.isEmpty && appSession.groupInvites.isEmpty {
                 // ContentUnavailableView isn't scrollable, so wrap it in a
                 // ScrollView to make pull to refresh work on the empty screen.
                 ScrollView {
@@ -160,6 +182,10 @@ struct ChatListView: View {
                     }
             }
         }
+        .searchable(text: $searchText, prompt: "Search messages")
+        .onChange(of: searchText) { updateSearch() }
+        .onChange(of: appSession.chatList.map(\.id)) { updateSearch() }
+        .onChange(of: appSession.chatListLoaded) { updateSearch() }
         .navigationTitle("Chats")
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
