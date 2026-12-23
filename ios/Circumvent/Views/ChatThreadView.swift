@@ -18,7 +18,9 @@ struct ChatThreadView: View {
     /// Leaving from Info is under way, or done once `hasLeft` is set.
     @State private var isLeaving = false
     @State private var hasLeft = false
+    /// The loaded part of the chat: the newest messages and as many older ones as were scrolled to.
     @State private var messages: [Message] = []
+    @State private var hasOlderMessages = false
     @State private var draft = ""
     /// Formatting of the draft after the advanced composer was closed without sending. The
     /// message box shows and edits only the words.
@@ -30,7 +32,7 @@ struct ChatThreadView: View {
     @State private var errorMessage: String?
     @State private var showInfo = false
     @State private var chatListener: ListenerRegistration?
-    @State private var messageListener: ListenerRegistration?
+    @State private var messagePager: MessagePager?
     @State private var lastTypingPublish: Date?
     @State private var typingNow = Date()
     @State private var reactionTarget: Message?
@@ -99,6 +101,12 @@ struct ChatThreadView: View {
                             let runStarts = threadStyle == .leftAligned
                                 ? ThreadGrouping.runStartIds(messages)
                                 : []
+                            if hasOlderMessages {
+                                ProgressView()
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 12)
+                                    .accessibilityLabel("Loading older messages")
+                            }
                             ForEach(messages) { message in
                                 messageRow(for: message, startsRun: runStarts.contains(message.id))
                                     .id(message.id)
@@ -107,6 +115,11 @@ struct ChatThreadView: View {
                                     } onDisappear: {
                                         autoScroll.forgetRow(message.id)
                                     })
+                                    .onGeometryChange(for: CGRect.self) { geometry in
+                                        geometry.frame(in: .named(Self.scrollSpace))
+                                    } action: { frame in
+                                        autoScroll.rowFrames[message.id] = frame
+                                    }
                             }
                             ForEach(pendingMedia) { item in
                                 PendingMediaBubble(
@@ -149,6 +162,7 @@ struct ChatThreadView: View {
                 }
                 .modifier(ChatScrollManipulationTracking { manipulating in
                     perform(autoScroll.state.setUserManipulating(manipulating, now: Date()), proxy: proxy)
+                    if !manipulating { messagePager?.insertHeldPage() }
                 })
                 .onAppear {
                     // Re-arm a delayed scroll that was cancelled when the thread went off screen.
@@ -158,10 +172,12 @@ struct ChatThreadView: View {
                     autoScroll.cancelDelayedScroll()
                 }
                 .onChange(of: messages) { oldValue, newValue in
+                    if ChatAutoScroll.hasOlderRowsAdded(old: oldValue, new: newValue) { keepPlace(proxy) }
                     rowsChanged(ChatAutoScroll.changedIds(old: oldValue, new: newValue), proxy: proxy)
                     voiceMessagesChanged(old: oldValue, new: newValue)
                 }
-                .onChange(of: messages.count) { _, _ in
+                // Not when older messages load.
+                .onChange(of: messages.last?.id) { _, _ in
                     markRead()
                 }
                 .onChange(of: pendingMedia) { oldValue, newValue in
@@ -340,7 +356,7 @@ struct ChatThreadView: View {
         }
         .onDisappear {
             chatListener?.remove()
-            messageListener?.remove()
+            messagePager?.stop()
             ActiveChatTracker.shared.viewingChatId = nil
             clearTyping()
             // Leaving the chat discards an unsent recording and stops its playback.
@@ -615,6 +631,17 @@ struct ChatThreadView: View {
             now: Date()
         )
         perform(action, proxy: proxy)
+        if autoScroll.state.shouldLoadOlder(contentMinY: frame.minY) { messagePager?.loadOlder() }
+    }
+
+    /// Older messages were added above: keep what is on screen where it was.
+    private func keepPlace(_ proxy: ScrollViewProxy) {
+        if autoScroll.state.isAtBottom, autoScroll.state.distanceFromBottom > ChatAutoScroll.bottomTolerance {
+            // On its way to the bottom.
+            proxy.scrollTo(Self.bottomAnchorId, anchor: .bottom)
+        } else {
+            autoScroll.keepPlace(proxy)
+        }
     }
 
     /// New or changed rows: scroll if any of them is below the visible area.
@@ -920,8 +947,15 @@ struct ChatThreadView: View {
                 break
             }
         }
-        messageListener = repository.listenToMessages(chatId: chatId) { messages in
-            self.messages = messages
+        let pager = messagePager ?? MessagePager { [repository, chatId] range, onChange in
+            let listener = repository.listenToMessages(chatId: chatId, range: range, onChange: onChange)
+            return { listener.remove() }
+        }
+        messagePager = pager
+        let tracker = autoScroll
+        pager.start(canInsertOlder: { !tracker.state.isUserManipulating }) { messages, hasOlder in
+            if hasOlder != hasOlderMessages { hasOlderMessages = hasOlder }
+            if messages != self.messages { self.messages = messages }
             dropTargetsDeletedRemotely(messages)
             mediaOutbox.reconcile(chatId: chatId, messageIds: messages.map(\.id))
         }
@@ -1111,11 +1145,34 @@ final class ChatAutoScrollTracker {
     /// Laid-out rows only: true when part of the row is hidden below the visible area.
     var rowBelowFold: [String: Bool] = [:]
     var rowHeights: [String: CGFloat] = [:]
+    /// Laid-out messages, relative to the top of the visible area.
+    var rowFrames: [String: CGRect] = [:]
 
     func forgetRow(_ id: String) {
         rowBelowFold[id] = nil
         rowHeights[id] = nil
+        rowFrames[id] = nil
     }
+
+    /// Call when rows were added above, before `rowFrames` has their new positions.
+    func keepPlace(_ proxy: ScrollViewProxy) {
+        guard let place = ChatAutoScroll.placeToKeep(rowFrames: rowFrames, viewportHeight: viewportHeight),
+              let minY = rowFrames[place.id]?.minY else { return }
+        proxy.scrollTo(place.id, anchor: place.anchor)
+        // The list only estimates the heights of rows it hasn't laid out, so this can land a
+        // little off. The next frames know better.
+        correctPlaceTask?.cancel()
+        correctPlaceTask = Task { @MainActor [weak self] in
+            for _ in 0..<4 {
+                try? await Task.sleep(for: .milliseconds(8))
+                guard !Task.isCancelled, let self, !self.state.isUserManipulating, !self.scrollScheduled else { return }
+                if let now = self.rowFrames[place.id]?.minY, abs(now - minY) <= 1 { continue }
+                proxy.scrollTo(place.id, anchor: place.anchor)
+            }
+        }
+    }
+
+    private var correctPlaceTask: Task<Void, Never>?
     var scrollScheduled = false
     /// Pending "20 s after the last touch" scroll, if any.
     var delayedScrollTask: Task<Void, Never>?
