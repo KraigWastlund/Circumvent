@@ -2,63 +2,6 @@ import SwiftUI
 import PhotosUI
 import UIKit
 
-/// Circular avatar: the profile photo when there is one and it loads, otherwise
-/// the colored initials circle.
-struct AvatarView: View {
-    let name: String
-    let colorHex: String
-    var photoURL: String? = nil
-    /// A locally picked photo that hasn't been uploaded yet (profile setup).
-    var localImage: UIImage? = nil
-    var size: CGFloat = 40
-
-    @State private var loaded: UIImage?
-    @State private var loadedURL: String?
-
-    var body: some View {
-        ZStack {
-            Text(AvatarPalette.initials(from: name))
-                .font(.system(size: size * 0.36, weight: .semibold))
-                .foregroundStyle(AvatarPalette.initialsColor(on: colorHex))
-                .frame(width: size, height: size)
-                .background(AvatarPalette.color(from: colorHex), in: Circle())
-            if let image = displayedImage {
-                Image(uiImage: image)
-                    .resizable()
-                    .scaledToFill()
-                    .frame(width: size, height: size)
-                    .clipShape(Circle())
-                    .transition(.opacity)
-            }
-        }
-        .frame(width: size, height: size)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(name))
-        .task(id: photoURL) {
-            await load()
-        }
-    }
-
-    private var displayedImage: UIImage? {
-        if let localImage { return localImage }
-        guard let photoURL, !photoURL.isEmpty else { return nil }
-        if loadedURL == photoURL, let loaded { return loaded }
-        return AvatarImageCache.shared.cachedImage(for: photoURL)
-    }
-
-    private func load() async {
-        guard let photoURL, !photoURL.isEmpty else {
-            loaded = nil
-            loadedURL = nil
-            return
-        }
-        let image = await AvatarImageCache.shared.image(for: photoURL)
-        guard !Task.isCancelled else { return }
-        loaded = image
-        loadedURL = photoURL
-    }
-}
-
 /// Profile color: the system color picker for any color, plus the presets as quick picks.
 struct ProfileColorPicker: View {
     @Binding var hex: String
@@ -94,53 +37,6 @@ struct ProfileColorPicker: View {
             get: { AvatarPalette.color(from: hex) },
             set: { if let picked = AvatarPalette.hex(from: $0) { hex = picked } }
         )
-    }
-}
-
-/// In-memory cache of downloaded avatar images keyed by download URL. Each
-/// uploaded photo gets a new object name (and therefore URL), so entries never
-/// go stale; failures are not cached so a later appearance can retry.
-@MainActor
-final class AvatarImageCache {
-    static let shared = AvatarImageCache()
-
-    private let cache = NSCache<NSString, UIImage>()
-    private var inFlight: [String: Task<UIImage?, Never>] = [:]
-
-    init() {
-        cache.totalCostLimit = 24 * 1024 * 1024
-    }
-
-    func cachedImage(for url: String) -> UIImage? {
-        cache.object(forKey: url as NSString)
-    }
-
-    func insert(_ image: UIImage, for url: String) {
-        cache.setObject(image, forKey: url as NSString, cost: Self.cost(of: image))
-    }
-
-    func image(for url: String) async -> UIImage? {
-        if let cached = cachedImage(for: url) { return cached }
-        if let task = inFlight[url] { return await task.value }
-        guard let remote = URL(string: url), remote.scheme == "https" else { return nil }
-        let task = Task<UIImage?, Never> {
-            guard let (data, response) = try? await URLSession.shared.data(from: remote),
-                  let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
-                return nil
-            }
-            return UIImage(data: data)
-        }
-        inFlight[url] = task
-        let image = await task.value
-        inFlight[url] = nil
-        if let image {
-            insert(image, for: url)
-        }
-        return image
-    }
-
-    private static func cost(of image: UIImage) -> Int {
-        Int(image.size.width * image.scale * image.size.height * image.scale * 4)
     }
 }
 

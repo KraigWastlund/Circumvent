@@ -37,6 +37,8 @@
 	<false/>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
+	<key>KeychainAccessGroup</key>
+	<string>$(AppIdentifierPrefix)com.ktw.circumvent.shared</string>
 	<key>KlipyAPIKey</key>
 	<string>viS0IwmXjvYs69ZMVjmtc8sxr3BlbQTngZEnf6gXNdwaXTvlNAOUs9nexcNNO9LL</string>
 	<key>LSRequiresIPhoneOS</key>

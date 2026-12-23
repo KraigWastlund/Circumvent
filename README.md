@@ -93,6 +93,13 @@ The app stores when the next reminder is due in `remindAt`. The `sendEventRemind
 
 The chat list shows photos sent in the user's chats on today's date in earlier years, and nothing when there are none. For each chat and earlier year since the chat was created, `OnThisDayPhotos` listens to that one day's messages (a `createdAt` range, so no composite index is needed). Only photos the server has confirmed are shown, so a photo deleted while the phone was offline never comes back. Photos from blocked people are left out.
 
+## Share extension (iOS)
+
+- Yak Yak is in the iPhone share sheet for photos, videos, links and text (target `ShareExtension`, bundle ID `com.ktw.circumvent.share`). You pick a chat, can add a message, and it is sent from the sheet; the app isn't opened. Up to 10 photos and 10 videos at a time, with the same resizing and size caps as in the app.
+- The app and the extension share the sign-in through the keychain group `com.ktw.circumvent.shared` (`SharedSignIn.swift`). The first launch after updating moves an existing sign-in there, so the app has to be opened once before sharing works. There is no App Group.
+- The extension compiles only a few of the app's files and writes messages itself in `ShareBackend.swift`. If the fields of text, photo or video messages change in `ChatRepository`, change them there too.
+- `CURRENT_PROJECT_VERSION` and `MARKETING_VERSION` of the extension must match the app's. `ShareLogicTests` checks that.
+
 ## Privacy manifest (iOS)
 
 `ios/Circumvent/PrivacyInfo.xcprivacy` declares the data Yak Yak collects and the Apple "required reason" APIs its own code uses (UserDefaults, `CA92.1`). Update it when a feature sends a new kind of data off the phone or uses another of those APIs, and keep the App Store privacy answers the same. Firebase and KraigKit ship their own manifests.

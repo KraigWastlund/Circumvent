@@ -1,67 +1,5 @@
 import SwiftUI
 
-/// How a chat's thread looks. Any member picks it in Chat info / Group info; it is stored
-/// on the chat document (`threadStyle`), so every member sees the same style.
-/// Raw values are the Firestore wire values and must match `firestore.rules`.
-enum ThreadStyle: String, CaseIterable, Codable, Identifiable, Sendable {
-    case bubbles
-    case leftAligned
-    case compact
-    case notes
-    case stickyNote
-
-    static let defaultStyle: ThreadStyle = .bubbles
-
-    /// The style to show: the chat's shared style, else what this device saved for the
-    /// chat before styles were shared, else the default.
-    static func resolved(shared: ThreadStyle?, local: ThreadStyle?) -> ThreadStyle {
-        shared ?? local ?? defaultStyle
-    }
-
-    var id: String { rawValue }
-
-    var title: String {
-        switch self {
-        case .bubbles: return "Bubbles"
-        case .leftAligned: return "Left Aligned"
-        case .compact: return "Compact"
-        case .notes: return "Notes"
-        case .stickyNote: return "Sticky Note"
-        }
-    }
-
-    var summary: String {
-        switch self {
-        case .bubbles: return "Yours on the right, others on the left."
-        case .leftAligned: return "Everyone on the left, grouped by sender."
-        case .compact: return "One tight line per message."
-        case .notes: return "Each message on its own card."
-        case .stickyNote: return "Paper notes stuck all over the board."
-        }
-    }
-
-    /// Space between rows in the thread.
-    var rowSpacing: CGFloat {
-        switch self {
-        case .bubbles: return 8
-        case .leftAligned: return 2
-        case .compact: return 4
-        case .notes: return 10
-        // Room for the strip of tape that sticks out above each note.
-        case .stickyNote: return 14
-        }
-    }
-
-    /// Extra space, on top of `rowSpacing`, above a message from someone other than the
-    /// sender of the message before it.
-    var senderChangeSpacing: CGFloat {
-        switch self {
-        case .compact: return 6
-        case .bubbles, .leftAligned, .notes, .stickyNote: return 8
-        }
-    }
-}
-
 /// Reads the per user, per chat styles build 5 saved on this device, from before styles
 /// were shared. Nothing is written here anymore; the shared style wins once a chat has one.
 enum ThreadStyleStore {
@@ -125,47 +63,6 @@ enum ThreadDays {
             nextDay = calendar.dateInterval(of: .day, for: row.date)?.end
         }
         return starts
-    }
-}
-
-/// Text bubble fill from a person's profile color, with black or white text
-/// picked by contrast. The fill is a fixed color, so this holds in light and dark mode.
-struct ProfileBubbleColors: Equatable {
-    let background: Color
-    let foreground: Color
-
-    init?(hex: String?) {
-        guard let hex, let rgb = Self.rgb(hex) else { return nil }
-        background = Color(red: rgb.r, green: rgb.g, blue: rgb.b)
-        foreground = Self.prefersDarkText(rgb) ? .black : .white
-    }
-
-    static func rgb(_ hex: String) -> (r: Double, g: Double, b: Double)? {
-        var cleaned = hex.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
-        if cleaned.hasPrefix("#") { cleaned.removeFirst() }
-        guard cleaned.count == 6, let value = Int(cleaned, radix: 16) else { return nil }
-        return (
-            Double((value >> 16) & 0xFF) / 255,
-            Double((value >> 8) & 0xFF) / 255,
-            Double(value & 0xFF) / 255
-        )
-    }
-
-    /// WCAG relative luminance, 0 (black) to 1 (white).
-    static func luminance(_ rgb: (r: Double, g: Double, b: Double)) -> Double {
-        func linear(_ c: Double) -> Double {
-            c <= 0.03928 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4)
-        }
-        return 0.2126 * linear(rgb.r) + 0.7152 * linear(rgb.g) + 0.0722 * linear(rgb.b)
-    }
-
-    static func contrastWithWhite(_ rgb: (r: Double, g: Double, b: Double)) -> Double {
-        1.05 / (luminance(rgb) + 0.05)
-    }
-
-    /// Black text when it contrasts better than white.
-    static func prefersDarkText(_ rgb: (r: Double, g: Double, b: Double)) -> Bool {
-        (luminance(rgb) + 0.05) / 0.05 > contrastWithWhite(rgb)
     }
 }
 

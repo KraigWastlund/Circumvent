@@ -141,3 +141,20 @@ enum PhotoLibrarySaver {
         }
     }
 }
+
+extension MediaRepository {
+    /// Downloads the photo or video open in the full-screen viewer to `file`.
+    func download(_ target: MediaViewerTarget, to file: URL) async throws {
+        switch target {
+        case .image(let path, _):
+            try await data(path: path).write(to: file, options: .atomic)
+        case .video(let path):
+            let (temporary, response) = try await URLSession.shared.download(from: downloadURL(path: path))
+            guard (response as? HTTPURLResponse)?.statusCode == 200 else {
+                try? FileManager.default.removeItem(at: temporary)
+                throw URLError(.badServerResponse)
+            }
+            try FileManager.default.moveItem(at: temporary, to: file)
+        }
+    }
+}

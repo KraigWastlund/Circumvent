@@ -12,6 +12,7 @@ enum FirebaseBootstrap {
             // its limited-use App Check token.
             KraigAppCheck.installDefaultFactory()
             FirebaseApp.configure()
+            SharedSignIn.moveToSharedGroup()
         }
         // configure() runs on the main thread: App.init and didFinishLaunching.
         MainActor.assumeIsolated {

@@ -7,8 +7,7 @@ import Observation
 /// A reply stores only the ID of the original. The quote is built from the original as it is
 /// now, so an edit shows up in it and a deletion takes its content away everywhere at once.
 /// Mirrors `isValidReplyTo` in `firebase/firestore.rules`.
-enum MessageReply {
-    static let field = "replyTo"
+extension MessageReply {
     static let unavailableLabel = "Original message unavailable"
     static let loadingLabel = "Loading…"
     /// More than two lines can show; keeps a very long original from being laid out in full.
