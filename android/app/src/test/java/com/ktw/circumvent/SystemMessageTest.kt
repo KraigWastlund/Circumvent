@@ -6,8 +6,6 @@ import com.ktw.circumvent.model.MessageHelpers
 import com.ktw.circumvent.model.MessageType
 import com.ktw.circumvent.util.ReadReceiptLogic
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** "Kraig added Logan" lines written by the onChatMemberAdded Cloud Function. */
@@ -35,9 +33,11 @@ class SystemMessageTest {
     }
 
     @Test
-    fun onlyMemberAddedIsSystem() {
-        assertTrue(MessageType.MEMBER_ADDED.isSystem)
-        assertFalse(MessageType.entries.any { it != MessageType.MEMBER_ADDED && it.isSystem })
+    fun onlyServerLinesAreSystem() {
+        assertEquals(
+            listOf(MessageType.MEMBER_ADDED, MessageType.LIST_CHANGE),
+            MessageType.entries.filter { it.isSystem },
+        )
     }
 
     @Test

@@ -22,6 +22,8 @@ data class Message(
     val waveform: String? = null,
     /** A GIF from KLIPY. The type is then [MessageType.TEXT] and the text only stands in for it. */
     val gif: GifAttachment? = null,
+    /** The shared list a [MessageType.LIST_CHANGE] line is about; null when the line says it was deleted. */
+    val list: SharedListLink? = null,
     val createdAtEpochMs: Long,
     val tapbacks: Map<String, Tapback> = emptyMap(),
     val readReceipts: List<ReadReceipt> = emptyList(),

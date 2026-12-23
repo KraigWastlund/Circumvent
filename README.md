@@ -89,12 +89,13 @@ node firebase/scripts/message-encryption.mjs reports --project circumvent-ktw   
 node firebase/scripts/message-encryption.mjs disable --project circumvent-ktw           # new messages are plain again; encrypted ones stay readable
 ```
 
-## Shared lists (iOS)
+## Shared lists
 
 - Lists in Chat Info or the composer's + menu shows the chat's shared lists, such as groceries. Any member can make or delete a list and add, check off, uncheck and remove items; everyone sees changes live.
 - Lists live in `chats/{chatId}/lists/{listId}` and their items in the `items` subcollection. Items show who checked them off. Changes made offline are sent later, except deleting a list, which needs a connection.
 - The thread shows a line for each change, such as "Brenda added Milk to Groceries"; tapping it opens the list. The `onSharedListWritten` and `onSharedListItemWritten` functions post them. Changes one person makes to one list within five minutes of each other share a line ("Brenda updated Groceries"); creating and deleting a list always get their own.
 - List changes don't send push notifications, count as unread or move the chat up the chat list. In a 1:1 chat where someone is blocked, lists are read-only.
+- Android works the same (`SharedLists.kt`, `SharedListScreens.kt`, `SharedListRepository.kt`), with buttons instead of swipes for deleting a list and removing an item.
 
 ## GIFs
 

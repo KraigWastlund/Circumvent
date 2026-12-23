@@ -23,6 +23,7 @@ import com.ktw.circumvent.model.Chat
 import com.ktw.circumvent.model.GroupInvite
 import com.ktw.circumvent.model.Message
 import com.ktw.circumvent.model.PublicProfile
+import com.ktw.circumvent.model.SharedListLink
 import com.ktw.circumvent.model.Tapback
 import com.ktw.circumvent.model.ThreadStyle
 import com.ktw.circumvent.util.ChatIdentity
@@ -110,6 +111,9 @@ class ChatThreadViewModel(
         private set
     /** The draft in the formatting editor, while that is open. */
     var formatEditor by mutableStateOf<FormattedTextEditor?>(null)
+        private set
+    /** The chat's shared lists, while they are open. */
+    var sharedLists by mutableStateOf<SharedLists?>(null)
         private set
     private var lastTypingPublishAt: Long? = null
     private var ticker: Job? = null
@@ -414,6 +418,16 @@ class ChatThreadViewModel(
             }
             _state.update { it.copy(isSavingBackground = false) }
         }
+    }
+
+    /** @param link Opens only this list, from the thread line about it. */
+    fun openLists(link: SharedListLink? = null) {
+        if (sharedLists == null) sharedLists = SharedLists(chatId, currentUid, viewModelScope, link)
+    }
+
+    fun closeLists() {
+        sharedLists?.stop()
+        sharedLists = null
     }
 
     fun openInfo() {

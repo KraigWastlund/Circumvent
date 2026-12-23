@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.outlined.Checklist
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -76,6 +77,7 @@ import com.ktw.circumvent.model.AvatarPalette
 import com.ktw.circumvent.model.Chat
 import com.ktw.circumvent.model.Message
 import com.ktw.circumvent.model.MessageHelpers
+import com.ktw.circumvent.model.MessageType
 import com.ktw.circumvent.model.Tapback
 import com.ktw.circumvent.model.ThreadStyle
 import com.ktw.circumvent.push.ActiveChatTracker
@@ -163,7 +165,11 @@ fun ChatThreadScreen(
     val names = people.associateWith { uid -> session.profileFor(uid)?.displayName ?: "Family" }
 
     // Group info also names the people who are invited.
-    val followed = remember(people, state.invites) { people + state.invites.map { it.uid } }
+    // A shared list names who checked things off, who may have left.
+    val checkedOffBy = viewModel.sharedLists?.open?.content?.elements.orEmpty().mapNotNull { it.doneBy }.toSet()
+    val followed = remember(people, state.invites, checkedOffBy) {
+        people + state.invites.map { it.uid } + checkedOffBy
+    }
     LaunchedEffect(followed) { onShowPeople(followed) }
     // The other person in this one-to-one chat, when the user has blocked them.
     val blockedUid = ModerationLogic.blockedPerson(state.chat, session.uid, session.blockedUids)
@@ -207,7 +213,7 @@ fun ChatThreadScreen(
         session.uid.orEmpty(),
         playNew = voice?.isLiveMode == true && !recorder.isActive && viewerTarget == null &&
             state.info == null && state.report == null && state.editDrafts.isEmpty() && viewModel.gifPicker == null &&
-            viewModel.formatEditor == null,
+            viewModel.formatEditor == null && viewModel.sharedLists == null,
         isRecording = recorder.phase == VoiceRecorder.Phase.Recording,
     )
 
@@ -225,6 +231,7 @@ fun ChatThreadScreen(
             emojiReactionTarget = null
             viewModel.closeGifs()
             viewModel.closeFormatEditor()
+            viewModel.closeLists()
             viewModel.cancelPickedBackground()
             recorder.cancel()
         }
@@ -248,6 +255,12 @@ fun ChatThreadScreen(
             onSend = viewModel::sendReport,
             onClose = viewModel::closeReport,
         )
+        return
+    }
+
+    // Over Chat info when opened from there, so Back returns to it.
+    viewModel.sharedLists?.let { lists ->
+        SharedListsScreen(lists, session, onClose = viewModel::closeLists)
         return
     }
 
@@ -281,6 +294,7 @@ fun ChatThreadScreen(
             removingUid = state.removingUid,
             onRemoveMember = viewModel::removeMember,
             onLeave = viewModel::leave,
+            onOpenLists = { viewModel.openLists() },
             onMuteChanged = viewModel::setMuted,
             onThreadStyleChanged = viewModel::setThreadStyle,
             onBackgroundPicked = { uri -> viewModel.pickBackground { PickedBackground.from(appContext, uri) } },
@@ -455,7 +469,17 @@ fun ChatThreadScreen(
                         }
                         if (message.id == state.unread.dividerId) UnreadDivider()
                         if (message.type.isSystem) {
-                            SystemMessageRow(MessageHelpers.previewText(message))
+                            SystemMessageRow(
+                                MessageHelpers.previewText(message),
+                                icon = if (message.type == MessageType.LIST_CHANGE) Icons.Outlined.Checklist else null,
+                                onOpen = message.list?.takeUnless { state.accessLost }?.let { list ->
+                                    {
+                                        VoicePlayer.shared.pause()
+                                        recorder.interrupt()
+                                        viewModel.openLists(list)
+                                    }
+                                },
+                            )
                         } else if (style != ThreadStyle.BUBBLES) {
                             StyledMessageRow(
                                 style = style,
@@ -577,6 +601,10 @@ fun ChatThreadScreen(
                             onTakePhoto = camera?.takePhoto,
                             onTakeVideo = camera?.takeVideo,
                             onGif = if (KlipyClient.shared != null) viewModel::openGifs else null,
+                            onLists = {
+                                recorder.interrupt()
+                                viewModel.openLists()
+                            },
                             onFormat = {
                                 recorder.interrupt()
                                 viewModel.openFormatEditor()

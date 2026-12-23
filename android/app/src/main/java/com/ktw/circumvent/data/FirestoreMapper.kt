@@ -11,6 +11,9 @@ import com.ktw.circumvent.model.MessageType
 import com.ktw.circumvent.model.PhoneLookup
 import com.ktw.circumvent.model.PublicProfile
 import com.ktw.circumvent.model.ReadReceipt
+import com.ktw.circumvent.model.SharedList
+import com.ktw.circumvent.model.SharedListItem
+import com.ktw.circumvent.model.SharedListLink
 import com.ktw.circumvent.model.Tapback
 import com.ktw.circumvent.model.ThreadStyle
 import com.ktw.circumvent.model.UserProfile
@@ -169,10 +172,35 @@ object FirestoreMapper {
             contentType = data["contentType"] as? String,
             waveform = data["waveform"] as? String,
             gif = if (type == MessageType.TEXT && data["deleted"] != true) GifMessage.decode(data[GifMessage.FIELD]) else null,
+            list = if (type == MessageType.LIST_CHANGE) sharedListLink(data) else null,
             createdAtEpochMs = createdAt,
             tapbacks = tapbacks,
             readReceipts = readReceipts,
             isSending = isSending,
+        )
+    }
+
+    /** From a line about a list. Null when it doesn't name one, as when that was deleted. */
+    private fun sharedListLink(data: Map<String, *>): SharedListLink? =
+        (data["listId"] as? String)?.takeIf { it.isNotEmpty() }
+            ?.let { SharedListLink(it, data["listTitle"] as? String ?: "List") }
+
+    fun sharedList(id: String, data: Map<String, *>): SharedList? {
+        val title = data["title"] as? String ?: return null
+        val createdAt = epochMs(data["createdAt"]) ?: return null
+        return SharedList(id, title, createdAt)
+    }
+
+    fun sharedListItem(id: String, data: Map<String, *>): SharedListItem? {
+        val text = data["text"] as? String ?: return null
+        val createdAt = epochMs(data["createdAt"]) ?: return null
+        return SharedListItem(
+            id = id,
+            text = text,
+            createdAtEpochMs = createdAt,
+            isDone = data["done"] as? Boolean ?: false,
+            doneBy = data["doneBy"] as? String,
+            doneAtEpochMs = epochMs(data["doneAt"]),
         )
     }
 
