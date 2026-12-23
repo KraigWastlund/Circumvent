@@ -1,5 +1,11 @@
 [
   {
+    "build": 23,
+    "version": "1.0",
+    "date": "2026-12-23",
+    "notes": "The app now matches the Yak Yak icon: orange buttons, links, and switches, and a near-black background in dark mode. The colors people picked for their profiles stay the same.\nChoose the alert sound for new messages in Settings, or give a chat its own sound in its info screen. Record your own sound or use an audio file. Only you hear it.\nIn chats with a background photo, the bar behind the message box is now see-through, like the chat list on iPad."
+  },
+  {
     "build": 22,
     "version": "1.0",
     "date": "2026-12-23",
