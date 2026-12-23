@@ -111,6 +111,10 @@ fun ChatThreadScreen(
         onTaken = { MediaOutbox.shared.send(it, chatId, session.uid.orEmpty()) },
         onError = onError,
     )
+    val receivePictures = rememberPictureReceiver(
+        onPhoto = { MediaOutbox.shared.send(it, chatId, session.uid.orEmpty()) },
+        onError = onError,
+    )
     // What the messages and the message box share, above the keyboard.
     var threadHeight by remember { mutableIntStateOf(0) }
     var reactionTarget by remember { mutableStateOf<Message?>(null) }
@@ -290,6 +294,7 @@ fun ChatThreadScreen(
                     availableHeight = { threadHeight },
                     onDraftChanged = viewModel::onDraftChanged,
                     onSend = viewModel::send,
+                    onPastePictures = receivePictures,
                 )
             }
         }

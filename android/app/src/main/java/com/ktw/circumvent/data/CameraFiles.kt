@@ -6,14 +6,14 @@ import java.io.File
 import java.io.IOException
 
 /**
- * Photos and videos just taken for a chat. The camera app writes them to the app's cache, where
- * they stay until they are sent or discarded. Used on the main thread.
+ * Photos and videos just taken for a chat, and copies of pasted photos (see [PastedPhotos]). They
+ * are in the app's cache until they are sent or discarded. Used on the main thread.
  */
 class CameraFiles(private val folder: File) {
     /** By the source that [MediaOutbox] knows them by. */
     private val sending = mutableMapOf<String, File>()
 
-    /** An empty file for the camera app to write to. */
+    /** An empty file to write a photo or video to. */
     @Throws(IOException::class)
     fun create(kind: MediaKind): File {
         folder.mkdirs()
@@ -25,7 +25,7 @@ class CameraFiles(private val folder: File) {
         sending[source] = file
     }
 
-    /** Deletes the file of [source]. Does nothing for one that wasn't taken with the camera. */
+    /** Deletes the file of [source]. Does nothing for one that isn't kept here. */
     fun release(source: String) {
         sending.remove(source)?.delete()
     }

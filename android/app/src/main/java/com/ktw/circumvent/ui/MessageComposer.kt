@@ -1,6 +1,8 @@
 package com.ktw.circumvent.ui
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.content.contentReceiver
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -26,7 +28,6 @@ import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -39,9 +40,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.ClipEntry
-import androidx.compose.ui.platform.Clipboard
-import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
@@ -105,6 +104,7 @@ fun MessageComposer(
     availableHeight: () -> Int,
     onDraftChanged: (String) -> Unit,
     onSend: () -> Unit,
+    onPastePictures: (PastedPictures) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val currentOnDraftChanged by rememberUpdatedState(onDraftChanged)
@@ -116,7 +116,7 @@ fun MessageComposer(
 
     Row(modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.Bottom) {
         AttachmentButton(menu)
-        MessageBox(draft, availableHeight, Modifier.weight(1f))
+        MessageBox(draft, availableHeight, onPastePictures, Modifier.weight(1f))
         IconButton(
             onClick = onSend,
             enabled = canSend,
@@ -127,8 +127,14 @@ fun MessageComposer(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun MessageBox(draft: ComposerDraft, availableHeight: () -> Int, modifier: Modifier = Modifier) {
+private fun MessageBox(
+    draft: ComposerDraft,
+    availableHeight: () -> Int,
+    onPastePictures: (PastedPictures) -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val style = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface)
     val density = LocalDensity.current
     val currentAvailableHeight by rememberUpdatedState(availableHeight)
@@ -139,42 +145,35 @@ private fun MessageBox(draft: ComposerDraft, availableHeight: () -> Int, modifie
             }
         }
     }
-    val clipboard = LocalClipboard.current
-    val pasteNoticing = remember(clipboard, draft) { PasteNoticingClipboard(clipboard, draft::willPaste) }
-
-    CompositionLocalProvider(LocalClipboard provides pasteNoticing) {
-        BasicTextField(
-            state = draft.fieldState,
-            modifier = modifier,
-            inputTransformation = draft.inputFilter,
-            textStyle = style,
-            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-            lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = maxLines),
-            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-            decorator = { innerTextField ->
-                Box(
-                    Modifier
-                        // Half the one-line height. Fixed, so the corners don't cut into a tall box.
-                        .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(24.dp))
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                ) {
-                    // Part of the field for TalkBack, which reads it as the empty box's name.
-                    if (draft.fieldState.text.isEmpty()) {
-                        Text("Message", style = style, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    innerTextField()
-                }
-            },
-        )
+    val resolver = LocalContext.current.contentResolver
+    val currentOnPastePictures by rememberUpdatedState(onPastePictures)
+    val contentListener = remember(resolver, draft) {
+        ComposerContentListener(resolver, onText = draft::willPaste, onPictures = { currentOnPastePictures(it) })
     }
-}
 
-/** The text field reads the clipboard only to paste. */
-private class PasteNoticingClipboard(
-    private val clipboard: Clipboard,
-    private val onPaste: () -> Unit,
-) : Clipboard by clipboard {
-    override suspend fun getClipEntry(): ClipEntry? = clipboard.getClipEntry().also { if (it != null) onPaste() }
+    BasicTextField(
+        state = draft.fieldState,
+        modifier = modifier.contentReceiver(contentListener),
+        inputTransformation = draft.inputFilter,
+        textStyle = style,
+        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+        lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = maxLines),
+        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+        decorator = { innerTextField ->
+            Box(
+                Modifier
+                    // Half the one-line height. Fixed, so the corners don't cut into a tall box.
+                    .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(24.dp))
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+            ) {
+                // Part of the field for TalkBack, which reads it as the empty box's name.
+                if (draft.fieldState.text.isEmpty()) {
+                    Text("Message", style = style, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                innerTextField()
+            }
+        },
+    )
 }
 
 /** The + button with everything that can be added to a message. */
