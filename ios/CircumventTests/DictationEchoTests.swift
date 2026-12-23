@@ -5,9 +5,9 @@ final class DictationEchoTests: XCTestCase {
     private let now = Date(timeIntervalSince1970: 1_000)
     private let sent = "Can you pick up the kids at five and bring them home"
 
-    private func echo(dictating: Bool = false) -> DictationEcho {
+    private func echo(dictating: Bool = false, words: Bool = false) -> DictationEcho {
         var echo = DictationEcho()
-        echo.messageSent(sent, wasDictating: dictating, now: now)
+        echo.messageSent(sent, mayBeDictated: words || dictating, wasDictating: dictating, now: now)
         return echo
     }
 
@@ -22,14 +22,31 @@ final class DictationEchoTests: XCTestCase {
 
     func testEachLateWriteExtendsTheWindow() {
         var echo = echo()
-        XCTAssertTrue(echo.shouldClear(draft: "bring them home", now: now.addingTimeInterval(2.5)))
-        XCTAssertTrue(echo.shouldClear(draft: "bring them home", now: now.addingTimeInterval(5)))
-        XCTAssertFalse(echo.shouldClear(draft: "bring them home", now: now.addingTimeInterval(9)))
+        XCTAssertTrue(echo.shouldClear(draft: "bring them home", now: now.addingTimeInterval(8)))
+        XCTAssertTrue(echo.shouldClear(draft: "bring them home", now: now.addingTimeInterval(16)))
+        XCTAssertFalse(echo.shouldClear(draft: "bring them home", now: now.addingTimeInterval(27)))
     }
 
-    func testKeepsTypedAndSwipedText() {
+    /// The keyboard didn't report dictation, and the sent text comes back one word at a time.
+    func testClearsTextWrittenBackWordByWord() {
+        var echo = DictationEcho()
+        echo.messageSent("Yeah, I just fixed push notifications", mayBeDictated: true, wasDictating: false, now: now)
+        XCTAssertFalse(echo.shouldClear(draft: "Yeah,", now: now.addingTimeInterval(1)))
+        XCTAssertTrue(echo.shouldClear(draft: "Yeah, I", now: now.addingTimeInterval(1.2)))
+        XCTAssertFalse(echo.shouldClear(draft: "just", now: now.addingTimeInterval(1.4)))
+        XCTAssertTrue(echo.shouldClear(draft: "just fixed", now: now.addingTimeInterval(1.6)))
+        XCTAssertTrue(echo.shouldClear(draft: "push notifications", now: now.addingTimeInterval(1.8)))
+    }
+
+    func testKeepsTypedTextAfterADictatedMessage() {
+        var echo = echo(dictating: true)
+        for draft in ["b", "br", "bring", "bring them", "bring them home"] {
+            XCTAssertFalse(echo.shouldClear(draft: draft, now: now.addingTimeInterval(1)), draft)
+        }
+    }
+
+    func testKeepsWordsAddedAfterATypedMessage() {
         var echo = echo()
-        // The same words as the sent text, one character or one word at a time.
         for draft in ["b", "br", "bring", "bring them", "bring them home"] {
             XCTAssertFalse(echo.shouldClear(draft: draft, now: now.addingTimeInterval(1)), draft)
         }
