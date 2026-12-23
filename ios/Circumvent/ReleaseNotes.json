@@ -1,5 +1,11 @@
 [
   {
+    "build": 36,
+    "version": "1.0",
+    "date": "2026-12-23",
+    "notes": "Fixed: grouped notifications on the Lock Screen could still say Circumvent, the app's old name. The app now uses the name Yak Yak throughout. If you still see the old name after updating, restart your phone."
+  },
+  {
     "build": 35,
     "version": "1.0",
     "date": "2026-12-23",
