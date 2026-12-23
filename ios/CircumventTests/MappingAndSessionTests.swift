@@ -42,6 +42,66 @@ final class ProfileAccentTests: XCTestCase {
     }
 }
 
+final class SenderColorTests: XCTestCase {
+    private let custom = "#12AB9F"
+
+    private func ownProfile(color: String) throws -> UserProfile {
+        try XCTUnwrap(FirestoreMapper.userProfile(id: "kraig", data: [
+            "uid": "kraig", "phoneNumber": "+18015550100", "displayName": "Kraig",
+            "avatarColor": color, "createdAt": Date(), "updatedAt": Date(),
+        ]))
+    }
+
+    private func card(_ uid: String, color: String) throws -> PublicProfile {
+        try XCTUnwrap(FirestoreMapper.publicProfile(id: uid, data: [
+            "uid": uid, "displayName": uid, "avatarColor": color, "updatedAt": Date(),
+        ]))
+    }
+
+    func testOwnMessagesUseTheColorPickedInSettings() throws {
+        let own = try ownProfile(color: custom)
+        // Before the public card loads, and while it still has the old color.
+        for cards in [[:], ["kraig": try card("kraig", color: "#2E6150")]] {
+            let color = PublicProfile.shown(for: "kraig", own: own, publicProfiles: cards)?.avatarColor
+            XCTAssertEqual(color, custom)
+            XCTAssertEqual(ProfileBubbleColors(hex: color), ProfileBubbleColors(hex: custom))
+            XCTAssertNotNil(ProfileBubbleColors(hex: color))
+        }
+    }
+
+    func testOtherPeoplesMessagesUseTheirOwnColor() throws {
+        let own = try ownProfile(color: "#2E6150")
+        let cards = ["brenda": try card("brenda", color: custom)]
+        XCTAssertEqual(PublicProfile.shown(for: "brenda", own: own, publicProfiles: cards)?.avatarColor, custom)
+        XCTAssertNil(PublicProfile.shown(for: "logan", own: own, publicProfiles: cards))
+    }
+
+    func testClosingSettingsSavesOnlyWhatChanged() throws {
+        let saved = try ownProfile(color: "#2E6150")
+        func unsaved(_ name: String, _ color: String) -> ProfileEdit? {
+            ProfileEdit(displayName: name, avatarColor: color).unsaved(comparedTo: saved)
+        }
+        XCTAssertNil(unsaved(" Kraig ", "#2e6150"))
+        XCTAssertEqual(unsaved("Kraig", custom), ProfileEdit(displayName: "Kraig", avatarColor: custom))
+        XCTAssertEqual(unsaved("Kraig W", "#2E6150")?.displayName, "Kraig W")
+        // A name that can't be saved doesn't hold back the color.
+        XCTAssertEqual(unsaved("  ", custom), ProfileEdit(displayName: "Kraig", avatarColor: custom))
+        XCTAssertNil(unsaved("", "#2E6150"))
+    }
+
+    func testBarsKeepThePickedColor() throws {
+        for hex in AvatarPalette.colors + ["#FF0000", "#FF9500", custom] {
+            let color = try XCTUnwrap(ProfileBubbleColors.rgb(hex))
+            for dark in [false, true] {
+                XCTAssertTrue(ProfileAccent.readable(
+                    color, on: ProfileAccent.threadBackground(dark: dark), dark: dark,
+                    minContrast: ProfileAccent.minEdgeContrast
+                ) == color, hex)
+            }
+        }
+    }
+}
+
 final class MappingAndSessionTests: XCTestCase {
     func testChatMappingKeepsM2Fields() {
         let created = Date(timeIntervalSince1970: 10)

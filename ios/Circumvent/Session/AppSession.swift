@@ -19,9 +19,9 @@ final class AppSession {
     private(set) var chatListLoaded = false
     private(set) var publicProfiles: [String: PublicProfile] = [:]
     var bannerError: String?
-    /// Photo problems from profile setup that should surface after the setup
-    /// screen has been replaced by the chat list.
-    var profilePhotoError: String?
+    /// Profile problems that should surface on the chat list, after profile setup
+    /// or Settings is gone.
+    var profileError: String?
     private(set) var isUpdatingPhoto = false
     var pendingChatId: String?
 
@@ -67,7 +67,7 @@ final class AppSession {
         chatRetryAttempt = 0
         publicProfiles = [:]
         bannerError = nil
-        profilePhotoError = nil
+        profileError = nil
         isUpdatingPhoto = false
         didRegisterForPush = false
 
@@ -130,13 +130,23 @@ final class AppSession {
                 initialPhotoURL: initialPhotoURL
             )
             if let photoError {
-                profilePhotoError = photoError
+                profileError = photoError
             }
         } catch {
             bannerError = error.localizedDescription
             if let initialPhotoURL {
                 await users.deleteProfilePhoto(uid: uid, downloadURL: initialPhotoURL)
             }
+        }
+    }
+
+    /// Saves what was changed in Settings as it closes. A failure shows on the chat list.
+    @MainActor
+    func saveProfileAfterClose(_ edit: ProfileEdit) async {
+        await saveProfile(displayName: edit.displayName, avatarColor: edit.avatarColor)
+        if let error = bannerError {
+            bannerError = nil
+            profileError = "Couldn't save your profile. \(error)"
         }
     }
 
@@ -190,7 +200,7 @@ final class AppSession {
     }
 
     func profile(for uid: String) -> PublicProfile? {
-        publicProfiles[uid]
+        PublicProfile.shown(for: uid, own: profile, publicProfiles: publicProfiles)
     }
 
     /// Loads public profiles for chat members.

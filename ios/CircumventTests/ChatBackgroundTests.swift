@@ -54,14 +54,16 @@ final class ChatBackgroundTests: XCTestCase {
     func testBubbleTextReadsOverAnyPhotoForAnyProfileColor() {
         for color in colors {
             let darkText = ProfileBubbleColors.prefersDarkText(color)
-            for textOpacity in [1, ThreadGlass.captionOpacity] {
-                let fill = ThreadGlass.readableFill(
-                    color, darkText: darkText, opacity: ThreadGlass.bubbleOpacity, textOpacity: textOpacity
-                )
-                XCTAssertGreaterThanOrEqual(
-                    worstContrast(fill, opacity: ThreadGlass.bubbleOpacity, darkText: darkText, textOpacity: textOpacity),
-                    ProfileAccent.minContrast, "\(color)"
-                )
+            for opacity in [ThreadGlass.bubbleOpacity, ThreadGlass.paperOpacity] {
+                for textOpacity in [1, ThreadGlass.captionOpacity] {
+                    let fill = ThreadGlass.readableFill(
+                        color, darkText: darkText, opacity: opacity, textOpacity: textOpacity
+                    )
+                    XCTAssertGreaterThanOrEqual(
+                        worstContrast(fill, opacity: opacity, darkText: darkText, textOpacity: textOpacity),
+                        ProfileAccent.minContrast, "\(color)"
+                    )
+                }
             }
         }
     }
@@ -91,6 +93,19 @@ final class ChatBackgroundTests: XCTestCase {
         XCTAssertEqual(Set(fills).count, AvatarPalette.colors.count)
         XCTAssertNil(ThreadGlass.bubble(hex: nil))
         XCTAssertNil(ThreadGlass.bubble(hex: "blue"))
+    }
+
+    func testBubblesOverAPhotoKeepTheSendersColor() throws {
+        for hex in AvatarPalette.colors + ["#FF0000", "#0000FF", "#FF00FF", "#007AFF", "#34C759", "#FF9500", "#8E44FF"] {
+            let color = try XCTUnwrap(ProfileBubbleColors.rgb(hex))
+            let fill = ThreadGlass.readableFill(
+                color, darkText: ProfileBubbleColors.prefersDarkText(color),
+                opacity: ThreadGlass.bubbleOpacity, textOpacity: 1
+            )
+            for (picked, drawn) in [(color.r, fill.r), (color.g, fill.g), (color.b, fill.b)] {
+                XCTAssertEqual(picked, drawn, accuracy: 0.16, hex)
+            }
+        }
     }
 
     // MARK: Store
