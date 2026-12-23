@@ -1,5 +1,11 @@
 [
   {
+    "build": 28,
+    "version": "1.0",
+    "date": "2026-12-23",
+    "notes": "Fixed: audio messages you sent could keep saying \"Sending…\" long after the other person had them. The label now goes away once the message is delivered, without leaving the chat. Videos and photos get the same fix."
+  },
+  {
     "build": 27,
     "version": "1.0",
     "date": "2026-12-23",
