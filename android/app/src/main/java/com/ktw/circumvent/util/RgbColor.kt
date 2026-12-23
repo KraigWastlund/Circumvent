@@ -14,11 +14,31 @@ data class RgbColor(val red: Int, val green: Int, val blue: Int) {
 
     /** WCAG contrast ratio with white text, 1–21. */
     val contrastWithWhite: Double
-        get() = 1.05 / (0.2126 * linear(red) + 0.7152 * linear(green) + 0.0722 * linear(blue) + 0.05)
+        get() = 1.05 / (luminance + 0.05)
 
     /** Black text reads better on this color than white. The better one is always at least 4.5:1. */
     val prefersDarkText: Boolean
         get() = 21 / contrastWithWhite > contrastWithWhite
+
+    private val luminance: Double
+        get() = 0.2126 * linear(red) + 0.7152 * linear(green) + 0.0722 * linear(blue)
+
+    /** WCAG contrast ratio, 1–21. */
+    fun contrastWith(other: RgbColor): Double =
+        (maxOf(luminance, other.luminance) + 0.05) / (minOf(luminance, other.luminance) + 0.05)
+
+    /**
+     * This color as text on [background]: mixed toward white or black in small steps until it is
+     * readable (4.5:1), so it stays close to the original.
+     */
+    fun readableOn(background: RgbColor): RgbColor {
+        val target = if (background.prefersDarkText) 0 else 255
+        fun mix(part: Int, step: Int) = part + (target - part) * step / 20
+        return (0..20).asSequence()
+            .map { step -> RgbColor(mix(red, step), mix(green, step), mix(blue, step)) }
+            .firstOrNull { it.contrastWith(background) >= 4.5 }
+            ?: RgbColor(target, target, target)
+    }
 
     private fun linear(part: Int): Double {
         val value = part / 255.0

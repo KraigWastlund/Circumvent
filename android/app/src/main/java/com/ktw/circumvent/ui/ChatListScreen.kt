@@ -31,17 +31,33 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.layout.Measured
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.graphics.blue
+import androidx.core.graphics.green
+import androidx.core.graphics.red
 import com.ktw.circumvent.model.AvatarPalette
 import com.ktw.circumvent.model.Chat
 import com.ktw.circumvent.model.GroupInvite
 import com.ktw.circumvent.model.PublicProfile
 import com.ktw.circumvent.util.ChatIdentity
+import com.ktw.circumvent.util.ChatListRowLogic
 import com.ktw.circumvent.util.ReadReceiptLogic
 import com.ktw.circumvent.util.RelativeTimestamp
+import com.ktw.circumvent.util.RgbColor
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -106,9 +122,7 @@ fun ChatListScreen(
                         ChatRow(
                             chat = chat,
                             title = titleFor(chat),
-                            colorHex = avatarColor(chat, session),
-                            photoURL = otherMember(chat, session)?.photoURL,
-                            currentUid = session.uid.orEmpty(),
+                            session = session,
                             onClick = { onOpenChat(chat.id) },
                         )
                     }
@@ -168,46 +182,52 @@ private fun InviteRow(invite: GroupInvite, enabled: Boolean, onAnswer: (Boolean)
     }
 }
 
+private const val ROW_AVATAR_SIZE = 54
+
+/** From here on (the largest text size before Android 14) the time gets its own line. */
+private const val LARGE_FONT_SCALE = 1.3f
+
 @Composable
-private fun ChatRow(chat: Chat, title: String, colorHex: String, photoURL: String?, currentUid: String, onClick: () -> Unit) {
+private fun ChatRow(chat: Chat, title: String, session: SessionState, onClick: () -> Unit) {
+    val currentUid = session.uid.orEmpty()
     val unread = ReadReceiptLogic.isUnread(chat, currentUid)
+    val muted = chat.isMutedBy(currentUid)
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        AvatarCircle(title, colorHex, 44, photoURL)
-        Column(Modifier.padding(start = 12.dp).weight(1f)) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                    Text(
-                        title,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = if (unread) FontWeight.SemiBold else FontWeight.Medium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    if (chat.isMutedBy(currentUid)) {
-                        Icon(
-                            Icons.Filled.NotificationsOff,
-                            contentDescription = "Muted",
-                            modifier = Modifier.padding(start = 6.dp).size(14.dp),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
+        RowAvatar(chat, title, session)
+        Column(
+            modifier = Modifier.padding(start = 14.dp).weight(1f),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            if (LocalDensity.current.fontScale >= LARGE_FONT_SCALE) {
+                // Large text: the name gets the full width, with the time below it.
+                RowTitle(title, unread, maxLines = 4)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (muted) MutedIcon(Modifier.alignBy(::iconBaseline))
+                    RowTime(chat, unread, maxLines = 2, modifier = Modifier.alignByBaseline())
                 }
-                Text(
-                    RelativeTimestamp.string(chat.lastMessageAtEpochMs ?: chat.updatedAtEpochMs),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+            } else {
+                Row(Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier.weight(1f).alignByBaseline(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        RowTitle(title, unread, maxLines = 2, Modifier.weight(1f, fill = false).alignByBaseline())
+                        if (muted) MutedIcon(Modifier.alignBy(::iconBaseline))
+                    }
+                    RowTime(chat, unread, maxLines = 1, Modifier.padding(start = 10.dp).alignByBaseline())
+                }
             }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    chat.lastMessageText?.ifBlank { null } ?: "No messages yet",
+                    preview(chat, session),
                     style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = if (unread) FontWeight.Medium else FontWeight.Normal,
                     color = if (unread) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -217,9 +237,9 @@ private fun ChatRow(chat: Chat, title: String, colorHex: String, photoURL: Strin
                     Box(
                         modifier = Modifier
                             .padding(start = 8.dp)
-                            .size(10.dp)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.primary),
+                            .size(12.dp)
+                            .background(MaterialTheme.colorScheme.primary, CircleShape)
+                            .semantics { contentDescription = "Unread" },
                     )
                 }
             }
@@ -227,8 +247,81 @@ private fun ChatRow(chat: Chat, title: String, colorHex: String, photoURL: Strin
     }
 }
 
-private fun avatarColor(chat: Chat, session: SessionState): String =
-    otherMember(chat, session)?.avatarColor ?: AvatarPalette.colors.first()
+@Composable
+private fun RowAvatar(chat: Chat, title: String, session: SessionState) {
+    if (chat.isGroup) {
+        val currentUid = session.uid.orEmpty()
+        val description = ChatListRowLogic.clusterDescription(chat, currentUid) { session.profileFor(it)?.displayName }
+        GroupAvatar(
+            cluster = ChatListRowLogic.cluster(chat, currentUid),
+            profileFor = session::profileFor,
+            size = ROW_AVATAR_SIZE,
+            modifier = Modifier.clearAndSetSemantics { contentDescription = description },
+        )
+    } else {
+        val other = otherMember(chat, session)
+        // Silent in TalkBack: the title right next to it is the same name.
+        Box(Modifier.clearAndSetSemantics {}) {
+            AvatarCircle(title, other?.avatarColor ?: AvatarPalette.colors.first(), ROW_AVATAR_SIZE, other?.photoURL)
+        }
+    }
+}
+
+@Composable
+private fun RowTitle(title: String, unread: Boolean, maxLines: Int, modifier: Modifier = Modifier) {
+    Text(
+        title,
+        style = MaterialTheme.typography.titleMedium,
+        fontWeight = if (unread) FontWeight.Bold else FontWeight.Medium,
+        maxLines = maxLines,
+        overflow = TextOverflow.Ellipsis,
+        modifier = modifier,
+    )
+}
+
+@Composable
+private fun RowTime(chat: Chat, unread: Boolean, maxLines: Int, modifier: Modifier = Modifier) {
+    Text(
+        RelativeTimestamp.string(chat.lastMessageAtEpochMs ?: chat.updatedAtEpochMs),
+        style = MaterialTheme.typography.bodySmall,
+        fontWeight = if (unread) FontWeight.SemiBold else FontWeight.Normal,
+        color = if (unread) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+        maxLines = maxLines,
+        modifier = modifier,
+    )
+}
+
+/** Grows with the text next to it. */
+@Composable
+private fun MutedIcon(modifier: Modifier) {
+    Icon(
+        Icons.Filled.NotificationsOff,
+        contentDescription = "Muted",
+        modifier = modifier.size(with(LocalDensity.current) { 14.sp.toDp() }),
+        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+}
+
+/** Where an icon sits on the first line of the text beside it. */
+private fun iconBaseline(icon: Measured): Int = icon.measuredHeight * 7 / 8
+
+/** The last message; in a group it starts with the sender's name in their color. */
+@Composable
+private fun preview(chat: Chat, session: SessionState): AnnotatedString {
+    val text = chat.lastMessageText?.ifBlank { null } ?: return AnnotatedString("No messages yet")
+    val sender = ChatListRowLogic.senderLabel(chat, session.uid.orEmpty()) { session.profileFor(it)?.displayName }
+        ?: return AnnotatedString(text)
+    val background = MaterialTheme.colorScheme.background.toArgb()
+    val color = session.profileFor(chat.lastMessageSenderId)?.avatarColor
+        ?.let(RgbColor::parse)
+        ?.readableOn(RgbColor(background.red, background.green, background.blue))
+        ?.let { Color(it.red, it.green, it.blue) }
+        ?: MaterialTheme.colorScheme.onSurfaceVariant
+    return buildAnnotatedString {
+        withStyle(SpanStyle(color = color, fontWeight = FontWeight.SemiBold)) { append("$sender:") }
+        append(" $text")
+    }
+}
 
 /** The other person in a one-to-one chat; null in a group. */
 fun otherMember(chat: Chat, session: SessionState): PublicProfile? =
