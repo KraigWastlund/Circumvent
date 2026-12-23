@@ -99,15 +99,40 @@ final class PushNotificationService: NSObject, UNUserNotificationCenterDelegate,
         let userInfo = notification.request.content.userInfo
         let chatId = NotificationRouting.chatId(from: userInfo)
         // The open chat shows its new messages, but not its reminders.
-        if !NotificationRouting.isReminder(userInfo), NotificationRouting.shouldSuppressForegroundBanner(
-            viewingChatId: ActiveChatTracker.shared.viewingChatId,
-            payloadChatId: chatId
-        ) {
-            return []
-        }
+        let isChatOpen = !NotificationRouting.isReminder(userInfo)
+            && NotificationRouting.shouldSuppressForegroundBanner(
+                viewingChatId: ActiveChatTracker.shared.viewingChatId,
+                payloadChatId: chatId
+            )
         // No .badge: while the app is open the chat list sets it, and the push's count may
         // be older than what was just read.
-        return [.banner, .sound]
+        var options: UNNotificationPresentationOptions = isChatOpen ? [] : [.banner]
+        let playback = await foregroundPlayback(
+            chatId: chatId,
+            senderId: NotificationRouting.senderId(from: userInfo),
+            pushSound: NotificationRouting.sound(from: userInfo),
+            isChatOpen: isChatOpen
+        )
+        switch playback {
+        case .silent: break
+        case .notification: options.insert(.sound)
+        case .inApp(let fileName): await InAppAlertSound.shared.play(fileName)
+        }
+        return options
+    }
+
+    /// Muted chats don't get here: the server sends them no push.
+    @MainActor
+    private func foregroundPlayback(
+        chatId: String?,
+        senderId: String?,
+        pushSound: String?,
+        isChatOpen: Bool
+    ) -> ForegroundSound.Playback {
+        guard let chatId, let senderId,
+              let sound = AlertSoundLibrary.shared.foregroundSound(from: senderId, in: chatId)
+        else { return isChatOpen ? .silent : .notification }
+        return sound.playback(pushSound: pushSound, isChatOpen: isChatOpen)
     }
 
     func userNotificationCenter(

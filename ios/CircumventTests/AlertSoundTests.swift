@@ -42,6 +42,101 @@ final class AlertSoundTests: XCTestCase {
         XCTAssertTrue(AlertSoundRepository.fields(nil, for: []).isEmpty)
     }
 
+    // MARK: People
+
+    private func peopleSettings() -> AlertSoundSettings {
+        AlertSoundSettings(data: [
+            "defaultSound": "chime.wav",
+            "chatSounds": ["family": "bell.wav"],
+            "personSounds": [
+                "brenda": ["foreground": "custom-a.caf", "background": "knock.wav"],
+                "eve": ["foreground": "custom-gone.caf"],
+                "bad": "knock.wav",
+                "empty": [String: Any](),
+            ] as [String: Any],
+            "chatPersonSounds": [
+                "family": ["brenda": ["foreground": "drops.wav"], "logan": ["background": "custom-a.caf"]],
+                "work": ["brenda": ["foreground": "default"]],
+            ] as [String: Any],
+            "customSounds": ["custom-a.caf": ["name": "Dog"]],
+        ]) { $0 as? Date }
+    }
+
+    func testReadsPeoplesSounds() {
+        let settings = peopleSettings()
+        XCTAssertEqual(settings.personSounds.keys.sorted(), ["brenda", "eve"])
+        XCTAssertEqual(settings.choice(for: .person("brenda", .background)), "knock.wav")
+        XCTAssertEqual(settings.choice(for: .personInChat("brenda", chatId: "family", .foreground)), "drops.wav")
+        XCTAssertNil(settings.choice(for: .personInChat("brenda", chatId: "family", .background)))
+        XCTAssertNil(settings.usableChoice(for: .person("eve", .foreground)))
+    }
+
+    // The same order as functions/test/alertSounds.test.ts.
+    func testForegroundSoundOfTheSender() {
+        let settings = peopleSettings()
+        func sound(_ uid: String, _ chatId: String) -> ForegroundSound {
+            settings.foregroundSound(from: uid, in: chatId)
+        }
+        XCTAssertEqual(sound("brenda", "other"), ForegroundSound(fileName: "custom-a.caf", isForPerson: true))
+        XCTAssertEqual(sound("brenda", "family"), ForegroundSound(fileName: "drops.wav", isForPerson: true))
+        XCTAssertEqual(sound("brenda", "work"), ForegroundSound(fileName: "default", isForPerson: true))
+        // Only a background sound, or a deleted one: the chat's, then the default.
+        XCTAssertEqual(sound("logan", "family"), ForegroundSound(fileName: "bell.wav", isForPerson: false))
+        XCTAssertEqual(sound("eve", "other"), ForegroundSound(fileName: "chime.wav", isForPerson: false))
+        XCTAssertEqual(
+            AlertSoundSettings().foregroundSound(from: "eve", in: "other"),
+            ForegroundSound(fileName: "default", isForPerson: false)
+        )
+    }
+
+    func testWhoPlaysTheForegroundSound() {
+        let own = ForegroundSound(fileName: "bell.wav", isForPerson: true)
+        XCTAssertEqual(own.playback(pushSound: "bell.wav", isChatOpen: false), .inApp("bell.wav"))
+        XCTAssertEqual(own.playback(pushSound: "knock.wav", isChatOpen: true), .inApp("bell.wav"))
+
+        let chat = ForegroundSound(fileName: "bell.wav", isForPerson: false)
+        XCTAssertEqual(chat.playback(pushSound: "bell.wav", isChatOpen: false), .notification)
+        // The push has the sender's notification sound, which isn't for the open app.
+        XCTAssertEqual(chat.playback(pushSound: "knock.wav", isChatOpen: false), .inApp("bell.wav"))
+        XCTAssertEqual(chat.playback(pushSound: "bell.wav", isChatOpen: true), .silent)
+
+        let system = ForegroundSound(fileName: AlertSound.system, isForPerson: true)
+        XCTAssertEqual(system.playback(pushSound: "default", isChatOpen: false), .notification)
+        XCTAssertEqual(system.playback(pushSound: "knock.wav", isChatOpen: false), .inApp("default"))
+        XCTAssertEqual(system.playback(pushSound: "default", isChatOpen: true), .silent)
+    }
+
+    func testDeletingASoundClearsPeopleThatUsedIt() throws {
+        let targets = peopleSettings().targets(using: "custom-a.caf")
+        XCTAssertEqual(targets, [
+            .person("brenda", .foreground), .personInChat("logan", chatId: "family", .background),
+        ])
+        let fields = AlertSoundRepository.fields(nil, for: targets)
+        XCTAssertEqual(fields.keys.sorted(), ["chatPersonSounds", "personSounds"])
+        let people = try XCTUnwrap(fields["personSounds"] as? [String: [String: Any]])
+        XCTAssertEqual(people["brenda"]?.keys.sorted(), ["foreground"])
+        XCTAssertTrue(people["brenda"]?["foreground"] is FieldValue)
+    }
+
+    func testSavesOnlyTheChosenField() throws {
+        let fields = AlertSoundRepository.fields("bell.wav", for: [
+            .personInChat("brenda", chatId: "family", .foreground),
+            .personInChat("logan", chatId: "family", .background),
+        ])
+        XCTAssertEqual(
+            fields["chatPersonSounds"] as? [String: [String: [String: String]]],
+            ["family": ["brenda": ["foreground": "bell.wav"], "logan": ["background": "bell.wav"]]]
+        )
+    }
+
+    func testReadsSenderAndSoundFromAPush() {
+        let push: [AnyHashable: Any] = ["senderId": "brenda", "aps": ["sound": "bell.wav"]]
+        XCTAssertEqual(NotificationRouting.senderId(from: push), "brenda")
+        XCTAssertEqual(NotificationRouting.sound(from: push), "bell.wav")
+        XCTAssertNil(NotificationRouting.senderId(from: ["senderId": ""]))
+        XCTAssertNil(NotificationRouting.sound(from: [:]))
+    }
+
     // The same names as functions/test/alertSounds.test.ts.
     func testFileNamesMatchTheServer() {
         XCTAssertTrue(AlertSound.isFileName("chime.wav"))

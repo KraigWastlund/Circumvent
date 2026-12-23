@@ -51,11 +51,34 @@ struct AlertSound: Identifiable, Equatable, Sendable {
     }
 }
 
+/// When a person's sound plays. The raw values are the stored field names.
+enum AlertSoundMoment: String, CaseIterable, Sendable {
+    /// While Yak Yak is open; the app plays it.
+    case foreground
+    /// With a notification; iOS plays it.
+    case background
+}
+
 /// What a sound is being chosen for.
 enum AlertSoundTarget: Hashable, Sendable {
     /// Every chat without a sound of its own.
     case allChats
     case chat(String)
+    /// Messages from one person, in every chat.
+    case person(String, AlertSoundMoment)
+    /// Messages from one person in one chat, instead of `person`.
+    case personInChat(String, chatId: String, AlertSoundMoment)
+
+    /// Where the choice is in alertSoundSettings/{uid}.
+    var path: [String] {
+        switch self {
+        case .allChats: return ["defaultSound"]
+        case .chat(let id): return ["chatSounds", id]
+        case .person(let uid, let moment): return ["personSounds", uid, moment.rawValue]
+        case .personInChat(let uid, let chatId, let moment):
+            return ["chatPersonSounds", chatId, uid, moment.rawValue]
+        }
+    }
 }
 
 /// One person's choices, from alertSoundSettings/{uid}. The onMessageCreated function reads the
@@ -64,8 +87,14 @@ struct AlertSoundSettings: Equatable, Sendable {
     /// File name or `AlertSound.system`; nil means nothing was chosen.
     var defaultSound: String?
     var chatSounds: [String: String] = [:]
+    /// By the other person's uid.
+    var personSounds: [String: PersonSounds] = [:]
+    /// By chat, then by the other person's uid.
+    var chatPersonSounds: [String: [String: PersonSounds]] = [:]
     /// Oldest first.
     var customSounds: [AlertSound] = []
+
+    typealias PersonSounds = [AlertSoundMoment: String]
 
     init() {}
 
@@ -73,6 +102,10 @@ struct AlertSoundSettings: Equatable, Sendable {
     init(data: [String: Any], date: (Any?) -> Date?) {
         defaultSound = data["defaultSound"] as? String
         chatSounds = (data["chatSounds"] as? [String: Any] ?? [:]).compactMapValues { $0 as? String }
+        personSounds = Self.people(data["personSounds"])
+        chatPersonSounds = (data["chatPersonSounds"] as? [String: Any] ?? [:])
+            .mapValues(Self.people)
+            .filter { !$0.value.isEmpty }
         customSounds = (data["customSounds"] as? [String: Any] ?? [:])
             .compactMap { fileName, value -> AlertSound? in
                 guard AlertSound.isFileName(fileName), AlertSound.isCustom(fileName),
@@ -85,17 +118,88 @@ struct AlertSoundSettings: Equatable, Sendable {
             }
     }
 
+    private static func people(_ value: Any?) -> [String: PersonSounds] {
+        (value as? [String: Any] ?? [:]).compactMapValues { value in
+            let fields = value as? [String: Any] ?? [:]
+            let sounds = AlertSoundMoment.allCases.reduce(into: PersonSounds()) {
+                $0[$1] = fields[$1.rawValue] as? String
+            }
+            return sounds.isEmpty ? nil : sounds
+        }
+    }
+
     func choice(for target: AlertSoundTarget) -> String? {
         switch target {
         case .allChats: return defaultSound
         case .chat(let id): return chatSounds[id]
+        case .person(let uid, let moment): return personSounds[uid]?[moment]
+        case .personInChat(let uid, let chatId, let moment): return chatPersonSounds[chatId]?[uid]?[moment]
         }
+    }
+
+    /// Like `choice`, but nil for a sound that was deleted.
+    func usableChoice(for target: AlertSoundTarget) -> String? {
+        guard let choice = choice(for: target),
+              choice == AlertSound.system || AlertSound.isFileName(choice),
+              !AlertSound.isCustom(choice) || customSounds.contains(where: { $0.fileName == choice })
+        else { return nil }
+        return choice
+    }
+
+    /// What a message from this person plays while the app is open. Keep the order the same as
+    /// alertSoundFor in functions/src/alertSounds.ts, which does this for notifications.
+    func foregroundSound(from uid: String, in chatId: String) -> ForegroundSound {
+        for target in [AlertSoundTarget.personInChat(uid, chatId: chatId, .foreground), .person(uid, .foreground)] {
+            if let choice = usableChoice(for: target) {
+                return ForegroundSound(fileName: choice, isForPerson: true)
+            }
+        }
+        return ForegroundSound(fileName: chatSound(chatId), isForPerson: false)
+    }
+
+    /// What a chat plays for people without a sound of their own.
+    func chatSound(_ chatId: String) -> String {
+        usableChoice(for: .chat(chatId)) ?? usableChoice(for: .allChats) ?? AlertSound.system
     }
 
     /// Everything that uses this sound, which goes back to the default when it is deleted.
     func targets(using fileName: String) -> [AlertSoundTarget] {
         (defaultSound == fileName ? [.allChats] : [])
             + chatSounds.filter { $0.value == fileName }.keys.sorted().map { .chat($0) }
+            + personSounds.keys.sorted().flatMap { uid in
+                AlertSoundMoment.allCases.map { .person(uid, $0) }
+            }.filter { choice(for: $0) == fileName }
+            + chatPersonSounds.keys.sorted().flatMap { chatId in
+                (chatPersonSounds[chatId] ?? [:]).keys.sorted().flatMap { uid in
+                    AlertSoundMoment.allCases.map { .personInChat(uid, chatId: chatId, $0) }
+                }
+            }.filter { choice(for: $0) == fileName }
+    }
+}
+
+/// The sound for a message that arrives while the app is open.
+struct ForegroundSound: Equatable, Sendable {
+    /// Or `AlertSound.system`.
+    var fileName: String
+    /// Chosen for the sender, not for the chat or as the default.
+    var isForPerson: Bool
+
+    enum Playback: Equatable {
+        case silent
+        /// iOS plays the sound in the push.
+        case notification
+        /// The app plays the file, or the iPhone's sound for `AlertSound.system`.
+        case inApp(String)
+    }
+
+    /// `pushSound` is what the server picked for the notification, which can be another sound.
+    /// The open chat is silent unless its sender has a sound of their own.
+    func playback(pushSound: String?, isChatOpen: Bool) -> Playback {
+        if isChatOpen {
+            return isForPerson && fileName != AlertSound.system ? .inApp(fileName) : .silent
+        }
+        if fileName == pushSound, !isForPerson || fileName == AlertSound.system { return .notification }
+        return .inApp(fileName)
     }
 }
 

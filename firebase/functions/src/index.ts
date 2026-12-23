@@ -157,12 +157,16 @@ async function unreadCounts(uids: string[]): Promise<Map<string, number>> {
   return counts;
 }
 
-/** Each person's alert sound for the chat. If they can't be loaded, everyone hears the iPhone's own. */
-async function alertSounds(uids: string[], chatId: string): Promise<Map<string, string>> {
+/** Each person's alert sound for this sender in this chat. If they can't be loaded, everyone hears the iPhone's own. */
+async function alertSounds(
+  uids: string[],
+  chatId: string,
+  senderId: string,
+): Promise<Map<string, string>> {
   try {
     const db = getFirestore();
     const snaps = await db.getAll(...uids.map((uid) => db.collection("alertSoundSettings").doc(uid)));
-    return new Map(snaps.map((snap) => [snap.id, alertSoundFor(snap.data(), chatId)]));
+    return new Map(snaps.map((snap) => [snap.id, alertSoundFor(snap.data(), chatId, senderId)]));
   } catch (error) {
     logger.warn("onMessageCreated: failed to load alert sounds", {
       chatId,
@@ -242,7 +246,7 @@ export const onMessageCreated = onDocumentCreated(
     const deviceUids = [...new Set(devices.map((device) => device.uid))];
     const [badges, sounds] = await Promise.all([
       unreadCounts(deviceUids),
-      alertSounds(deviceUids, chatId),
+      alertSounds(deviceUids, chatId, senderId),
     ]);
     const messages = buildPushMessages({
       devices,
@@ -252,6 +256,7 @@ export const onMessageCreated = onDocumentCreated(
       body: copy.body,
       chatId,
       messageId,
+      senderId,
       type: message.type,
     });
 

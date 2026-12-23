@@ -2,21 +2,23 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 /// Opens the sound picker, showing the current choice, or the paywall without Yak Yak Plus.
-/// For Settings and Chat info.
+/// For Settings, Chat info and a person's profile.
 struct AlertSoundLink: View {
     let target: AlertSoundTarget
+    var title = "Alert Sound"
+    var systemImage = "bell"
     @State private var showPaywall = false
 
     var body: some View {
         Group {
             if PlusStore.shared.hasPlus {
                 NavigationLink {
-                    AlertSoundPickerView(target: target)
+                    AlertSoundPickerView(target: target, title: title)
                 } label: {
                     LabeledContent {
                         Text(AlertSoundLibrary.shared.summary(for: target))
                     } label: {
-                        Label("Alert Sound", systemImage: "bell")
+                        Label(title, systemImage: systemImage)
                     }
                 }
             } else {
@@ -24,7 +26,7 @@ struct AlertSoundLink: View {
                     LabeledContent {
                         PlusLock()
                     } label: {
-                        Label("Alert Sound", systemImage: "bell")
+                        Label(title, systemImage: systemImage)
                     }
                 }
                 .foregroundStyle(.primary)
@@ -35,10 +37,11 @@ struct AlertSoundLink: View {
     }
 }
 
-/// Chooses the sound of new-message notifications, for one chat or for all others. Tapping a
+/// Chooses the sound of new messages, for one chat, one person or everything else. Tapping a
 /// sound chooses and plays it.
 struct AlertSoundPickerView: View {
     let target: AlertSoundTarget
+    var title = "Alert Sound"
 
     private let library = AlertSoundLibrary.shared
     @State private var preview = AlertSoundPreview()
@@ -56,8 +59,8 @@ struct AlertSoundPickerView: View {
     var body: some View {
         List {
             Section {
-                if case .chat = target {
-                    choiceRow(nil, name: "Default (\(library.defaultName))")
+                if target != .allChats {
+                    choiceRow(nil, name: fallbackName)
                 }
                 choiceRow(AlertSound.system, name: "iPhone Default")
             } footer: {
@@ -122,7 +125,7 @@ struct AlertSoundPickerView: View {
             }
         }
         .appScreenBackground(grouped: true)
-        .navigationTitle("Alert Sound")
+        .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .fileImporter(isPresented: $showFiles, allowedContentTypes: [.audio]) { result in
             read(result)
@@ -149,7 +152,7 @@ struct AlertSoundPickerView: View {
             }
             Button("Cancel", role: .cancel) {}
         } message: { _ in
-            Text("Chats that use it go back to the default sound.")
+            Text("Chats and people that use it go back to their usual sound.")
         }
         .onAppear { library.retryIfNeeded() }
         .onDisappear(perform: stopPreview)
@@ -157,8 +160,13 @@ struct AlertSoundPickerView: View {
 
     /// The iPhone's own sound counts as chosen in Settings when nothing else is.
     private var selection: String? {
-        let choice = library.settings.choice(for: target)
+        let choice = library.settings.usableChoice(for: target)
         return target == .allChats ? choice ?? AlertSound.system : choice
+    }
+
+    private var fallbackName: String {
+        let fallback = library.fallback(for: target)
+        return fallback.sound.map { "\(fallback.name) (\($0))" } ?? fallback.name
     }
 
     /// iOS has no way to play its own notification sound, so rows without a `sound` are silent.
