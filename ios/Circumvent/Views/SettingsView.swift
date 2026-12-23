@@ -8,7 +8,9 @@ struct SettingsView: View {
     @State private var displayName = ""
     @State private var avatarColor = AvatarPalette.colors[0]
     @State private var hasLoadedProfile = false
-    @State private var isSaving = false
+    /// Done was tapped with a name that can't be saved.
+    @State private var showNameError = false
+    @State private var confirmSignOut = false
     @State private var isSigningOut = false
     @State private var crashReportsEnabled = AppDiagnostics.crashReportsEnabled
     @State private var showFeedback = false
@@ -51,26 +53,29 @@ struct SettingsView: View {
                     }
                 }
 
-                if let error = appSession.bannerError {
+                if let error = nameError ?? appSession.bannerError {
                     Section {
                         Text(error).foregroundStyle(.red)
                     }
                 }
 
                 Section {
-                    Button("Save profile") {
-                        isSaving = true
-                        Task {
-                            await appSession.saveProfile(displayName: displayName, avatarColor: avatarColor)
-                            isSaving = false
-                        }
-                    }
-                    .disabled(isSaving)
-
                     Button("Sign out", role: .destructive) {
-                        isSigningOut = true
-                        appSession.signOut()
-                        dismiss()
+                        confirmSignOut = true
+                    }
+                    .confirmationDialog(
+                        "Sign out of Yak Yak?",
+                        isPresented: $confirmSignOut,
+                        titleVisibility: .visible
+                    ) {
+                        Button("Sign out", role: .destructive) {
+                            isSigningOut = true
+                            appSession.signOut()
+                            dismiss()
+                        }
+                        Button("Cancel", role: .cancel) {}
+                    } message: {
+                        Text("You can sign back in with your phone number.")
                     }
                 }
 
@@ -94,12 +99,11 @@ struct SettingsView: View {
 
                 Section {
                     Toggle(isOn: $voiceAutoPlay) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Label("Play Automatically", systemImage: "play.circle")
-                            Text("New voice messages play as they arrive while you're viewing that chat.")
-                                .font(.footnote)
-                                .foregroundStyle(Color.smallPrint)
-                        }
+                        SettingsToggleLabel(
+                            title: "Play Automatically",
+                            subtitle: "New voice messages play as they arrive while you're viewing that chat.",
+                            systemImage: "play.circle"
+                        )
                     }
                     .accessibilityIdentifier("voiceAutoPlay")
                 }
@@ -183,12 +187,11 @@ struct SettingsView: View {
 
                 Section {
                     Toggle(isOn: $crashReportsEnabled) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Label("Crash Reports", systemImage: "exclamationmark.triangle")
-                            Text("Send anonymous crash and diagnostic data to help fix bugs.")
-                                .font(.footnote)
-                                .foregroundStyle(Color.smallPrint)
-                        }
+                        SettingsToggleLabel(
+                            title: "Crash Reports",
+                            subtitle: "Send anonymous crash and diagnostic data to help fix bugs.",
+                            systemImage: "exclamationmark.triangle"
+                        )
                     }
                     .onChange(of: crashReportsEnabled) { _, enabled in
                         AppDiagnostics.setCrashReportsEnabled(enabled)
@@ -233,10 +236,16 @@ struct SettingsView: View {
         ProfileEdit(displayName: displayName, avatarColor: avatarColor)
     }
 
+    /// Goes away as soon as the name is fixed.
+    private var nameError: String? {
+        guard showNameError, !edit.hasValidName else { return nil }
+        return UserRepositoryError.invalidDisplayName.localizedDescription
+    }
+
     /// Closing saves the profile. Stays open if the name can't be saved.
     private func done() {
         guard !hasLoadedProfile || edit.hasValidName else {
-            appSession.bannerError = UserRepositoryError.invalidDisplayName.localizedDescription
+            showNameError = true
             return
         }
         dismiss()
@@ -252,5 +261,26 @@ struct SettingsView: View {
 
     private var versionFooter: String {
         "Yak Yak \(AppVersion.display)"
+    }
+}
+
+/// A toggle's icon, title and explanation. The label has to be the outermost view: inside a
+/// stack, a form toggle puts the icon above the title instead of beside it.
+private struct SettingsToggleLabel: View {
+    let title: LocalizedStringKey
+    let subtitle: LocalizedStringKey
+    let systemImage: String
+
+    var body: some View {
+        Label {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                Text(subtitle)
+                    .font(.footnote)
+                    .foregroundStyle(Color.smallPrint)
+            }
+        } icon: {
+            Image(systemName: systemImage)
+        }
     }
 }
