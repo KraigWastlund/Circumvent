@@ -4,4 +4,6 @@
     <cache-path name="profile_photos" path="profile-photos/" />
     <!-- Where the camera app puts photos and videos taken for a chat. -->
     <cache-path name="chat_camera" path="chat-camera/" />
+    <!-- Photos and videos shared from the full-screen viewer. -->
+    <cache-path name="chat_export" path="chat-export/" />
 </paths>

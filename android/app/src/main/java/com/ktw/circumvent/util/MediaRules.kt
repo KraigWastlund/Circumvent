@@ -2,6 +2,9 @@ package com.ktw.circumvent.util
 
 import com.ktw.circumvent.model.Message
 import com.ktw.circumvent.model.MessageType
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.max
 import kotlin.math.min
@@ -41,6 +44,30 @@ enum class MediaKind(val type: MessageType, val noun: String, val fileExtension:
 
     /** For the chat list, the same as `MessageHelpers.previewText`. */
     val previewText: String get() = if (this == IMAGE) "Photo" else "Video"
+}
+
+/** A photo or video from the full-screen viewer, as a file outside Yak Yak. */
+data class ExportedMedia(val kind: MediaKind, val fileExtension: String, val contentType: String) {
+    /** The app it is shared with may show this name. */
+    val shareName: String get() = "Yak Yak ${kind.previewText}.$fileExtension"
+
+    /** Has the time in it because Android gives up after about 30 files with the same name. */
+    fun galleryName(epochMs: Long, zone: ZoneId = ZoneId.systemDefault()): String {
+        val time = DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss_SSS", Locale.ROOT)
+            .format(Instant.ofEpochMilli(epochMs).atZone(zone))
+        return "Yak Yak $time.$fileExtension"
+    }
+
+    companion object {
+        fun of(target: MediaViewerTarget): ExportedMedia = when {
+            target is MediaViewerTarget.Video -> of(MediaKind.VIDEO)
+            // Sent from an iPhone's GIF keyboard.
+            target.path.endsWith(".gif") -> ExportedMedia(MediaKind.IMAGE, "gif", "image/gif")
+            else -> of(MediaKind.IMAGE)
+        }
+
+        private fun of(kind: MediaKind) = ExportedMedia(kind, kind.fileExtension, kind.contentType)
+    }
 }
 
 /** Why a photo or video can't be sent, in words for the user. */

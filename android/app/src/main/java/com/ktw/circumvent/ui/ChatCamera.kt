@@ -75,8 +75,8 @@ fun rememberChatCamera(onTaken: (String) -> Unit, onError: (String) -> Unit): Ch
     return ChatCamera(takePhoto = { open(MediaKind.IMAGE) }, takeVideo = { open(MediaKind.VIDEO) })
 }
 
-/** An address the camera app may write to. */
-private fun shareableUri(context: Context, file: File): Uri =
+/** An address that another app can be given access to. */
+fun shareableUri(context: Context, file: File): Uri =
     FileProvider.getUriForFile(context, "${context.packageName}.files", file)
 
 /** Asks the camera app to stop by itself, so a recording can't turn out to be too large to send. */

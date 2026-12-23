@@ -15,6 +15,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.tasks.await
+import java.io.File
 
 /**
  * Photos and videos sent in chats, by Storage path. A sent file never changes, so a photo here is
@@ -81,6 +82,11 @@ object ChatMedia {
         throw error
     } catch (_: Exception) {
         null
+    }
+
+    /** Puts the full-size photo or video in [file]. Throws when it can't be downloaded. */
+    suspend fun download(path: String, file: File) {
+        storage.getReference(path).getFile(file).await()
     }
 
     private fun decode(data: ByteArray, pixels: Int): ImageBitmap? {

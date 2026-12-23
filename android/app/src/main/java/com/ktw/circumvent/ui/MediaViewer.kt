@@ -24,9 +24,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -121,20 +118,24 @@ fun MediaViewer(target: MediaViewerTarget, onClose: () -> Unit) {
             )
             is MediaViewerTarget.Video -> StorageVideo(target.path)
         }
-        IconButton(
+        MediaExportButtons(
+            target,
+            Modifier
+                .align(Alignment.TopStart)
+                .safeDrawingPadding()
+                .padding(8.dp)
+                .graphicsLayer { this.alpha = alpha() },
+        )
+        ViewerButton(
+            Icons.Filled.Close,
+            label = "Close",
             onClick = onClose,
-            colors = IconButtonDefaults.iconButtonColors(
-                containerColor = Color(0xCC404040),
-                contentColor = Color.White,
-            ),
             modifier = Modifier
                 .align(Alignment.TopEnd)
                 .safeDrawingPadding()
                 .padding(8.dp)
                 .graphicsLayer { this.alpha = alpha() },
-        ) {
-            Icon(Icons.Filled.Close, contentDescription = "Close")
-        }
+        )
     }
 }
 
