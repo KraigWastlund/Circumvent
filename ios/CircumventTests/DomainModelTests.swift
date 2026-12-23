@@ -6,7 +6,7 @@ final class DomainModelTests: XCTestCase {
         XCTAssertEqual(Tapback.thumbsUp.emoji, "👍")
         XCTAssertEqual(Tapback.heart.emoji, "❤️")
         XCTAssertEqual(Tapback.laugh.emoji, "😂")
-        XCTAssertEqual(Tapback.allCases.count, 3)
+        XCTAssertEqual(Tapback.quickPicks.map(\.emoji), ["👍", "❤️", "😂", "👎", "😮", "😢", "🙏", "🎉", "👏"])
     }
 
     func testMessageTypeCases() {

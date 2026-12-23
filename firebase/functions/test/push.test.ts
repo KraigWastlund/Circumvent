@@ -173,6 +173,7 @@ describe("tapbacks and helpers", () => {
     assert.equal(tapbackEmoji("thumbsUp"), "👍");
     assert.equal(tapbackEmoji("heart"), "❤️");
     assert.equal(tapbackEmoji("laugh"), "😂");
+    assert.equal(tapbackEmoji("🎉"), "🎉");
   });
 
   it("validates message types and tapbacks", () => {
@@ -180,7 +181,12 @@ describe("tapbacks and helpers", () => {
     assert.equal(isMessageType("audio"), true);
     assert.equal(isMessageType("sticker"), false);
     assert.equal(isTapback("heart"), true);
-    assert.equal(isTapback("fire"), false);
+    for (const value of ["👎", "😮", "🙏", "👏", "❤️", "👍🏽", "👨‍👩‍👧‍👦", "🇺🇸", "1️⃣", "🏴󠁧󠁢󠁥󠁮󠁧󠁿"]) {
+      assert.equal(isTapback(value), true, value);
+    }
+    for (const value of ["fire", "", "5", "🎉🎉", "🎉 yes", "toString", "\u{1F389}\u{200D}", 3, null]) {
+      assert.equal(isTapback(value), false, String(value));
+    }
   });
 
   it("filters token lists", () => {

@@ -36,6 +36,7 @@ struct ChatThreadView: View {
     @State private var lastTypingPublish: Date?
     @State private var typingNow = Date()
     @State private var reactionTarget: Message?
+    @State private var emojiReactionTarget: Message?
     /// Message open in the "Select Text" sheet.
     @State private var selectTextTarget: Message?
     /// Own message open in the "Edit Message" sheet.
@@ -286,6 +287,12 @@ struct ChatThreadView: View {
             // The message box is gone, so a recording can't be sent or cancelled.
             if blocked != nil { cancelRecording() }
         }
+        .sheet(item: $emojiReactionTarget) { message in
+            EmojiReactionPicker { tapback in
+                applyReaction(tapback, to: message)
+                emojiReactionTarget = nil
+            }
+        }
         .sheet(item: $selectTextTarget) { message in
             MessageTextSelectionView(text: MessageHelpers.copyableText(for: message) ?? "")
         }
@@ -516,6 +523,10 @@ struct ChatThreadView: View {
             onPick: { tapback in
                 applyReaction(tapback, to: reactionTarget)
                 self.reactionTarget = nil
+            },
+            onMore: {
+                self.reactionTarget = nil
+                emojiReactionTarget = reactionTarget
             },
             onCopy: copyableText.map { text in
                 {
@@ -1077,6 +1088,7 @@ struct ChatThreadView: View {
         showCamera = false
         showMicDenied = false
         reactionTarget = nil
+        emojiReactionTarget = nil
         selectTextTarget = nil
         editDraft = nil
         deleteTarget = nil
@@ -1128,6 +1140,7 @@ struct ChatThreadView: View {
         let deletedIds = Set(messages.filter(\.isDeleted).map(\.id))
         guard !deletedIds.isEmpty else { return }
         if let target = reactionTarget, deletedIds.contains(target.id) { reactionTarget = nil }
+        if let target = emojiReactionTarget, deletedIds.contains(target.id) { emojiReactionTarget = nil }
         if let target = selectTextTarget, deletedIds.contains(target.id) { selectTextTarget = nil }
         if let target = editDraft, deletedIds.contains(target.id) { editDraft = nil }
         if let target = deleteTarget, deletedIds.contains(target.id) { deleteTarget = nil }
@@ -1155,7 +1168,7 @@ struct ChatThreadView: View {
                 if let current = messages.first(where: { $0.id == message.id }),
                    MessageEditing.canEdit(current, currentUid: uid),
                    editDraft == nil, advancedDraft == nil, selectTextTarget == nil, reactionTarget == nil,
-                   deleteTarget == nil, viewerTarget == nil, !showInfo {
+                   emojiReactionTarget == nil, reportTarget == nil, deleteTarget == nil, viewerTarget == nil, !showInfo {
                     editDraft = MessageEditDraft(message: current, text: newText, errorText: failure)
                 } else {
                     errorMessage = failure
@@ -1184,7 +1197,9 @@ struct ChatThreadView: View {
 
     private func applyReaction(_ tapped: Tapback, to message: Message) {
         guard let uid = appSession.auth.userId else { return }
-        let next = TapbackLogic.toggled(message.tapbacks[uid], tapped: tapped)
+        // As it is now, not as it was when the menu opened.
+        let live = messages.first { $0.id == message.id } ?? message
+        let next = TapbackLogic.toggled(live.tapbacks[uid], tapped: tapped)
         Task {
             try? await repository.setReaction(chatId: chatId, messageId: message.id, uid: uid, tapback: next)
         }

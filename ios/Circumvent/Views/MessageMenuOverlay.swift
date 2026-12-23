@@ -124,6 +124,8 @@ struct TapbackPickerOverlay: View {
     /// False in a 1:1 chat with someone you blocked.
     var canReact = true
     let onPick: (Tapback) -> Void
+    /// Opens the picker for any emoji.
+    let onMore: () -> Void
     /// Only for text messages.
     var onCopy: (() -> Void)? = nil
     var onSelectText: (() -> Void)? = nil
@@ -186,22 +188,7 @@ struct TapbackPickerOverlay: View {
     }
 
     private var reactions: some View {
-        HStack(spacing: 18) {
-            ForEach(Tapback.allCases, id: \.self) { tapback in
-                Button {
-                    onPick(tapback)
-                } label: {
-                    Text(tapback.emoji)
-                        .font(.system(size: 30))
-                        .padding(8)
-                        .background(current == tapback ? Color.accentColor.opacity(0.2) : Color.clear, in: Circle())
-                }
-                .buttonStyle(.plain)
-            }
-        }
-        .padding(.horizontal, 18)
-        .padding(.vertical, 6)
-        .background(.regularMaterial, in: Capsule())
+        ReactionPickerRow(current: current, onPick: onPick, onMore: onMore)
     }
 
     private var actions: some View {
