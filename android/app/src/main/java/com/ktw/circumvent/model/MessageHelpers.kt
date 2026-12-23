@@ -13,6 +13,10 @@ object MessageHelpers {
             MessageType.IMAGE -> "Photo"
             MessageType.VIDEO -> "Video"
             MessageType.AUDIO -> "Voice message"
+            MessageType.MEMBER_ADDED -> {
+                val trimmed = message.text?.trim().orEmpty()
+                trimmed.ifEmpty { "Someone was added" }
+            }
         }
     }
 
