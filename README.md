@@ -8,7 +8,7 @@ Circumvent v1 is a private family messaging app with native clients and a Fireba
 
 v1 covers Phone SMS Auth, Firestore, Storage, FCM/APNs, Crashlytics, text/image/basic video messages, typing indicators, read receipts, and tapbacks (any emoji).
 
-This repository includes the M0 scaffold, **M1** (phone auth, profiles, 1:1/group chats, and real-time text messaging), and **M2** (typing indicators, read receipts, tapbacks, mute, and push notifications), and **M3 on iOS** (photo and basic video sharing; Android media is paused). Builds and tests run locally. There is no GitHub Actions CI.
+This repository includes the M0 scaffold, **M1** (phone auth, profiles, 1:1/group chats, and real-time text messaging), and **M2** (typing indicators, read receipts, tapbacks, mute, and push notifications), and **M3 on iOS** (photo and basic video sharing, also on Android). Builds and tests run locally. There is no GitHub Actions CI.
 
 ## Directory layout
 
@@ -20,6 +20,7 @@ This repository includes the M0 scaffold, **M1** (phone auth, profiles, 1:1/grou
 │   └── Circumvent/           App sources, assets, GoogleService-Info.plist
 ├── android/                  Native Kotlin / Compose app + unit tests
 │   ├── app/                  application module, google-services.json
+│   ├── kraigkit/             KraigKit for Android, shared with Kraig's other apps (git submodule)
 │   └── gradle/               Version catalog + wrapper
 └── firebase/                 Rules, indexes, emulators, Cloud Functions
     ├── firestore.rules
@@ -33,6 +34,14 @@ Firebase client config files are committed because this is a private repo and lo
 
 - `ios/Circumvent/GoogleService-Info.plist`
 - `android/app/google-services.json`
+
+The Android build needs the `android/kraigkit` submodule. Run this once in every new clone or worktree, or Gradle stops with a message saying so:
+
+```bash
+git submodule update --init
+```
+
+The submodule is built with `android/kraigkit.gradle.kts` instead of its own build file, which doesn't work with this app's newer Kotlin. When moving to a newer kit, copy any dependency changes there.
 
 ## M1 behavior
 
@@ -86,11 +95,12 @@ node firebase/scripts/message-encryption.mjs disable --project circumvent-ktw   
 - Lists live in `chats/{chatId}/lists/{listId}` and their items in the `items` subcollection. Items show who checked them off. Changes made offline are sent later, except deleting a list, which needs a connection.
 - List changes don't send push notifications or move the chat up the chat list. In a 1:1 chat where someone is blocked, lists are read-only.
 
-## GIFs (iOS)
+## GIFs
 
 - GIF in the composer's + menu opens a picker with trending GIFs and search, from [KLIPY](https://docs.klipy.com). It needs a KLIPY app key in `KlipyAPIKey` in `ios/Circumvent/Info.plist`; while that is empty the menu item is hidden. Received GIFs play either way.
 - A GIF is a `text` message that says "GIF" plus a `gif` map (`url`, `width`, `height`, `title`). App versions without GIF support show "GIF". GIF messages can be reacted to and deleted, not edited.
 - KLIPY's rules: the search placeholder must be "Search KLIPY", results stay in the order returned, and GIFs load straight from KLIPY's URLs, never from a stored copy. No user id is sent. Searches use the strictest content filter.
+- Android works the same and uses the same key: `android/app/build.gradle.kts` reads it from the iPhone's `Info.plist`. GIF files are only kept in memory (`GifFiles`).
 
 ## Polls (iOS)
 
@@ -107,6 +117,7 @@ node firebase/scripts/message-encryption.mjs disable --project circumvent-ktw   
 - Message documents add `mediaPath`, `thumbnailPath`, `contentType`, `width`, `height`, `durationSeconds` (video), and `sizeBytes`. The chat's `lastMessageText` becomes `Photo` or `Video`, and push notifications read "Sent a photo" / "Sent a video" (unchanged function text).
 - While sending, an outgoing bubble shows the local preview with Preparing / Uploading NN% / Sending… If something fails (offline, permission, timeout after about 60 seconds without network), the bubble stays with the reason, **Retry**, and **Discard**. Leaving the thread does not cancel a send. Pending sends live in memory only and are cleared on sign-out or app termination.
 - In the thread, photos render inline as thumbnails sized to their aspect ratio. Tap a photo to open a full-screen viewer (pinch to zoom, drag, double-tap to toggle zoom). Videos show the poster frame, a play button, and the duration. Tap one to play it full screen with AVKit. Long-press any media bubble for tapbacks, as with text.
+- **Android** sends from its + menu (Photo Library, Take Photo, Take Video) with the same limits, Storage layout, fields and messages (`MediaOutbox`, `MediaProcessor`). Videos are converted with Media3 Transformer. Photos and videos (up to 60 seconds) are taken with the phone's own camera app, so Yak Yak has no camera permission: adding `CAMERA` to the manifest would make it required for this. They are kept in the cache (`CameraFiles`) until sent or discarded. Pictures pasted into the message box or inserted from the keyboard are copied there and sent as photos (`ComposerPaste.kt`), unless there is text to paste too.
 
 ## Birthdays and events (iOS)
 
@@ -172,6 +183,17 @@ Settings > What's New shows short, plain notes for users for every build, newest
 When you bump the build number, add an entry for the new build at the top of that file in the same commit, **before archiving**, with the version it ships as. Leave the versions on older entries alone.
 
 Write `notes` for users: what they can do now, in a few short lines. Leave out "To test" steps and any mention of builds, older versions, or TestFlight. The build's TestFlight "What to Test" is a separate text: it covers the same changes and can add tester steps. `ReleaseNotesTests` fails if the current build has no entry or if an entry contains tester wording.
+
+## Release notes (Android)
+
+Settings > What's New on Android has its own list, in `android/app/src/main/java/com/ktw/circumvent/util/ReleaseNotes.kt`. It covers only Android builds, and Android build numbers are separate from the iPhone's.
+
+For each build Kraig installs, in one commit:
+
+1. Raise `versionCode` in `android/app/build.gradle.kts` by 1. Change `versionName` only for a new version.
+2. Add a `ReleaseNote` at the top of the list with that build number, the version and the date. Leave older entries alone.
+
+Write `notes` the same way as for the iPhone: what users can do now, in a few short lines, without tester steps or build numbers. `ReleaseNotesTest` fails if the current build has no entry or if an entry contains tester wording.
 
 ## Local build and test
 
