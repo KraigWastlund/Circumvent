@@ -1,5 +1,11 @@
 [
   {
+    "build": 17,
+    "version": "1.0",
+    "date": "2026-12-23",
+    "notes": "Search your messages: type a word in the search box in your chat list to find it in any of your chats. Tap a result to open the chat at that message.\nThe first search can take a little longer while Yak Yak reads your older messages."
+  },
+  {
     "build": 16,
     "version": "1.0",
     "date": "2026-12-23",
