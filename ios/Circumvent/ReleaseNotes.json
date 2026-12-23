@@ -1,5 +1,11 @@
 [
   {
+    "build": 29,
+    "version": "1.0",
+    "date": "2026-12-23",
+    "notes": "GIFs from the Tenor keyboard now animate for everyone in the chat, not just the person who sent them. Everyone in the chat needs this update to see them move."
+  },
+  {
     "build": 28,
     "version": "1.0",
     "date": "2026-12-23",
