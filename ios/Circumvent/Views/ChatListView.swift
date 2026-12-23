@@ -9,6 +9,9 @@ struct ChatListView: View {
     @State private var closedChatNotice: String?
     @State private var searchText = ""
     @State private var messageSearch = MessageSearch()
+    @State private var onThisDay = OnThisDayPhotos()
+    /// "On This Day" photo that is open full screen.
+    @State private var openMemory: MediaViewerTarget?
     /// Open chat on iPad.
     @State private var selectedChatId: String?
     @State private var columnVisibility: NavigationSplitViewVisibility = .all
@@ -60,9 +63,34 @@ struct ChatListView: View {
         }
         .onAppear {
             openPendingChat(appSession.pendingChatId)
+            updateOnThisDay()
         }
+        .onChange(of: appSession.chatList.map(\.id)) { updateOnThisDay() }
+        // Midnight or another time zone, also when that happened while the app was suspended.
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
+            updateOnThisDay()
+        }
+        .onChange(of: memories) { _, memories in
+            // The photo that is open full screen was deleted.
+            if let openMemory, !memories.contains(where: { MediaViewerTarget(message: $0) == openMemory }) {
+                self.openMemory = nil
+            }
+        }
+        .fullScreenCover(item: $openMemory) { MediaViewer(target: $0) }
         // This whole screen: an open chat doesn't count, only signing out.
-        .onDisappear { messageSearch.reset() }
+        .onDisappear {
+            messageSearch.reset()
+            onThisDay.stop()
+        }
+    }
+
+    /// Photos from this day in earlier years.
+    private var memories: [Message] {
+        onThisDay.photos(blockedUids: appSession.blockedUids)
+    }
+
+    private func updateOnThisDay() {
+        onThisDay.update(uid: appSession.auth.userId, chats: appSession.chatList)
     }
 
     private var isSearching: Bool {
@@ -139,12 +167,19 @@ struct ChatListView: View {
         )
     }
 
-    /// Unanswered group invites, then the chats.
+    /// Unanswered group invites, photos from this day in earlier years, then the chats.
     @ViewBuilder
     private var rows: some View {
         ForEach(appSession.groupInvites) { invite in
             GroupInviteRow(invite: invite) { open(invite.chatId) }
                 .selectionDisabled()
+        }
+        if !memories.isEmpty {
+            OnThisDayRow(photos: memories) { photo in
+                VoicePlayer.shared.pause()
+                openMemory = MediaViewerTarget(message: photo)
+            }
+            .selectionDisabled()
         }
         ForEach(appSession.chatList) { chat in
             NavigationLink(value: chat.id) {
@@ -214,6 +249,7 @@ struct ChatListView: View {
         let clock = ContinuousClock()
         let start = clock.now
         await appSession.refreshChatList()
+        updateOnThisDay()
         let remaining = minimumSpinnerTime - (clock.now - start)
         if remaining > .zero {
             // If SwiftUI cancels the refresh task, the sleep throws right away
