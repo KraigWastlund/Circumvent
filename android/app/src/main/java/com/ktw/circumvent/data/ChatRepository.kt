@@ -80,6 +80,7 @@ class ChatRepository(
      */
     suspend fun openOrCreateChat(
         currentUid: String,
+        currentDisplayName: String?,
         recipients: List<PhoneLookup>,
         groupTitle: String?,
     ): Chat {
@@ -132,7 +133,7 @@ class ChatRepository(
                 )
         }
 
-        val title = trimmedTitle.ifEmpty { ChatIdentity.defaultGroupTitle(unique.map { it.displayName }) }.take(80)
+        val title = ChatIdentity.resolvedGroupTitle(groupTitle, listOf(currentDisplayName) + unique.map { it.displayName })
         val response = functions.getHttpsCallable("createGroup")
             .call(mapOf("title" to title, "uids" to unique.map { it.uid }))
             .await()
@@ -209,12 +210,11 @@ class ChatRepository(
         messageRef.update(update).await()
     }
 
+    /** [title] comes from [ChatIdentity.resolvedGroupTitle], so it is never blank or too long. */
     suspend fun renameGroup(chatId: String, title: String) {
-        val trimmed = title.trim()
-        if (trimmed.isEmpty()) return
         db.collection("chats").document(chatId).update(
             mapOf(
-                "title" to trimmed.take(80),
+                "title" to title,
                 "updatedAt" to FieldValue.serverTimestamp(),
             ),
         ).await()

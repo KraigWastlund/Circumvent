@@ -35,6 +35,7 @@ import com.ktw.circumvent.util.PhoneNumberNormalizer
 fun NewChatScreen(
     uid: String,
     phone: String,
+    displayName: String?,
     onBack: () -> Unit,
     onCreated: (String) -> Unit,
     viewModel: NewChatViewModel = viewModel(factory = NewChatViewModel.factory(uid, phone)),
@@ -54,7 +55,7 @@ fun NewChatScreen(
                     }
                 },
                 actions = {
-                    TextButton(onClick = viewModel::create, enabled = state.recipients.isNotEmpty() && !state.isWorking) {
+                    TextButton(onClick = { viewModel.create(displayName) }, enabled = state.recipients.isNotEmpty() && !state.isWorking) {
                         Text("Start")
                     }
                 },
