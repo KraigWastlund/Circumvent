@@ -1,6 +1,47 @@
 import XCTest
 @testable import Circumvent
 
+final class ProfileAccentTests: XCTestCase {
+    func testAccentIsReadableForAnyProfileColor() throws {
+        for red in stride(from: 0, through: 255, by: 51) {
+            for green in stride(from: 0, through: 255, by: 51) {
+                for blue in stride(from: 0, through: 255, by: 51) {
+                    let hex = String(format: "#%02X%02X%02X", red, green, blue)
+                    let color = try XCTUnwrap(ProfileBubbleColors.rgb(hex))
+                    for dark in [false, true] {
+                        for background in [
+                            ProfileAccent.threadBackground(dark: dark),
+                            ProfileAccent.noteBackground(tint: color, dark: dark),
+                        ] {
+                            let accent = ProfileAccent.readable(color, on: background, dark: dark)
+                            XCTAssertGreaterThanOrEqual(
+                                ProfileAccent.contrast(accent, background), ProfileAccent.minContrast, "\(hex) dark: \(dark)"
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    func testAccentKeepsColorsThatAlreadyRead() throws {
+        let blue = try XCTUnwrap(ProfileBubbleColors.rgb("#2F5D8C"))
+        let accent = ProfileAccent.readable(blue, on: ProfileAccent.threadBackground(dark: false), dark: false)
+        XCTAssertTrue(accent == blue)
+    }
+
+    func testPresetAccentsStayDistinct() throws {
+        for dark in [false, true] {
+            let accents = try AvatarPalette.colors.map { hex in
+                let color = try XCTUnwrap(ProfileBubbleColors.rgb(hex))
+                let accent = ProfileAccent.readable(color, on: ProfileAccent.threadBackground(dark: dark), dark: dark)
+                return "\(accent)"
+            }
+            XCTAssertEqual(Set(accents).count, AvatarPalette.colors.count)
+        }
+    }
+}
+
 final class MappingAndSessionTests: XCTestCase {
     func testChatMappingKeepsM2Fields() {
         let created = Date(timeIntervalSince1970: 10)

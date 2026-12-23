@@ -425,7 +425,9 @@ struct ChatThreadView: View {
     private var pendingMediaLeadingInset: CGFloat? {
         switch threadStyle {
         case .bubbles: return nil
-        case .leftAligned: return StyledMessageRow.leftAlignedAvatarSize + StyledMessageRow.leftAlignedGutter
+        case .leftAligned:
+            return StyledMessageRow.leftAlignedAvatarSize + StyledMessageRow.leftAlignedGutter
+                + StyledMessageRow.leftAlignedBarInset
         case .compact: return 26
         case .notes, .stickyNote: return 4
         }
@@ -1098,6 +1100,15 @@ struct MessageBubbleView: View {
                     )
                 } else if message.isMedia {
                     MediaBubbleContent(message: message, onOpen: onOpenMedia, onLongPress: onLongPress)
+                        .overlay {
+                            // Photos have no fill, so a frame carries the sender's color.
+                            if let bubbleColorHex {
+                                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                                    .strokeBorder(ProfileAccent.onThread(bubbleColorHex), lineWidth: 3)
+                                    .allowsHitTesting(false)
+                                    .accessibilityHidden(true)
+                            }
+                        }
                 } else if message.isVoice {
                     VoiceMessageBubble(
                         message: message,
