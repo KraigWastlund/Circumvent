@@ -1,5 +1,11 @@
 [
   {
+    "build": 25,
+    "version": "1.0",
+    "date": "2026-12-23",
+    "notes": "Older messages now show the day next to the time: \"Yesterday 11:48 PM\", \"Monday 11:48 PM\", or \"Dec 18 11:48 PM\". Messages from today still show only the time.\nThis works in every thread style, and for deleted messages too."
+  },
+  {
     "build": 24,
     "version": "1.0",
     "date": "2026-12-23",
