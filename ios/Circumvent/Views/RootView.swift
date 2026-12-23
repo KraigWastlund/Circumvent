@@ -30,9 +30,11 @@ struct RootView: View {
             }
         }
         .onChange(of: authSession.userId) { _, uid in
-            // Signed out: the messages saved for search and unsent notification replies go too.
+            // Signed out: the messages saved for search, link previews and unsent notification
+            // replies go too.
             if uid == nil {
                 MessageSearchStore().removeAll()
+                LinkPreviewStore.shared.removeAll()
                 NotificationReplySender.shared.forgetAll()
             }
             mediaOutbox.discardAll()

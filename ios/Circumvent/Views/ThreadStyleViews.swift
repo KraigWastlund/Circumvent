@@ -540,10 +540,11 @@ struct StyledMessageRow: View {
                     nonTextContent
                 } else {
                     FormattedMessageText(richText: richText, background: textBackground, mentionedNames: mentionedNames)
+                        .accessibilityLabel(startsRun ? bodyText : "\(senderName): \(bodyText), \(timeText)")
+                        .linkPreview(for: richText.text)
                         .frame(maxWidth: contentMaxWidth, alignment: .leading)
                         .contentShape(Rectangle())
                         .onMessageLongPress(text: richText.text, perform: onLongPress)
-                        .accessibilityLabel(startsRun ? bodyText : "\(senderName): \(bodyText), \(timeText)")
                 }
                 reactionsAndStatus
             }
@@ -593,6 +594,7 @@ struct StyledMessageRow: View {
                 } else {
                     quote
                     compactText
+                        .linkPreview(for: richText.text)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .contentShape(Rectangle())
                         .onMessageLongPress(text: richText.text, perform: onLongPress)
@@ -675,6 +677,7 @@ struct StyledMessageRow: View {
                 nonTextContent
             } else {
                 FormattedMessageText(richText: richText, background: textBackground, mentionedNames: mentionedNames)
+                    .linkPreview(for: richText.text)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(Rectangle())
                     .onMessageLongPress(text: richText.text, perform: onLongPress)
@@ -731,8 +734,10 @@ struct StyledMessageRow: View {
         }
         let hasLargeText = richText.styles.contains { $0.size == .large }
         let textWidth = StickyNote.textWidth(characterCount: bodyText.count * (hasLargeText ? 2 : 1))
-        // A quote needs more room than a very short reply.
-        return max(textWidth, replyQuote == nil ? 0 : 210) * stickyTextScale
+        let hasPreview = LinkPreviewRules.url(in: richText.text)
+            .map { LinkPreviewStore.shared.entry(for: $0).preview != nil } ?? false
+        // A link's card and a quote need more room than a very short message.
+        return max(textWidth, hasPreview ? 260 : 0, replyQuote == nil ? 0 : 210) * stickyTextScale
     }
 
     private var stickyPaper: Color {
@@ -784,6 +789,7 @@ struct StyledMessageRow: View {
             } else {
                 FormattedMessageText(richText: richText, font: .handwriting, background: textBackground, mentionedNames: mentionedNames)
                     .fixedSize(horizontal: false, vertical: true)
+                    .linkPreview(for: richText.text)
             }
             Spacer(minLength: 0)
             reactionsAndStatus

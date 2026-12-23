@@ -917,6 +917,10 @@ struct ChatThreadView: View {
         autoScroll.rowBelowFold[id] = fold.belowFold
         autoScroll.rowHeights[id] = fold.height
         guard let previousHeight, fold.height > previousHeight + 1, fold.belowFold else { return }
+        // A link's card that loads while someone reads older messages is nothing new. Reactions
+        // and edits on such a message still count: they come through `rowsChanged`.
+        if !autoScroll.state.isAtBottom, let message = messages.first(where: { $0.id == id }),
+           LinkPreviewRules.url(in: MessageHelpers.richText(for: message).text) != nil { return }
         perform(autoScroll.state.newInformationBelowFold(now: Date()), proxy: proxy)
     }
 
@@ -1917,6 +1921,7 @@ struct MessageBubbleView: View {
                         textColor: look.text,
                         mentionedNames: Array(message.mentions.values)
                     )
+                        .linkPreview(for: richText.text)
                         .padding(.horizontal, 12)
                         .padding(.vertical, 8)
                         .foregroundStyle(look.text)
