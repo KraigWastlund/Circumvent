@@ -176,33 +176,6 @@ struct GifBubbleContent: View {
     }
 }
 
-/// Opens the GIF picker. Shows nothing until the app has a KLIPY key.
-struct GifButton: View {
-    let onPicked: (GifAttachment) -> Void
-
-    @State private var showPicker = false
-
-    var body: some View {
-        if let client = KlipyClient.shared {
-            Button {
-                showPicker = true
-            } label: {
-                Text("GIF")
-                    .font(.system(size: 12, weight: .heavy, design: .rounded))
-                    .padding(.horizontal, 4)
-                    .padding(.vertical, 4)
-                    .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(lineWidth: 1.8))
-                    .frame(width: 34, height: 36)
-                    .contentShape(Rectangle())
-            }
-            .accessibilityLabel("Send a GIF")
-            .sheet(isPresented: $showPicker) {
-                GifPickerView(client: client, onPicked: onPicked)
-            }
-        }
-    }
-}
-
 /// Trending GIFs with a search field. Tapping one sends it and closes the picker.
 struct GifPickerView: View {
     let client: KlipyClient

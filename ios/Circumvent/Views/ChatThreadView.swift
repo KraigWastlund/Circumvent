@@ -353,19 +353,13 @@ struct ChatThreadView: View {
                     HStack(alignment: .bottom, spacing: 8) {
                         AttachmentButton(
                             showCamera: $showCamera,
+                            hasFormatting: formattedDraft != nil,
                             onPicked: sendPicked,
                             onCaptured: sendCaptured,
+                            onGif: sendGif,
+                            onFormat: openAdvancedComposer,
                             onError: { errorMessage = $0 }
                         )
-                        GifButton(onPicked: sendGif)
-                        Button(action: openAdvancedComposer) {
-                            Image(systemName: formattedDraft == nil ? "textformat" : "bold.italic.underline")
-                                .font(.system(size: 20))
-                                .frame(width: 32, height: 36)
-                                .contentShape(Rectangle())
-                        }
-                        .accessibilityLabel("Format message")
-                        .accessibilityValue(formattedDraft == nil ? "" : "Draft has formatting")
                         ComposerTextField(text: $draft, controller: composer)
                             .onChange(of: draft) { _, value in
                                 handleDraftChange(value)
@@ -399,7 +393,7 @@ struct ChatThreadView: View {
                 Button(action: recorder.isActive ? sendRecording : send) {
                     Image(systemName: "arrow.up.circle.fill")
                         .font(.system(size: 30))
-                        // Same height as the photo and mic icons, so all three line up
+                        // Same height as the + and mic icons, so all three line up
                         // with the last line of a tall field.
                         .frame(height: 36)
                 }
