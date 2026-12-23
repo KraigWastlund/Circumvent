@@ -119,6 +119,64 @@ final class M3MediaTests: XCTestCase {
         }
     }
 
+    // MARK: - Pasted GIFs (#146)
+
+    private static func gif(frames: Int, width: Int = 60, height: Int = 40) throws -> Data {
+        let still = try encodedImage(width: width, height: height, type: .png)
+        let source = try XCTUnwrap(CGImageSourceCreateWithData(still as CFData, nil))
+        let frame = try XCTUnwrap(CGImageSourceCreateImageAtIndex(source, 0, nil))
+        let data = NSMutableData()
+        let destination = try XCTUnwrap(
+            CGImageDestinationCreateWithData(data, "com.compuserve.gif" as CFString, frames, nil)
+        )
+        for _ in 0..<frames { CGImageDestinationAddImage(destination, frame, nil) }
+        XCTAssertTrue(CGImageDestinationFinalize(destination))
+        return data as Data
+    }
+
+    func testPastedAnimatedGifKeepsItsFrames() throws {
+        let gif = try Self.gif(frames: 3)
+        let prepared = try ImageProcessor.preparePasted(from: gif)
+        XCTAssertTrue(prepared.isGif)
+        XCTAssertEqual(prepared.full, ProcessedImage(data: gif, pixelSize: CGSize(width: 60, height: 40)))
+        XCTAssertTrue(Self.isJPEG(prepared.thumbnail.data))
+    }
+
+    func testOtherPastedPhotosAreStillJPEGs() throws {
+        for data in [
+            try Self.gif(frames: 1),
+            try Self.gif(frames: 2, width: 2100, height: 10),
+            try Self.encodedImage(width: 60, height: 40, type: .png)
+        ] {
+            let prepared = try ImageProcessor.preparePasted(from: data)
+            XCTAssertFalse(prepared.isGif)
+            XCTAssertTrue(Self.isJPEG(prepared.full.data))
+        }
+    }
+
+    func testGifMessageMatchesRulesAndIsPlayed() throws {
+        let draft = MediaMessageDraft(
+            chatId: "c", senderId: "a", objectId: "m", kind: .image, width: 60, height: 40,
+            durationSeconds: nil, sizeBytes: 100, hasThumbnail: true, isGif: true
+        )
+        var fields = draft.messageFields()
+        XCTAssertEqual(fields["type"] as? String, "image")
+        XCTAssertEqual(fields["mediaPath"] as? String, "chats/c/media/a/m.gif")
+        XCTAssertEqual(fields["thumbnailPath"] as? String, "chats/c/media/a/m_thumb.jpg")
+        XCTAssertEqual(fields["contentType"] as? String, "image/gif")
+
+        fields["createdAt"] = Date()
+        let message = try XCTUnwrap(FirestoreMapper.message(id: "m", chatId: "c", data: fields))
+        XCTAssertEqual(message.gifMediaPath, "chats/c/media/a/m.gif")
+        XCTAssertEqual(message.previewImagePath, "chats/c/media/a/m_thumb.jpg")
+        XCTAssertEqual(MediaViewerTarget(message: message)?.fileExtension, "gif")
+
+        fields["mediaPath"] = "chats/c/media/a/m.jpg"
+        let photo = try XCTUnwrap(FirestoreMapper.message(id: "m", chatId: "c", data: fields))
+        XCTAssertNil(photo.gifMediaPath)
+        XCTAssertEqual(MediaViewerTarget(message: photo)?.fileExtension, "jpg")
+    }
+
     // MARK: - Firestore payload and mapping
 
     func testMediaMessageFieldsMatchRules() {

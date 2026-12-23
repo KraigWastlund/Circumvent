@@ -209,7 +209,7 @@ final class MediaOutbox {
             }.value)
         case .pasted(let data)?:
             return .image(try await Task.detached(priority: .userInitiated) {
-                try ImageProcessor.prepareUpload(from: data)
+                try ImageProcessor.preparePasted(from: data)
             }.value)
         case nil:
             throw MediaError.unreadable
@@ -297,7 +297,7 @@ final class MediaOutbox {
         }
     }
 
-    /// Seeds the image cache with our local JPEGs, keeps our voice recording as the
+    /// Seeds the image cache with our local pictures, keeps our voice recording as the
     /// local copy for playback, and cleans up temp files.
     private func finish(_ id: String) {
         guard let job = jobs[id] else { return }
@@ -305,6 +305,10 @@ final class MediaOutbox {
         switch job.payload {
         case .image(let image)?:
             MediaImageCache.shared.insert(image.thumbnail.data, for: thumbnailPath)
+            if image.isGif {
+                let path = MediaPaths.gifPath(chatId: job.chatId, senderId: job.senderId, objectId: id)
+                MediaImageCache.shared.insertGif(image.full.data, for: path)
+            }
         case .video(let video)?:
             if let poster = video.poster {
                 MediaImageCache.shared.insert(poster.data, for: thumbnailPath)

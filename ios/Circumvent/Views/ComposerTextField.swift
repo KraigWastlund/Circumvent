@@ -426,9 +426,11 @@ enum PastedPhotos {
 
     private static let readableTypes = Set(CGImageSourceCopyTypeIdentifiers() as? [String] ?? [])
 
-    /// The first type of an item that `ImageProcessor` can decode.
+    /// The GIF when an item offers one, since any other type would lose its animation.
+    /// Otherwise the first type that `ImageProcessor` can decode.
     static func photoType(in types: [String]) -> String? {
-        types.first { readableTypes.contains($0) && UTType($0)?.conforms(to: .image) == true }
+        if types.contains(UTType.gif.identifier) { return UTType.gif.identifier }
+        return types.first { readableTypes.contains($0) && UTType($0)?.conforms(to: .image) == true }
     }
 
     /// Text wins when both are there: copying from a document can add a picture of the text.

@@ -931,6 +931,22 @@ describe("M3 image and video messages", () => {
     await assertSucceeds(getDoc(doc(bob, "chats", chatId, "messages", "vid1")));
   });
 
+  it("lets a member send an animated GIF as an image, and others react to it", async () => {
+    await seedChats();
+    const gif = (id, extra = {}) => imageMessage(ALICE, chatId, id, {
+      mediaPath: `chats/${chatId}/media/${ALICE}/${id}.gif`, contentType: "image/gif", replyTo: "m1", ...extra,
+    });
+    const messages = (id) => doc(authed(ALICE, ALICE_PHONE), "chats", chatId, "messages", id);
+    await assertSucceeds(setDoc(messages("gif1"), gif("gif1")));
+    await assertSucceeds(updateDoc(
+      doc(authed(BOB, BOB_PHONE), "chats", chatId, "messages", "gif1"), {[`tapbacks.${BOB}`]: "heart"},
+    ));
+    await assertFails(setDoc(messages("gif2"), videoMessage(ALICE, chatId, "gif2", {
+      mediaPath: `chats/${chatId}/media/${ALICE}/gif2.gif`,
+    })));
+    await assertFails(setDoc(messages("gif3"), gif("gif3", {sizeBytes: 15 * 1024 * 1024})));
+  });
+
   it("accepts a minimal media message with only mediaPath", async () => {
     await seedChats();
     const alice = authed(ALICE, ALICE_PHONE);

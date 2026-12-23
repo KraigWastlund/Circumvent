@@ -93,12 +93,21 @@ enum MediaLimits {
     }
 }
 
-/// Storage layout: `chats/{chatId}/media/{senderId}/{objectId}.{jpg|mp4|m4a}`.
+/// Storage layout: `chats/{chatId}/media/{senderId}/{objectId}.{jpg|gif|mp4|m4a}`.
 /// The object ID is the Firestore message ID, so a message and its media share one key.
 enum MediaPaths {
     static func objectPath(chatId: String, senderId: String, objectId: String, kind: MediaKind) -> String {
         "chats/\(chatId)/media/\(senderId)/\(objectId).\(kind.fileExtension)"
     }
+
+    /// An animated GIF: an `image` message whose file is a GIF instead of a JPEG.
+    static func gifPath(chatId: String, senderId: String, objectId: String) -> String {
+        "chats/\(chatId)/media/\(senderId)/\(objectId).gif"
+    }
+
+    static let gifContentType = "image/gif"
+
+    static func isGif(_ path: String) -> Bool { path.hasSuffix(".gif") }
 
     static func thumbnailPath(chatId: String, senderId: String, objectId: String) -> String {
         "chats/\(chatId)/media/\(senderId)/\(objectId)_thumb.jpg"
@@ -171,14 +180,20 @@ struct MediaMessageDraft: Equatable {
     var durationSeconds: Double?
     var sizeBytes: Int
     var hasThumbnail: Bool
+    /// Images only: the file is an animated GIF.
+    var isGif = false
     /// Voice messages only: 0...1 bar heights, stored as a hex string.
     var waveform: [Float]? = nil
     /// The message this one replies to.
     var replyToId: String? = nil
 
     var mediaPath: String {
-        MediaPaths.objectPath(chatId: chatId, senderId: senderId, objectId: objectId, kind: kind)
+        isGif
+            ? MediaPaths.gifPath(chatId: chatId, senderId: senderId, objectId: objectId)
+            : MediaPaths.objectPath(chatId: chatId, senderId: senderId, objectId: objectId, kind: kind)
     }
+
+    var contentType: String { isGif ? MediaPaths.gifContentType : MediaPaths.contentType(for: kind) }
 
     var thumbnailPath: String? {
         hasThumbnail ? MediaPaths.thumbnailPath(chatId: chatId, senderId: senderId, objectId: objectId) : nil
@@ -192,7 +207,7 @@ struct MediaMessageDraft: Equatable {
             "senderId": senderId,
             "type": kind.messageType.rawValue,
             "mediaPath": mediaPath,
-            "contentType": MediaPaths.contentType(for: kind),
+            "contentType": contentType,
             "sizeBytes": sizeBytes
         ]
         if let thumbnailPath { fields["thumbnailPath"] = thumbnailPath }

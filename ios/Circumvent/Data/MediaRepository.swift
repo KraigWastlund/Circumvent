@@ -80,10 +80,14 @@ final class MediaImageCache {
 
     private let cache = NSCache<NSString, UIImage>()
     private var inFlight: [String: Task<UIImage?, Never>] = [:]
+    /// GIF files, which are played from their data.
+    private let gifs = NSCache<NSString, NSData>()
+    private var gifsInFlight: [String: Task<Data?, Never>] = [:]
     private let repository = MediaRepository()
 
     init() {
         cache.totalCostLimit = 64 * 1024 * 1024
+        gifs.totalCostLimit = 60 * 1024 * 1024
     }
 
     func cachedImage(for path: String) -> UIImage? {
@@ -97,6 +101,27 @@ final class MediaImageCache {
 
     func remove(_ path: String) {
         cache.removeObject(forKey: path as NSString)
+        gifs.removeObject(forKey: path as NSString)
+    }
+
+    func insertGif(_ data: Data, for path: String) {
+        gifs.setObject(data as NSData, forKey: path as NSString, cost: data.count)
+    }
+
+    func cachedGif(for path: String) -> Data? {
+        gifs.object(forKey: path as NSString) as Data?
+    }
+
+    func gif(for path: String) async -> Data? {
+        if let cached = cachedGif(for: path) { return cached }
+        if let task = gifsInFlight[path] { return await task.value }
+        let repository = self.repository
+        let task = Task<Data?, Never> { try? await repository.data(path: path) }
+        gifsInFlight[path] = task
+        let data = await task.value
+        gifsInFlight[path] = nil
+        if let data { insertGif(data, for: path) }
+        return data
     }
 
     func image(for path: String) async -> UIImage? {

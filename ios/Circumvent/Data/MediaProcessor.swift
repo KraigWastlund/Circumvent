@@ -14,6 +14,8 @@ struct ProcessedImage: Equatable, Sendable {
 struct PreparedImage: Equatable, Sendable {
     var full: ProcessedImage
     var thumbnail: ProcessedImage
+    /// `full` is an animated GIF instead of a JPEG. The thumbnail is always a JPEG.
+    var isGif = false
 }
 
 struct PreparedVideo: Equatable, Sendable {
@@ -39,6 +41,30 @@ enum ImageProcessor {
         let full = try jpeg(from: source, maxPixel: MediaLimits.imageMaxPixel, kind: .image)
         let thumbnail = try jpeg(from: source, maxPixel: MediaLimits.thumbnailMaxPixel, kind: .image)
         return PreparedImage(full: full, thumbnail: thumbnail)
+    }
+
+    /// A pasted photo. An animated GIF, as GIF keyboards put on the pasteboard, is sent as it
+    /// is so it keeps playing. One over the photo limits goes out as a still photo.
+    static func preparePasted(from data: Data) throws -> PreparedImage {
+        var prepared = try prepareUpload(from: data)
+        if let size = animatedGifSize(data), max(size.width, size.height) <= MediaLimits.imageMaxPixel,
+           data.count < MediaLimits.imageMaxBytes {
+            prepared.full = ProcessedImage(data: data, pixelSize: size)
+            prepared.isGif = true
+        }
+        return prepared
+    }
+
+    /// Pixel size of a GIF with more than one frame; nil for anything else.
+    private static func animatedGifSize(_ data: Data) -> CGSize? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+              CGImageSourceGetType(source) as String? == UTType.gif.identifier,
+              CGImageSourceGetCount(source) > 1,
+              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let width = (properties[kCGImagePropertyPixelWidth] as? NSNumber)?.intValue, width > 0,
+              let height = (properties[kCGImagePropertyPixelHeight] as? NSNumber)?.intValue, height > 0
+        else { return nil }
+        return CGSize(width: width, height: height)
     }
 
     /// A camera shot. The JPEG step keeps the capture orientation in EXIF for the decode to apply.

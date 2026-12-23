@@ -413,6 +413,12 @@ final class ComposerInputViewTests: XCTestCase {
         XCTAssertFalse(PastedPhotos.shouldPaste(itemTypes: []))
     }
 
+    func testGifIsPastedInsteadOfAStillVersion() {
+        XCTAssertEqual(PastedPhotos.photoType(in: ["public.png", "public.jpeg", "com.compuserve.gif"]), "com.compuserve.gif")
+        XCTAssertEqual(PastedPhotos.photoType(in: ["public.url", "public.jpeg", "public.png"]), "public.jpeg")
+        XCTAssertNil(PastedPhotos.photoType(in: ["public.url"]))
+    }
+
     func testFailedSendPutsTheTextBack() {
         let (box, _) = makeBox()
         box.textView.insertText(sent)

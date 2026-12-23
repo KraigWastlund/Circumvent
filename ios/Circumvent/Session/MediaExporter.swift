@@ -114,7 +114,7 @@ final class MediaExporter {
     /// Downloads to a readable file name, since share targets such as Files and Mail show it.
     private func localFile(for target: MediaViewerTarget) async -> URL? {
         let kind = target.kind
-        let file = folder.appendingPathComponent("Yak Yak \(kind.previewText).\(kind.fileExtension)")
+        let file = folder.appendingPathComponent("Yak Yak \(kind.previewText).\(target.fileExtension)")
         if FileManager.default.fileExists(atPath: file.path) { return file }
         do {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
