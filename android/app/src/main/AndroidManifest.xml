@@ -4,6 +4,9 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Voice messages. Not needed to install: without a microphone there is no button for them. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
     <!-- Turns the screen off while a voice message plays at the ear. -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- Newer Android versions don't need this to save to the gallery. -->

@@ -8,6 +8,9 @@ import com.ktw.circumvent.util.VoicePlaybackRate
 interface VoiceSettings {
     var rate: VoicePlaybackRate
 
+    /** Hold to record, and play new voice messages in the open chat. Off: tap to start, tap to send. */
+    var isLiveMode: Boolean
+
     /** The voice messages [uid] has played here, oldest first. */
     fun playedIds(uid: String): List<String>
 
@@ -20,6 +23,10 @@ class SavedVoiceSettings(context: Context) : VoiceSettings {
     override var rate: VoicePlaybackRate
         get() = VoicePlaybackRate.of(prefs.getFloat("rate", 1f))
         set(value) = prefs.edit { putFloat("rate", value.speed) }
+
+    override var isLiveMode: Boolean
+        get() = prefs.getBoolean("liveMode", false)
+        set(value) = prefs.edit { putBoolean("liveMode", value) }
 
     override fun playedIds(uid: String): List<String> =
         prefs.getString("played.$uid", null).orEmpty().split('\n').filter { it.isNotEmpty() }

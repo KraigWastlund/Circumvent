@@ -3,7 +3,7 @@ package com.ktw.circumvent.util
 import androidx.compose.ui.graphics.ImageBitmap
 import com.ktw.circumvent.model.Message
 
-/** A photo or video the user is sending that isn't a message yet. */
+/** A photo, video or voice message the user is sending that isn't a message yet. */
 data class PendingMedia(
     /** Also the id of the message it becomes. */
     val id: String,
@@ -15,6 +15,8 @@ data class PendingMedia(
     val width: Int? = null,
     val height: Int? = null,
     val durationSeconds: Double? = null,
+    /** Voice messages only. */
+    val waveform: String? = null,
 ) {
     sealed interface Phase {
         data object Preparing : Phase

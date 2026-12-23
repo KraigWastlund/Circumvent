@@ -4,6 +4,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import com.google.firebase.FirebaseApp
 import com.ktw.circumvent.util.MediaException
 import com.ktw.circumvent.util.MediaKind
+import com.ktw.circumvent.util.MediaLimits
 import com.ktw.circumvent.util.MediaMessageDraft
 import com.ktw.circumvent.util.PendingMedia
 import com.ktw.circumvent.util.UploadProgress
@@ -21,16 +22,17 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.io.File
 
-/** A photo or video ready to upload. */
+/** A photo, video or voice message ready to upload. */
 class PreparedMedia(
     val content: Content,
     val sizeBytes: Long,
-    val width: Int,
-    val height: Int,
+    val width: Int?,
+    val height: Int?,
     val durationSeconds: Double? = null,
-    /** JPEG; null for a video that no picture could be taken from. */
+    /** JPEG; null for a voice message, and for a video that no picture could be taken from. */
     val thumbnail: ByteArray?,
     val preview: ImageBitmap?,
+    val waveform: String? = null,
 ) {
     sealed interface Content {
         class Bytes(val data: ByteArray) : Content
@@ -55,7 +57,7 @@ interface MediaSendSteps {
 }
 
 /**
- * Sends photos and videos: prepare, upload, then write the message. It belongs to the app rather
+ * Sends photos, videos and voice messages: prepare, upload, then write the message. It belongs to the app rather
  * than to a screen, so leaving the chat doesn't stop a send. It is in memory only: what isn't sent
  * when the app is closed is gone. Used on the main thread.
  */
@@ -77,6 +79,32 @@ class MediaOutbox(private val steps: MediaSendSteps, private val scope: Coroutin
     fun send(source: String, chatId: String, senderId: String) {
         val item = PendingMedia(steps.newMessageId(chatId), chatId, senderId, steps.open(source))
         sends[item.id] = Send(source)
+        _items.update { it + item }
+        start(item.id)
+    }
+
+    /** The recording's file is deleted once it is sent or discarded. */
+    fun sendVoice(recording: VoiceRecording, chatId: String, senderId: String) {
+        val item = PendingMedia(
+            steps.newMessageId(chatId),
+            chatId,
+            senderId,
+            MediaKind.AUDIO,
+            durationSeconds = recording.durationSeconds,
+            waveform = recording.waveform,
+        )
+        sends[item.id] = Send(recording.file.path).apply {
+            prepared = PreparedMedia(
+                PreparedMedia.Content.TempFile(recording.file),
+                recording.sizeBytes,
+                width = null,
+                height = null,
+                durationSeconds = recording.durationSeconds,
+                thumbnail = null,
+                preview = null,
+                waveform = recording.waveform,
+            )
+        }
         _items.update { it + item }
         start(item.id)
     }
@@ -118,6 +146,7 @@ class MediaOutbox(private val steps: MediaSendSteps, private val scope: Coroutin
     private suspend fun process(item: PendingMedia, send: Send) {
         val media = send.prepared
             ?: preparing.withLock { steps.prepare(send.source, item.kind).also { send.prepared = it } }
+        MediaLimits.validate(media.sizeBytes, item.kind)
         change(item.id) {
             it.copy(
                 preview = media.preview,
@@ -137,6 +166,7 @@ class MediaOutbox(private val steps: MediaSendSteps, private val scope: Coroutin
             durationSeconds = media.durationSeconds,
             sizeBytes = media.sizeBytes,
             hasThumbnail = media.thumbnail != null,
+            waveform = media.waveform,
         )
         steps.upload(media, draft) { thumbnail, main ->
             change(item.id) {

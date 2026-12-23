@@ -34,33 +34,16 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.ktw.circumvent.util.ImageSizing
+import com.ktw.circumvent.util.MediaKind
 import com.ktw.circumvent.util.PendingMedia
 
-/** A photo or video on its way. Laid out like the message it becomes, so nothing moves then. */
+/** A photo, video or voice message on its way. Laid out like the message it becomes, so nothing moves then. */
 @Composable
-fun PendingMediaBubble(item: PendingMedia, onRetry: () -> Unit, onDiscard: () -> Unit) {
+fun PendingMediaBubble(item: PendingMedia, voiceColors: BubbleColors, onRetry: () -> Unit, onDiscard: () -> Unit) {
     val failure = item.phase as? PendingMedia.Phase.Failed
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
         Column(horizontalAlignment = Alignment.End) {
-            val size = ImageSizing.bubbleSize(item.width, item.height)
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .size(size.width.dp, size.height.dp)
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(MaterialTheme.colorScheme.surfaceVariant)
-                    .semantics { contentDescription = item.kind.previewText },
-            ) {
-                item.preview?.let {
-                    Image(
-                        it,
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize().alpha(if (failure != null) 0.5f else 0.75f),
-                    )
-                }
-                PhaseBadge(item.phase)
-            }
+            if (item.kind == MediaKind.AUDIO) PendingVoiceBubble(item, voiceColors) else PendingPicture(item)
             Text(
                 item.statusText,
                 style = MaterialTheme.typography.labelSmall,
@@ -81,6 +64,29 @@ fun PendingMediaBubble(item: PendingMedia, onRetry: () -> Unit, onDiscard: () ->
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun PendingPicture(item: PendingMedia) {
+    val size = ImageSizing.bubbleSize(item.width, item.height)
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .size(size.width.dp, size.height.dp)
+            .clip(RoundedCornerShape(18.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .semantics { contentDescription = item.kind.previewText },
+    ) {
+        item.preview?.let {
+            Image(
+                it,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize().alpha(if (item.phase is PendingMedia.Phase.Failed) 0.5f else 0.75f),
+            )
+        }
+        PhaseBadge(item.phase)
     }
 }
 

@@ -6,12 +6,14 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.google.firebase.FirebaseApp
 import com.google.firebase.functions.FirebaseFunctionsException
 import com.ktw.circumvent.data.ChatAccess
 import com.ktw.circumvent.data.ChatRepository
 import com.ktw.circumvent.data.KlipyClient
 import com.ktw.circumvent.data.ServerErrors
 import com.ktw.circumvent.data.UserRepository
+import com.ktw.circumvent.data.VoiceRecorder
 import com.ktw.circumvent.data.isPermissionDenied
 import com.ktw.circumvent.data.keepListening
 import com.ktw.circumvent.model.Chat
@@ -66,6 +68,9 @@ class ChatThreadViewModel(
     private val _state = MutableStateFlow(ThreadState())
     val state: StateFlow<ThreadState> = _state.asStateFlow()
     val draft = ComposerDraft()
+
+    /** Here so that a recording goes on when the phone is turned. */
+    val recorder by lazy { VoiceRecorder.of(FirebaseApp.getInstance().applicationContext, viewModelScope) }
 
     /** The GIF picker, while it is open. */
     var gifPicker by mutableStateOf<GifPicker?>(null)

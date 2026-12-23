@@ -40,10 +40,16 @@ sealed interface MediaViewerTarget {
 enum class MediaKind(val type: MessageType, val noun: String, val fileExtension: String, val contentType: String) {
     IMAGE(MessageType.IMAGE, "photo", "jpg", "image/jpeg"),
     VIDEO(MessageType.VIDEO, "video", "mp4", "video/mp4"),
+    AUDIO(MessageType.AUDIO, "voice message", "m4a", "audio/mp4"),
     ;
 
     /** For the chat list, the same as `MessageHelpers.previewText`. */
-    val previewText: String get() = if (this == IMAGE) "Photo" else "Video"
+    val previewText: String
+        get() = when (this) {
+            IMAGE -> "Photo"
+            VIDEO -> "Video"
+            AUDIO -> "Voice message"
+        }
 }
 
 /** A photo or video from the full-screen viewer, as a file outside Yak Yak. */
@@ -82,6 +88,7 @@ class MediaException(
             when (kind) {
                 MediaKind.IMAGE -> "This photo is too large to send (max 15 MB)."
                 MediaKind.VIDEO -> "This video is too large to send (max 50 MB). Try a shorter clip."
+                MediaKind.AUDIO -> "This voice message is too large to send (max 10 MB)."
             },
             canRetry = false,
         )
@@ -113,7 +120,11 @@ object MediaLimits {
     /** The longest video to take in a chat. One this long is under the limit after converting. */
     const val MAX_RECORDING_SECONDS = 60
 
-    fun maxBytes(kind: MediaKind): Long = if (kind == MediaKind.IMAGE) IMAGE_MAX_BYTES else VIDEO_MAX_BYTES
+    fun maxBytes(kind: MediaKind): Long = when (kind) {
+        MediaKind.IMAGE -> IMAGE_MAX_BYTES
+        MediaKind.VIDEO -> VIDEO_MAX_BYTES
+        MediaKind.AUDIO -> VoiceLimits.MAX_BYTES
+    }
 
     fun validate(sizeBytes: Long, kind: MediaKind) {
         if (sizeBytes <= 0) throw MediaException.empty()
@@ -136,7 +147,7 @@ object UploadProgress {
         thumbnail.coerceIn(0.0, 1.0) * 0.1 + main.coerceIn(0.0, 1.0) * 0.9
 }
 
-/** A photo or video message whose files are uploaded. */
+/** A photo, video or voice message whose files are uploaded. */
 data class MediaMessageDraft(
     val chatId: String,
     val senderId: String,
@@ -147,6 +158,8 @@ data class MediaMessageDraft(
     val durationSeconds: Double?,
     val sizeBytes: Long,
     val hasThumbnail: Boolean,
+    /** Voice messages only. */
+    val waveform: String? = null,
 ) {
     val mediaPath: String get() = MediaPaths.main(chatId, senderId, objectId, kind)
     val thumbnailPath: String? get() = if (hasThumbnail) MediaPaths.thumbnail(chatId, senderId, objectId) else null
@@ -162,8 +175,9 @@ data class MediaMessageDraft(
         width?.takeIf { it in 1..20_000 }?.let { put("width", it) }
         height?.takeIf { it in 1..20_000 }?.let { put("height", it) }
         durationSeconds
-            ?.takeIf { kind == MediaKind.VIDEO && it.isFinite() && it >= 0 }
+            ?.takeIf { kind != MediaKind.IMAGE && it.isFinite() && it >= 0 }
             ?.let { put("durationSeconds", min(it, 3600.0)) }
+        waveform?.takeIf { kind == MediaKind.AUDIO && it.isNotEmpty() }?.let { put("waveform", it) }
     }
 }
 

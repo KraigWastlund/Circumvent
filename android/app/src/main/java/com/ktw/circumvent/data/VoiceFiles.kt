@@ -31,6 +31,19 @@ class VoiceFiles(
         file
     }
 
+    /** Keeps a copy of [recording], which was just sent. If that fails, it's downloaded when played. */
+    suspend fun add(chatId: String, messageId: String, recording: File) = withContext(io) {
+        val file = file(chatId, messageId)
+        // Under another name until complete, as in `get`.
+        val partial = File(file.path + ".partial")
+        try {
+            recording.copyTo(partial, overwrite = true)
+            partial.renameTo(file)
+        } catch (_: IOException) {
+            partial.delete()
+        }
+    }
+
     suspend fun remove(chatId: String, messageId: String) {
         withContext(io) { file(chatId, messageId).delete() }
     }

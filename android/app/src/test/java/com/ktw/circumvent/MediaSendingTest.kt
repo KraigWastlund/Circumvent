@@ -3,6 +3,7 @@ package com.ktw.circumvent
 import com.ktw.circumvent.data.MediaOutbox
 import com.ktw.circumvent.data.MediaSendSteps
 import com.ktw.circumvent.data.PreparedMedia
+import com.ktw.circumvent.data.VoiceRecording
 import com.ktw.circumvent.model.Message
 import com.ktw.circumvent.model.MessageType
 import com.ktw.circumvent.util.ImageSizing
@@ -26,6 +27,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class MediaSendingTest {
@@ -149,6 +151,36 @@ class MediaSendingTest {
         outbox.discard("m1")
         assertTrue(outbox.items.value.isEmpty())
         assertEquals(listOf("video"), steps.closed)
+    }
+
+    @Test
+    fun voiceMessagesSendWithoutPreparingAndCanBeRetried() = runTest {
+        steps.uploadError = MediaException("Upload failed.")
+        val outbox = outbox()
+        outbox.sendVoice(VoiceRecording(File("v.m4a"), 2_000, 4.5, "0f8"), "c1", "alice")
+        assertEquals("0f8", outbox.items.value.single().waveform)
+        runCurrent()
+        assertEquals(listOf(Phase.Failed("Upload failed.", canRetry = true)), outbox.phases())
+        assertTrue(steps.closed.isEmpty())
+
+        steps.uploadError = null
+        outbox.retry("m1")
+        runCurrent()
+        assertTrue(steps.prepared.isEmpty())
+        assertEquals(listOf("v.m4a"), steps.closed)
+        // `isValidMediaMetadata` in firestore.rules allows exactly these.
+        assertEquals(
+            mapOf(
+                "senderId" to "alice",
+                "type" to "audio",
+                "mediaPath" to "chats/c1/media/alice/m1.m4a",
+                "contentType" to "audio/mp4",
+                "sizeBytes" to 2_000L,
+                "durationSeconds" to 4.5,
+                "waveform" to "0f8",
+            ),
+            steps.sent.single().messageFields(),
+        )
     }
 
     @Test

@@ -38,8 +38,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -94,7 +96,7 @@ internal fun composerMaxLines(availableHeight: Float, reservedHeight: Float, lin
 private val ReservedHeight = 136.dp
 
 /**
- * The row under the messages: +, the message box and Send, all in line with the last line of text.
+ * The row under the messages: +, the message box, the microphone and Send, all in line with the last line of text.
  * [availableHeight] is the height in pixels that the messages and this row share.
  */
 @Composable
@@ -106,6 +108,8 @@ fun MessageComposer(
     onSend: () -> Unit,
     onPastePictures: (PastedPictures) -> Unit,
     modifier: Modifier = Modifier,
+    /** Null when voice messages can't be recorded. */
+    voice: VoiceControls? = null,
 ) {
     val currentOnDraftChanged by rememberUpdatedState(onDraftChanged)
     LaunchedEffect(draft) {
@@ -115,14 +119,30 @@ fun MessageComposer(
     val canSend by remember(draft) { derivedStateOf { draft.fieldState.text.isNotBlank() } }
 
     Row(modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.Bottom) {
-        AttachmentButton(menu)
-        MessageBox(draft, availableHeight, onPastePictures, Modifier.weight(1f))
+        val isRecording = voice?.recorder?.isActive == true
+        Box(Modifier.weight(1f)) {
+            // Only hidden while recording, so the keyboard stays and nothing moves under a held finger.
+            Row(
+                if (isRecording) Modifier.alpha(0f).clearAndSetSemantics {} else Modifier,
+                verticalAlignment = Alignment.Bottom,
+            ) {
+                AttachmentButton(menu)
+                MessageBox(draft, availableHeight, onPastePictures, Modifier.weight(1f))
+            }
+            if (isRecording) {
+                // Keeps touches from the hidden message box.
+                Box(Modifier.matchParentSize().pointerInput(Unit) {}, contentAlignment = Alignment.BottomCenter) {
+                    VoiceRecordingBar(voice)
+                }
+            }
+        }
+        if (voice != null && (!isRecording || voice.recorder.isHeld)) VoiceMicButton(voice)
         IconButton(
-            onClick = onSend,
-            enabled = canSend,
+            onClick = { if (isRecording) voice.send() else onSend() },
+            enabled = if (isRecording) !voice.recorder.isHeld else canSend,
             colors = IconButtonDefaults.iconButtonColors(contentColor = MaterialTheme.colorScheme.primary),
         ) {
-            Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Send")
+            Icon(Icons.AutoMirrored.Filled.Send, contentDescription = if (isRecording) "Send voice message" else "Send")
         }
     }
 }

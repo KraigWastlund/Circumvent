@@ -55,6 +55,7 @@ class VoicePlayer(
     private val files: VoiceFiles,
     private val settings: VoiceSettings,
     private val scope: CoroutineScope,
+    private val now: () -> Long = System::currentTimeMillis,
 ) : VoiceSound.Listener {
     /** The message that is playing, paused or loading. */
     var currentId by mutableStateOf<String?>(null)
@@ -80,6 +81,13 @@ class VoicePlayer(
     var failedId by mutableStateOf<String?>(null)
         private set
 
+    /** Set by [VoiceRecorder]; nothing plays while recording. */
+    var isRecording = false
+        set(value) {
+            field = value
+            if (value) stop()
+        }
+
     private var current: Message? = null
 
     /** Reached the end while paused, by dragging. */
@@ -91,12 +99,20 @@ class VoicePlayer(
     private var threadMessages: List<Message> = emptyList()
     private var uid = ""
 
+    /** When the open chat last came on the screen. */
+    private var viewingSince = 0L
+
     init {
         sound.listener = this
     }
 
-    /** The open chat's messages, each time they change. */
-    fun setThread(chatId: String, messages: List<Message>, currentUid: String) {
+    /** The open chat's messages, each time they change. With [playNew], a voice message that just came in plays. */
+    fun setThread(chatId: String, messages: List<Message>, currentUid: String, playNew: Boolean = false) {
+        if (threadChatId != chatId) {
+            viewingSince = now()
+            threadMessages = emptyList()
+        }
+        val old = threadMessages
         threadChatId = chatId
         threadMessages = messages
         if (uid != currentUid) {
@@ -106,6 +122,14 @@ class VoicePlayer(
         // Deleted for everyone while it was loaded.
         if (messages.any { it.id == currentId && !it.isVoice }) stop()
         scope.launch { files.removeDeleted(chatId, messages) }
+        if (playNew && currentId == null) {
+            VoiceQueue.newArrival(old, messages, viewingSince, uid, playedIds)?.let { play(it) }
+        }
+    }
+
+    /** The app is back on the screen. What came in meanwhile doesn't play by itself. */
+    fun returnToThread() {
+        viewingSince = now()
     }
 
     /** The chat closed. */
@@ -165,7 +189,7 @@ class VoicePlayer(
     }
 
     private fun play(message: Message, fraction: Float = 0f) {
-        if (!message.isVoice) return
+        if (!message.isVoice || isRecording) return
         stop()
         load(message, fraction)
     }
@@ -192,7 +216,7 @@ class VoicePlayer(
     }
 
     private fun resume() {
-        if (current == null || isLoading || isPlaying) return
+        if (current == null || isLoading || isPlaying || isRecording) return
         if (isAtEnd) {
             finish()
             return

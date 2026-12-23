@@ -72,6 +72,7 @@ class Gallery(private val context: Context) {
         val collection = when (media.kind) {
             MediaKind.IMAGE -> MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
             MediaKind.VIDEO -> MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+            MediaKind.AUDIO -> throw IOException("Voice messages aren't saved to the gallery")
         }
         val values = ContentValues().apply {
             put(MediaStore.MediaColumns.DISPLAY_NAME, name)

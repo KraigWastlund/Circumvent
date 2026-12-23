@@ -67,6 +67,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.ktw.circumvent.data.KlipyClient
 import com.ktw.circumvent.data.MediaOutbox
 import com.ktw.circumvent.data.VoicePlayer
+import com.ktw.circumvent.data.VoiceRecorder
 import com.ktw.circumvent.model.AvatarPalette
 import com.ktw.circumvent.model.Chat
 import com.ktw.circumvent.model.Message
@@ -117,6 +118,12 @@ fun ChatThreadScreen(
         onPhoto = { MediaOutbox.shared.send(it, chatId, session.uid.orEmpty()) },
         onError = onError,
     )
+    val recorder = viewModel.recorder
+    val voice = rememberVoiceControls(
+        recorder,
+        onRecorded = { MediaOutbox.shared.sendVoice(it, chatId, session.uid.orEmpty()) },
+        onError = onError,
+    )
     // What the messages and the message box share, above the keyboard.
     var threadHeight by remember { mutableIntStateOf(0) }
     var reactionTarget by remember { mutableStateOf<Message?>(null) }
@@ -142,7 +149,14 @@ fun ChatThreadScreen(
         }
     }
 
-    VoicePlaybackInThread(chatId, state.messages, session.uid.orEmpty())
+    VoicePlaybackInThread(
+        chatId,
+        state.messages,
+        session.uid.orEmpty(),
+        playNew = voice?.isLiveMode == true && !recorder.isActive && viewerTarget == null &&
+            state.info == null && viewModel.gifPicker == null,
+        isRecording = recorder.phase == VoiceRecorder.Phase.Recording,
+    )
 
     // A sending photo that becomes a message leaves this the same, so the chat stays where it is.
     val rowCount = state.messages.size + pendingMedia.size
@@ -163,6 +177,7 @@ fun ChatThreadScreen(
             reactionTarget = null
             emojiReactionTarget = null
             viewModel.closeGifs()
+            recorder.cancel()
         }
     }
 
@@ -200,7 +215,10 @@ fun ChatThreadScreen(
                 },
                 actions = {
                     if (!state.accessLost) {
-                        IconButton(onClick = viewModel::openInfo) {
+                        IconButton(onClick = {
+                            recorder.interrupt()
+                            viewModel.openInfo()
+                        }) {
                             Icon(Icons.Filled.Info, contentDescription = "Chat info")
                         }
                     }
@@ -247,6 +265,7 @@ fun ChatThreadScreen(
                         onLongPress = { if (!state.accessLost) reactionTarget = message },
                         onOpenMedia = {
                             VoicePlayer.shared.pause()
+                            recorder.interrupt()
                             viewedMessageId = message.id
                         },
                         onInspect = { inspector = it },
@@ -256,6 +275,8 @@ fun ChatThreadScreen(
                 items(pendingMedia, key = { it.id }, contentType = { "pending" }) { item ->
                     PendingMediaBubble(
                         item,
+                        voiceColors = profileBubbleColors(session.profileFor(item.senderId)?.avatarColor)
+                            ?: defaultBubbleColors(outgoing = true),
                         onRetry = { MediaOutbox.shared.retry(item.id) },
                         onDiscard = { MediaOutbox.shared.discard(item.id) },
                     )
@@ -287,6 +308,7 @@ fun ChatThreadScreen(
                 state.error?.let {
                     Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 16.dp))
                 }
+                voice?.let { VoiceNotices(it) }
                 MessageComposer(
                     draft = viewModel.draft,
                     // Each feature adds its action here once it works.
@@ -304,6 +326,7 @@ fun ChatThreadScreen(
                     onDraftChanged = viewModel::onDraftChanged,
                     onSend = viewModel::send,
                     onPastePictures = receivePictures,
+                    voice = voice,
                 )
             }
         }

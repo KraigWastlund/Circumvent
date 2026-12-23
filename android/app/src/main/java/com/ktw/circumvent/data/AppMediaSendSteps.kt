@@ -21,10 +21,12 @@ class AppMediaSendSteps(
     private val storage: FirebaseStorage = FirebaseStorage.getInstance(),
 ) : MediaSendSteps {
     private val processor = MediaProcessor(context)
+    private val voiceFiles = VoiceFiles.of(context)
 
     init {
         // Left by sends that were going on when the app was closed.
         processor.deleteTemporaryFiles()
+        VoiceRecorder.deleteLeftovers(context)
         context.contentResolver.persistedUriPermissions.forEach { release(it.uri) }
     }
 
@@ -41,6 +43,8 @@ class AppMediaSendSteps(
     override suspend fun prepare(source: String, kind: MediaKind): PreparedMedia = when (kind) {
         MediaKind.IMAGE -> processor.photo(Uri.parse(source))
         MediaKind.VIDEO -> processor.video(Uri.parse(source))
+        // Comes prepared; see `MediaOutbox.sendVoice`.
+        MediaKind.AUDIO -> throw MediaException.unreadable()
     }
 
     override suspend fun upload(media: PreparedMedia, draft: MediaMessageDraft, onProgress: (Double, Double) -> Unit) {
@@ -51,6 +55,10 @@ class AppMediaSendSteps(
             put(PreparedMedia.Content.Bytes(media.thumbnail), thumbnailPath, "image/jpeg") { onProgress(it, 0.0) }
         }
         put(media.content, draft.mediaPath, draft.kind.contentType) { onProgress(1.0, it) }
+        if (draft.kind == MediaKind.AUDIO && media.content is PreparedMedia.Content.TempFile) {
+            // Our own recording is already here; no need to download it to play it.
+            voiceFiles.add(draft.chatId, draft.objectId, media.content.file)
+        }
     }
 
     override suspend fun send(draft: MediaMessageDraft) = chats.sendMedia(draft)

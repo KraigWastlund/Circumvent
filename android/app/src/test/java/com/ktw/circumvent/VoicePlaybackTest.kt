@@ -142,6 +142,7 @@ class VoicePlaybackTest {
 
     private class FakeSettings : VoiceSettings {
         override var rate = VoicePlaybackRate.NORMAL
+        override var isLiveMode = false
         val played = mutableMapOf<String, List<String>>()
         override fun playedIds(uid: String) = played[uid].orEmpty()
         override fun savePlayedIds(uid: String, ids: List<String>) {
@@ -153,6 +154,7 @@ class VoicePlaybackTest {
     private val settings = FakeSettings()
     private val downloads = mutableListOf<String>()
     private var onDownload: suspend () -> Unit = {}
+    private var now = 100_000L
 
     private fun TestScope.player(vararg messages: Message): VoicePlayer {
         val files = VoiceFiles(folder.root, StandardTestDispatcher(testScheduler)) { path, file ->
@@ -160,7 +162,7 @@ class VoicePlaybackTest {
             onDownload()
             file.writeText("sound")
         }
-        return VoicePlayer(sound, files, settings, backgroundScope).apply {
+        return VoicePlayer(sound, files, settings, backgroundScope, now = { now }).apply {
             setThread("chat", messages.toList(), "me")
         }
     }
@@ -326,6 +328,62 @@ class VoicePlaybackTest {
         runCurrent()
         assertNull(player.currentId)
         assertFalse(File(folder.root, "chat/a.m4a").exists())
+    }
+
+    @Test
+    fun liveModePlaysOnlyWhatComesInWhileViewing() = runTest {
+        val old = voice("old")
+        fun new(id: String, sender: String = "bob") = voice(id, sender).copy(createdAtEpochMs = now)
+        val player = player()
+        // Loading the chat.
+        player.setThread("chat", listOf(old), "me", playNew = true)
+        assertNull(player.currentId)
+        player.setThread("chat", listOf(old, new("mine", "me")), "me", playNew = true)
+        assertNull(player.currentId)
+        player.setThread("chat", listOf(old, new("a")), "me", playNew = false)
+        player.setThread("chat", listOf(old, new("a")), "me", playNew = true)
+        assertNull(player.currentId)
+
+        player.setThread("chat", listOf(old, new("a"), new("b")), "me", playNew = true)
+        assertEquals("b", player.currentId)
+        // Doesn't cut off what is playing.
+        player.setThread("chat", listOf(old, new("a"), new("b"), new("c")), "me", playNew = true)
+        assertEquals("b", player.currentId)
+        player.stop()
+
+        // Came in while the app was away.
+        val missed = new("missed")
+        now += 60_000
+        player.returnToThread()
+        player.setThread("chat", listOf(old, missed), "me", playNew = true)
+        assertNull(player.currentId)
+    }
+
+    @Test
+    fun ownRecordingPlaysWithoutDownloading() = runTest {
+        val files = VoiceFiles(folder.root, StandardTestDispatcher(testScheduler)) { path, _ -> downloads += path }
+        val recording = folder.newFile("recording.m4a").apply { writeText("mine") }
+        files.add("chat", "a", recording)
+        assertEquals("mine", files.get(voice("a")).readText())
+        assertTrue(downloads.isEmpty())
+        // Already discarded: it is downloaded when played instead.
+        files.add("chat", "b", File(folder.root, "gone.m4a"))
+        assertFalse(File(folder.root, "chat/b.m4a").exists())
+    }
+
+    @Test
+    fun nothingPlaysWhileRecording() = runTest {
+        val a = voice("a")
+        val player = player(a)
+        player.togglePlay(a)
+        becomeReady()
+        player.isRecording = true
+        assertNull(player.currentId)
+        player.togglePlay(a)
+        assertNull(player.currentId)
+        player.isRecording = false
+        player.togglePlay(a)
+        assertEquals("a", player.currentId)
     }
 
     @Test
