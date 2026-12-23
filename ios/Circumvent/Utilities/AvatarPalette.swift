@@ -24,6 +24,16 @@ enum AvatarPalette {
     static func color(from hex: String) -> Color {
         Color(hex: hex) ?? Color(red: 0.18, green: 0.38, blue: 0.31)
     }
+
+    /// The profile color as text on the system background, adjusted to stay readable in
+    /// light and dark mode.
+    static func textColor(from hex: String) -> Color {
+        guard let rgb = ProfileBubbleColors.rgb(hex) else { return .secondary }
+        return Color(uiColor: UIColor { traits in
+            let color = ReadableTextColor.adjusted(rgb, onDark: traits.userInterfaceStyle == .dark)
+            return UIColor(red: color.r, green: color.g, blue: color.b, alpha: 1)
+        })
+    }
 }
 
 extension Color {

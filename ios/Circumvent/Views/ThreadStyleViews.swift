@@ -107,12 +107,17 @@ struct ProfileBubbleColors: Equatable {
         )
     }
 
-    /// WCAG relative luminance; black text when it contrasts better than white.
-    static func prefersDarkText(_ rgb: (r: Double, g: Double, b: Double)) -> Bool {
+    /// WCAG relative luminance.
+    static func luminance(_ rgb: (r: Double, g: Double, b: Double)) -> Double {
         func linear(_ c: Double) -> Double {
             c <= 0.03928 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4)
         }
-        let luminance = 0.2126 * linear(rgb.r) + 0.7152 * linear(rgb.g) + 0.0722 * linear(rgb.b)
+        return 0.2126 * linear(rgb.r) + 0.7152 * linear(rgb.g) + 0.0722 * linear(rgb.b)
+    }
+
+    /// Black text when it contrasts better than white.
+    static func prefersDarkText(_ rgb: (r: Double, g: Double, b: Double)) -> Bool {
+        let luminance = luminance(rgb)
         let contrastWithWhite = 1.05 / (luminance + 0.05)
         let contrastWithBlack = (luminance + 0.05) / 0.05
         return contrastWithBlack > contrastWithWhite
