@@ -35,8 +35,8 @@ final class MediaOutbox {
     @ObservationIgnored private let chats = ChatRepository()
     @ObservationIgnored private let media = MediaRepository()
 
-    func items(for chatId: String) -> [PendingMedia] {
-        state.items(for: chatId)
+    func items(for chatId: String, excluding messages: [Message]) -> [PendingMedia] {
+        state.items(for: chatId, excluding: messages)
     }
 
     static func kind(of item: PhotosPickerItem) -> MediaKind {

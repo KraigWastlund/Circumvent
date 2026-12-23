@@ -1,6 +1,8 @@
 import Foundation
 
 enum DeliveryStatus: Equatable {
+    /// The server does not have it yet.
+    case sending
     case delivered
     case read
 }
@@ -45,8 +47,8 @@ enum ReadReceiptLogic {
 
     static func latestOutgoing(in messages: [Message], currentUid: String) -> Message? {
         // Deleted messages never show Delivered / Read; the status moves to the
-        // latest live outgoing message instead.
-        messages.last { $0.senderId == currentUid && !$0.isDeleted }
+        // latest live outgoing message instead. Unsent ones show Sending… on their own.
+        messages.last { $0.senderId == currentUid && !$0.isDeleted && !$0.isSending }
     }
 
     static func isLatestOutgoing(_ message: Message, in messages: [Message], currentUid: String) -> Bool {
@@ -59,6 +61,7 @@ enum ReadReceiptLogic {
         chat: Chat,
         currentUid: String
     ) -> DeliveryStatus? {
+        if message.isSending, message.senderId == currentUid, !message.isDeleted { return .sending }
         guard isLatestOutgoing(message, in: messages, currentUid: currentUid) else { return nil }
         return readersOfLatestOutgoing(messages: messages, chat: chat, currentUid: currentUid).isEmpty ? .delivered : .read
     }
@@ -72,6 +75,9 @@ enum ReadReceiptLogic {
     ) -> String? {
         guard let status = deliveryStatus(for: message, messages: messages, chat: chat, currentUid: currentUid) else {
             return nil
+        }
+        if status == .sending {
+            return "Sending…"
         }
         if status == .delivered {
             return "Delivered"

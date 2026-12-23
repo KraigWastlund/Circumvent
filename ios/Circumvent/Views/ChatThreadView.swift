@@ -103,11 +103,11 @@ struct ChatThreadView: View {
                                     onDiscard: { mediaOutbox.discard(item.id) },
                                     leadingInset: pendingMediaLeadingInset
                                 )
-                                .id(item.id)
+                                .id(item.rowId)
                                 .modifier(ChatRowFoldTracking { fold in
-                                    rowGeometryChanged(id: item.id, fold: fold, proxy: proxy)
+                                    rowGeometryChanged(id: item.rowId, fold: fold, proxy: proxy)
                                 } onDisappear: {
-                                    autoScroll.forgetRow(item.id)
+                                    autoScroll.forgetRow(item.rowId)
                                 })
                             }
                         }
@@ -153,7 +153,8 @@ struct ChatThreadView: View {
                     markRead()
                 }
                 .onChange(of: pendingMedia) { oldValue, newValue in
-                    rowsChanged(ChatAutoScroll.changedIds(old: oldValue, new: newValue), proxy: proxy)
+                    let changed = Set(ChatAutoScroll.changedIds(old: oldValue, new: newValue))
+                    rowsChanged(newValue.filter { changed.contains($0.id) }.map(\.rowId), proxy: proxy)
                 }
                 .onChange(of: chat) { oldValue, newValue in
                     // Read receipts / delivery status live on the chat document.
@@ -556,7 +557,7 @@ struct ChatThreadView: View {
     }
 
     private var pendingMedia: [PendingMedia] {
-        mediaOutbox.items(for: chatId)
+        mediaOutbox.items(for: chatId, excluding: messages)
     }
 
     private func updateScrollGeometry(_ proxy: ScrollViewProxy) {
@@ -574,7 +575,7 @@ struct ChatThreadView: View {
 
     /// New or changed rows: scroll if any of them is below the visible area.
     private func rowsChanged(_ ids: [String], proxy: ScrollViewProxy) {
-        let orderedIds = messages.map(\.id) + pendingMedia.map(\.id)
+        let orderedIds = messages.map(\.id) + pendingMedia.map(\.rowId)
         guard ChatAutoScroll.hasChangesBelowFold(
             changedIds: ids,
             orderedIds: orderedIds,
