@@ -48,6 +48,7 @@ import {
   buildPushMessages,
   groupTokensByUid,
   mutedUids,
+  mentionedMutedIds,
   notificationCopy,
   staleTokensFromResponses,
   stringList,
@@ -150,8 +151,8 @@ async function unreadCounts(uids: string[]): Promise<Map<string, number>> {
 /**
  * Production FCM fan-out for new chat messages.
  * Loads chat members and the sender display name, skips the sender and muted
- * recipients, sends to registered device tokens with each person's unread chat count
- * as the badge, and prunes stale tokens.
+ * recipients (unless the message mentions them), sends to registered device tokens with
+ * each person's unread chat count as the badge, and prunes stale tokens.
  */
 export const onMessageCreated = onDocumentCreated(
   "chats/{chatId}/messages/{messageId}",
@@ -182,6 +183,10 @@ export const onMessageCreated = onDocumentCreated(
 
     const chat = chatSnap.data() as ChatPayload;
     const recipients = unmutedRecipientIds(chat.memberIds, senderId, chat.mutedBy);
+    if (mentionedMutedIds(chat, message).length > 0) {
+      const blockedBy = await getFirestore().collection("blockedBy").doc(senderId).get();
+      recipients.push(...mentionedMutedIds(chat, message, stringList(blockedBy.get("uids"))));
+    }
     if (recipients.length === 0) {
       logger.info("onMessageCreated: no recipients", {chatId, messageId, senderId});
       return;

@@ -15,7 +15,7 @@ enum MessageDeletion {
     static let clearedFields: [String] = [
         "text", "formatting", "editedAt", "mediaPath", "thumbnailPath", "contentType",
         "width", "height", "durationSeconds", "sizeBytes", "waveform", "gif", "replyTo",
-        "poll", "votes",
+        "poll", "votes", "mentions",
         "reactions", "tapbacks", "readBy"
     ]
 

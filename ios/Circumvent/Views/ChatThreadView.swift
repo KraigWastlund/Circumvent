@@ -371,6 +371,7 @@ struct ChatThreadView: View {
         .sheet(item: $advancedDraft) { advanced in
             AdvancedComposerView(
                 draft: advanced.text,
+                mentionCandidates: mentionCandidates,
                 onChange: { publishTyping($0.text) },
                 onSend: sendAdvanced,
                 onClose: keepDraft
@@ -518,6 +519,13 @@ struct ChatThreadView: View {
 
             if let replyTargetId {
                 ReplyComposerBar(quote: replyQuote(ofId: replyTargetId)) { self.replyTargetId = nil }
+            }
+
+            let suggestions = recorder.isActive
+                ? []
+                : MessageMentions.suggestions(for: composer.mentionQuery, people: mentionCandidates)
+            if !suggestions.isEmpty {
+                MentionSuggestionsView(people: suggestions) { composer.insertMention($0.name) }
             }
 
             HStack(alignment: .bottom, spacing: 8) {
@@ -805,6 +813,20 @@ struct ChatThreadView: View {
         Dictionary(uniqueKeysWithValues: (chat?.memberIds ?? []).map { uid in
             (uid, appSession.profile(for: uid)?.displayName ?? "Family")
         })
+    }
+
+    /// The other people in this chat whose name is known, by name.
+    private var mentionCandidates: [MentionCandidate] {
+        (currentChat?.memberIds ?? [])
+            .filter { $0 != appSession.auth.userId }
+            .compactMap { uid in
+                guard let profile = appSession.profile(for: uid) else { return nil }
+                let name = MessageMentions.trimmed(profile.displayName)
+                return name.isEmpty ? nil : MentionCandidate(
+                    uid: uid, name: name, colorHex: profile.avatarColor, photoURL: profile.photoURL
+                )
+            }
+            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
 
     /// uid -> display name for people whose name is actually known (no "Family" fallback),
@@ -1575,9 +1597,12 @@ struct ChatThreadView: View {
         guard !message.isBlank else { return }
         lastTypingPublish = nil
         let replyToId = takeReplyTarget()
+        let mentions = MessageMentions.mentioned(in: message.trimmed().text, people: mentionCandidates)
         Task {
             do {
-                try await repository.sendText(chatId: chatId, senderId: uid, text: message, replyToId: replyToId)
+                try await repository.sendText(
+                    chatId: chatId, senderId: uid, text: message, replyToId: replyToId, mentions: mentions
+                )
             } catch {
                 keepDraft(message)
                 restoreReplyTarget(replyToId)
@@ -1856,7 +1881,12 @@ struct MessageBubbleView: View {
                     .messageMenuTarget(id: message.id)
                 } else {
                     let look = look
-                    FormattedMessageText(richText: richText, background: look.solid, textColor: look.text)
+                    FormattedMessageText(
+                        richText: richText,
+                        background: look.solid,
+                        textColor: look.text,
+                        mentionedNames: Array(message.mentions.values)
+                    )
                         .padding(.horizontal, 12)
                         .padding(.vertical, 8)
                         .foregroundStyle(look.text)

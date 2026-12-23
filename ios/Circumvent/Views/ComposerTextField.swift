@@ -1,3 +1,4 @@
+import Observation
 import SwiftUI
 import UIKit
 import ImageIO
@@ -47,10 +48,14 @@ struct ComposerTextField: View {
     }
 }
 
-/// Lets the chat screen take the message out of the box when Send is tapped.
+/// Lets the chat screen take the message out of the box when Send is tapped, and see and
+/// complete the mention being typed.
 @MainActor
+@Observable
 final class ComposerController {
-    fileprivate(set) weak var inputView: ComposerInputView?
+    @ObservationIgnored fileprivate(set) weak var inputView: ComposerInputView?
+    /// The "@…" the cursor is in.
+    fileprivate(set) var mentionQuery: MessageMentions.Query?
 
     /// Brings up the keyboard.
     func focus() {
@@ -65,6 +70,11 @@ final class ComposerController {
     /// The final text, leaving the box empty. Nil when no box is on screen.
     func takeText() -> String? {
         inputView?.takeText()
+    }
+
+    /// Replaces the mention being typed with the whole name.
+    func insertMention(_ name: String) {
+        inputView?.insertMention(name)
     }
 }
 
@@ -82,6 +92,7 @@ private struct ComposerTextInput: UIViewRepresentable {
         controller?.inputView = view
         view.onTextChange = { text = $0 }
         view.onPastePhotos = onPastePhotos
+        view.onMentionQueryChange = { [weak controller] in controller?.mentionQuery = $0 }
         view.showText(text)
     }
 
@@ -103,6 +114,7 @@ final class ComposerInputView: UIView, UITextViewDelegate, NSTextStorageDelegate
     var onPastePhotos: (([Data?]) -> Void)? {
         didSet { textView.onPastePhotos = onPastePhotos }
     }
+    var onMentionQueryChange: ((MessageMentions.Query?) -> Void)?
     private(set) var textView = ComposerTextView()
 
     private let placeholder = UILabel()
@@ -114,6 +126,8 @@ final class ComposerInputView: UIView, UITextViewDelegate, NSTextStorageDelegate
     private var hasWordInserts = false
     /// The keyboard reported dictation while the current text was entered.
     private var sawDictation = false
+    /// Last given to `onMentionQueryChange`.
+    private var mentionQuery: MessageMentions.Query?
 
     init(now: @escaping () -> Date = Date.init) {
         self.now = now
@@ -182,6 +196,31 @@ final class ComposerInputView: UIView, UITextViewDelegate, NSTextStorageDelegate
         return ceil(min(max(content, lineHeight), lineHeight * CGFloat(maxLines)))
     }
 
+    // MARK: Mentions
+
+    func insertMention(_ name: String) {
+        // Picked on purpose, so never late dictation. First, because replacing reports the change.
+        echo.reset()
+        guard textView.replaceMention(with: name) else { return }
+        syncFromTextView()
+        updateMentionQuery()
+    }
+
+    func textViewDidChangeSelection(_ changed: UITextView) {
+        updateMentionQuery()
+    }
+
+    /// Later, because this can run while SwiftUI is updating the box.
+    private func updateMentionQuery() {
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            let query = MessageMentions.query(in: textView.text ?? "", selection: textView.selectedRange)
+            guard query != mentionQuery else { return }
+            mentionQuery = query
+            onMentionQueryChange?(query)
+        }
+    }
+
     // MARK: Text changes
 
     func textViewDidChange(_ changed: UITextView) {
@@ -229,6 +268,7 @@ final class ComposerInputView: UIView, UITextViewDelegate, NSTextStorageDelegate
     }
 
     private func report(_ text: String) {
+        updateMentionQuery()
         placeholder.isHidden = !(textView.text ?? "").isEmpty
         invalidateIntrinsicContentSize()
         guard text != knownText else { return }
@@ -237,6 +277,7 @@ final class ComposerInputView: UIView, UITextViewDelegate, NSTextStorageDelegate
     }
 
     private func setText(_ text: String) {
+        updateMentionQuery()
         textView.text = text
         placeholder.isHidden = !text.isEmpty
         invalidateIntrinsicContentSize()
@@ -276,6 +317,22 @@ final class ComposerInputView: UIView, UITextViewDelegate, NSTextStorageDelegate
         if textView.contentOffset.y > maxOffset {
             textView.contentOffset.y = maxOffset
         }
+    }
+}
+
+extension UITextView {
+    /// Replaces the mention the cursor is in with "@name " and puts the cursor after it.
+    /// False when the cursor isn't in one.
+    func replaceMention(with name: String) -> Bool {
+        unmarkText()
+        guard let query = MessageMentions.query(in: text ?? "", selection: selectedRange),
+              let start = position(from: beginningOfDocument, offset: query.range.location),
+              let end = position(from: start, offset: query.range.length),
+              let range = textRange(from: start, to: end) else { return false }
+        let mention = "@\(MessageMentions.trimmed(name)) "
+        replace(range, withText: mention)
+        selectedRange = NSRange(location: query.range.location + (mention as NSString).length, length: 0)
+        return true
     }
 }
 

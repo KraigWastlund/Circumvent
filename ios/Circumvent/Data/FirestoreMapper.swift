@@ -178,6 +178,7 @@ enum FirestoreMapper {
             poll: poll,
             pollVotes: PollMessage.decodeVotes(data[PollMessage.votesField], for: poll),
             replyToId: MessageReply.decode(data[MessageReply.field]),
+            mentions: type == .text ? MessageMentions.decode(data[MessageMentions.field]) : [:],
             createdAt: createdAt,
             editedAt: date(from: data["editedAt"]),
             tapbacks: tapbacks,

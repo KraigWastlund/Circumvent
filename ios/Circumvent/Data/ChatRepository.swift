@@ -324,8 +324,13 @@ final class ChatRepository {
             .updateData(["\(PollMessage.votesField).\(uid)": newValue])
     }
 
-    func sendText(chatId: String, senderId: String, text: RichText, replyToId: String? = nil) async throws {
-        try await sendText(chatId: chatId, senderId: senderId, text: text, attachment: nil, replyToId: replyToId)
+    /// - Parameter mentions: uid -> name for the members mentioned in `text`; see `MessageMentions`.
+    func sendText(
+        chatId: String, senderId: String, text: RichText, replyToId: String? = nil, mentions: [String: String] = [:]
+    ) async throws {
+        try await sendText(
+            chatId: chatId, senderId: senderId, text: text, attachment: nil, replyToId: replyToId, mentions: mentions
+        )
     }
 
     /// - Parameters:
@@ -333,7 +338,7 @@ final class ChatRepository {
     ///   - preview: Chat-list text, when it isn't the message's own text.
     private func sendText(
         chatId: String, senderId: String, text: RichText, attachment: [String: Any]?,
-        preview: String? = nil, replyToId: String?
+        preview: String? = nil, replyToId: String?, mentions: [String: String] = [:]
     ) async throws {
         let message = text.trimmed()
         let trimmed = message.text
@@ -352,6 +357,7 @@ final class ChatRepository {
         }
         if let attachment { fields.merge(attachment) { _, new in new } }
         if let replyToId { fields[MessageReply.field] = replyToId }
+        if !mentions.isEmpty { fields[MessageMentions.field] = mentions }
         let batch = db.batch()
         batch.setData(fields, forDocument: messageRef)
         var chatFields: [String: Any] = [

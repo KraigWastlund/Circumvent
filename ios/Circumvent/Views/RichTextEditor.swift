@@ -18,6 +18,8 @@ final class RichTextEditorController: NSObject, UITextViewDelegate, NSTextStorag
     /// Formatting of the selection, or of what is typed next.
     private(set) var currentStyle = RichTextStyle.plain
     private(set) var currentParagraph = RichTextParagraph.plain
+    /// The "@…" the cursor is in.
+    private(set) var mentionQuery: MessageMentions.Query?
 
     /// Made on first use: SwiftUI creates and throws away controllers when it re-creates views.
     @ObservationIgnored private(set) lazy var textView = makeTextView()
@@ -98,6 +100,12 @@ final class RichTextEditorController: NSObject, UITextViewDelegate, NSTextStorag
                 controller.refresh()
             }
         }
+    }
+
+    /// Replaces the mention being typed with the whole name.
+    func insertMention(_ name: String) {
+        guard textView.replaceMention(with: name) else { return }
+        textDidChange()
     }
 
     /// The final text. Ends dictation first, which can still add its last words.
@@ -194,6 +202,8 @@ final class RichTextEditorController: NSObject, UITextViewDelegate, NSTextStorag
         }
         if style != currentStyle { currentStyle = style }
         if paragraph != currentParagraph { currentParagraph = paragraph }
+        let query = MessageMentions.query(in: richText.text, selection: selection)
+        if query != mentionQuery { mentionQuery = query }
         applyTypingAttributes()
         textView.showMarkers(for: richText)
     }
@@ -411,10 +421,16 @@ private final class ListMarkersView: UIView {
 /// The text view with the formatting buttons under it.
 struct RichTextEditor: View {
     let controller: RichTextEditorController
+    /// Suggested while an @ is being typed.
+    var mentionCandidates: [MentionCandidate] = []
 
     var body: some View {
+        let suggestions = MessageMentions.suggestions(for: controller.mentionQuery, people: mentionCandidates)
         VStack(spacing: 0) {
             RichTextInput(controller: controller)
+            if !suggestions.isEmpty {
+                MentionSuggestionsView(people: suggestions) { controller.insertMention($0.name) }
+            }
             Divider()
             RichTextToolbar(controller: controller)
         }

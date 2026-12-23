@@ -17,6 +17,8 @@ import {
   uniqueTokens,
   unreadChatCount,
   unmutedRecipientIds,
+  mentionedMutedIds,
+  mentionedUids,
 } from "../src/push";
 
 describe("recipientIds", () => {
@@ -43,6 +45,38 @@ describe("unmutedRecipientIds", () => {
 
   it("treats a missing mute map as unmuted", () => {
     assert.deepEqual(unmutedRecipientIds(["alice", "bob"], "alice", undefined), ["bob"]);
+  });
+});
+
+describe("mentions", () => {
+  const text = "Dinner? @Bob Lee @Cara";
+  const mentions = {bob: "Bob Lee", cara: "Cara"};
+  const chat = {memberIds: ["alice", "bob", "cara", "dan"], mutedBy: {bob: true, dan: true, alice: true}};
+
+  it("finds the people whose name is in the text after an @", () => {
+    assert.deepEqual([...mentionedUids({type: "text", text, mentions})], ["bob", "cara"]);
+    assert.deepEqual([...mentionedUids({type: "text", text: "Hi Bob Lee", mentions})], []);
+  });
+
+  it("ignores malformed mentions and other message types", () => {
+    for (const bad of [undefined, null, "bob", ["bob"], {bob: 1}, {bob: ""}, {bob: " "}, {"": "Cara"}]) {
+      assert.equal(mentionedUids({type: "text", text: "@ @Cara @1", mentions: bad}).size, 0);
+    }
+    assert.equal(mentionedUids({type: "image", text, mentions}).size, 0);
+    assert.equal(mentionedUids({type: "text", mentions}).size, 0);
+  });
+
+  it("gets through a mute only for mentioned members, never twice or to the sender", () => {
+    const message = {type: "text", senderId: "alice", text: `${text} @Al @Eve`, mentions: {...mentions, alice: "Al", eve: "Eve"}};
+    // cara isn't muted, so unmutedRecipientIds already has her; eve isn't in the chat.
+    assert.deepEqual(mentionedMutedIds(chat, message), ["bob"]);
+    assert.deepEqual(unmutedRecipientIds(chat.memberIds, "alice", chat.mutedBy), ["cara"]);
+  });
+
+  it("doesn't let someone the person blocked through", () => {
+    const message = {type: "text", senderId: "alice", text, mentions};
+    assert.deepEqual(mentionedMutedIds(chat, message, ["bob"]), []);
+    assert.deepEqual(mentionedMutedIds(chat, message, ["dan"]), ["bob"]);
   });
 });
 

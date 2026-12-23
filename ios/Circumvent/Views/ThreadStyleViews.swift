@@ -501,6 +501,8 @@ struct StyledMessageRow: View {
         MessageHelpers.richText(for: message)
     }
 
+    private var mentionedNames: [String] { Array(message.mentions.values) }
+
     /// Roughly what is behind the text, to keep the text colors people pick visible on it.
     private var textBackground: Color {
         if surface.isOverPhoto, style != .stickyNote { return ThreadGlass.panel(tintHex: panelTintHex) }
@@ -537,7 +539,7 @@ struct StyledMessageRow: View {
                 if hasNonTextContent {
                     nonTextContent
                 } else {
-                    FormattedMessageText(richText: richText, background: textBackground)
+                    FormattedMessageText(richText: richText, background: textBackground, mentionedNames: mentionedNames)
                         .frame(maxWidth: contentMaxWidth, alignment: .leading)
                         .contentShape(Rectangle())
                         .onMessageLongPress(text: richText.text, perform: onLongPress)
@@ -619,19 +621,21 @@ struct StyledMessageRow: View {
     private var compactText: some View {
         let richText = richText
         let name = Text(senderName).fontWeight(.semibold).foregroundStyle(nameColor)
-        if richText.isPlain, MessageLinks.links(in: richText.text).isEmpty {
+        if richText.isPlain, MessageLinks.links(in: richText.text).isEmpty,
+           MessageMentions.ranges(in: richText.text, names: mentionedNames).isEmpty {
             Text("\(name)  \(Text(verbatim: bodyText))")
                 .font(.footnote)
         } else if richText.hasPlainParagraphs {
             FormattedMessageText(
-                richText: richText, font: .footnote, prefix: Text("\(name)  "), background: textBackground
+                richText: richText, font: .footnote, prefix: Text("\(name)  "), background: textBackground,
+                mentionedNames: mentionedNames
             )
         } else {
             VStack(alignment: .leading, spacing: 2) {
                 name
                     .font(.footnote)
                     .lineLimit(1)
-                FormattedMessageText(richText: richText, font: .footnote, background: textBackground)
+                FormattedMessageText(richText: richText, font: .footnote, background: textBackground, mentionedNames: mentionedNames)
             }
             .accessibilityElement(children: .combine)
         }
@@ -670,7 +674,7 @@ struct StyledMessageRow: View {
             if hasNonTextContent {
                 nonTextContent
             } else {
-                FormattedMessageText(richText: richText, background: textBackground)
+                FormattedMessageText(richText: richText, background: textBackground, mentionedNames: mentionedNames)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(Rectangle())
                     .onMessageLongPress(text: richText.text, perform: onLongPress)
@@ -778,7 +782,7 @@ struct StyledMessageRow: View {
             if hasNonTextContent {
                 nonTextContent
             } else {
-                FormattedMessageText(richText: richText, font: .handwriting, background: textBackground)
+                FormattedMessageText(richText: richText, font: .handwriting, background: textBackground, mentionedNames: mentionedNames)
                     .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 0)

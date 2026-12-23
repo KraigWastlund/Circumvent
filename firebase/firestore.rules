@@ -117,6 +117,11 @@ rules_version = '2';
 //       2-10 different strings, 1-100 chars each). A poll can't be edited.
 //   - votes: map of uid -> int (polls only, never on create): the index in poll.options each
 //       person picked. Members can set, change or remove only their own entry.
+//   - mentions: map of uid -> string (optional, text only, set on create and never changed;
+//       1-16 entries): the members mentioned, with the name as written after an @ in the text.
+//       onMessageCreated notifies them even if they muted the chat; apps highlight the names.
+//       Membership isn't checked: someone may leave while a message waits to be sent, and the
+//       function only notifies members.
 //   - createdAt: timestamp (required, immutable)
 //   - editedAt: timestamp (optional, text only; server time of the sender's last edit)
 //   - reactions: map of uid -> 'thumbsUp' | 'heart' | 'laugh' | any single emoji
@@ -128,8 +133,8 @@ rules_version = '2';
 //   A deleted message ("tombstone") keeps only senderId, type, createdAt, deleted,
 //   deletedAt and deletedBy. All content (text, media paths and metadata, polls, reactions,
 //   read markers) is removed, and a tombstone can never be edited or un-deleted. (App
-//   versions from before editing, formatting or replies may leave editedAt, formatting or
-//   replyTo behind.)
+//   versions from before editing, formatting, replies or mentions may leave editedAt,
+//   formatting, replyTo or mentions behind.)
 //   Message documents are never hard-deleted so everyone keeps seeing the tombstone.
 //
 //   System messages (type 'memberAdded', e.g. "Kraig added Logan") are written only by the
@@ -635,7 +640,7 @@ service cloud.firestore {
           'senderId', 'type', 'text', 'mediaPath', 'createdAt',
           'reactions', 'tapbacks', 'readBy',
           'thumbnailPath', 'contentType', 'width', 'height', 'durationSeconds', 'sizeBytes',
-          'waveform', 'editedAt', 'formatting', 'gif', 'replyTo', 'poll', 'votes'
+          'waveform', 'editedAt', 'formatting', 'gif', 'replyTo', 'poll', 'votes', 'mentions'
         ])
         && data.keys().hasAll(['senderId', 'type', 'createdAt'])
         && isValidUid(data.senderId)
@@ -719,6 +724,18 @@ service cloud.firestore {
       );
     }
 
+    // Who the text mentions. Checked only on create, since no update can change it.
+    function isValidMentions(data) {
+      return !('mentions' in data) || (
+        data.type == 'text'
+        && !('gif' in data)
+        && data.mentions is map
+        && data.mentions.size() >= 1
+        && data.mentions.size() <= 16
+        && data.mentions.values().join('').size() <= 1000
+      );
+    }
+
     function onlyOwnMessageMapEntryChanged(field) {
       let before = mapField(resource.data, field);
       let after = mapField(request.resource.data, field);
@@ -781,15 +798,16 @@ service cloud.firestore {
 
     // Delete for everyone: only the sender, only once, and the result must be a bare
     // tombstone (every content field cleared, server time, deleter = sender). An existing
-    // editedAt, formatting or replyTo may stay, unchanged: app versions from before those
-    // features don't clear them. (None of them has any words in it.)
+    // editedAt, formatting, replyTo or mentions may stay, unchanged: app versions from before
+    // those features don't clear them. (None of them has the message's words in it.)
     function isSoftDeleteBySender() {
       let after = request.resource.data;
       return resource.data.senderId == request.auth.uid
-        && after.keys().hasOnly(['senderId', 'type', 'createdAt', 'deleted', 'deletedAt', 'deletedBy', 'editedAt', 'formatting', 'replyTo'])
+        && after.keys().hasOnly(['senderId', 'type', 'createdAt', 'deleted', 'deletedAt', 'deletedBy', 'editedAt', 'formatting', 'replyTo', 'mentions'])
         && (!('editedAt' in after) || after.editedAt == resource.data.editedAt)
         && (!('formatting' in after) || after.formatting == resource.data.formatting)
         && (!('replyTo' in after) || after.replyTo == resource.data.replyTo)
+        && (!('mentions' in after) || after.mentions == resource.data.mentions)
         && after.keys().hasAll(['senderId', 'type', 'createdAt', 'deleted', 'deletedAt', 'deletedBy'])
         && after.deleted == true
         && after.deletedAt == request.time
@@ -994,6 +1012,7 @@ service cloud.firestore {
           && isValidReplyTo(request.resource.data)
           && isValidOptionalPoll(request.resource.data)
           && !('votes' in request.resource.data)
+          && isValidMentions(request.resource.data)
           && (!('reactions' in request.resource.data) || request.resource.data.reactions.keys().size() == 0)
           && (!('tapbacks' in request.resource.data) || request.resource.data.tapbacks.keys().size() == 0)
           && (!('readBy' in request.resource.data)
