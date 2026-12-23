@@ -10,6 +10,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -28,6 +29,8 @@ fun GroupAvatar(
     profileFor: (String) -> PublicProfile?,
     size: Int,
     modifier: Modifier = Modifier,
+    /** What the avatar is on. */
+    background: Color = MaterialTheme.colorScheme.background,
 ) {
     val count = cluster.memberIds.size + if (cluster.overflow > 0) 1 else 0
     val diameter = when (count) {
@@ -48,7 +51,7 @@ fun GroupAvatar(
         spots.take(count).forEachIndexed { index, (x, y) ->
             // A thin ring separates each circle from the ones it overlaps.
             val ring = if (count > 1) {
-                Modifier.size((diameter + 3).dp).background(MaterialTheme.colorScheme.background, CircleShape)
+                Modifier.size((diameter + 3).dp).background(background, CircleShape)
             } else {
                 Modifier
             }

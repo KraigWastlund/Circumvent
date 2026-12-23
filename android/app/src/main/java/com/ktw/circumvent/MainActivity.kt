@@ -30,7 +30,8 @@ class MainActivity : ComponentActivity() {
         AvatarImages.keepOnDisk(this)
         PushNotifications.ensureChannel(this)
         enableEdgeToEdge()
-        consumeChatIntent(intent)
+        // Turning the device starts over with the same intent. The chat it opened may be closed by now.
+        if (savedInstanceState == null) consumeChatIntent(intent)
         setContent {
             CircumventTheme {
                 CircumventRoot(

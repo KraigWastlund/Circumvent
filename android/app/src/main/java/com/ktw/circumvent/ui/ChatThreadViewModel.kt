@@ -25,6 +25,7 @@ import com.ktw.circumvent.model.Message
 import com.ktw.circumvent.model.PublicProfile
 import com.ktw.circumvent.model.Tapback
 import com.ktw.circumvent.model.ThreadStyle
+import com.ktw.circumvent.push.ActiveChatTracker
 import com.ktw.circumvent.util.ChatIdentity
 import com.ktw.circumvent.util.ContactPick
 import com.ktw.circumvent.util.DirectoryPerson
@@ -132,7 +133,8 @@ class ChatThreadViewModel(
                 .keepListening { problem -> _state.update { it.copy(messagesFailed = problem != null) } }
                 .collect { messages ->
                     _state.update { it.copy(messages = messages) }
-                    markRead()
+                    // Not while the chat is only waiting behind another screen.
+                    if (ActiveChatTracker.viewingChatId == chatId) markRead()
                 }
         }
         viewModelScope.launch {

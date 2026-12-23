@@ -1,5 +1,6 @@
 package com.ktw.circumvent.ui
 
+import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -41,6 +42,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -102,7 +104,8 @@ fun ChatThreadScreen(
     onLeft: () -> Unit,
     onSetBlocked: (uid: String, blocked: Boolean) -> Unit,
     onError: (String) -> Unit,
-    onBack: () -> Unit,
+    /** Null hides the Back button: the chat list is beside the chat. */
+    onBack: (() -> Unit)?,
     viewModel: ChatThreadViewModel = viewModel(factory = ChatThreadViewModel.factory(chatId, session.uid.orEmpty())),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -169,11 +172,19 @@ fun ChatThreadScreen(
     val style = state.chat?.threadStyle ?: ThreadStyle.DEFAULT
     val background = rememberChatBackground(state.chat)
 
+    val activity = LocalActivity.current
+    val currentProfiles by rememberUpdatedState(session.publicProfiles)
     DisposableEffect(chatId) {
         ActiveChatTracker.viewingChatId = chatId
         onDispose {
-            ActiveChatTracker.viewingChatId = null
+            // When another chat takes this one's place, that one is shown before this one goes away.
+            if (ActiveChatTracker.viewingChatId == chatId) ActiveChatTracker.viewingChatId = null
             viewModel.clearTyping()
+            // The chat list beside Group info can open something else, which must save the name too.
+            if (activity?.isChangingConfigurations != true) {
+                viewModel.cancelPickedBackground()
+                viewModel.closeInfo(currentProfiles)
+            }
         }
     }
 
@@ -323,8 +334,10 @@ fun ChatThreadScreen(
             TopAppBar(
                 title = { ThreadTitle(state.chat, session, titleFor) },
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                    if (onBack != null) {
+                        IconButton(onClick = onBack) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                        }
                     }
                 },
                 actions = {
@@ -630,7 +643,7 @@ fun ChatThreadScreen(
     }
 
     viewerTarget?.let { target ->
-        MediaViewer(target, onClose = { viewedMessageId = null })
+        CoveringBothPanes { MediaViewer(target, onClose = { viewedMessageId = null }) }
     }
     }
 }
