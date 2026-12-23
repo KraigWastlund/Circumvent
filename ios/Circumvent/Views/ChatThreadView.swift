@@ -33,6 +33,11 @@ struct ChatThreadView: View {
     @State private var editDraft: MessageEditDraft?
     /// Own message waiting for the "Delete for everyone?" confirmation.
     @State private var deleteTarget: Message?
+    /// ID of the message being replied to; goes with the next thing sent.
+    @State private var replyTargetId: String?
+    /// Message a tapped quote just jumped to.
+    @State private var highlightedMessageId: String?
+    @State private var jumpTask: Task<Void, Never>?
     @State private var inspector: TapbackAggregate?
     @State private var showCamera = false
     @State private var viewerTarget: MediaViewerTarget?
@@ -88,7 +93,12 @@ struct ChatThreadView: View {
                                 ? ThreadGrouping.runStartIds(messages)
                                 : []
                             ForEach(messages) { message in
-                                messageRow(for: message, startsRun: runStarts.contains(message.id))
+                                messageRow(
+                                    for: message,
+                                    startsRun: runStarts.contains(message.id),
+                                    onOpenOriginal: { jumpToOriginal(of: message, proxy: proxy) }
+                                )
+                                    .modifier(ReplyJumpHighlight(isOn: highlightedMessageId == message.id))
                                     .id(message.id)
                                     .modifier(ChatRowFoldTracking { fold in
                                         rowGeometryChanged(id: message.id, fold: fold, proxy: proxy)
@@ -144,6 +154,9 @@ struct ChatThreadView: View {
                 }
                 .onDisappear {
                     autoScroll.cancelDelayedScroll()
+                    jumpTask?.cancel()
+                    _ = autoScroll.state.endJump(now: Date())
+                    highlightedMessageId = nil
                 }
                 .onChange(of: messages) { oldValue, newValue in
                     rowsChanged(ChatAutoScroll.changedIds(old: oldValue, new: newValue), proxy: proxy)
@@ -208,6 +221,12 @@ struct ChatThreadView: View {
                         applyReaction(tapback, to: reactionTarget)
                         self.reactionTarget = nil
                     },
+                    onReply: MessageReply.canReply(to: reactionTarget)
+                        ? {
+                            self.reactionTarget = nil
+                            startReply(to: reactionTarget)
+                        }
+                        : nil,
                     onCopy: copyableText.map { text in
                         {
                             UIPasteboard.general.string = text
@@ -346,6 +365,10 @@ struct ChatThreadView: View {
                     .transition(.opacity)
             }
 
+            if let replyTargetId {
+                ReplyComposerBar(quote: replyQuote(ofId: replyTargetId)) { self.replyTargetId = nil }
+            }
+
             HStack(alignment: .bottom, spacing: 8) {
                 ZStack(alignment: .bottom) {
                     // Kept in place (just hidden) while recording so the keyboard and
@@ -443,7 +466,11 @@ struct ChatThreadView: View {
     }
 
     @ViewBuilder
-    private func messageRow(for message: Message, startsRun: Bool) -> some View {
+    private func messageRow(
+        for message: Message,
+        startsRun: Bool,
+        onOpenOriginal: @escaping () -> Void
+    ) -> some View {
         let tombstoneText = message.isDeleted
             ? MessageDeletion.tombstoneText(for: message, names: knownNames)
             : nil
@@ -470,6 +497,8 @@ struct ChatThreadView: View {
                 names: memberNames,
                 tombstoneText: tombstoneText,
                 bubbleColorHex: bubbleColorHex(for: message),
+                replyQuote: message.replyToId.map(replyQuote(ofId:)),
+                onOpenOriginal: onOpenOriginal,
                 onLongPress: onLongPress,
                 onInspect: onInspect,
                 onOpenMedia: onOpenMedia
@@ -484,6 +513,8 @@ struct ChatThreadView: View {
                 statusText: statusText(for: message),
                 currentUid: appSession.auth.userId ?? "",
                 tombstoneText: tombstoneText,
+                replyQuote: message.replyToId.map(replyQuote(ofId:)),
+                onOpenOriginal: onOpenOriginal,
                 onLongPress: onLongPress,
                 onInspect: onInspect,
                 onOpenMedia: onOpenMedia
@@ -651,6 +682,70 @@ struct ChatThreadView: View {
         }
     }
 
+    // MARK: Replies
+
+    private func replyQuote(ofId id: String) -> ReplyQuote {
+        let original = messages.first { $0.id == id }
+        let profile = original.flatMap { appSession.profile(for: $0.senderId) }
+        return MessageReply.quote(
+            of: original,
+            senderName: profile?.displayName ?? "Family",
+            senderColorHex: profile?.avatarColor
+        )
+    }
+
+    private func startReply(to message: Message) {
+        // It may have been deleted while the menu was open.
+        guard messages.contains(where: { $0.id == message.id && MessageReply.canReply(to: $0) }) else { return }
+        replyTargetId = message.id
+        if !recorder.isActive { composer.focus() }
+    }
+
+    /// The message to reply to, for what is being sent now. Whatever is sent next is not a reply.
+    private func takeReplyTarget() -> String? {
+        defer { replyTargetId = nil }
+        return replyTargetId
+    }
+
+    /// Sending failed and the draft is back: so is the reply, unless another was started.
+    private func restoreReplyTarget(_ id: String?) {
+        guard replyTargetId == nil, let id,
+              messages.contains(where: { $0.id == id && MessageReply.canReply(to: $0) }) else { return }
+        replyTargetId = id
+    }
+
+    /// Scrolls to the message `reply` quotes and highlights it for a moment.
+    private func jumpToOriginal(of reply: Message, proxy: ScrollViewProxy) {
+        guard let id = reply.replyToId, messages.contains(where: { $0.id == id }) else { return }
+        jumpTask?.cancel()
+        autoScroll.cancelDelayedScroll()
+        autoScroll.state.beginJump(now: Date())
+        highlightedMessageId = nil
+        jumpTask = Task { @MainActor in
+            scrollToMessage(id, proxy: proxy)
+            try? await Task.sleep(for: .milliseconds(400))
+            guard !Task.isCancelled else { return }
+            // Rows far away are only measured on the way there, so the first scroll can end a
+            // bit off. Leave it if the user has taken over.
+            if autoScroll.state.jumpInFlight { scrollToMessage(id, proxy: proxy) }
+            highlightedMessageId = id
+            try? await Task.sleep(for: .milliseconds(400))
+            guard !Task.isCancelled else { return }
+            perform(autoScroll.state.endJump(now: Date()), proxy: proxy)
+            try? await Task.sleep(for: .seconds(1))
+            guard !Task.isCancelled else { return }
+            highlightedMessageId = nil
+        }
+    }
+
+    private func scrollToMessage(_ id: String, proxy: ScrollViewProxy) {
+        // A message taller than the screen starts at its top.
+        let isTall = (autoScroll.rowHeights[id] ?? 0) > autoScroll.viewportHeight
+        withAnimation(.easeInOut(duration: 0.3)) {
+            proxy.scrollTo(id, anchor: isTall ? .top : .center)
+        }
+    }
+
     // MARK: Voice messages
 
     private func deletionNoun(for message: Message) -> String {
@@ -741,7 +836,7 @@ struct ChatThreadView: View {
             return
         }
         errorMessage = nil
-        mediaOutbox.sendVoice(recording, chatId: chatId, senderId: uid)
+        mediaOutbox.sendVoice(recording, chatId: chatId, senderId: uid, replyToId: takeReplyTarget())
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
     }
 
@@ -791,18 +886,21 @@ struct ChatThreadView: View {
     private func sendPicked(_ items: [PhotosPickerItem]) {
         guard let uid = appSession.auth.userId else { return }
         errorMessage = nil
+        // Several photos at once: the first one is the reply.
         for item in items {
-            mediaOutbox.send(item, chatId: chatId, senderId: uid)
+            mediaOutbox.send(item, chatId: chatId, senderId: uid, replyToId: takeReplyTarget())
         }
     }
 
     private func sendGif(_ gif: GifAttachment) {
         guard let uid = appSession.auth.userId else { return }
         errorMessage = nil
+        let replyToId = takeReplyTarget()
         Task {
             do {
-                try await repository.sendGif(gif, chatId: chatId, senderId: uid)
+                try await repository.sendGif(gif, chatId: chatId, senderId: uid, replyToId: replyToId)
             } catch {
+                restoreReplyTarget(replyToId)
                 errorMessage = "Couldn't send that GIF. \(error.localizedDescription)"
             }
         }
@@ -814,7 +912,7 @@ struct ChatThreadView: View {
             return
         }
         errorMessage = nil
-        mediaOutbox.sendCapture(capture, chatId: chatId, senderId: uid)
+        mediaOutbox.sendCapture(capture, chatId: chatId, senderId: uid, replyToId: takeReplyTarget())
     }
 
     private var otherMember: PublicProfile? {
@@ -897,7 +995,8 @@ struct ChatThreadView: View {
     }
 
     /// A message deleted (by its sender, maybe on another device) while its reaction picker,
-    /// text selection or edit sheet, delete confirmation, or full-screen viewer is open: close them.
+    /// text selection or edit sheet, delete confirmation, or full-screen viewer is open, or while
+    /// a reply to it is being written: close them.
     private func dropTargetsDeletedRemotely(_ messages: [Message]) {
         let deletedIds = Set(messages.filter(\.isDeleted).map(\.id))
         guard !deletedIds.isEmpty else { return }
@@ -905,6 +1004,7 @@ struct ChatThreadView: View {
         if let target = selectTextTarget, deletedIds.contains(target.id) { selectTextTarget = nil }
         if let target = editDraft, deletedIds.contains(target.id) { editDraft = nil }
         if let target = deleteTarget, deletedIds.contains(target.id) { deleteTarget = nil }
+        if let replyTargetId, deletedIds.contains(replyTargetId) { self.replyTargetId = nil }
         if let viewerTarget {
             let livePaths = Set(messages.filter { !$0.isDeleted }.compactMap(\.mediaPath))
             let path: String
@@ -1004,11 +1104,13 @@ struct ChatThreadView: View {
     private func sendText(_ message: RichText, uid: String) {
         guard !message.isBlank else { return }
         lastTypingPublish = nil
+        let replyToId = takeReplyTarget()
         Task {
             do {
-                try await repository.sendText(chatId: chatId, senderId: uid, text: message)
+                try await repository.sendText(chatId: chatId, senderId: uid, text: message, replyToId: replyToId)
             } catch {
                 keepDraft(message)
+                restoreReplyTarget(replyToId)
                 errorMessage = error.localizedDescription
             }
         }
@@ -1143,6 +1245,9 @@ struct MessageBubbleView: View {
     var tombstoneText: String? = nil
     /// Sender's profile color for text bubbles; nil or invalid keeps the default colors.
     var bubbleColorHex: String? = nil
+    /// The message this one replies to.
+    var replyQuote: ReplyQuote? = nil
+    var onOpenOriginal: () -> Void = {}
     var onLongPress: () -> Void = {}
     var onInspect: (TapbackAggregate) -> Void = { _ in }
     var onOpenMedia: () -> Void = {}
@@ -1209,6 +1314,9 @@ struct MessageBubbleView: View {
                         .foregroundStyle(surface.captionStyle(.secondary))
                         .modifier(PhotoChip())
                         .padding(.horizontal, 4)
+                }
+                if let replyQuote {
+                    ReplyQuoteView(quote: replyQuote, onTap: onOpenOriginal, onLongPress: onLongPress)
                 }
                 if message.isDeleted {
                     DeletedMessageBubble(
@@ -1319,6 +1427,7 @@ struct DeletedMessageBubble: View {
 struct TapbackPickerOverlay: View {
     let current: Tapback?
     let onPick: (Tapback) -> Void
+    var onReply: (() -> Void)? = nil
     /// Only for text messages.
     var onCopy: (() -> Void)? = nil
     var onSelectText: (() -> Void)? = nil
@@ -1333,39 +1442,50 @@ struct TapbackPickerOverlay: View {
             Color.black.opacity(0.18)
                 .ignoresSafeArea()
                 .onTapGesture(perform: onDismiss)
-            VStack(spacing: 12) {
-                HStack(spacing: 18) {
-                    ForEach(Tapback.allCases, id: \.self) { tapback in
-                        Button {
-                            onPick(tapback)
-                        } label: {
-                            Text(tapback.emoji)
-                                .font(.system(size: 30))
-                                .padding(8)
-                                .background(current == tapback ? Color.accentColor.opacity(0.2) : Color.clear, in: Circle())
-                        }
-                        .buttonStyle(.plain)
+            // Scrolls when it doesn't fit, as on a small phone with the keyboard up.
+            ViewThatFits(in: .vertical) {
+                menu
+                ScrollView { menu.frame(maxWidth: .infinity) }
+            }
+        }
+    }
+
+    private var menu: some View {
+        VStack(spacing: 12) {
+            HStack(spacing: 18) {
+                ForEach(Tapback.allCases, id: \.self) { tapback in
+                    Button {
+                        onPick(tapback)
+                    } label: {
+                        Text(tapback.emoji)
+                            .font(.system(size: 30))
+                            .padding(8)
+                            .background(current == tapback ? Color.accentColor.opacity(0.2) : Color.clear, in: Circle())
                     }
+                    .buttonStyle(.plain)
                 }
-                .padding(.horizontal, 18)
-                .padding(.vertical, 10)
-                .background(.ultraThinMaterial, in: Capsule())
-                .shadow(radius: 12)
-                if let onCopy {
-                    actionButton("Copy", systemImage: "doc.on.doc", action: onCopy)
-                }
-                if let onSelectText {
-                    actionButton("Select Text", systemImage: "text.cursor", action: onSelectText)
-                        .accessibilityHint("Opens the message so you can copy part of it")
-                }
-                if let onEdit {
-                    actionButton("Edit", systemImage: "pencil", action: onEdit)
-                        .accessibilityHint("Changes this message for everyone")
-                }
-                if let onDelete {
-                    actionButton("Delete", systemImage: "trash", role: .destructive, action: onDelete)
-                        .accessibilityHint("Deletes this message for everyone")
-                }
+            }
+            .padding(.horizontal, 18)
+            .padding(.vertical, 10)
+            .background(.ultraThinMaterial, in: Capsule())
+            .shadow(radius: 12)
+            if let onReply {
+                actionButton("Reply", systemImage: "arrowshape.turn.up.left", action: onReply)
+            }
+            if let onCopy {
+                actionButton("Copy", systemImage: "doc.on.doc", action: onCopy)
+            }
+            if let onSelectText {
+                actionButton("Select Text", systemImage: "text.cursor", action: onSelectText)
+                    .accessibilityHint("Opens the message so you can copy part of it")
+            }
+            if let onEdit {
+                actionButton("Edit", systemImage: "pencil", action: onEdit)
+                    .accessibilityHint("Changes this message for everyone")
+            }
+            if let onDelete {
+                actionButton("Delete", systemImage: "trash", role: .destructive, action: onDelete)
+                    .accessibilityHint("Deletes this message for everyone")
             }
         }
     }

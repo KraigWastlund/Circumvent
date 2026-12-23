@@ -898,6 +898,89 @@ describe("GIF messages", () => {
   });
 });
 
+describe("replies", () => {
+  const chatId = `${ALICE}_${BOB}`;
+  const media = (id, ext) => `chats/${chatId}/media/${ALICE}/${id}.${ext}`;
+  const messageRef = (id) => doc(authed(ALICE, ALICE_PHONE), "chats", chatId, "messages", id);
+  const reply = (extra = {}) => ({
+    senderId: ALICE, type: "text", text: "Yes", replyTo: "orig_1-A", createdAt: serverTimestamp(), ...extra,
+  });
+
+  beforeEach(async () => {
+    await seedFamily();
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      await setDoc(doc(context.firestore(), "chats", chatId), {
+        ...dmChat(), createdAt: new Date(), updatedAt: new Date(),
+      });
+    });
+  });
+
+  it("lets a member reply with text, a GIF, a photo, a video or a voice message", async () => {
+    await assertSucceeds(setDoc(messageRef("r1"), reply({formatting: "{}"})));
+    await assertSucceeds(setDoc(messageRef("r2"), reply({
+      text: "GIF", gif: {url: "https://static.klipy.com/a.gif", width: 10, height: 10, title: "Hi"},
+    })));
+    for (const [id, type, ext, contentType] of [
+      ["r3", "image", "jpg", "image/jpeg"], ["r4", "video", "mp4", "video/mp4"], ["r5", "audio", "m4a", "audio/mp4"],
+    ]) {
+      const message = reply({
+        type, mediaPath: media(id, ext), contentType, sizeBytes: 1000,
+        ...(type === "audio" ? {waveform: "0123"} : {thumbnailPath: media(`${id}_thumb`, "jpg"), width: 9, height: 9}),
+        ...(type === "image" ? {} : {durationSeconds: 3}),
+      });
+      delete message.text;
+      await assertSucceeds(setDoc(messageRef(id), message));
+    }
+  });
+
+  it("denies a malformed replyTo", async () => {
+    for (const [index, replyTo] of ["", "a/b", "a".repeat(129), 7, null, {id: "x"}].entries()) {
+      await assertFails(setDoc(messageRef(`bad${index}`), reply({replyTo})));
+    }
+  });
+
+  it("allows reactions and edits on a reply but never changes what it replies to", async () => {
+    await assertSucceeds(setDoc(messageRef("r1"), reply()));
+    await assertSucceeds(updateDoc(doc(authed(BOB, BOB_PHONE), "chats", chatId, "messages", "r1"), {
+      [`reactions.${BOB}`]: "heart",
+    }));
+    await assertSucceeds(updateDoc(messageRef("r1"), {text: "No", editedAt: serverTimestamp()}));
+    await assertFails(updateDoc(messageRef("r1"), {replyTo: "other"}));
+    await assertFails(updateDoc(messageRef("r1"), {replyTo: deleteField()}));
+    await assertFails(updateDoc(messageRef("r1"), {text: "Hm", editedAt: serverTimestamp(), replyTo: "other"}));
+    await assertSucceeds(setDoc(messageRef("t1"), {
+      senderId: ALICE, type: "text", text: "Hi", createdAt: serverTimestamp(),
+    }));
+    await assertFails(updateDoc(messageRef("t1"), {replyTo: "r1"}));
+  });
+
+  it("lets the sender delete a reply, also from an app that leaves replyTo behind", async () => {
+    const tombstone = {
+      text: deleteField(), deleted: true, deletedAt: serverTimestamp(), deletedBy: ALICE,
+    };
+    await assertSucceeds(setDoc(messageRef("r1"), reply()));
+    await assertSucceeds(updateDoc(messageRef("r1"), {...tombstone, replyTo: deleteField()}));
+    await assertSucceeds(setDoc(messageRef("r2"), reply()));
+    await assertFails(updateDoc(messageRef("r2"), {...tombstone, replyTo: "other"}));
+    await assertSucceeds(updateDoc(messageRef("r2"), tombstone));
+  });
+
+  it("allows reactions and read marks on a fully filled video reply (expression limit)", async () => {
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      await setDoc(doc(context.firestore(), "chats", chatId, "messages", "vid"), {
+        ...reply({type: "video", text: "Caption", mediaPath: media("vid", "mp4")}),
+        thumbnailPath: media("vid_thumb", "jpg"),
+        contentType: "video/mp4", width: 100, height: 100, durationSeconds: 3, sizeBytes: 1000,
+        reactions: {[ALICE]: "heart"}, tapbacks: {[ALICE]: "heart"}, readBy: {[ALICE]: new Date()},
+        createdAt: new Date(),
+      });
+    });
+    await assertSucceeds(updateDoc(doc(authed(BOB, BOB_PHONE), "chats", chatId, "messages", "vid"), {
+      [`reactions.${BOB}`]: "laugh", [`tapbacks.${BOB}`]: "laugh", [`readBy.${BOB}`]: serverTimestamp(),
+    }));
+  });
+});
+
 describe("delete for everyone (soft delete)", () => {
   const chatId = `${ALICE}_${BOB}`;
   const groupId = "group-1";

@@ -79,6 +79,10 @@ rules_version = '2';
 //   - gif: map (optional, text only, set on create; the text is then 'GIF', which app versions
 //       from before GIFs show): url (https, KLIPY host, max 1000 chars), width, height
 //       (1-20000 pixels), title (optional, max 200 chars). A GIF message can't be edited.
+//   - replyTo: string (optional, any type, set on create and never changed; 1-128 chars of
+//       A-Z a-z 0-9 _ -): ID of the message in this chat that this one replies to. Only the
+//       ID: apps look the original up to show its quote, so once it is deleted no copy of
+//       its content is left in the replies.
 //   - createdAt: timestamp (required, immutable)
 //   - editedAt: timestamp (optional, text only; server time of the sender's last edit)
 //   - reactions: map of uid -> 'thumbsUp' | 'heart' | 'laugh' | '👍' | '❤️' | '😂'
@@ -90,7 +94,8 @@ rules_version = '2';
 //   A deleted message ("tombstone") keeps only senderId, type, createdAt, deleted,
 //   deletedAt and deletedBy. All content (text, media paths and metadata, reactions,
 //   read markers) is removed, and a tombstone can never be edited or un-deleted. (App
-//   versions from before editing or formatting may leave editedAt or formatting behind.)
+//   versions from before editing, formatting or replies may leave editedAt, formatting or
+//   replyTo behind.)
 //   Message documents are never hard-deleted so everyone keeps seeing the tombstone.
 //
 //   System messages (type 'memberAdded', e.g. "Kraig added Logan") are written only by the
@@ -493,7 +498,7 @@ service cloud.firestore {
           'senderId', 'type', 'text', 'mediaPath', 'createdAt',
           'reactions', 'tapbacks', 'readBy',
           'thumbnailPath', 'contentType', 'width', 'height', 'durationSeconds', 'sizeBytes',
-          'waveform', 'editedAt', 'formatting', 'gif'
+          'waveform', 'editedAt', 'formatting', 'gif', 'replyTo'
         ])
         && data.keys().hasAll(['senderId', 'type', 'createdAt'])
         && isValidUid(data.senderId)
@@ -530,6 +535,14 @@ service cloud.firestore {
         && data.formatting is string
         && data.formatting.size() >= 2
         && data.formatting.size() <= 20000
+      );
+    }
+
+    // The message this one replies to. Checked only on create, since no update can change it.
+    function isValidReplyTo(data) {
+      return !('replyTo' in data) || (
+        data.replyTo is string
+        && data.replyTo.matches('^[A-Za-z0-9_-]{1,128}$')
       );
     }
 
@@ -579,14 +592,15 @@ service cloud.firestore {
 
     // Delete for everyone: only the sender, only once, and the result must be a bare
     // tombstone (every content field cleared, server time, deleter = sender). An existing
-    // editedAt or formatting may stay, unchanged: app versions from before those features
-    // don't clear them. (formatting has no words in it.)
+    // editedAt, formatting or replyTo may stay, unchanged: app versions from before those
+    // features don't clear them. (None of them has any words in it.)
     function isSoftDeleteBySender() {
       let after = request.resource.data;
       return resource.data.senderId == request.auth.uid
-        && after.keys().hasOnly(['senderId', 'type', 'createdAt', 'deleted', 'deletedAt', 'deletedBy', 'editedAt', 'formatting'])
+        && after.keys().hasOnly(['senderId', 'type', 'createdAt', 'deleted', 'deletedAt', 'deletedBy', 'editedAt', 'formatting', 'replyTo'])
         && (!('editedAt' in after) || after.editedAt == resource.data.editedAt)
         && (!('formatting' in after) || after.formatting == resource.data.formatting)
+        && (!('replyTo' in after) || after.replyTo == resource.data.replyTo)
         && after.keys().hasAll(['senderId', 'type', 'createdAt', 'deleted', 'deletedAt', 'deletedBy'])
         && after.deleted == true
         && after.deletedAt == request.time
@@ -672,6 +686,7 @@ service cloud.firestore {
           && request.resource.data.createdAt == request.time
           && !('editedAt' in request.resource.data)
           && isValidFormatting(request.resource.data)
+          && isValidReplyTo(request.resource.data)
           && (!('reactions' in request.resource.data) || request.resource.data.reactions.keys().size() == 0)
           && (!('tapbacks' in request.resource.data) || request.resource.data.tapbacks.keys().size() == 0)
           && (!('readBy' in request.resource.data)

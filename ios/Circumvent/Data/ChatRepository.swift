@@ -169,15 +169,17 @@ final class ChatRepository {
     }
 
     /// Sends a GIF: a text message that says "GIF", with the GIF attached. See `GifMessage`.
-    func sendGif(_ gif: GifAttachment, chatId: String, senderId: String) async throws {
-        try await sendText(chatId: chatId, senderId: senderId, text: RichText(GifMessage.fallbackText), gif: gif)
+    func sendGif(_ gif: GifAttachment, chatId: String, senderId: String, replyToId: String? = nil) async throws {
+        try await sendText(chatId: chatId, senderId: senderId, text: RichText(GifMessage.fallbackText), gif: gif, replyToId: replyToId)
     }
 
-    func sendText(chatId: String, senderId: String, text: RichText) async throws {
-        try await sendText(chatId: chatId, senderId: senderId, text: text, gif: nil)
+    func sendText(chatId: String, senderId: String, text: RichText, replyToId: String? = nil) async throws {
+        try await sendText(chatId: chatId, senderId: senderId, text: text, gif: nil, replyToId: replyToId)
     }
 
-    private func sendText(chatId: String, senderId: String, text: RichText, gif: GifAttachment?) async throws {
+    private func sendText(
+        chatId: String, senderId: String, text: RichText, gif: GifAttachment?, replyToId: String?
+    ) async throws {
         let message = text.trimmed()
         let trimmed = message.text
         guard !trimmed.isEmpty else { return }
@@ -194,6 +196,7 @@ final class ChatRepository {
             fields["formatting"] = formatting
         }
         if let gif { fields[GifMessage.field] = GifMessage.fields(for: gif) }
+        if let replyToId { fields[MessageReply.field] = replyToId }
         let batch = db.batch()
         batch.setData(fields, forDocument: messageRef)
         var chatFields: [String: Any] = [

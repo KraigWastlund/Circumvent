@@ -173,6 +173,8 @@ struct MediaMessageDraft: Equatable {
     var hasThumbnail: Bool
     /// Voice messages only: 0...1 bar heights, stored as a hex string.
     var waveform: [Float]? = nil
+    /// The message this one replies to.
+    var replyToId: String? = nil
 
     var mediaPath: String {
         MediaPaths.objectPath(chatId: chatId, senderId: senderId, objectId: objectId, kind: kind)
@@ -202,6 +204,7 @@ struct MediaMessageDraft: Equatable {
         if kind == .audio, let waveform, !waveform.isEmpty {
             fields["waveform"] = VoiceWaveform.encode(waveform)
         }
+        if let replyToId { fields[MessageReply.field] = replyToId }
         return fields
     }
 }

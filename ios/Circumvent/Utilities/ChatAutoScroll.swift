@@ -49,6 +49,8 @@ struct ChatAutoScroll: Equatable {
     private(set) var lastUserInteraction: Date?
     /// Our own scroll to the bottom is in flight; its intermediate offsets are not the user scrolling up.
     private var programmaticScrollInFlight = false
+    /// Our own scroll to a quoted message is in flight; nothing may pull the list back down.
+    private(set) var jumpInFlight = false
     private var contentHeight: CGFloat?
     private var viewportHeight: CGFloat?
 
@@ -74,6 +76,10 @@ struct ChatAutoScroll: Equatable {
         self.viewportHeight = viewportHeight
         self.distanceFromBottom = distanceFromBottom
 
+        // Rows laid out along the way change the content size. Where the list ends up is
+        // settled in `endJump`.
+        if jumpInFlight { return .none }
+
         let nowAtBottom = distanceFromBottom <= Self.bottomTolerance
         if nowAtBottom {
             isAtBottom = true
@@ -97,6 +103,10 @@ struct ChatAutoScroll: Equatable {
         lastUserInteraction = now
         if manipulating {
             programmaticScrollInFlight = false
+            if jumpInFlight {
+                jumpInFlight = false
+                isAtBottom = distanceFromBottom <= Self.bottomTolerance
+            }
             return .none
         }
         return evaluatePending(now: now)
@@ -118,6 +128,24 @@ struct ChatAutoScroll: Equatable {
         isAtBottom = true
         programmaticScrollInFlight = true
         return true
+    }
+
+    /// Call right before scrolling to a quoted message the user tapped. Counts as the user
+    /// scrolling there: new messages leave them at it for the 20 s grace.
+    mutating func beginJump(now: Date) {
+        jumpInFlight = true
+        programmaticScrollInFlight = false
+        hasPendingScroll = false
+        isAtBottom = false
+        lastUserInteraction = now
+    }
+
+    /// Call when the scroll to the quoted message has settled.
+    mutating func endJump(now: Date) -> Action {
+        guard jumpInFlight else { return .none }
+        jumpInFlight = false
+        isAtBottom = distanceFromBottom <= Self.bottomTolerance
+        return evaluatePending(now: now)
     }
 
     /// When the 20 s grace since the last touch / scroll ends, or nil if it already has.

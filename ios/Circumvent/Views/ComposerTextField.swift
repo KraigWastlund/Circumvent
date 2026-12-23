@@ -47,6 +47,11 @@ struct ComposerTextField: View {
 final class ComposerController {
     fileprivate(set) weak var inputView: ComposerInputView?
 
+    /// Brings up the keyboard.
+    func focus() {
+        inputView?.textView.becomeFirstResponder()
+    }
+
     /// The text as it is now. Nil when no box is on screen.
     func currentText() -> String? {
         inputView?.currentText()

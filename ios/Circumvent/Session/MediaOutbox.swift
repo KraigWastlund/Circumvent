@@ -26,6 +26,8 @@ final class MediaOutbox {
     private struct Job {
         let chatId: String
         let senderId: String
+        /// The message this one replies to.
+        let replyToId: String?
         /// nil for voice, which starts with its payload, and once a capture is prepared.
         var source: Source?
         var payload: Payload?
@@ -43,36 +45,36 @@ final class MediaOutbox {
         item.supportedContentTypes.contains { $0.conforms(to: .movie) } ? .video : .image
     }
 
-    func send(_ item: PhotosPickerItem, chatId: String, senderId: String) {
+    func send(_ item: PhotosPickerItem, chatId: String, senderId: String, replyToId: String? = nil) {
         let id = chats.newMessageId(chatId: chatId)
         guard MediaPaths.isValidObjectId(id) else { return }
         state.enqueue(PendingMedia(id: id, chatId: chatId, kind: Self.kind(of: item), createdAt: Date()))
-        jobs[id] = Job(chatId: chatId, senderId: senderId, source: .picker(item), payload: nil)
+        jobs[id] = Job(chatId: chatId, senderId: senderId, replyToId: replyToId, source: .picker(item), payload: nil)
         run(id)
     }
 
     /// Sends a photo or video just taken with the camera. The outbox owns a video's file and
     /// keeps it until it's prepared, so a failed attempt can be retried.
-    func sendCapture(_ capture: CameraCapture, chatId: String, senderId: String) {
+    func sendCapture(_ capture: CameraCapture, chatId: String, senderId: String, replyToId: String? = nil) {
         let id = chats.newMessageId(chatId: chatId)
         guard MediaPaths.isValidObjectId(id) else {
             capture.removeFile()
             return
         }
         state.enqueue(PendingMedia(id: id, chatId: chatId, kind: capture.kind, createdAt: Date()))
-        jobs[id] = Job(chatId: chatId, senderId: senderId, source: .camera(capture), payload: nil)
+        jobs[id] = Job(chatId: chatId, senderId: senderId, replyToId: replyToId, source: .camera(capture), payload: nil)
         run(id)
     }
 
     /// Sends a finished voice recording. The outbox owns (and later removes or caches) its file.
-    func sendVoice(_ recording: VoiceRecording, chatId: String, senderId: String) {
+    func sendVoice(_ recording: VoiceRecording, chatId: String, senderId: String, replyToId: String? = nil) {
         let id = chats.newMessageId(chatId: chatId)
         guard MediaPaths.isValidObjectId(id) else {
             try? FileManager.default.removeItem(at: recording.fileURL)
             return
         }
         state.enqueue(PendingMedia(id: id, chatId: chatId, kind: .audio, createdAt: Date()))
-        jobs[id] = Job(chatId: chatId, senderId: senderId, source: nil, payload: .audio(recording))
+        jobs[id] = Job(chatId: chatId, senderId: senderId, replyToId: replyToId, source: nil, payload: .audio(recording))
         run(id)
     }
 
@@ -141,7 +143,8 @@ final class MediaOutbox {
             applyPreview(payload, to: id)
             guard jobs[id] != nil else { return }
 
-            let draft = try await upload(payload, id: id, job: job)
+            var draft = try await upload(payload, id: id, job: job)
+            draft.replyToId = job.replyToId
             guard jobs[id] != nil else { return }
             state.setPhase(.sending, for: id)
             try await chats.sendMedia(draft)
