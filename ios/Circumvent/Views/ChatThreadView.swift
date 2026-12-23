@@ -178,7 +178,7 @@ struct ChatThreadView: View {
                                     autoScroll.rowFrames[message.id] = frame
                                 }
                             }
-                            ForEach(pendingMedia) { item in
+                            ForEach(pendingMedia, id: \.rowId) { item in
                                 withDayDivider(dayStarts.contains(item.id) ? item.createdAt : nil) {
                                     PendingMediaBubble(
                                         item: item,
@@ -263,8 +263,7 @@ struct ChatThreadView: View {
                     markRead()
                 }
                 .onChange(of: pendingMedia) { oldValue, newValue in
-                    let changed = Set(ChatAutoScroll.changedIds(old: oldValue, new: newValue))
-                    rowsChanged(newValue.filter { changed.contains($0.id) }.map(\.rowId), proxy: proxy)
+                    rowsChanged(newValue.filter { !oldValue.contains($0) }.map(\.rowId), proxy: proxy)
                 }
                 .onChange(of: chat) { oldValue, newValue in
                     // So typing that is already over isn't shown until the next tick.

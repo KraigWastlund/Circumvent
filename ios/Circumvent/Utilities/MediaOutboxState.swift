@@ -1,7 +1,8 @@
 import Foundation
 
 /// A photo, video or voice message the current user is sending that has not landed in Firestore yet.
-struct PendingMedia: Identifiable, Equatable {
+/// Not `Identifiable`, so that a list has to say which id its rows go by: it must be `rowId`.
+struct PendingMedia: Equatable {
     enum Phase: Equatable {
         case preparing
         case uploading(Double)
@@ -25,8 +26,9 @@ struct PendingMedia: Identifiable, Equatable {
     /// False when retrying cannot help (e.g. the file is over the size cap).
     var canRetry = true
 
-    /// Identity of the pending row in the thread. Must differ from the message's own row id:
-    /// when both share one, SwiftUI keeps showing the pending row after the message arrives.
+    /// Identity of the pending row in the thread, for both `ForEach` and `.id`. Must differ from
+    /// the message's own row id: when both share one, SwiftUI keeps showing the pending row, with
+    /// its "Sending…", after the message arrives.
     var rowId: String { "pending-\(id)" }
 
     var progress: Double {
