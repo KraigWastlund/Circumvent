@@ -24,11 +24,14 @@ enum PollMessage {
         ["question": poll.question, "options": poll.options]
     }
 
-    static func decode(_ value: Any?) -> Poll? {
+    /// - Parameter open: Decrypts stored text; nil when it can't.
+    static func decode(_ value: Any?, open: (String) -> String? = { $0 }) -> Poll? {
         guard let map = value as? [String: Any],
-              let question = map["question"] as? String, !question.isEmpty,
-              let options = map["options"] as? [String], optionCount.contains(options.count)
+              let question = (map["question"] as? String).flatMap(open), !question.isEmpty,
+              let stored = map["options"] as? [String], optionCount.contains(stored.count)
         else { return nil }
+        let options = stored.compactMap(open)
+        guard options.count == stored.count else { return nil }
         return Poll(question: question, options: options)
     }
 

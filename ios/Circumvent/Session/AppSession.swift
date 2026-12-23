@@ -108,6 +108,7 @@ final class AppSession {
         blockedUids = []
         closedChat = nil
 
+        if auth.userId != nil { ChatKeys.shared.refresh(force: true) }
         let newUid = auth.userId
         Task { @MainActor in
             PlusStore.shared.setUser(newUid)
@@ -329,6 +330,7 @@ final class AppSession {
         Task {
             await PushNotificationService.shared.removeTokenForSignOut()
             try? auth.signOut()
+            ChatKeys.shared.forget()
             await AlertSoundLibrary.shared.forgetCustomSounds()
             refreshForAuthChange()
             PushNotificationService.shared.updateBadge(count: 0)
@@ -370,6 +372,7 @@ final class AppSession {
         guard auth.userId == uid else { return }
         await PushNotificationService.shared.deleteDeviceToken()
         try? auth.signOut()
+        ChatKeys.shared.forget()
         AlertSoundLibrary.shared.forgetCustomSounds()
         refreshForAuthChange()
         PushNotificationService.shared.updateBadge(count: 0)

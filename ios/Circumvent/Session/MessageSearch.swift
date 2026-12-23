@@ -20,6 +20,8 @@ protocol MessageSearchSource {
 enum MessageSearchError: Error {
     /// The user can't read this chat.
     case notAllowed
+    /// The key to this chat's messages couldn't be loaded.
+    case notReadable
 }
 
 struct MessageSearchPage {

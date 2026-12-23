@@ -98,9 +98,12 @@ final class ShareBackend {
     }
 
     func send(text: String, chatId: String, uid: String) async throws {
+        // From the app. Without them the text goes out plain and the server encrypts it.
+        let keyring = (try? ChatKeyStore.keychain.load()).flatMap { $0.uid == uid ? $0 : nil }
+        let stored = { (text: String) in try keyring?.textToStore(text, chatId: chatId) ?? text }
         try await write(
-            ["senderId": uid, "type": MessageType.text.rawValue, "text": text],
-            id: newMessageId(chatId: chatId), preview: String(text.prefix(280)), chatId: chatId, uid: uid
+            ["senderId": uid, "type": MessageType.text.rawValue, "text": try stored(text)],
+            id: newMessageId(chatId: chatId), preview: try stored(MessageCipher.preview(text)), chatId: chatId, uid: uid
         )
     }
 
