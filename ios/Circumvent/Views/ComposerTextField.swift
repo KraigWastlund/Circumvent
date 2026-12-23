@@ -13,6 +13,7 @@ struct ComposerTextField: View {
     var onPastePhotos: (([Data?]) -> Void)?
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.threadSurface) private var surface
 
     /// Half the one-line height at the default text size. Fixed (unlike a capsule), so the
     /// corners never curve into the first and last lines of a tall field.
@@ -26,12 +27,13 @@ struct ComposerTextField: View {
             maxLines: Self.maxLines(
                 isShortScreen: verticalSizeClass == .compact,
                 isAccessibilitySize: dynamicTypeSize.isAccessibilitySize
-            )
+            ),
+            isOverPhoto: surface.isOverPhoto
         )
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
         .background(
-            Color(.secondarySystemBackground),
+            ThreadGlass.composerFill(on: surface),
             in: RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous)
         )
     }
@@ -83,6 +85,7 @@ private struct ComposerTextInput: UIViewRepresentable {
     let controller: ComposerController?
     let onPastePhotos: (([Data?]) -> Void)?
     let maxLines: Int
+    let isOverPhoto: Bool
 
     func makeUIView(context: Context) -> ComposerInputView {
         ComposerInputView()
@@ -91,6 +94,7 @@ private struct ComposerTextInput: UIViewRepresentable {
     func updateUIView(_ view: ComposerInputView, context: Context) {
         controller?.inputView = view
         view.onTextChange = { text = $0 }
+        view.isOverPhoto = isOverPhoto
         view.onPastePhotos = onPastePhotos
         view.onMentionQueryChange = { [weak controller] in controller?.mentionQuery = $0 }
         view.showText(text)
@@ -115,6 +119,13 @@ final class ComposerInputView: UIView, UITextViewDelegate, NSTextStorageDelegate
         didSet { textView.onPastePhotos = onPastePhotos }
     }
     var onMentionQueryChange: ((MessageMentions.Query?) -> Void)?
+    /// A stronger placeholder where a photo shows through the box.
+    var isOverPhoto = false {
+        didSet {
+            guard isOverPhoto != oldValue else { return }
+            placeholder.textColor = isOverPhoto ? UIColor(Color.smallPrint) : .placeholderText
+        }
+    }
     private(set) var textView = ComposerTextView()
 
     private let placeholder = UILabel()

@@ -6,6 +6,7 @@ struct MentionSuggestionsView: View {
     let onPick: (MentionCandidate) -> Void
 
     @Environment(\.verticalSizeClass) private var verticalSizeClass
+    @Environment(\.threadSurface) private var surface
     @ScaledMetric(relativeTo: .body) private var rowHeight: CGFloat = 44
 
     /// The half row shows that there is more to scroll to.
@@ -43,6 +44,9 @@ struct MentionSuggestionsView: View {
         }
         .scrollBounceBehavior(.basedOnSize)
         .frame(height: rowHeight * visibleRows)
+        .background {
+            if surface == .photo { ThreadPanelBackground(cornerRadius: 0) }
+        }
         .overlay(alignment: .top) { Divider() }
     }
 }

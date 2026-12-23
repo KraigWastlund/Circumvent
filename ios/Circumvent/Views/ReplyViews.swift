@@ -87,6 +87,7 @@ struct ReplyQuoteView: View {
 struct ReplyComposerBar: View {
     let quote: ReplyQuote
     let onCancel: () -> Void
+    @Environment(\.threadSurface) private var surface
 
     var body: some View {
         HStack(spacing: 8) {
@@ -107,6 +108,11 @@ struct ReplyComposerBar: View {
         }
         .padding(.leading, 16)
         .padding(.trailing, 10)
+        .background {
+            if surface == .photo {
+                ThreadPanelBackground(cornerRadius: 10).padding(.horizontal, 8)
+            }
+        }
         .padding(.top, 6)
     }
 }

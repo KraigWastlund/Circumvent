@@ -94,6 +94,37 @@ struct PhotoChip: ViewModifier {
     }
 }
 
+/// The bar behind the message box, down to the bottom of the screen and behind the keyboard.
+/// Over a background image it is see-through like the chat list on iPad. The material follows
+/// light and dark mode and turns solid with Reduce Transparency. Without an image there is no bar.
+struct ComposerBarBackground: View {
+    @Environment(\.threadSurface) private var surface
+
+    var body: some View {
+        if surface.isOverPhoto {
+            Rectangle().fill(.ultraThinMaterial).ignoresSafeArea(edges: .bottom)
+        }
+    }
+}
+
+/// Keeps a button next to the message box readable on the see-through bar, whatever photo is
+/// behind it. Does nothing without a background image.
+struct ComposerButtonBacking: ViewModifier {
+    var diameter: CGFloat = 36
+    var isOn = true
+    @Environment(\.threadSurface) private var surface
+
+    func body(content: Content) -> some View {
+        content.background {
+            if isOn, surface.isOverPhoto {
+                Circle()
+                    .fill(ThreadGlass.composerFill(on: surface))
+                    .frame(width: diameter, height: diameter)
+            }
+        }
+    }
+}
+
 /// "Background" rows for the Chat info / Group info screen.
 struct ChatBackgroundSection: View {
     let chatId: String

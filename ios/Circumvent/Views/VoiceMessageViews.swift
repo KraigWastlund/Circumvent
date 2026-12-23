@@ -247,6 +247,7 @@ struct VoiceRecordingBar: View {
     let onResume: () -> Void
 
     @State private var blink = false
+    @Environment(\.threadSurface) private var surface
 
     var body: some View {
         HStack(spacing: 10) {
@@ -292,7 +293,7 @@ struct VoiceRecordingBar: View {
         }
         .padding(.horizontal, 10)
         .frame(minHeight: 36)
-        .background(Color(.secondarySystemBackground), in: Capsule())
+        .background(ThreadGlass.composerFill(on: surface), in: Capsule())
         .onAppear { blink = true }
         .accessibilityElement(children: .contain)
     }
@@ -395,5 +396,7 @@ struct VoiceMicButton: View {
         Image(systemName: "mic.fill")
             .font(.system(size: 20))
             .frame(width: 32, height: 36)
+            // Not while holding: it would cover the red circle.
+            .modifier(ComposerButtonBacking(isOn: !isHolding))
     }
 }
