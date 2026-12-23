@@ -1,15 +1,23 @@
 package com.ktw.circumvent.ui
 
 import android.app.Activity
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -21,12 +29,16 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.ktw.circumvent.R
 import com.ktw.circumvent.util.PhoneNumberNormalizer
 
 @Composable
@@ -42,11 +54,17 @@ fun AuthGateScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
+                .consumeWindowInsets(innerPadding)
+                // With the icon on top, small phones have to scroll when the keyboard is up.
+                .imePadding()
+                .verticalScroll(rememberScrollState())
                 .padding(24.dp),
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Text("Circumvent", style = MaterialTheme.typography.headlineLarge)
+            AppIcon()
+            Spacer(Modifier.height(20.dp))
+            Text(stringResource(R.string.app_name), style = MaterialTheme.typography.headlineLarge)
             Text(
                 text = if (awaitingCode) {
                     "Enter the 6-digit code sent to ${PhoneNumberNormalizer.prettyE164(state.pendingPhone.orEmpty())}."
@@ -109,4 +127,18 @@ fun AuthGateScreen(
             }
         }
     }
+}
+
+@Composable
+private fun AppIcon() {
+    val shape = RoundedCornerShape(21.dp)
+    Image(
+        painter = painterResource(R.drawable.yakyak_icon),
+        contentDescription = null,
+        modifier = Modifier
+            .size(96.dp)
+            .clip(shape)
+            // The icon is nearly black, so it needs an edge in dark mode.
+            .border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.15f), shape),
+    )
 }
