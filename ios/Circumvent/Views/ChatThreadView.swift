@@ -48,7 +48,15 @@ struct ChatThreadView: View {
     /// Message a tapped quote or a search result just jumped to.
     @State private var highlightedMessageId: String?
     @State private var jumpTask: Task<Void, Never>?
-    /// Originals that replies quote but that aren't in the loaded part of the chat.
+    /// Everyone's pinned messages in this chat, newest pin first.
+    @State private var pins: [MessagePin] = []
+    @State private var pinsListener: ListenerRegistration?
+    @State private var showPins = false
+    /// Pinned message picked in the list; jumped to once the list has closed.
+    @State private var pickedPinId: String?
+    /// Pinned message to scroll to now.
+    @State private var pinIdToOpen: String?
+    /// Originals that replies quote, and pinned messages, that aren't in the loaded part of the chat.
     @State private var quotedOriginals = QuotedOriginals()
     @State private var inspector: TapbackAggregate?
     @State private var showPollComposer = false
@@ -115,6 +123,7 @@ struct ChatThreadView: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            pinnedBar
             ScrollViewReader { proxy in
                 ScrollView {
                     VStack(spacing: 0) {
@@ -221,6 +230,11 @@ struct ChatThreadView: View {
                     appSession.messageToOpen = nil
                     jump(to: location.messageId, waitsForChat: true, proxy: proxy)
                 }
+                .onChange(of: pinIdToOpen) { _, id in
+                    guard let id else { return }
+                    pinIdToOpen = nil
+                    jump(to: id, proxy: proxy)
+                }
                 .onChange(of: messages) { oldValue, newValue in
                     if ChatAutoScroll.hasOlderRowsAdded(old: oldValue, new: newValue) { keepPlace(proxy) }
                     rowsChanged(ChatAutoScroll.changedIds(old: oldValue, new: newValue), proxy: proxy)
@@ -306,6 +320,20 @@ struct ChatThreadView: View {
                     ))
                 }
             }
+        }
+        .sheet(isPresented: $showPins, onDismiss: {
+            pinIdToOpen = pickedPinId
+            pickedPinId = nil
+        }) {
+            PinnedMessagesView(
+                items: pinnedItems,
+                canUnpin: canChangePins,
+                onOpen: {
+                    pickedPinId = $0
+                    showPins = false
+                },
+                onUnpin: { setPinned(false, messageId: $0) }
+            )
         }
         .sheet(item: $reportTarget) { ReportView(target: $0) }
         .onChange(of: blockedUid) { _, blocked in
@@ -407,6 +435,7 @@ struct ChatThreadView: View {
         }
         .onDisappear {
             chatListener?.remove()
+            pinsListener?.remove()
             messagePager?.stop()
             quotedOriginals.stop()
             // On iPad, switching chats can show the next one before this one goes away.
@@ -593,6 +622,13 @@ struct ChatThreadView: View {
                     selectTextTarget = reactionTarget
                 }
             },
+            onTogglePin: canChangePins && MessagePins.canPin(reactionTarget)
+                ? {
+                    self.reactionTarget = nil
+                    setPinned(!isPinned(reactionTarget.id), messageId: reactionTarget.id)
+                }
+                : nil,
+            isPinned: isPinned(reactionTarget.id),
             onEdit: blockedUid == nil && MessageEditing.canEdit(reactionTarget, currentUid: appSession.auth.userId)
                 ? {
                     self.reactionTarget = nil
@@ -943,7 +979,7 @@ struct ChatThreadView: View {
         replyTargetId = id
     }
 
-    /// Scrolls to the message `reply` quotes and highlights it for a moment.
+    /// Scrolls to the message `reply` quotes.
     private func jumpToOriginal(of reply: Message, proxy: ScrollViewProxy) {
         guard let id = reply.replyToId else { return }
         jump(to: id, proxy: proxy)
@@ -1002,6 +1038,76 @@ struct ChatThreadView: View {
         let isTall = (autoScroll.rowHeights[id] ?? 0) > autoScroll.viewportHeight
         withAnimation(.easeInOut(duration: 0.3)) {
             proxy.scrollTo(id, anchor: isTall ? .top : .center)
+        }
+    }
+
+    // MARK: Pinned messages
+
+    /// Like the message box, pins can't be changed in a 1:1 chat with someone you blocked.
+    private var canChangePins: Bool {
+        !accessLost && blockedUid == nil
+    }
+
+    private var pinnedItems: [PinnedItem] {
+        MessagePins.shown(pins) { id in
+            messages.first { $0.id == id } ?? quotedOriginals.messages[id]
+        }.map { pin in
+            PinnedItem(
+                id: pin.id,
+                quote: replyQuote(ofId: pin.id),
+                pinnedByText: MessagePins.pinnedByText(
+                    uid: pin.pinnedBy,
+                    currentUid: appSession.auth.userId,
+                    name: appSession.profile(for: pin.pinnedBy)?.displayName
+                )
+            )
+        }
+    }
+
+    @ViewBuilder
+    private var pinnedBar: some View {
+        let items = pinnedItems
+        if let newest = items.first {
+            PinnedMessageBar(
+                quote: newest.quote,
+                count: items.count,
+                onTap: {
+                    if items.count == 1 {
+                        pinIdToOpen = newest.id
+                    } else {
+                        showPins = true
+                    }
+                },
+                onUnpin: canChangePins && items.count == 1 ? { setPinned(false, messageId: newest.id) } : nil
+            )
+        }
+    }
+
+    private func isPinned(_ messageId: String) -> Bool {
+        pins.contains { $0.id == messageId }
+    }
+
+    private func setPinned(_ pinned: Bool, messageId: String) {
+        guard canChangePins, let uid = appSession.auth.userId else { return }
+        errorMessage = nil
+        Task {
+            do {
+                try await repository.setPinned(pinned, chatId: chatId, messageId: messageId, uid: uid)
+            } catch {
+                errorMessage = "Couldn't \(pinned ? "pin" : "unpin") that message."
+            }
+        }
+    }
+
+    /// Keeps messages that are quoted or pinned but not loaded with the thread up to date.
+    private func watchOriginalsNotLoaded() {
+        let ids = MessageReply.originalsNotLoaded(messages)
+            .union(MessagePins.messagesNotLoaded(pins, messages: messages))
+        quotedOriginals.watch(ids) { [repository, chatId] id, onChange in
+            let listener = repository.listenToMessage(chatId: chatId, messageId: id, onChange: onChange)
+            return { listener.remove() }
+        } onChange: { original in
+            Task { await appSession.prefetchProfiles(uids: [original.senderId]) }
         }
     }
 
@@ -1273,6 +1379,11 @@ struct ChatThreadView: View {
                 break
             }
         }
+        pinsListener = repository.listenToPins(chatId: chatId) { pins in
+            if pins != self.pins { self.pins = pins }
+            watchOriginalsNotLoaded()
+            Task { await appSession.prefetchProfiles(uids: Set(pins.map(\.pinnedBy))) }
+        }
         let pager = messagePager ?? MessagePager { [repository, chatId] range, onChange in
             let listener = repository.listenToMessages(chatId: chatId, range: range, onChange: onChange)
             return { listener.remove() }
@@ -1285,12 +1396,7 @@ struct ChatThreadView: View {
             // People who left the group or deleted their account aren't in memberIds.
             let senders = Set(messages.filter { !$0.isSystem }.map(\.senderId))
             Task { await appSession.prefetchProfiles(uids: senders) }
-            quotedOriginals.watch(MessageReply.originalsNotLoaded(messages)) { [repository, chatId] id, onChange in
-                let listener = repository.listenToMessage(chatId: chatId, messageId: id, onChange: onChange)
-                return { listener.remove() }
-            } onChange: { original in
-                Task { await appSession.prefetchProfiles(uids: [original.senderId]) }
-            }
+            watchOriginalsNotLoaded()
             dropTargetsDeletedRemotely(messages)
             mediaOutbox.reconcile(chatId: chatId, messageIds: messages.map(\.id))
         }
@@ -1299,6 +1405,7 @@ struct ChatThreadView: View {
     /// Access was lost: nothing opened from this thread can be used or saved any more.
     private func closeEverythingOpen() {
         showInfo = false
+        showPins = false
         showCamera = false
         showMicDenied = false
         reactionTarget = nil

@@ -2243,3 +2243,102 @@ describe("blocking", () => {
     }));
   });
 });
+
+describe("pins", () => {
+  const dmId = `${ALICE}_${BOB}`;
+  const groupId = "group-1";
+  const pin = (uid, extra = {}) => ({pinnedBy: uid, pinnedAt: serverTimestamp(), ...extra});
+  const pinRef = (db, id = "a1", chatId = dmId) => doc(db, "chats", chatId, "pins", id);
+  const messageRef = (db, id = "a1", chatId = dmId) => doc(db, "chats", chatId, "messages", id);
+  const tombstone = (uid) => ({
+    text: deleteField(), deleted: true, deletedAt: serverTimestamp(), deletedBy: uid,
+  });
+  const removeWithPin = (db, uid, id) => {
+    const batch = writeBatch(db);
+    batch.update(messageRef(db, id), tombstone(uid));
+    batch.delete(pinRef(db, id));
+    return batch.commit();
+  };
+  let alice;
+  let bob;
+
+  const seedPin = (id, uid = BOB) => testEnv.withSecurityRulesDisabled((context) => (
+    setDoc(pinRef(context.firestore(), id), {pinnedBy: uid, pinnedAt: new Date()})
+  ));
+
+  beforeEach(async () => {
+    alice = authed(ALICE, ALICE_PHONE);
+    bob = authed(BOB, BOB_PHONE);
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      const db = context.firestore();
+      const now = {createdAt: new Date(), updatedAt: new Date()};
+      await setDoc(doc(db, "chats", dmId), {...dmChat(), ...now});
+      await setDoc(doc(db, "chats", groupId), {...groupChat(), ...now});
+      const text = (senderId) => ({senderId, type: "text", text: "Gate code 1234", createdAt: new Date()});
+      await setDoc(messageRef(db, "a1"), text(ALICE));
+      await setDoc(messageRef(db, "b1"), text(BOB));
+      await setDoc(messageRef(db, "a1", groupId), text(ALICE));
+      await setDoc(messageRef(db, "gone"), {
+        senderId: ALICE, type: "text", createdAt: new Date(), deleted: true, deletedAt: new Date(), deletedBy: ALICE,
+      });
+      await setDoc(messageRef(db, "added", groupId), {
+        senderId: "system", type: "memberAdded", text: "Alice added Bob", addedIds: [BOB], createdAt: new Date(),
+      });
+    });
+  });
+
+  it("lets any member pin, pin again, list and unpin any message", async () => {
+    await assertSucceeds(setDoc(pinRef(bob), pin(BOB)));
+    await assertSucceeds(setDoc(pinRef(alice), pin(ALICE)));
+    const listed = await assertSucceeds(getDocs(collection(bob, "chats", dmId, "pins")));
+    assert.deepEqual(listed.docs.map((d) => d.id), ["a1"]);
+    await assertSucceeds(deleteDoc(pinRef(bob)));
+    await assertSucceeds(setDoc(pinRef(bob, "a1", groupId), pin(BOB)));
+  });
+
+  it("keeps everyone else out", async () => {
+    await seedPin("a1");
+    for (const db of [authed(CARA, CARA_PHONE), testEnv.unauthenticatedContext().firestore()]) {
+      await assertFails(getDocs(collection(db, "chats", dmId, "pins")));
+      await assertFails(setDoc(pinRef(db, "b1"), pin(CARA)));
+      await assertFails(deleteDoc(pinRef(db)));
+    }
+  });
+
+  it("allows only the caller, the server time and nothing else", async () => {
+    for (const data of [
+      pin(ALICE), pin(BOB, {pinnedAt: new Date(0)}), pin(BOB, {text: "copy"}), {pinnedBy: BOB}, {pinnedAt: serverTimestamp()},
+    ]) {
+      await assertFails(setDoc(pinRef(bob), data));
+    }
+  });
+
+  it("denies pinning missing, deleted and system messages", async () => {
+    await assertFails(setDoc(pinRef(alice, "nope"), pin(ALICE)));
+    await assertFails(setDoc(pinRef(alice, "gone"), pin(ALICE)));
+    await assertFails(setDoc(pinRef(alice, "added", groupId), pin(ALICE)));
+  });
+
+  it("removes the pin together with the deleted message, pinned or not", async () => {
+    await seedPin("a1");
+    await assertSucceeds(removeWithPin(alice, ALICE, "a1"));
+    assert.equal((await getDoc(pinRef(alice))).exists(), false);
+    await assertSucceeds(removeWithPin(bob, BOB, "b1"));
+  });
+
+  it("in a blocked 1:1 chat allows only removing the pin of your own deleted message", async () => {
+    await seedPin("a1");
+    await seedPin("b1");
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      const db = context.firestore();
+      await setDoc(doc(db, "blocks", ALICE), {uids: [BOB], updatedAt: new Date()});
+      await setDoc(doc(db, "blockedBy", BOB), {uids: [ALICE], updatedAt: new Date()});
+    });
+    for (const [db, uid, other] of [[alice, ALICE, "b1"], [bob, BOB, "a1"]]) {
+      await assertFails(setDoc(pinRef(db, other), pin(uid)));
+      await assertFails(deleteDoc(pinRef(db, other)));
+    }
+    await assertSucceeds(removeWithPin(bob, BOB, "b1"));
+    await assertSucceeds(removeWithPin(alice, ALICE, "a1"));
+  });
+});

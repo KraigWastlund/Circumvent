@@ -186,6 +186,13 @@ enum FirestoreMapper {
         )
     }
 
+    /// - Parameter id: The pinned message's ID, which is also the pin's.
+    static func pin(id: String, data: [String: Any]) -> MessagePin? {
+        guard let pinnedBy = data["pinnedBy"] as? String,
+              let pinnedAt = date(from: data["pinnedAt"]) else { return nil }
+        return MessagePin(id: id, pinnedBy: pinnedBy, pinnedAt: pinnedAt)
+    }
+
     static func userProfile(id: String, data: [String: Any]) -> UserProfile? {
         guard
             let phoneNumber = data["phoneNumber"] as? String,
