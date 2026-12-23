@@ -68,17 +68,19 @@ final class AlertSoundRepository {
 
     static func fields(_ choice: String?, for targets: [AlertSoundTarget]) -> [String: Any] {
         let value: Any = choice ?? FieldValue.delete()
-        var fields: [String: Any] = [:]
-        var chats: [String: Any] = [:]
-        for target in targets {
-            switch target {
-            case .allChats: fields["defaultSound"] = value
-            case .chat(let id): chats[id] = value
-            }
+        // Only maps with a choice in them: an empty map would replace the stored one.
+        return targets.reduce(into: [:]) { set(value, at: $1.path[...], in: &$0) }
+    }
+
+    private static func set(_ value: Any, at path: ArraySlice<String>, in fields: inout [String: Any]) {
+        guard let key = path.first else { return }
+        guard path.count > 1 else {
+            fields[key] = value
+            return
         }
-        // An empty map would replace the stored one.
-        if !chats.isEmpty { fields["chatSounds"] = chats }
-        return fields
+        var inner = fields[key] as? [String: Any] ?? [:]
+        set(value, at: path.dropFirst(), in: &inner)
+        fields[key] = inner
     }
 
     private func merge(_ fields: [String: Any], uid: String) async throws {

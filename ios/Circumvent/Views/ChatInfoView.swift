@@ -49,11 +49,8 @@ struct ChatInfoView: View {
     /// Member being removed, blocked or unblocked.
     @State private var workingMemberUid: String?
     @State private var memberError: String?
-
-    private struct MemberTarget {
-        var uid: String
-        var name: String
-    }
+    /// Member whose profile is open.
+    @State private var openedMember: String?
 
     private let users = UserRepository()
     private let chats = ChatRepository()
@@ -148,9 +145,18 @@ struct ChatInfoView: View {
                 Section {
                     ForEach(chat.memberIds, id: \.self) { uid in
                         HStack {
-                            personRow(uid)
-                            if uid != appSession.auth.userId {
-                                Spacer()
+                            if uid == appSession.auth.userId {
+                                personRow(uid)
+                            } else {
+                                // Borderless, so the "…" next to it can still be tapped.
+                                Button { openedMember = uid } label: {
+                                    personRow(uid)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                        .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.borderless)
+                                .foregroundStyle(.primary)
+                                .accessibilityHint("Opens their profile")
                                 memberMenu(for: uid)
                             }
                         }
@@ -249,19 +255,10 @@ struct ChatInfoView: View {
             } message: { _ in
                 Text("They will no longer see this chat or its messages.")
             }
-            .confirmationDialog(
-                "Block \(blockTarget?.name ?? "this person")?",
-                isPresented: Binding(get: { blockTarget != nil }, set: { if !$0 { blockTarget = nil } }),
-                titleVisibility: .visible,
-                presenting: blockTarget
-            ) { member in
-                Button("Block", role: .destructive) {
-                    changeMember(member.uid) { try await appSession.setBlocked(true, uid: member.uid) }
-                }
-                Button("Cancel", role: .cancel) {}
-            } message: { _ in
-                Text("They can't message you one-on-one or invite you to a group. You'll still see each other in groups you share. They aren't told.")
+            .blockConfirmation($blockTarget) { uid in
+                changeMember(uid) { try await appSession.setBlocked(true, uid: uid) }
             }
+            .navigationDestination(item: $openedMember) { PersonProfileView(uid: $0, chatId: chat.id) }
             .sheet(item: $reportTarget) { ReportView(target: $0) }
             .sheet(isPresented: $showPaywall) { PaywallView() }
             .photosPicker(isPresented: $showBackgroundLibrary, selection: $backgroundItem, matching: .images)

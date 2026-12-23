@@ -134,12 +134,43 @@ final class AlertSoundLibrary {
         sound(named: settings.defaultSound)?.name ?? "iPhone Default"
     }
 
-    /// Shown next to "Alert Sound" in Settings and Chat info.
+    /// Shown next to "Alert Sound" in Settings and Chat info, and in a person's profile.
     func summary(for target: AlertSoundTarget) -> String {
         guard isLoaded else { return "" }
-        guard case .chat = target else { return defaultName }
-        guard let choice = settings.choice(for: target) else { return "Default" }
+        if target == .allChats { return defaultName }
+        guard let choice = settings.usableChoice(for: target) else { return fallback(for: target).name }
         return sound(named: choice)?.name ?? "iPhone Default"
+    }
+
+    /// What plays without a choice for `target`: its name, and the sound's when that is known.
+    func fallback(for target: AlertSoundTarget) -> (name: String, sound: String?) {
+        switch target {
+        case .allChats, .chat:
+            return ("Default", defaultName)
+        case .person:
+            return ("Chat's Sound", nil)
+        case .personInChat(let uid, let chatId, let moment):
+            if let choice = settings.usableChoice(for: .person(uid, moment)) {
+                return ("Same as All Chats", sound(named: choice)?.name ?? "iPhone Default")
+            }
+            return ("Chat's Sound", sound(named: settings.chatSound(chatId))?.name ?? "iPhone Default")
+        }
+    }
+
+    // MARK: Playing while the app is open
+
+    /// nil when there are no choices to go by: they aren't loaded, or need Plus. iOS then plays the
+    /// notification's sound as usual.
+    func foregroundSound(from uid: String, in chatId: String) -> ForegroundSound? {
+        guard hasSettings, plus != .free else { return nil }
+        return settings.foregroundSound(from: uid, in: chatId)
+    }
+
+    /// The sound's file if it is on the phone.
+    static func downloadedFile(_ fileName: String) -> URL? {
+        guard AlertSound.isFileName(fileName) else { return nil }
+        let url = fileURL(fileName)
+        return FileManager.default.fileExists(atPath: url.path) ? url : nil
     }
 
     // MARK: Changing

@@ -71,6 +71,7 @@
 		7D1370000000000001370002 /* PlusStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1370000000000001371002 /* PlusStore.swift */; };
 		7D1370000000000001370003 /* PlusViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1370000000000001371003 /* PlusViews.swift */; };
 		7D1300000000000001300006 /* AlertSoundViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1300000000000001301006 /* AlertSoundViews.swift */; };
+		7D1330000000000001330001 /* PersonProfileView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1330000000000001331001 /* PersonProfileView.swift */; };
 		7D1E00000000000060610004 /* ModerationRepository.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1E00000000000060610003 /* ModerationRepository.swift */; };
 		7C1A000000000000000BB003 /* MemberNameSearchViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A000000000000000BB006 /* MemberNameSearchViews.swift */; };
 		7D1E00000000000060610006 /* ModerationViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1E00000000000060610005 /* ModerationViews.swift */; };
@@ -168,6 +169,7 @@
 		7D7000000000000000700003 /* EventList.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D7000000000000000700103 /* EventList.swift */; };
 		7D1300000000000001300004 /* AlertSoundLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1300000000000001301004 /* AlertSoundLibrary.swift */; };
 		7D1300000000000001300005 /* AlertSoundPreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1300000000000001301005 /* AlertSoundPreview.swift */; };
+		7D1330000000000001330002 /* InAppAlertSound.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1330000000000001331002 /* InAppAlertSound.swift */; };
 		7D7200000000000000720003 /* OnThisDayPhotos.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D7200000000000000720004 /* OnThisDayPhotos.swift */; };
 		7D1E00000000000000490001 /* MediaExporter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1E00000000000000490002 /* MediaExporter.swift */; };
 		7C1A00000000000000000204 /* VoicePlayer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A00000000000000000205 /* VoicePlayer.swift */; };
@@ -351,6 +353,7 @@
 		7D1370000000000001371003 /* PlusViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlusViews.swift; sourceTree = "<group>"; };
 		7D1370000000000001371005 /* YakYak.storekit */ = {isa = PBXFileReference; lastKnownFileType = text; path = YakYak.storekit; sourceTree = "<group>"; };
 		7D1300000000000001301006 /* AlertSoundViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AlertSoundViews.swift; sourceTree = "<group>"; };
+		7D1330000000000001331001 /* PersonProfileView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PersonProfileView.swift; sourceTree = "<group>"; };
 		7D1E00000000000060610003 /* ModerationRepository.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModerationRepository.swift; sourceTree = "<group>"; };
 		7C1A000000000000000BB006 /* MemberNameSearchViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MemberNameSearchViews.swift; sourceTree = "<group>"; };
 		7D1E00000000000060610005 /* ModerationViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModerationViews.swift; sourceTree = "<group>"; };
@@ -424,6 +427,7 @@
 		7D7000000000000000700103 /* EventList.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EventList.swift; sourceTree = "<group>"; };
 		7D1300000000000001301004 /* AlertSoundLibrary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AlertSoundLibrary.swift; sourceTree = "<group>"; };
 		7D1300000000000001301005 /* AlertSoundPreview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AlertSoundPreview.swift; sourceTree = "<group>"; };
+		7D1330000000000001331002 /* InAppAlertSound.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InAppAlertSound.swift; sourceTree = "<group>"; };
 		7D7200000000000000720004 /* OnThisDayPhotos.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnThisDayPhotos.swift; sourceTree = "<group>"; };
 		7D1E00000000000000490002 /* MediaExporter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaExporter.swift; sourceTree = "<group>"; };
 		7C1A00000000000000000205 /* VoicePlayer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoicePlayer.swift; sourceTree = "<group>"; };
@@ -646,6 +650,7 @@
 				7D7000000000000000700104 /* EventViews.swift */,
 				7D1370000000000001371003 /* PlusViews.swift */,
 				7D1300000000000001301006 /* AlertSoundViews.swift */,
+				7D1330000000000001331001 /* PersonProfileView.swift */,
 				7D1E00000000000060610005 /* ModerationViews.swift */,
 				7C1A0000000000000000019D /* ThreadStyleViews.swift */,
 				7C45000000000000000AA002 /* MessageMenuOverlay.swift */,
@@ -717,6 +722,7 @@
 				7D7000000000000000700103 /* EventList.swift */,
 				7D1300000000000001301004 /* AlertSoundLibrary.swift */,
 				7D1300000000000001301005 /* AlertSoundPreview.swift */,
+				7D1330000000000001331002 /* InAppAlertSound.swift */,
 				7D7200000000000000720004 /* OnThisDayPhotos.swift */,
 				7D1E00000000000000490002 /* MediaExporter.swift */,
 				7C1A00000000000000000205 /* VoicePlayer.swift */,
@@ -1081,6 +1087,7 @@
 				7D1370000000000001370002 /* PlusStore.swift in Sources */,
 				7D1370000000000001370003 /* PlusViews.swift in Sources */,
 				7D1300000000000001300006 /* AlertSoundViews.swift in Sources */,
+				7D1330000000000001330001 /* PersonProfileView.swift in Sources */,
 				7D1E00000000000060610004 /* ModerationRepository.swift in Sources */,
 				7C1A000000000000000BB003 /* MemberNameSearchViews.swift in Sources */,
 				7D1E00000000000060610006 /* ModerationViews.swift in Sources */,
@@ -1126,6 +1133,7 @@
 				7D7000000000000000700003 /* EventList.swift in Sources */,
 				7D1300000000000001300004 /* AlertSoundLibrary.swift in Sources */,
 				7D1300000000000001300005 /* AlertSoundPreview.swift in Sources */,
+				7D1330000000000001330002 /* InAppAlertSound.swift in Sources */,
 				7D7200000000000000720003 /* OnThisDayPhotos.swift in Sources */,
 				7D1E00000000000000490001 /* MediaExporter.swift in Sources */,
 				7C1A00000000000000000204 /* VoicePlayer.swift in Sources */,

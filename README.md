@@ -92,10 +92,11 @@ The app stores when the next reminder is due in `remindAt`. The `sendEventRemind
 
 ## Alert sounds (iOS)
 
-- Alert Sound in Settings sets the sound of new-message notifications; the same row under Mute in Chat info sets it for one chat. Choices are private, in `alertSoundSettings/{uid}`. `onMessageCreated` uses the recipient's sound for the chat, then their default, then the iPhone's, and sends the file name in `aps.sound`. Birthday and event reminders keep the iPhone's sound.
+- Alert Sound in Settings sets the sound of new-message notifications; the same row under Mute in Chat info sets it for one chat. Choices are private, in `alertSoundSettings/{uid}`. `onMessageCreated` uses the recipient's sound for the sender in this chat, then for the sender in every chat, then for the chat, then their default, then the iPhone's, and sends the file name in `aps.sound`. Birthday and event reminders keep the iPhone's sound.
 - iOS plays a push's sound from the app's `Library/Sounds`. `AlertSoundLibrary` keeps that folder the same as the server while the app is running. If a file isn't there yet, iOS plays its own sound.
+- Tapping someone in the Members list of Chat info opens their profile (`PersonProfileView`), which sets the sounds for that person, for every chat (`personSounds`) or only this one (`chatPersonSounds`). There are two: `background` for notifications, and `foreground` while the app is open. When a push arrives in the open app, `InAppAlertSound` plays the foreground sound for `senderId` in the push, instead of the notification's sound. The open chat stays silent unless its sender has a foreground sound.
 - The sounds everyone can pick are in `firebase/alertSounds`. To add, replace, rename or remove one, change the files and `catalog.json` there and run `node firebase/scripts/publish-alert-sounds.mjs --project circumvent-ktw --apply`. No new build is needed.
-- People can record a sound or choose an audio file. It is converted to a `.caf` under 30 seconds and stored in `customAlertSounds/{uid}`, which only they can read. Deleting a sound puts the chats that used it back on the default, in the same write.
+- People can record a sound or choose an audio file. It is converted to a `.caf` under 30 seconds and stored in `customAlertSounds/{uid}`, which only they can read. Deleting a sound clears every choice that used it, in the same write.
 
 ## Yak Yak Plus and tips (iOS)
 

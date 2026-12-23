@@ -234,6 +234,11 @@ rules_version = '2';
 //   - defaultSound: sound for chats without their own: a sound's file name, or "default" for the
 //       iPhone's own sound
 //   - chatSounds: map of chatId -> sound, as above
+//   - personSounds: map of another person's uid -> {foreground, background}, each optional and a
+//       sound as above, for their messages in every chat. foreground plays in the app while it is
+//       open, background is the notification's sound
+//   - chatPersonSounds: map of chatId -> uid -> {foreground, background}: the same for that chat
+//       only, used before personSounds
 //   - customSounds: map of file name ("custom-{id}.caf") -> {name, createdAt}: the sounds this
 //       person made, stored at customAlertSounds/{uid}/{file name}
 //   - updatedAt: timestamp (required)
@@ -1128,9 +1133,12 @@ service cloud.firestore {
     }
 
     function isValidAlertSoundSettings(data) {
-      return data.keys().hasOnly(['defaultSound', 'chatSounds', 'customSounds', 'updatedAt'])
+      return data.keys().hasOnly(['defaultSound', 'chatSounds', 'personSounds', 'chatPersonSounds', 'customSounds', 'updatedAt'])
         && (!('defaultSound' in data) || isValidAlertSound(data.defaultSound))
         && (!('chatSounds' in data) || (data.chatSounds is map && data.chatSounds.size() <= 1000))
+        && (!('personSounds' in data) || (data.personSounds is map && data.personSounds.size() <= 1000))
+        && (!('chatPersonSounds' in data)
+          || (data.chatPersonSounds is map && data.chatPersonSounds.size() <= 1000))
         && (!('customSounds' in data) || (data.customSounds is map && data.customSounds.size() <= 50))
         && data.updatedAt == request.time;
     }

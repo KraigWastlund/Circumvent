@@ -33,7 +33,7 @@ export interface DeviceToken {
 export interface PushMessage {
   token: string;
   notification: {title: string; body: string};
-  data: {chatId: string; messageId: string; type: string};
+  data: {chatId: string; messageId: string; senderId: string; type: string};
   android: {
     priority: "high";
     notification: {channelId: string; sound: string};
@@ -308,6 +308,8 @@ export function buildPushMessages(input: {
   body: string;
   chatId: string;
   messageId: string;
+  /** The iOS app plays this person's sound while it is open. */
+  senderId: string;
   type?: unknown;
 }): PushMessage[] {
   const type = isMessageType(input.type) ? input.type : "text";
@@ -319,6 +321,7 @@ export function buildPushMessages(input: {
       data: {
         chatId: input.chatId,
         messageId: input.messageId,
+        senderId: input.senderId,
         type,
       },
       android: {

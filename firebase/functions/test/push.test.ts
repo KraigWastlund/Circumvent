@@ -147,12 +147,14 @@ describe("FCM fan-out payload", () => {
       body: "Dinner at 6",
       chatId: "alice_bob",
       messageId: "m1",
+      senderId: "alice",
       type: "text",
     });
     const payload = messages[0];
     assert.deepEqual(messages.map((message) => message.token), ["tok-a", "tok-b", "tok-c"]);
     assert.equal(payload.notification.title, "Brenda");
     assert.equal(payload.data.chatId, "alice_bob");
+    assert.equal(payload.data.senderId, "alice");
     assert.equal(payload.android.notification.channelId, "messages");
     assert.equal(payload.apns.payload.aps.sound, "default");
     assert.equal(messages[1].apns.payload.aps.sound, "chime.wav");

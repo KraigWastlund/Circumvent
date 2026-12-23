@@ -2708,6 +2708,21 @@ describe("alert sounds", () => {
     }, {merge: true}));
     assert.deepEqual((await getDoc(settings(alice))).data().chatSounds, {});
 
+    await assertSucceeds(setDoc(settings(alice), {
+      personSounds: {[BOB]: {background: "chime.wav", foreground: "bell.wav"}}, ...now,
+    }, {merge: true}));
+    await assertSucceeds(setDoc(settings(alice), {
+      chatPersonSounds: {c1: {[BOB]: {background: "default"}}}, ...now,
+    }, {merge: true}));
+    await assertSucceeds(setDoc(settings(alice), {
+      personSounds: {[BOB]: {background: deleteField()}}, ...now,
+    }, {merge: true}));
+    // Changing one choice keeps the others.
+    const saved = (await getDoc(settings(alice))).data();
+    assert.deepEqual(saved.personSounds, {[BOB]: {foreground: "bell.wav"}});
+    assert.deepEqual(saved.chatPersonSounds, {c1: {[BOB]: {background: "default"}}});
+    await assertFails(setDoc(settings(bob), {personSounds: {}, ...now}, {merge: true}));
+
     await assertFails(getDoc(settings(bob)));
     await assertFails(setDoc(settings(bob), {defaultSound: "chime.wav", ...now}, {merge: true}));
     await assertFails(deleteDoc(settings(bob)));
@@ -2720,6 +2735,8 @@ describe("alert sounds", () => {
       {defaultSound: "../x.caf", ...now},
       {defaultSound: 3, ...now},
       {chatSounds: "chime.wav", ...now},
+      {personSounds: "chime.wav", ...now},
+      {chatPersonSounds: ["chime.wav"], ...now},
       {customSounds: Object.fromEntries(Array.from({length: 51}, (_, i) => [`custom-${i}.caf`, {name: "x"}])), ...now},
       {other: 1, ...now},
       {defaultSound: "chime.wav"},

@@ -173,3 +173,29 @@ struct BlockedChatBar: View {
         .padding(12)
     }
 }
+
+/// Someone waiting for a confirmation, such as "Block?".
+struct MemberTarget {
+    var uid: String
+    var name: String
+}
+
+extension View {
+    /// Asks before blocking someone, and explains what it does.
+    func blockConfirmation(_ target: Binding<MemberTarget?>, onBlock: @escaping (String) -> Void) -> some View {
+        confirmationDialog(
+            "Block \(target.wrappedValue?.name ?? "this person")?",
+            isPresented: Binding(
+                get: { target.wrappedValue != nil },
+                set: { if !$0 { target.wrappedValue = nil } }
+            ),
+            titleVisibility: .visible,
+            presenting: target.wrappedValue
+        ) { member in
+            Button("Block", role: .destructive) { onBlock(member.uid) }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text("They can't message you one-on-one or invite you to a group. You'll still see each other in groups you share. They aren't told.")
+        }
+    }
+}

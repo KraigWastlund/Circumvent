@@ -2,6 +2,7 @@ import Foundation
 
 enum NotificationRouting {
     static let chatIdKey = "chatId"
+    static let senderIdKey = "senderId"
     /// Set on message pushes by firebase/functions/src/push.ts; adds the Reply action.
     static let messageCategory = "message"
     static let replyAction = "reply"
@@ -16,6 +17,17 @@ enum NotificationRouting {
             return chatId
         }
         return nil
+    }
+
+    /// Who sent the message. Missing in pushes from before people had sounds.
+    static func senderId(from userInfo: [AnyHashable: Any]) -> String? {
+        guard let senderId = userInfo[senderIdKey] as? String, !senderId.isEmpty else { return nil }
+        return senderId
+    }
+
+    /// The sound file the server picked, or "default".
+    static func sound(from userInfo: [AnyHashable: Any]) -> String? {
+        (userInfo["aps"] as? [AnyHashable: Any])?["sound"] as? String
     }
 
     /// A birthday or event reminder, not a message.
