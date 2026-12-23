@@ -406,16 +406,50 @@ final class VoiceMessageTests: XCTestCase {
         XCTAssertEqual(arrivals.map(\.id), ["v4"])
     }
 
-    func testRateCycleAndSettingsDefaults() {
+    func testRateCycle() {
         XCTAssertEqual(VoicePlaybackRate.normal.next, .fast)
         XCTAssertEqual(VoicePlaybackRate.fast.next, .fastest)
         XCTAssertEqual(VoicePlaybackRate.fastest.next, .normal)
         XCTAssertEqual(VoicePlaybackRate.fast.label, "1.5x")
-        let defaults = UserDefaults(suiteName: "voice-tests-\(UUID().uuidString)")!
-        XCTAssertEqual(VoiceSettings.recordingMode(defaults: defaults), .tapToggle)
-        XCTAssertFalse(VoiceSettings.autoPlayInChat(defaults: defaults))
-        defaults.set("holdToRecord", forKey: VoiceSettings.recordingModeKey)
-        XCTAssertEqual(VoiceSettings.recordingMode(defaults: defaults), .holdToRecord)
+    }
+
+    private func voiceDefaults() -> UserDefaults {
+        let name = "voice-tests-\(UUID().uuidString)"
+        addTeardownBlock { UserDefaults.standard.removePersistentDomain(forName: name) }
+        return UserDefaults(suiteName: name)!
+    }
+
+    func testLiveModeIsOnOnlyWhenBothOldSettingsWereOn() {
+        let cases: [(mode: String?, autoPlay: Bool?, live: Bool)] = [
+            (nil, nil, false),
+            ("holdToRecord", nil, false),
+            ("holdToRecord", false, false),
+            (nil, true, false),
+            ("tapToggle", true, false),
+            ("holdToRecord", true, true)
+        ]
+        for item in cases {
+            let defaults = voiceDefaults()
+            if let mode = item.mode { defaults.set(mode, forKey: "voice.recordingMode") }
+            if let autoPlay = item.autoPlay { defaults.set(autoPlay, forKey: "voice.autoPlayInOpenChat") }
+            XCTAssertEqual(LiveModeStorage(store: defaults).wrappedValue, item.live, "\(item)")
+        }
+    }
+
+    func testLiveModeToggleSetsBothSettings() {
+        let defaults = voiceDefaults()
+        defaults.set("holdToRecord", forKey: "voice.recordingMode")
+        let toggle = LiveModeStorage(store: defaults).projectedValue
+
+        toggle.wrappedValue = true
+        XCTAssertEqual(defaults.string(forKey: "voice.recordingMode"), "holdToRecord")
+        XCTAssertTrue(defaults.bool(forKey: "voice.autoPlayInOpenChat"))
+        XCTAssertTrue(LiveModeStorage(store: defaults).wrappedValue)
+
+        toggle.wrappedValue = false
+        XCTAssertEqual(defaults.string(forKey: "voice.recordingMode"), "tapToggle")
+        XCTAssertFalse(defaults.bool(forKey: "voice.autoPlayInOpenChat"))
+        XCTAssertFalse(LiveModeStorage(store: defaults).wrappedValue)
     }
 }
 

@@ -15,9 +15,8 @@ struct SettingsView: View {
     @State private var crashReportsEnabled = AppDiagnostics.crashReportsEnabled
     @State private var showFeedback = false
     @State private var showMoreApps = false
-    /// Device-only voice message settings.
-    @AppStorage(VoiceSettings.recordingModeKey) private var voiceRecordingMode: VoiceRecordingMode = .defaultMode
-    @AppStorage(VoiceSettings.autoPlayInChatKey) private var voiceAutoPlay = false
+    /// Device-only voice message setting.
+    @LiveModeStorage private var liveMode
 
     var body: some View {
         NavigationStack {
@@ -80,32 +79,17 @@ struct SettingsView: View {
                 }
 
                 Section {
-                    Picker("Recording", selection: $voiceRecordingMode) {
-                        ForEach(VoiceRecordingMode.allCases) { mode in
-                            Text(mode.title).tag(mode)
-                        }
+                    Toggle(isOn: $liveMode) {
+                        Label("Live Mode", systemImage: "waveform")
                     }
-                    .pickerStyle(.inline)
-                    .labelsHidden()
-                    .accessibilityIdentifier("voiceRecordingMode")
+                    .accessibilityIdentifier("voiceLiveMode")
                 } header: {
                     Text("Voice Messages")
                 } footer: {
-                    Text(voiceRecordingMode == .holdToRecord
-                         ? "Hold the mic button while you talk and let go to send. Slide left to cancel."
-                         : "Tap the mic button to start recording, then tap Send.")
+                    Text(liveMode
+                         ? "Hold the mic button while you talk and let go to send. Slide left to cancel. New voice messages play as they arrive while you're viewing that chat."
+                         : "Tap the mic button to start recording, then tap Send. Turn on Live Mode to hold to record and play new voice messages automatically while you're viewing that chat.")
                         .foregroundStyle(Color.smallPrint)
-                }
-
-                Section {
-                    Toggle(isOn: $voiceAutoPlay) {
-                        SettingsToggleLabel(
-                            title: "Play Automatically",
-                            subtitle: "New voice messages play as they arrive while you're viewing that chat.",
-                            systemImage: "play.circle"
-                        )
-                    }
-                    .accessibilityIdentifier("voiceAutoPlay")
                 }
 
                 Section {

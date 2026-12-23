@@ -60,8 +60,8 @@ struct ChatThreadView: View {
     @State private var voiceHint: String?
     /// When this thread opened; only voice messages sent after this can auto-play.
     @State private var openedAt = Date()
-    @AppStorage(VoiceSettings.recordingModeKey) private var recordingMode: VoiceRecordingMode = .defaultMode
-    @AppStorage(VoiceSettings.autoPlayInChatKey) private var autoPlayVoice = false
+    /// Hold to record, and auto-play new voice messages while this chat is open.
+    @LiveModeStorage private var liveMode
 
     private static let bottomAnchorId = "chat-thread-bottom"
     private static let scrollSpace = "chat-thread-scroll"
@@ -436,7 +436,7 @@ struct ChatThreadView: View {
                 }
                 if !recorder.isActive || holdActive {
                     VoiceMicButton(
-                        mode: recordingMode,
+                        mode: liveMode ? .holdToRecord : .tapToggle,
                         isHolding: holdActive,
                         onTap: { startRecording(hold: false) },
                         onHoldBegan: { startRecording(hold: true) },
@@ -858,7 +858,7 @@ struct ChatThreadView: View {
             return
         }
         guard let recording = recorder.finish() else {
-            showVoiceHint(recordingMode == .holdToRecord
+            showVoiceHint(liveMode
                           ? "Hold the mic to record, release to send."
                           : "Too short to send.")
             return
@@ -882,7 +882,7 @@ struct ChatThreadView: View {
     }
 
     /// Keeps the player's queue current, stops and forgets deleted voice messages, and
-    /// auto-plays a newly arrived one when that setting is on.
+    /// auto-plays a newly arrived one when Live Mode is on.
     private func voiceMessagesChanged(old: [Message], new: [Message]) {
         let uid = appSession.auth.userId ?? ""
         let player = VoicePlayer.shared
@@ -895,7 +895,7 @@ struct ChatThreadView: View {
             for id in newlyDeleted { VoiceAudioCache.remove(chatId: chatId, messageId: id) }
         }
 
-        guard autoPlayVoice,
+        guard liveMode,
               scenePhase == .active,
               !recorder.isActive,
               viewerTarget == nil,

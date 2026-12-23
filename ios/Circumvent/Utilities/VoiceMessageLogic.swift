@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 
 /// Voice message limits, matching `firebase/storage.rules` and `firebase/firestore.rules`.
 enum VoiceLimits {
@@ -96,38 +97,44 @@ enum VoicePlaybackRate: Float, CaseIterable {
     }
 }
 
-/// How the mic button records. Device-only setting.
-enum VoiceRecordingMode: String, CaseIterable, Identifiable {
+/// How the mic button records. Set by Live Mode.
+enum VoiceRecordingMode: String {
     /// Tap the mic to start, tap Send to send.
     case tapToggle
     /// Press and hold the mic, release to send, slide left to cancel.
     case holdToRecord
-
-    static let defaultMode: VoiceRecordingMode = .tapToggle
-
-    var id: String { rawValue }
-
-    var title: String {
-        switch self {
-        case .tapToggle: return "Tap to start, tap to send"
-        case .holdToRecord: return "Hold to record, release to send"
-        }
-    }
 }
 
-/// Device-only voice settings shown on the Settings screen.
+/// Keys for the device-only voice settings.
 enum VoiceSettings {
     static let recordingModeKey = "voice.recordingMode"
     static let autoPlayInChatKey = "voice.autoPlayInOpenChat"
     static let playbackRateKey = "voice.playbackRate"
+}
 
-    static func recordingMode(defaults: UserDefaults = .standard) -> VoiceRecordingMode {
-        defaults.string(forKey: recordingModeKey).flatMap(VoiceRecordingMode.init(rawValue:))
-            ?? .defaultMode
+/// Live Mode: hold to record plus automatic playback in the open chat. Stored in the two
+/// settings it replaced, so it is on only when both are on, and setting it writes both.
+/// Someone who had just one of them on gets Live Mode off, and neither behavior.
+@propertyWrapper
+struct LiveModeStorage: DynamicProperty {
+    @AppStorage private var recordingMode: VoiceRecordingMode
+    @AppStorage private var autoPlay: Bool
+
+    init(store: UserDefaults? = nil) {
+        _recordingMode = AppStorage(wrappedValue: .tapToggle, VoiceSettings.recordingModeKey, store: store)
+        _autoPlay = AppStorage(wrappedValue: false, VoiceSettings.autoPlayInChatKey, store: store)
     }
 
-    static func autoPlayInChat(defaults: UserDefaults = .standard) -> Bool {
-        defaults.bool(forKey: autoPlayInChatKey)
+    var wrappedValue: Bool {
+        get { recordingMode == .holdToRecord && autoPlay }
+        nonmutating set {
+            recordingMode = newValue ? .holdToRecord : .tapToggle
+            autoPlay = newValue
+        }
+    }
+
+    var projectedValue: Binding<Bool> {
+        Binding(get: { wrappedValue }, set: { wrappedValue = $0 })
     }
 }
 
