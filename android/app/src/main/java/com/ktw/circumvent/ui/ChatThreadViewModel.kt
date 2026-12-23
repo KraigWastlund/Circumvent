@@ -44,6 +44,7 @@ import com.ktw.circumvent.util.MessageEditing
 import com.ktw.circumvent.util.MessagePager
 import com.ktw.circumvent.util.TapbackLogic
 import com.ktw.circumvent.util.TypingPresence
+import com.ktw.circumvent.util.UnreadJump
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -65,6 +66,8 @@ data class ThreadState(
     val messages: List<Message> = emptyList(),
     val hasOlderMessages: Boolean = false,
     val olderPageCount: Int = 0,
+    /** Where the user left off, when they came back to messages they hadn't read. */
+    val unread: UnreadJump = UnreadJump(),
     /** The messages can't be read. They are retried, and [messages] keeps what it had. */
     val messagesFailed: Boolean = false,
     /** The first is the one being edited. More only when saving failed during another edit. */
@@ -111,6 +114,9 @@ class ChatThreadViewModel(
     private var lastTypingPublishAt: Long? = null
     private var ticker: Job? = null
     private var searchJob: Job? = null
+
+    /** The chat is on screen: not in the background and not behind the lock screen. */
+    private var isOnScreen = false
     private val pager = MessagePager(
         scope = viewModelScope,
         listen = { range, onChange ->
@@ -128,6 +134,7 @@ class ChatThreadViewModel(
                     messages = loaded.messages,
                     hasOlderMessages = loaded.hasOlder,
                     olderPageCount = loaded.olderPageCount,
+                    unread = it.unread.messagesChanged(loaded.messages, loaded.hasOlder, currentUid),
                 )
             }
         },
@@ -146,8 +153,13 @@ class ChatThreadViewModel(
                 .keepListening()
                 .collect { chat ->
                     if (chat != null) {
+                        val isFirst = _state.value.chat == null
                         _state.update {
                             it.copy(chat = chat, info = it.info?.copy(name = it.info.name.followingTitle(chat.title)))
+                        }
+                        if (isFirst) {
+                            noteUnread()
+                            markRead()
                         }
                     }
                 }
@@ -163,7 +175,6 @@ class ChatThreadViewModel(
                 _state.update { it.copy(nowEpochMs = System.currentTimeMillis()) }
             }
         }
-        markRead()
     }
 
     /** Loads the messages before the oldest loaded one, unless that is already happening. */
@@ -310,7 +321,37 @@ class ChatThreadViewModel(
         }
     }
 
+    /** The user opened the chat or came back to the app with it open. */
+    fun cameOnScreen() {
+        isOnScreen = true
+        noteUnread()
+        markRead()
+    }
+
+    fun wentOffScreen() {
+        isOnScreen = false
+    }
+
+    /** Before [markRead], which moves on what was read. */
+    private fun noteUnread() {
+        _state.update {
+            val chat = it.chat ?: return
+            val unread = it.unread.cameBack(chat.lastReadAtEpochMs[currentUid], System.currentTimeMillis())
+            it.copy(unread = unread.messagesChanged(it.messages, it.hasOlderMessages, currentUid))
+        }
+    }
+
+    /** The user has been where they left off. */
+    fun unreadVisited() {
+        _state.update { it.copy(unread = it.unread.visited()) }
+    }
+
+    /**
+     * Only while the chat is on screen: a message that arrives just after the phone is locked
+     * hasn't been read. And only once what was unread has been noted, which needs the chat.
+     */
     fun markRead() {
+        if (!isOnScreen || _state.value.chat == null) return
         viewModelScope.launch {
             runCatching { chats.markRead(chatId, currentUid) }
         }

@@ -65,6 +65,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.emoji2.emojipicker.EmojiPickerView
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.ktw.circumvent.data.KlipyClient
@@ -179,11 +180,18 @@ fun ChatThreadScreen(
 
     val activity = LocalActivity.current
     val currentProfiles by rememberUpdatedState(session.publicProfiles)
-    DisposableEffect(chatId) {
+    // Resumed means on screen: not in the background and not behind the lock screen.
+    LifecycleResumeEffect(chatId) {
         ActiveChatTracker.viewingChatId = chatId
-        onDispose {
+        viewModel.cameOnScreen()
+        onPauseOrDispose {
             // When another chat takes this one's place, that one is shown before this one goes away.
             if (ActiveChatTracker.viewingChatId == chatId) ActiveChatTracker.viewingChatId = null
+            viewModel.wentOffScreen()
+        }
+    }
+    DisposableEffect(chatId) {
+        onDispose {
             viewModel.clearTyping()
             // The chat list beside Group info can open something else, which must save the name too.
             if (activity?.isChangingConfigurations != true) {
@@ -379,11 +387,11 @@ fun ChatThreadScreen(
                 .imePadding()
                 .onSizeChanged { threadHeight = it.height },
         ) {
+            Box(Modifier.weight(1f).fillMaxWidth()) {
             LazyColumn(
                 state = listState,
                 modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
+                    .fillMaxSize()
                     .then(autoScroll.touchModifier)
                     .padding(horizontal = 12.dp),
                 // Newest first from the bottom up, so the chat opens at the newest message and the
@@ -445,6 +453,7 @@ fun ChatThreadScreen(
                             // `nowEpochMs` keeps ticking, so "Today" turns over at midnight.
                             DayDivider(RelativeTimestamp.dayTitle(message.createdAtEpochMs, state.nowEpochMs, zone))
                         }
+                        if (message.id == state.unread.dividerId) UnreadDivider()
                         if (message.type.isSystem) {
                             SystemMessageRow(MessageHelpers.previewText(message))
                         } else if (style != ThreadStyle.BUBBLES) {
@@ -507,6 +516,16 @@ fun ChatThreadScreen(
                         }
                     }
                 }
+            }
+            JumpToLastRead(
+                listState = listState,
+                autoScroll = autoScroll,
+                state = state,
+                pendingCount = pendingMedia.size,
+                onLoadOlder = viewModel::loadOlderMessages,
+                onVisited = viewModel::unreadVisited,
+                modifier = Modifier.align(Alignment.TopCenter).padding(horizontal = 12.dp, vertical = 4.dp),
+            )
             }
             if (state.accessLost) {
                 AccessLostNotice()

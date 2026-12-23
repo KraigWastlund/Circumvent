@@ -58,7 +58,7 @@ class ChatAutoScrollController(
         private set
 
     /** Touching, dragging or flinging; not our own scrolls. */
-    private val isUserManipulating: Boolean
+    val isUserManipulating: Boolean
         get() = isTouching || (listState.isScrollInProgress && ownScrolls == 0)
 
     init {
@@ -124,6 +124,24 @@ class ChatAutoScrollController(
 
     fun menuChanged(isOpen: Boolean, scope: CoroutineScope) {
         perform(rules.setMenuOpen(isOpen, now()), scope)
+    }
+
+    /**
+     * Runs [scroll], which goes to a message the user picked. The list then stays there as if they
+     * had scrolled to it themselves.
+     */
+    suspend fun jump(scope: CoroutineScope, scroll: suspend () -> Unit) {
+        delayedScroll?.cancel()
+        delayedScroll = null
+        rules.beginJump(now())
+        isAtBottom = false
+        ownScrolls++
+        try {
+            scroll()
+        } finally {
+            ownScrolls--
+            perform(rules.endJump(now()), scope)
+        }
     }
 
     /** New messages, reactions and status lines: scroll if any of them is below the visible area. */
@@ -197,7 +215,8 @@ class ChatAutoScrollController(
             }
             // The user may have grabbed the list in the meantime: hold it until they let go.
             if (isUserManipulating) rules.setUserManipulating(true, now())
-            if (!rules.beginScrollToBottom()) return@launch
+            // Or picked a message to go to.
+            if (rules.jumpInFlight || !rules.beginScrollToBottom()) return@launch
             ownScrolls++
             try {
                 listState.animateScrollToItem(0)
