@@ -47,6 +47,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -63,7 +67,9 @@ import com.ktw.circumvent.util.ReadReceiptLogic
 import com.ktw.circumvent.util.RelativeTimestamp
 import com.ktw.circumvent.util.TapbackAggregate
 import com.ktw.circumvent.util.TapbackLogic
+import com.ktw.circumvent.util.ThreadDays
 import com.ktw.circumvent.util.TypingPresence
+import java.time.ZoneId
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
@@ -83,6 +89,8 @@ fun ChatThreadScreen(
     val names = state.chat?.memberIds.orEmpty().associateWith { uid ->
         session.publicProfiles[uid]?.displayName ?: "Family"
     }
+    val zone = ZoneId.systemDefault()
+    val dayStarts = remember(state.messages, zone) { ThreadDays.startIds(state.messages, zone) }
 
     DisposableEffect(chatId) {
         ActiveChatTracker.viewingChatId = chatId
@@ -150,26 +158,32 @@ fun ChatThreadScreen(
             ) {
                 items(state.messages, key = { it.id }) { message ->
                     val chat = state.chat
-                    MessageBubble(
-                        message = message,
-                        outgoing = message.senderId == session.uid,
-                        senderName = session.publicProfiles[message.senderId]?.displayName ?: "Family",
-                        showSender = chat?.isGroup == true && message.senderId != session.uid,
-                        statusText = if (chat != null) {
-                            ReadReceiptLogic.statusText(
-                                message,
-                                state.messages,
-                                chat,
-                                session.uid.orEmpty(),
-                                names,
-                            )
-                        } else {
-                            null
-                        },
-                        currentUid = session.uid.orEmpty(),
-                        onLongPress = { reactionTarget = message },
-                        onInspect = { inspector = it },
-                    )
+                    Column {
+                        if (message.id in dayStarts) {
+                            // `nowEpochMs` keeps ticking, so "Today" turns over at midnight.
+                            DayDivider(RelativeTimestamp.dayTitle(message.createdAtEpochMs, state.nowEpochMs, zone))
+                        }
+                        MessageBubble(
+                            message = message,
+                            outgoing = message.senderId == session.uid,
+                            senderName = session.publicProfiles[message.senderId]?.displayName ?: "Family",
+                            showSender = chat?.isGroup == true && message.senderId != session.uid,
+                            statusText = if (chat != null) {
+                                ReadReceiptLogic.statusText(
+                                    message,
+                                    state.messages,
+                                    chat,
+                                    session.uid.orEmpty(),
+                                    names,
+                                )
+                            } else {
+                                null
+                            },
+                            currentUid = session.uid.orEmpty(),
+                            onLongPress = { reactionTarget = message },
+                            onInspect = { inspector = it },
+                        )
+                    }
                 }
             }
             val typingText = state.chat?.let { chat ->
@@ -290,6 +304,22 @@ fun ChatThreadScreen(
         )
     }
     }
+}
+
+/** Centered date line above the first message of a day. */
+@Composable
+private fun DayDivider(title: String) {
+    Text(
+        title,
+        style = MaterialTheme.typography.labelMedium,
+        fontWeight = FontWeight.SemiBold,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        textAlign = TextAlign.Center,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 6.dp)
+            .semantics { heading() },
+    )
 }
 
 @OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
