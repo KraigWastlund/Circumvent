@@ -33,6 +33,7 @@ import com.ktw.circumvent.util.GifResult
 import com.ktw.circumvent.util.MediaException
 import com.ktw.circumvent.util.MemberSearch
 import com.ktw.circumvent.util.MemberSearchState
+import com.ktw.circumvent.util.ModerationLogic
 import com.ktw.circumvent.util.NewChatPeople
 import com.ktw.circumvent.util.PhoneNumberNormalizer
 import com.ktw.circumvent.util.ReportDraft
@@ -71,6 +72,8 @@ data class ThreadState(
     val accessLost: Boolean = false,
     /** A background is being prepared, uploaded or removed. */
     val isSavingBackground: Boolean = false,
+    /** The member being removed from the group. */
+    val removingUid: String? = null,
     /** Group info (or Chat info), while it is open. */
     val info: ChatInfoState? = null,
     /** The report screen, while it is open. */
@@ -499,10 +502,31 @@ class ChatThreadViewModel(
         _state.update { it.copy(report = it.report?.let(change)) }
     }
 
+    /** The chat listener takes them off the list. [name] is for the error. */
+    fun removeMember(uid: String, name: String) {
+        val current = _state.value
+        val chat = current.chat ?: return
+        if (current.removingUid != null || current.info?.isLeaving == true) return
+        // They may have left while the question was on screen.
+        if (!ModerationLogic.canRemove(uid, chat, currentUid)) return
+        _state.update { it.copy(removingUid = uid, info = it.info?.copy(error = null)) }
+        viewModelScope.launch {
+            runCatching { chats.removeMember(chatId, uid) }.onFailure { error ->
+                val message = ChatAccess.errorText(
+                    "remove $name",
+                    error.isPermissionDenied,
+                    "Check your connection and try again.",
+                )
+                _state.update { it.withInfoError(message) }
+            }
+            _state.update { it.copy(removingUid = null) }
+        }
+    }
+
     fun leave() {
         val chat = _state.value.chat ?: return
         val info = _state.value.info ?: return
-        if (info.isLeaving || info.name.isSaving) return
+        if (info.isLeaving || info.name.isSaving || _state.value.removingUid != null) return
         updateInfo { it.copy(isLeaving = true, error = null) }
         viewModelScope.launch {
             runCatching { chats.leaveGroup(chat, currentUid) }

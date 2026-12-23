@@ -42,6 +42,18 @@ class ModerationTest {
     }
 
     @Test
+    fun onlyTheGroupsCreatorCanRemoveSomeoneElse() {
+        val group = chat(isGroup = true).copy(memberIds = listOf("bob", "cara", "me"))
+        assertTrue(ModerationLogic.canRemove("bob", group, "me"))
+        assertFalse(ModerationLogic.canRemove("me", group, "me"))
+        assertFalse(ModerationLogic.canRemove("cara", group, "bob"))
+        assertFalse(ModerationLogic.canRemove("gone", group, "me"))
+        assertFalse(ModerationLogic.canRemove("bob", group, null))
+        assertFalse(ModerationLogic.canRemove("bob", group.copy(memberIds = listOf("bob", "cara")), "me"))
+        assertFalse(ModerationLogic.canRemove("bob", chat(isGroup = false), "me"))
+    }
+
+    @Test
     fun canReportOnlyOtherPeoplesLiveMessages() {
         assertTrue(ModerationLogic.canReport(message("bob"), "me"))
         assertFalse(ModerationLogic.canReport(message("me"), "me"))

@@ -446,6 +446,20 @@ class ChatRepository(
     }
 
     /**
+     * Removes someone else from a group. The rules allow it only for the group's creator.
+     * A transaction, so a member who joined or left meanwhile isn't undone; does nothing if the
+     * person is already gone.
+     */
+    suspend fun removeMember(chatId: String, uid: String) {
+        val ref = db.collection("chats").document(chatId)
+        db.runTransaction { transaction ->
+            val memberIds = transaction.get(ref).get("memberIds") as? List<*>
+            if (memberIds != null && uid in memberIds) transaction.update(ref, withoutMember(uid))
+            null
+        }.await()
+    }
+
+    /**
      * A transaction, so it only succeeds once the server has it. Offline it fails instead of
      * waiting forever, and nothing on this phone looks like you left until you have.
      */
@@ -453,18 +467,17 @@ class ChatRepository(
         if (!chat.isGroup) return
         val ref = db.collection("chats").document(chat.id)
         db.runTransaction { transaction ->
-            transaction.update(
-                ref,
-                mapOf(
-                    "memberIds" to FieldValue.arrayRemove(uid),
-                    // Phone numbers stored by older app versions.
-                    "memberPhones.$uid" to FieldValue.delete(),
-                    "updatedAt" to FieldValue.serverTimestamp(),
-                ),
-            )
+            transaction.update(ref, withoutMember(uid))
             null
         }.await()
     }
+
+    private fun withoutMember(uid: String): Map<String, Any> = mapOf(
+        "memberIds" to FieldValue.arrayRemove(uid),
+        // Phone numbers stored by older app versions.
+        "memberPhones.$uid" to FieldValue.delete(),
+        "updatedAt" to FieldValue.serverTimestamp(),
+    )
 
     private companion object {
         const val BACKGROUND_UPLOAD_MS = 120_000L

@@ -52,4 +52,9 @@ object ModerationLogic {
         if (chat == null || chat.isGroup || currentUid.isNullOrEmpty()) return null
         return ChatIdentity.otherMemberId(chat, currentUid)?.takeIf { it in blockedUids }
     }
+
+    /** Only the group's creator can remove someone, as in the rules. They leave with Leave group instead. */
+    fun canRemove(uid: String, chat: Chat, currentUid: String?): Boolean =
+        currentUid != null && chat.isGroup && chat.createdBy == currentUid && uid != currentUid &&
+            chat.isMember(uid) && chat.isMember(currentUid)
 }

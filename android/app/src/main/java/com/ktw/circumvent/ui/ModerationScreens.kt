@@ -188,6 +188,19 @@ internal fun BlockDialog(name: String, onBlock: () -> Unit, onDismiss: () -> Uni
     )
 }
 
+@Composable
+internal fun RemoveMemberDialog(name: String, onRemove: () -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Remove $name from the group?") },
+        text = { Text("They will no longer see this chat or its messages.") },
+        confirmButton = {
+            TextButton(onClick = onRemove) { Text("Remove", color = MaterialTheme.colorScheme.error) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
 /** Takes the place of the message box in a one-to-one chat with someone you blocked. */
 @Composable
 internal fun BlockedChatBar(name: String, isWorking: Boolean, onUnblock: () -> Unit) {

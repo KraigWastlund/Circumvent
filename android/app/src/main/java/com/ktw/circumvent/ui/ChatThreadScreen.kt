@@ -261,6 +261,8 @@ fun ChatThreadScreen(
             onInvite = viewModel::inviteByPhone,
             onReport = { uid, name -> viewModel.startReport(ReportTarget(chatId, uid, name)) },
             onSetBlocked = onSetBlocked,
+            removingUid = state.removingUid,
+            onRemoveMember = viewModel::removeMember,
             onLeave = viewModel::leave,
             onMuteChanged = viewModel::setMuted,
             onThreadStyleChanged = viewModel::setThreadStyle,

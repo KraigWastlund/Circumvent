@@ -21,6 +21,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.Feedback
+import androidx.compose.material.icons.outlined.PersonRemove
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -38,6 +39,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -65,6 +67,7 @@ import com.ktw.circumvent.model.notYetIn
 import com.ktw.circumvent.util.DirectoryPerson
 import com.ktw.circumvent.util.MemberSearch
 import com.ktw.circumvent.util.MemberSearchState
+import com.ktw.circumvent.util.ModerationLogic
 import com.ktw.circumvent.util.NewChatPeople
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -83,6 +86,8 @@ fun ChatInfoScreen(
     onInvite: () -> Unit,
     onReport: (uid: String, name: String) -> Unit,
     onSetBlocked: (uid: String, blocked: Boolean) -> Unit,
+    removingUid: String?,
+    onRemoveMember: (uid: String, name: String) -> Unit,
     onLeave: () -> Unit,
     onMuteChanged: (Boolean) -> Unit,
     onThreadStyleChanged: (ThreadStyle) -> Unit,
@@ -107,6 +112,26 @@ fun ChatInfoScreen(
                 onSetBlocked(uid, true)
             },
             onDismiss = { confirmBlockUid = null },
+        )
+    }
+
+    /** The member waiting for the "Remove?" question, which closes if they leave meanwhile. */
+    var confirmRemoveUid by rememberSaveable { mutableStateOf<String?>(null) }
+
+    val removalIsPointless = confirmRemoveUid?.let { !ModerationLogic.canRemove(it, chat, session.uid) } == true
+    LaunchedEffect(removalIsPointless) {
+        if (removalIsPointless) confirmRemoveUid = null
+    }
+
+    confirmRemoveUid?.takeUnless { removalIsPointless }?.let { uid ->
+        val name = session.profileFor(uid)?.displayName ?: "this person"
+        RemoveMemberDialog(
+            name = name,
+            onRemove = {
+                confirmRemoveUid = null
+                onRemoveMember(uid, name)
+            },
+            onDismiss = { confirmRemoveUid = null },
         )
     }
 
@@ -218,11 +243,14 @@ fun ChatInfoScreen(
                             MemberMenu(
                                 name = name,
                                 isBlocked = isBlocked,
-                                isWorking = session.changingBlockUid == uid,
+                                isWorking = session.changingBlockUid == uid || removingUid == uid,
                                 canChangeBlock = session.changingBlockUid == null,
                                 onReport = { onReport(uid, name) },
                                 onBlock = { confirmBlockUid = uid },
                                 onUnblock = { onSetBlocked(uid, false) },
+                                canRemove = ModerationLogic.canRemove(uid, chat, session.uid),
+                                isRemoveEnabled = removingUid == null && !info.isLeaving,
+                                onRemove = { confirmRemoveUid = uid },
                             )
                         }
                     }
@@ -262,7 +290,7 @@ fun ChatInfoScreen(
                         }
                         TextButton(
                             onClick = { confirmLeave = true },
-                            enabled = !info.isLeaving && !info.name.isSaving,
+                            enabled = !info.isLeaving && !info.name.isSaving && removingUid == null,
                             modifier = Modifier.padding(top = 16.dp),
                         ) {
                             Text(
@@ -401,6 +429,9 @@ private fun MemberMenu(
     onReport: () -> Unit,
     onBlock: () -> Unit,
     onUnblock: () -> Unit,
+    canRemove: Boolean,
+    isRemoveEnabled: Boolean,
+    onRemove: () -> Unit,
 ) {
     var isOpen by remember { mutableStateOf(false) }
     Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
@@ -434,6 +465,17 @@ private fun MemberMenu(
                     if (isBlocked) onUnblock() else onBlock()
                 },
             )
+            if (canRemove) {
+                DropdownMenuItem(
+                    text = { Text("Remove from Group", color = MaterialTheme.colorScheme.error) },
+                    leadingIcon = { Icon(Icons.Outlined.PersonRemove, contentDescription = null) },
+                    enabled = isRemoveEnabled,
+                    onClick = {
+                        isOpen = false
+                        onRemove()
+                    },
+                )
+            }
         }
     }
 }
