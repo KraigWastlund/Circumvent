@@ -253,6 +253,11 @@ final class AppSession {
         }
     }
 
+    /// Takes a group the user just left off the list without waiting for the list's listener.
+    func removeLeftChat(id: String) {
+        chatList.removeAll { $0.id == id }
+    }
+
     func consumePendingChatId() -> String? {
         let chatId = pendingChatId
         pendingChatId = nil

@@ -1,3 +1,4 @@
+import FirebaseFirestore
 import SwiftUI
 import XCTest
 @testable import Circumvent
@@ -204,5 +205,59 @@ final class PhoneAndChatTests: XCTestCase {
             XCTAssertEqual(AvatarPalette.initialsColor(on: preset), .white, preset)
         }
         XCTAssertEqual(AvatarPalette.initialsColor(on: "#FFFFFF"), .black)
+    }
+}
+
+final class ChatAccessTests: XCTestCase {
+    private let denied = NSError(
+        domain: FirestoreErrorDomain,
+        code: FirestoreErrorCode.permissionDenied.rawValue,
+        userInfo: [NSLocalizedDescriptionKey: "Missing or insufficient permissions."]
+    )
+    private let offline = NSError(
+        domain: FirestoreErrorDomain,
+        code: FirestoreErrorCode.unavailable.rawValue,
+        userInfo: [NSLocalizedDescriptionKey: "The service is unavailable."]
+    )
+
+    private func group(_ memberIds: [String]) -> Chat {
+        Chat(
+            id: "g",
+            memberIds: memberIds,
+            memberPhones: [:],
+            isGroup: true,
+            createdBy: "bob",
+            createdAt: Date(timeIntervalSince1970: 1),
+            updatedAt: Date(timeIntervalSince1970: 1)
+        )
+    }
+
+    func testMemberHasAccessEvenFromCache() {
+        let chat = group(["alice", "bob"])
+        for cached in [true, false] {
+            XCTAssertEqual(ChatAccess.resolve(chat: chat, uid: "alice", isFromCache: cached, error: nil), .available(chat))
+        }
+    }
+
+    func testAccessIsLostWhenServerSaysSo() {
+        XCTAssertEqual(ChatAccess.resolve(chat: nil, uid: "alice", isFromCache: true, error: denied), .lost)
+        XCTAssertEqual(ChatAccess.resolve(chat: group(["bob"]), uid: "alice", isFromCache: false, error: nil), .lost)
+    }
+
+    func testOfflineAndOldLocalCopiesAreNotLostAccess() {
+        XCTAssertEqual(ChatAccess.resolve(chat: nil, uid: "alice", isFromCache: true, error: nil), .unknown)
+        XCTAssertEqual(ChatAccess.resolve(chat: nil, uid: "alice", isFromCache: true, error: offline), .unknown)
+        XCTAssertEqual(ChatAccess.resolve(chat: group(["bob"]), uid: "alice", isFromCache: true, error: nil), .unknown)
+    }
+
+    func testSendErrorHidesRawPermissionText() {
+        XCTAssertEqual(
+            ChatAccess.sendErrorText(denied, what: "that message"),
+            "Couldn't send that message. You may no longer be in this chat."
+        )
+        XCTAssertEqual(
+            ChatAccess.sendErrorText(offline, what: "that GIF"),
+            "Couldn't send that GIF. The service is unavailable."
+        )
     }
 }

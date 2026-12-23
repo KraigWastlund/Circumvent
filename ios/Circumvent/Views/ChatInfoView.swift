@@ -9,6 +9,10 @@ struct ChatInfoView: View {
     /// The chat's shared style, kept live by the thread's chat listener (unlike `chat`,
     /// which is a copy from when this screen opened).
     let sharedThreadStyle: ThreadStyle?
+    /// True from confirming Leave until it fails. Stays true once the user has left.
+    @Binding var isLeaving: Bool
+    /// The user left the group; whoever presented this screen closes it and the chat.
+    var onLeft: () -> Void
     /// Saving the group name or background failed when this screen was already swiped away,
     /// so the error has to be shown by whoever presented it.
     var onSaveFailedAfterClose: (String) -> Void = { _ in }
@@ -16,6 +20,7 @@ struct ChatInfoView: View {
     @State private var phoneInput = ""
     @State private var errorMessage: String?
     @State private var isWorking = false
+    @State private var confirmLeave = false
     @State private var isSavingName = false
     @State private var nameError: String?
     @State private var nameSave = NameSaveState()
@@ -110,7 +115,18 @@ struct ChatInfoView: View {
                             .disabled(isWorking)
                     }
                     Section {
-                        Button("Leave group", role: .destructive) { leave() }
+                        Button(role: .destructive) {
+                            confirmLeave = true
+                        } label: {
+                            HStack {
+                                Text("Leave group")
+                                if isLeaving {
+                                    Spacer()
+                                    ProgressView()
+                                }
+                            }
+                        }
+                        .disabled(isLeaving || isWorking)
                     }
                 }
 
@@ -127,8 +143,15 @@ struct ChatInfoView: View {
                         ProgressView()
                     } else {
                         Button("Done") { done() }
+                            .disabled(isLeaving)
                     }
                 }
+            }
+            .alert("Leave this group?", isPresented: $confirmLeave) {
+                Button("Leave", role: .destructive) { leave() }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("You won't see this chat or get its messages unless someone adds you back.")
             }
             .onChange(of: backgroundItem) { _, item in
                 guard let item else { return }
@@ -146,6 +169,7 @@ struct ChatInfoView: View {
                 chatListener = nil
             }
         }
+        .interactiveDismissDisabled(isLeaving)
         // On the whole sheet, so it runs when the sheet closes (swipe down included).
         .onDisappear(perform: saveNameAfterClose)
     }
@@ -203,10 +227,10 @@ struct ChatInfoView: View {
     /// memberPhones entry from here; the phone-number add and Leave group build
     /// on that map. A group name being typed is kept.
     private func startListening() {
-        guard chatListener == nil else { return }
-        chatListener = chats.listenToChat(chatId: chat.id) { updated in
-            // nil = gone or no longer readable (e.g. just left); keep the last copy.
-            guard let updated else { return }
+        guard chatListener == nil, let uid = appSession.auth.userId else { return }
+        chatListener = chats.listenToChat(chatId: chat.id, uid: uid) { access in
+            // Lost access: keep the last copy. The thread closes this screen.
+            guard case .available(let updated) = access else { return }
             if updated.title != chat.title {
                 title = ChatIdentity.groupTitleField(
                     entered: title,
@@ -326,18 +350,20 @@ struct ChatInfoView: View {
     }
 
     private func leave() {
-        guard let uid = appSession.auth.userId else { return }
-        isWorking = true
+        guard let uid = appSession.auth.userId, !isLeaving else { return }
+        errorMessage = nil
+        isLeaving = true
         nameSave.isLeaving = true
         Task {
             do {
-                try await chats.leaveGroup(chat: chat, uid: uid)
-                dismiss()
+                try await chats.leaveGroup(chatId: chat.id, uid: uid)
+                appSession.removeLeftChat(id: chat.id)
+                onLeft()
             } catch {
                 nameSave.isLeaving = false
-                errorMessage = error.localizedDescription
+                isLeaving = false
+                errorMessage = "Couldn't leave the group. Check your connection and try again."
             }
-            isWorking = false
         }
     }
 }

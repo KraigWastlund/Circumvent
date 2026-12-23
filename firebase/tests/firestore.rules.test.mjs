@@ -1,3 +1,4 @@
+import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import {dirname, resolve} from "node:path";
 import {fileURLToPath} from "node:url";
@@ -8,11 +9,13 @@ import {
   initializeTestEnvironment,
 } from "@firebase/rules-unit-testing";
 import {
+  arrayRemove,
   deleteDoc,
   deleteField,
   doc,
   getDoc,
   onSnapshot,
+  runTransaction,
   serverTimestamp,
   setDoc,
   updateDoc,
@@ -293,6 +296,35 @@ describe("chats/{chatId}", () => {
       },
       updatedAt: serverTimestamp(),
     }));
+  });
+
+  it("lets a member leave the way the app does, and ends their open chat listener", async () => {
+    await seedFamily();
+    const alice = authed(ALICE, ALICE_PHONE);
+    await assertSucceeds(setDoc(doc(alice, "chats", "group-1"), groupChat()));
+
+    const bob = authed(BOB, BOB_PHONE);
+    const ref = doc(bob, "chats", "group-1");
+    let opened;
+    const isOpen = new Promise((resolve) => { opened = resolve; });
+    const ended = new Promise((resolve) => {
+      onSnapshot(ref, () => opened(), (error) => resolve(error.code));
+    });
+    await isOpen;
+    await assertSucceeds(runTransaction(bob, async (transaction) => {
+      transaction.update(ref, {
+        memberIds: arrayRemove(BOB),
+        [`memberPhones.${BOB}`]: deleteField(),
+        updatedAt: serverTimestamp(),
+      });
+    }));
+    // The app takes this as "no longer in this chat".
+    assert.equal(await ended, "permission-denied");
+    await assertFails(getDoc(ref));
+
+    const left = (await getDoc(doc(alice, "chats", "group-1"))).data();
+    assert.deepEqual(left.memberIds, [ALICE, CARA]);
+    assert.deepEqual(Object.keys(left.memberPhones).sort(), [ALICE, CARA]);
   });
 
   it("denies removing someone else from a group", async () => {

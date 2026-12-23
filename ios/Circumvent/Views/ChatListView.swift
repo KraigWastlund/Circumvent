@@ -39,7 +39,9 @@ struct ChatListView: View {
             }
             .navigationTitle("Chats")
             .navigationDestination(for: String.self) { chatId in
-                ChatThreadView(chatId: chatId)
+                ChatThreadView(chatId: chatId) {
+                    path.removeAll { $0 == chatId }
+                }
             }
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
