@@ -1,5 +1,11 @@
 [
   {
+    "build": 26,
+    "version": "1.0",
+    "date": "2026-12-23",
+    "notes": "New: choose how the app looks. In Settings, tap Appearance and pick System, Light, or Dark.\nThe change applies right away and stays set on that device. System follows your iPhone or iPad setting."
+  },
+  {
     "build": 25,
     "version": "1.0",
     "date": "2026-12-23",
