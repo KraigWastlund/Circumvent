@@ -13,7 +13,7 @@ enum MessageDeletion {
     /// Fields removed from the message document when it's deleted. Everything except
     /// `senderId`, `type`, `createdAt`, which the tombstone keeps.
     static let clearedFields: [String] = [
-        "text", "mediaPath", "thumbnailPath", "contentType",
+        "text", "editedAt", "mediaPath", "thumbnailPath", "contentType",
         "width", "height", "durationSeconds", "sizeBytes", "waveform",
         "reactions", "tapbacks", "readBy"
     ]

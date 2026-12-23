@@ -251,6 +251,26 @@ final class ChatRepository {
         }
     }
 
+    /// Replaces the text of the sender's own message and stamps `editedAt`; when it was the
+    /// chat's latest message, the same batch replaces the chat-list preview. Every member's
+    /// snapshot listener picks up the change. No push is sent (pushes are for new messages).
+    func editText(_ message: Message, uid: String, newText: String, chatPreview: String?) async throws {
+        guard MessageEditing.canEdit(message, currentUid: uid) else { return }
+        let chatRef = db.collection("chats").document(message.chatId)
+        let batch = db.batch()
+        batch.updateData([
+            "text": newText,
+            "editedAt": FieldValue.serverTimestamp()
+        ], forDocument: chatRef.collection("messages").document(message.id))
+        if let chatPreview {
+            batch.updateData([
+                "lastMessageText": chatPreview,
+                "updatedAt": FieldValue.serverTimestamp()
+            ], forDocument: chatRef)
+        }
+        try await batch.commit()
+    }
+
     /// Deletes `message` for everyone: one batch turns the document into a tombstone
     /// (content cleared, `deleted`/`deletedAt`/`deletedBy` set) and, when it was the
     /// chat's latest message, replaces the chat-list preview. Then removes its Storage
