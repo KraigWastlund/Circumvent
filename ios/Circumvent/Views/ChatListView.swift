@@ -150,55 +150,178 @@ struct ChatRowView: View {
     @Environment(AppSession.self) private var appSession
     let chat: Chat
 
+    private static let avatarSize: CGFloat = 54
+    private static let spacing: CGFloat = 14
+
     var body: some View {
-        HStack(spacing: 12) {
-            AvatarView(
-                name: appSession.title(for: chat),
-                colorHex: otherMember?.avatarColor ?? AvatarPalette.colors[0],
-                photoURL: otherMember?.photoURL,
-                size: 44
-            )
+        HStack(spacing: Self.spacing) {
+            avatar
             VStack(alignment: .leading, spacing: 4) {
-                HStack {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text(appSession.title(for: chat))
-                        .font(isUnread ? .headline.weight(.semibold) : .headline)
-                    if chat.isMuted(by: appSession.auth.userId ?? "") {
+                        .font(.headline.weight(isUnread ? .bold : .medium))
+                        .lineLimit(2)
+                    if chat.isMuted(by: currentUid) {
                         Image(systemName: "bell.slash.fill")
                             .font(.caption)
                             .foregroundStyle(.tertiary)
+                            .accessibilityLabel("Muted")
                     }
-                    Spacer()
+                    Spacer(minLength: 4)
                     Text(RelativeTimestamp.string(from: chat.lastMessageAt ?? chat.updatedAt))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .font(.caption.weight(isUnread ? .semibold : .regular))
+                        .foregroundStyle(isUnread ? Color.accentColor : .secondary)
+                        .lineLimit(1)
+                        .fixedSize()
                 }
-                HStack {
-                    Text(chat.lastMessageText?.isEmpty == false ? chat.lastMessageText! : "No messages yet")
-                        .font(.subheadline)
+                HStack(spacing: 8) {
+                    preview
+                        .font(.subheadline.weight(isUnread ? .medium : .regular))
                         .foregroundStyle(isUnread ? .primary : .secondary)
                         .lineLimit(1)
-                    Spacer()
+                    Spacer(minLength: 0)
                     if isUnread {
                         Circle()
                             .fill(Color.accentColor)
-                            .frame(width: 10, height: 10)
+                            .frame(width: 12, height: 12)
+                            .accessibilityElement()
+                            .accessibilityLabel("Unread")
                     }
                 }
             }
         }
-        .padding(.vertical, 4)
+        .padding(.vertical, 6)
+        // Start the separator at the text, not at the initials inside an avatar.
+        .alignmentGuide(.listRowSeparatorLeading) { _ in Self.avatarSize + Self.spacing }
+        .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder
+    private var avatar: some View {
+        if chat.isGroup {
+            GroupAvatarView(
+                cluster: ChatListRowLogic.cluster(for: chat, currentUid: currentUid),
+                profiles: appSession.publicProfiles,
+                size: Self.avatarSize
+            )
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(ChatListRowLogic.clusterDescription(
+                for: chat, currentUid: currentUid, profiles: appSession.publicProfiles
+            ))
+        } else {
+            AvatarView(
+                name: appSession.title(for: chat),
+                colorHex: otherMember?.avatarColor ?? AvatarPalette.colors[0],
+                photoURL: otherMember?.photoURL,
+                size: Self.avatarSize
+            )
+            // The title right next to it is the same name.
+            .accessibilityHidden(true)
+        }
+    }
+
+    /// The last message; in a group it starts with the sender's name in their color.
+    private var preview: Text {
+        guard let text = chat.lastMessageText, !text.isEmpty else { return Text("No messages yet") }
+        guard let sender = ChatListRowLogic.senderLabel(
+            for: chat, currentUid: currentUid, profiles: appSession.publicProfiles
+        ) else { return Text(verbatim: text) }
+        let hex = chat.lastMessageSenderId.flatMap { appSession.profile(for: $0)?.avatarColor }
+        let name = Text(verbatim: "\(sender):")
+            .fontWeight(.semibold)
+            .foregroundStyle(hex.map(AvatarPalette.textColor(from:)) ?? .secondary)
+        return Text("\(name) \(Text(verbatim: text))")
+    }
+
+    private var currentUid: String {
+        appSession.auth.userId ?? ""
     }
 
     private var isUnread: Bool {
-        ReadReceiptLogic.isUnread(chat: chat, currentUid: appSession.auth.userId ?? "")
+        ReadReceiptLogic.isUnread(chat: chat, currentUid: currentUid)
     }
 
-    /// The other person's public card in a 1:1 chat; group rows keep initials.
+    /// The other person's public card in a 1:1 chat.
     private var otherMember: PublicProfile? {
         guard !chat.isGroup,
-              let other = ChatIdentity.otherMemberId(in: chat, currentUid: appSession.auth.userId ?? "") else {
+              let other = ChatIdentity.otherMemberId(in: chat, currentUid: currentUid) else {
             return nil
         }
         return appSession.profile(for: other)
+    }
+}
+
+/// Overlapping circles for a group's members (photo, or initials in their profile color),
+/// arranged inside a `size` square. One person fills the whole square.
+struct GroupAvatarView: View {
+    let cluster: ChatListRowLogic.Cluster
+    let profiles: [String: PublicProfile]
+    var size: CGFloat = 54
+
+    var body: some View {
+        ZStack {
+            ForEach(Array(cluster.memberIds.enumerated()), id: \.element) { index, uid in
+                let profile = profiles[uid]
+                placed(at: index) {
+                    AvatarView(
+                        name: profile?.displayName ?? "",
+                        colorHex: profile?.avatarColor ?? AvatarPalette.colors[0],
+                        photoURL: profile?.photoURL,
+                        size: diameter
+                    )
+                }
+            }
+            if cluster.overflow > 0 {
+                placed(at: cluster.memberIds.count) {
+                    Text("+\(cluster.overflow)")
+                        .font(.system(size: diameter * 0.4, weight: .semibold))
+                        .minimumScaleFactor(0.6)
+                        .lineLimit(1)
+                        .foregroundStyle(.secondary)
+                        .frame(width: diameter, height: diameter)
+                        .background(Color(.secondarySystemBackground), in: Circle())
+                }
+            }
+        }
+        .frame(width: size, height: size)
+    }
+
+    private var circleCount: Int {
+        cluster.memberIds.count + (cluster.overflow > 0 ? 1 : 0)
+    }
+
+    private var diameter: CGFloat {
+        switch circleCount {
+        case 0, 1: return size
+        case 2: return size * 0.6
+        default: return size * 0.54
+        }
+    }
+
+    /// Centers a circle at its spot, with a thin ring that separates it from the ones it overlaps.
+    private func placed(at index: Int, @ViewBuilder content: () -> some View) -> some View {
+        let spot = position(index)
+        let reach = (size - diameter) / 2
+        return content()
+            .background {
+                if circleCount > 1 {
+                    Circle().fill(Color(.systemBackground)).padding(-1.5)
+                }
+            }
+            .offset(x: spot.x * reach, y: spot.y * reach)
+    }
+
+    /// Direction from the center, from -1 to 1 on each axis.
+    private func position(_ index: Int) -> CGPoint {
+        let spots: [CGPoint]
+        switch circleCount {
+        case 0, 1: spots = [.zero]
+        case 2: spots = [CGPoint(x: -1, y: -1), CGPoint(x: 1, y: 1)]
+        case 3: spots = [CGPoint(x: 0, y: -1), CGPoint(x: -1, y: 0.8), CGPoint(x: 1, y: 0.8)]
+        default: spots = [
+            CGPoint(x: -1, y: -1), CGPoint(x: 1, y: -1), CGPoint(x: -1, y: 1), CGPoint(x: 1, y: 1)
+        ]
+        }
+        return spots[min(index, spots.count - 1)]
     }
 }

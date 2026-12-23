@@ -8,6 +8,7 @@ enum ThreadStyle: String, CaseIterable, Codable, Identifiable, Sendable {
     case leftAligned
     case compact
     case notes
+    case stickyNote
 
     static let defaultStyle: ThreadStyle = .bubbles
 
@@ -25,6 +26,7 @@ enum ThreadStyle: String, CaseIterable, Codable, Identifiable, Sendable {
         case .leftAligned: return "Left Aligned"
         case .compact: return "Compact"
         case .notes: return "Notes"
+        case .stickyNote: return "Sticky Note"
         }
     }
 
@@ -34,6 +36,7 @@ enum ThreadStyle: String, CaseIterable, Codable, Identifiable, Sendable {
         case .leftAligned: return "Everyone on the left, grouped by sender."
         case .compact: return "One tight line per message."
         case .notes: return "Each message on its own card."
+        case .stickyNote: return "Paper notes stuck all over the board."
         }
     }
 
@@ -44,6 +47,8 @@ enum ThreadStyle: String, CaseIterable, Codable, Identifiable, Sendable {
         case .leftAligned: return 2
         case .compact: return 4
         case .notes: return 10
+        // Room for the strip of tape that sticks out above each note.
+        case .stickyNote: return 14
         }
     }
 }
@@ -107,15 +112,21 @@ struct ProfileBubbleColors: Equatable {
         )
     }
 
-    /// WCAG relative luminance; black text when it contrasts better than white.
-    static func prefersDarkText(_ rgb: (r: Double, g: Double, b: Double)) -> Bool {
+    /// WCAG relative luminance, 0 (black) to 1 (white).
+    static func luminance(_ rgb: (r: Double, g: Double, b: Double)) -> Double {
         func linear(_ c: Double) -> Double {
             c <= 0.03928 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4)
         }
-        let luminance = 0.2126 * linear(rgb.r) + 0.7152 * linear(rgb.g) + 0.0722 * linear(rgb.b)
-        let contrastWithWhite = 1.05 / (luminance + 0.05)
-        let contrastWithBlack = (luminance + 0.05) / 0.05
-        return contrastWithBlack > contrastWithWhite
+        return 0.2126 * linear(rgb.r) + 0.7152 * linear(rgb.g) + 0.0722 * linear(rgb.b)
+    }
+
+    static func contrastWithWhite(_ rgb: (r: Double, g: Double, b: Double)) -> Double {
+        1.05 / (luminance(rgb) + 0.05)
+    }
+
+    /// Black text when it contrasts better than white.
+    static func prefersDarkText(_ rgb: (r: Double, g: Double, b: Double)) -> Bool {
+        (luminance(rgb) + 0.05) / 0.05 > contrastWithWhite(rgb)
     }
 }
 
@@ -142,6 +153,71 @@ struct TapbackSummaryRow: View {
     }
 }
 
+/// A sender's profile color as an accent on the thread or a Notes card: their name, a bar,
+/// a card edge. Any `#RRGGBB` works; a color too close to what is behind it is mixed toward
+/// black (light mode) or white (dark mode) just until it reads clearly.
+enum ProfileAccent {
+    typealias RGB = (r: Double, g: Double, b: Double)
+
+    /// WCAG AA for normal text.
+    static let minContrast = 4.5
+    static let noteTintOpacity = 0.22
+
+    /// `systemBackground` and `secondarySystemBackground`.
+    static func threadBackground(dark: Bool) -> RGB {
+        dark ? (0, 0, 0) : (1, 1, 1)
+    }
+
+    static func noteBackground(tint: RGB, dark: Bool) -> RGB {
+        let gray: Double = (dark ? 28 : 242) / 255
+        let blue: Double = (dark ? 30 : 247) / 255
+        return mix((gray, gray, blue), tint, noteTintOpacity)
+    }
+
+    static func contrast(_ a: RGB, _ b: RGB) -> Double {
+        let la = ProfileBubbleColors.luminance(a)
+        let lb = ProfileBubbleColors.luminance(b)
+        return (max(la, lb) + 0.05) / (min(la, lb) + 0.05)
+    }
+
+    static func readable(_ color: RGB, on background: RGB, dark: Bool) -> RGB {
+        let target: RGB = dark ? (1, 1, 1) : (0, 0, 0)
+        for step in 0..<20 {
+            let candidate = mix(color, target, Double(step) / 20)
+            if contrast(candidate, background) >= minContrast { return candidate }
+        }
+        return target
+    }
+
+    /// Accent on the plain thread background.
+    static func onThread(_ hex: String) -> Color {
+        let color = rgb(hex)
+        return dynamic { readable(color, on: threadBackground(dark: $0), dark: $0) }
+    }
+
+    /// Accent on a Notes card tinted with the same color.
+    static func onNote(_ hex: String) -> Color {
+        let color = rgb(hex)
+        return dynamic { readable(color, on: noteBackground(tint: color, dark: $0), dark: $0) }
+    }
+
+    /// Same fallback as the avatar circle when the stored color is invalid.
+    private static func rgb(_ hex: String) -> RGB {
+        ProfileBubbleColors.rgb(hex) ?? (0.18, 0.38, 0.31)
+    }
+
+    private static func mix(_ a: RGB, _ b: RGB, _ amount: Double) -> RGB {
+        (a.r + (b.r - a.r) * amount, a.g + (b.g - a.g) * amount, a.b + (b.b - a.b) * amount)
+    }
+
+    private static func dynamic(_ color: @escaping (_ dark: Bool) -> RGB) -> Color {
+        Color(uiColor: UIColor { traits in
+            let value = color(traits.userInterfaceStyle == .dark)
+            return UIColor(red: value.r, green: value.g, blue: value.b, alpha: 1)
+        })
+    }
+}
+
 /// Centered, subtle line for a chat event ("Kraig added Logan"). Looks the same in every
 /// thread style and has no actions.
 struct SystemMessageRow: View {
@@ -158,7 +234,7 @@ struct SystemMessageRow: View {
     }
 }
 
-/// One message row for the Left Aligned, Compact and Notes styles.
+/// One message row for the Left Aligned, Compact, Notes and Sticky Note styles.
 /// (Bubbles uses `MessageBubbleView`.)
 struct StyledMessageRow: View {
     let style: ThreadStyle
@@ -174,14 +250,21 @@ struct StyledMessageRow: View {
     var onInspect: (TapbackAggregate) -> Void = { _ in }
     var onOpenMedia: () -> Void = {}
 
+    /// Sticky Note: paper grows with the reader's text size.
+    @ScaledMetric(relativeTo: .body) private var stickyTextScale: CGFloat = 1
+
     static let leftAlignedAvatarSize: CGFloat = 36
     static let leftAlignedGutter: CGFloat = 8
+    static let accentBarWidth: CGFloat = 3
+    /// From the avatar column to the text: the sender's color bar and the space after it.
+    static let leftAlignedBarInset: CGFloat = 10
 
     var body: some View {
         switch style {
         case .bubbles, .leftAligned: leftAligned
         case .compact: compact
         case .notes: notes
+        case .stickyNote: stickyNote
         }
     }
 
@@ -193,6 +276,14 @@ struct StyledMessageRow: View {
 
     private var timeText: String {
         RelativeTimestamp.messageTime(from: message.createdAt)
+    }
+
+    /// The sender's name in their profile color. Deleted messages stay neutral.
+    private var nameColor: Color {
+        if message.isDeleted { return .primary }
+        return style == .notes
+            ? ProfileAccent.onNote(senderAvatar.colorHex)
+            : ProfileAccent.onThread(senderAvatar.colorHex)
     }
 
     private var avatar: some View {
@@ -207,7 +298,7 @@ struct StyledMessageRow: View {
     private var avatarSize: CGFloat {
         switch style {
         case .compact: return 20
-        case .notes: return 24
+        case .notes, .stickyNote: return 24
         default: return Self.leftAlignedAvatarSize
         }
     }
@@ -218,10 +309,19 @@ struct StyledMessageRow: View {
         if !aggregates.isEmpty {
             TapbackSummaryRow(aggregates: aggregates, onInspect: onInspect)
         }
-        if let statusText, !message.isDeleted {
-            Text(statusText)
-                .font(.caption2)
-                .foregroundStyle(.secondary)
+        let statusText = message.isDeleted ? nil : statusText
+        if message.isEdited || statusText != nil {
+            HStack(spacing: 6) {
+                if message.isEdited {
+                    Text(MessageEditing.editedLabel)
+                        .foregroundStyle(.tertiary)
+                }
+                if let statusText {
+                    Text(statusText)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .font(.caption2)
         }
     }
 
@@ -245,9 +345,12 @@ struct StyledMessageRow: View {
         }
     }
 
-    /// Notes cards are already tinted, so the voice pill sits on a lighter card color there.
+    /// Notes and Sticky Note are already colored, so the voice pill is lighter there.
     private var voiceBackground: Color {
-        style == .notes ? Color(.systemBackground).opacity(0.7) : Color(.secondarySystemBackground)
+        switch style {
+        case .notes, .stickyNote: return Color(.systemBackground).opacity(0.7)
+        default: return Color(.secondarySystemBackground)
+        }
     }
 
     /// Rows whose content is not plain text: tombstones, photos/videos, voice messages.
@@ -273,6 +376,7 @@ struct StyledMessageRow: View {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         Text(senderName)
                             .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(nameColor)
                             .lineLimit(1)
                         Text(timeText)
                             .font(.caption2)
@@ -292,6 +396,16 @@ struct StyledMessageRow: View {
                 reactionsAndStatus
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.leading, Self.leftAlignedBarInset)
+            .overlay(alignment: .leading) {
+                // On every message, since only the first of a run shows the name.
+                if !message.isDeleted {
+                    Capsule()
+                        .fill(ProfileAccent.onThread(senderAvatar.colorHex))
+                        .frame(width: Self.accentBarWidth)
+                        .accessibilityHidden(true)
+                }
+            }
         }
         .padding(.top, startsRun ? 8 : 0)
     }
@@ -305,10 +419,11 @@ struct StyledMessageRow: View {
                 if hasNonTextContent {
                     Text(senderName)
                         .font(.footnote.weight(.semibold))
+                        .foregroundStyle(nameColor)
                         .lineLimit(1)
                     nonTextContent
                 } else {
-                    Text("\(Text(senderName).fontWeight(.semibold))  \(Text(verbatim: bodyText))")
+                    Text("\(Text(senderName).fontWeight(.semibold).foregroundStyle(nameColor))  \(Text(verbatim: bodyText))")
                         .font(.footnote)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .contentShape(Rectangle())
@@ -335,7 +450,7 @@ struct StyledMessageRow: View {
     }
 
     private var noteTint: Color {
-        message.isDeleted ? .clear : AvatarPalette.color(from: senderAvatar.colorHex).opacity(0.22)
+        message.isDeleted ? .clear : AvatarPalette.color(from: senderAvatar.colorHex).opacity(ProfileAccent.noteTintOpacity)
     }
 
     private var notes: some View {
@@ -344,6 +459,7 @@ struct StyledMessageRow: View {
                 avatar
                 Text(senderName)
                     .font(.footnote.weight(.semibold))
+                    .foregroundStyle(nameColor)
                     .lineLimit(1)
                 Spacer(minLength: 8)
                 if !message.isDeleted {
@@ -364,17 +480,251 @@ struct StyledMessageRow: View {
             reactionsAndStatus
         }
         .padding(12)
+        .padding(.leading, 5)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background {
             let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
             ZStack {
                 shape.fill(Color(.secondarySystemBackground))
                 shape.fill(noteTint)
+                if !message.isDeleted {
+                    Rectangle()
+                        .fill(ProfileAccent.onNote(senderAvatar.colorHex))
+                        .frame(width: 5)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .clipShape(shape)
+                }
             }
             .shadow(color: .black.opacity(message.isDeleted ? 0 : 0.12), radius: 3, x: 0, y: 2)
         }
         .rotationEffect(.degrees(tilt))
         .padding(.horizontal, 4)
+    }
+
+    // MARK: Sticky Note
+
+    /// Space between the paper's edge and what is written on it.
+    private static let stickyPadding: CGFloat = 12
+
+    private var stickyWidth: CGFloat {
+        if message.isDeleted { return 210 * stickyTextScale }
+        if message.isVoice { return 240 }
+        if message.isMedia {
+            // A very narrow photo still leaves room for the sender's name.
+            return max(160, ImageSizing.bubbleSize(width: message.width, height: message.height).width
+                + Self.stickyPadding * 2)
+        }
+        return StickyNote.textWidth(characterCount: bodyText.count) * stickyTextScale
+    }
+
+    private var stickyPaper: Color {
+        message.isDeleted ? Color(white: 0.92) : StickyNote.paper(for: message.id).color
+    }
+
+    /// The sender's profile color, on the tape and behind their name. Deleted notes stay gray.
+    private var stickyAccent: (fill: Color, text: Color) {
+        if message.isDeleted { return (Color(white: 0.8), .black) }
+        guard let colors = ProfileBubbleColors(hex: senderAvatar.colorHex) else {
+            return (AvatarPalette.color(from: senderAvatar.colorHex), .white)
+        }
+        return (colors.background, colors.foreground)
+    }
+
+    private var stickyNote: some View {
+        let note = StickyNote(id: message.id)
+        let width = stickyWidth
+        // Text and tombstone notes are at least square-ish; photos and voice fit their content.
+        let isPaperSized = message.isDeleted || !hasNonTextContent
+        return StickyNoteLayout(note: note, noteWidth: width, minHeight: isPaperSized ? min(width, 200) * 0.75 : 0) {
+            stickyPaperNote
+                .visualEffect { content, geometry in
+                    content.rotationEffect(.degrees(note.angle(for: geometry.size)))
+                }
+        }
+    }
+
+    @ViewBuilder
+    private var stickyPaperNote: some View {
+        let accent = stickyAccent
+        let paperNote = VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                avatar
+                Text(senderName)
+                    .font(.caption.weight(.semibold))
+                    .lineLimit(1)
+                    .foregroundStyle(accent.text)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 2)
+                    .background(accent.fill, in: Capsule())
+                    .overlay(Capsule().strokeBorder(.black.opacity(0.12), lineWidth: 0.5))
+            }
+            if hasNonTextContent {
+                nonTextContent
+            } else {
+                Text(bodyText)
+                    .font(.custom("Noteworthy-Bold", size: 17, relativeTo: .body))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+            reactionsAndStatus
+            // A tombstone shows its own time.
+            if !message.isDeleted {
+                Text(timeText)
+                    .font(.caption2)
+                    .foregroundStyle(.black.opacity(0.65))
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+            }
+        }
+        .foregroundStyle(.black)
+        .padding(Self.stickyPadding)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background {
+            RoundedRectangle(cornerRadius: 3, style: .continuous)
+                .fill(stickyPaper)
+                .overlay {
+                    // The bottom edge lifts off the board a little.
+                    LinearGradient(
+                        colors: [.clear, .black.opacity(0.06)],
+                        startPoint: .center,
+                        endPoint: .bottom
+                    )
+                }
+                .shadow(color: .black.opacity(0.25), radius: 4, x: 1, y: 4)
+        }
+        .overlay(alignment: .top) {
+            Rectangle()
+                .fill(accent.fill.opacity(0.9))
+                .overlay(Rectangle().strokeBorder(.black.opacity(0.12), lineWidth: 0.5))
+                .frame(width: 64, height: 16)
+                .offset(y: -8)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+        // Paper is light in dark mode too, so everything on it uses its light colors.
+        .environment(\.colorScheme, .light)
+
+        if hasNonTextContent {
+            // Photos and voice messages handle their own touches.
+            paperNote
+        } else {
+            paperNote
+                .contentShape(Rectangle())
+                .onLongPressGesture(perform: onLongPress)
+        }
+    }
+}
+
+/// Where and how one sticky note sits. Everything comes from the message id, so a note
+/// keeps its spot and angle when the thread reloads or new messages arrive.
+struct StickyNote: Equatable, Sendable {
+    enum Paper: CaseIterable {
+        case yellow, pink, blue, green, orange
+
+        var color: Color {
+            switch self {
+            case .yellow: return Color(red: 1.00, green: 0.93, blue: 0.54)
+            case .pink: return Color(red: 1.00, green: 0.76, blue: 0.84)
+            case .blue: return Color(red: 0.69, green: 0.87, blue: 0.98)
+            case .green: return Color(red: 0.77, green: 0.92, blue: 0.66)
+            case .orange: return Color(red: 1.00, green: 0.81, blue: 0.58)
+            }
+        }
+    }
+
+    /// Farthest a turned note's corners may stick out past each side of its own frame.
+    static let maxSideOverhang: CGFloat = 10
+
+    /// 0 is the left edge of the thread, 1 the right edge.
+    let position: Double
+    /// Degrees, between 1.5 and 5 either way. See `angle(for:)`.
+    let tilt: Double
+
+    init(id: String) {
+        let hash = Self.stableHash(id)
+        position = Double(hash & 0xFFFF) / Double(0xFFFF)
+        let amount = 1.5 + 3.5 * Double((hash >> 16) & 0xFFFF) / Double(0xFFFF)
+        tilt = (hash >> 32) & 1 == 0 ? amount : -amount
+    }
+
+    static func paper(for id: String) -> Paper {
+        Paper.allCases[Int((stableHash(id) >> 40) % UInt64(Paper.allCases.count))]
+    }
+
+    /// The tilt, eased off on tall notes so their corners stay on screen.
+    func angle(for size: CGSize) -> Double {
+        guard size.height > 0 else { return tilt }
+        let limit = asin(min(1, 2 * Self.maxSideOverhang / size.height)) * 180 / .pi
+        return min(max(tilt, -limit), limit)
+    }
+
+    /// How far the turned note reaches past its own frame on each side, and above and below.
+    func overhang(for size: CGSize) -> CGSize {
+        let radians = abs(angle(for: size)) * .pi / 180
+        return CGSize(
+            width: max(0, (size.width * cos(radians) + size.height * sin(radians) - size.width) / 2),
+            height: max(0, (size.width * sin(radians) + size.height * cos(radians) - size.height) / 2)
+        )
+    }
+
+    /// Left edge of the note's own frame, keeping the turned note inside `containerWidth`.
+    func originX(noteSize: CGSize, containerWidth: CGFloat) -> CGFloat {
+        let side = overhang(for: noteSize).width
+        let free = max(0, containerWidth - noteSize.width - side * 2)
+        return side + free * position
+    }
+
+    /// Wider paper for longer messages.
+    static func textWidth(characterCount: Int) -> CGFloat {
+        switch characterCount {
+        case ...60: return 170
+        case ...160: return 210
+        default: return 260
+        }
+    }
+
+    /// FNV-1a with a final mix. Swift's own `Hasher` changes on every launch.
+    static func stableHash(_ text: String) -> UInt64 {
+        var hash: UInt64 = 0xcbf2_9ce4_8422_2325
+        for byte in text.utf8 {
+            hash = (hash ^ UInt64(byte)) &* 0x100_0000_01b3
+        }
+        hash = (hash ^ (hash >> 30)) &* 0xbf58_476d_1ce4_e5b9
+        hash = (hash ^ (hash >> 27)) &* 0x94d0_49bb_1331_11eb
+        return hash ^ (hash >> 31)
+    }
+}
+
+/// A full-width row holding one sticky note at its spot, with room for its turned corners.
+struct StickyNoteLayout: Layout {
+    let note: StickyNote
+    let noteWidth: CGFloat
+    let minHeight: CGFloat
+
+    private func noteSize(containerWidth: CGFloat, subview: LayoutSubview) -> CGSize {
+        let width = max(0, min(noteWidth, containerWidth - StickyNote.maxSideOverhang * 2))
+        let height = subview.sizeThatFits(ProposedViewSize(width: width, height: nil)).height
+        return CGSize(width: width, height: max(height, minHeight))
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let subview = subviews.first else { return .zero }
+        let naturalWidth = noteWidth + StickyNote.maxSideOverhang * 2
+        let containerWidth = proposal.width.map { $0.isFinite ? $0 : naturalWidth } ?? naturalWidth
+        let size = noteSize(containerWidth: containerWidth, subview: subview)
+        return CGSize(width: containerWidth, height: size.height + note.overhang(for: size).height * 2)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard let subview = subviews.first else { return }
+        let size = noteSize(containerWidth: bounds.width, subview: subview)
+        subview.place(
+            at: CGPoint(
+                x: bounds.minX + note.originX(noteSize: size, containerWidth: bounds.width),
+                y: bounds.minY + note.overhang(for: size).height
+            ),
+            anchor: .topLeading,
+            proposal: ProposedViewSize(size)
+        )
     }
 }
 

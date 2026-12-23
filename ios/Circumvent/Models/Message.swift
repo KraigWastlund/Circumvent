@@ -17,6 +17,8 @@ struct Message: Identifiable, Codable, Equatable, Hashable, Sendable {
     /// Voice messages: bar heights 0...1 (decoded from the `waveform` hex string).
     var waveform: [Float]?
     var createdAt: Date
+    /// When the sender last changed the text; nil when it was never edited.
+    var editedAt: Date?
     var tapbacks: [String: Tapback]
     var readReceipts: [ReadReceipt]
     /// Deleted for everyone by the sender. Only senderId / type / createdAt survive;
@@ -40,6 +42,7 @@ struct Message: Identifiable, Codable, Equatable, Hashable, Sendable {
         sizeBytes: Int? = nil,
         waveform: [Float]? = nil,
         createdAt: Date,
+        editedAt: Date? = nil,
         tapbacks: [String: Tapback] = [:],
         readReceipts: [ReadReceipt] = [],
         isDeleted: Bool = false,
@@ -60,6 +63,7 @@ struct Message: Identifiable, Codable, Equatable, Hashable, Sendable {
         self.sizeBytes = sizeBytes
         self.waveform = waveform
         self.createdAt = createdAt
+        self.editedAt = editedAt
         self.tapbacks = tapbacks
         self.readReceipts = readReceipts
         self.isDeleted = isDeleted
@@ -69,6 +73,8 @@ struct Message: Identifiable, Codable, Equatable, Hashable, Sendable {
 
     /// Chat event such as "Kraig added Logan": no sender, reactions, receipts or deletion.
     var isSystem: Bool { type.isSystem }
+
+    var isEdited: Bool { !isDeleted && editedAt != nil }
 
     /// Live photo/video. A deleted media message is a tombstone, not media.
     var isMedia: Bool { !isDeleted && (type == .image || type == .video) }

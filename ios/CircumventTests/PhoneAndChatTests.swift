@@ -1,3 +1,4 @@
+import SwiftUI
 import XCTest
 @testable import Circumvent
 
@@ -167,5 +168,41 @@ final class PhoneAndChatTests: XCTestCase {
         XCTAssertEqual(AvatarPalette.initials(from: "Kraig Wastlund"), "KW")
         XCTAssertEqual(AvatarPalette.initials(from: "Mom"), "M")
         XCTAssertEqual(AvatarPalette.initials(from: "  "), "?")
+    }
+
+    func testPickedColorsBecomeRRGGBB() throws {
+        for preset in AvatarPalette.colors + ["#000000", "#FFFFFF", "#01FE80"] {
+            XCTAssertEqual(AvatarPalette.hex(from: AvatarPalette.color(from: preset)), preset)
+        }
+        // The picker's grid can return grayscale, wide-gamut and translucent colors.
+        XCTAssertEqual(AvatarPalette.hex(from: Color(UIColor(white: 1, alpha: 1))), "#FFFFFF")
+        XCTAssertEqual(AvatarPalette.hex(from: Color(.displayP3, red: 1, green: 0, blue: 0)), "#FF0000")
+        XCTAssertEqual(AvatarPalette.hex(from: Color(red: 0, green: 0, blue: 1, opacity: 0.5)), "#0000FF")
+    }
+
+    func testTextStaysReadableOnAnyProfileColor() throws {
+        XCTAssertEqual(ProfileBubbleColors(hex: "#FFFFFF")?.foreground, .black)
+        XCTAssertEqual(ProfileBubbleColors(hex: "#FFFF00")?.foreground, .black)
+        XCTAssertEqual(ProfileBubbleColors(hex: "#000000")?.foreground, .white)
+        XCTAssertEqual(ProfileBubbleColors(hex: "#00007F")?.foreground, .white)
+        for red in stride(from: 0, through: 255, by: 51) {
+            for green in stride(from: 0, through: 255, by: 51) {
+                for blue in stride(from: 0, through: 255, by: 51) {
+                    let hex = String(format: "#%02X%02X%02X", red, green, blue)
+                    let rgb = try XCTUnwrap(ProfileBubbleColors.rgb(hex))
+                    let white = ProfileBubbleColors.contrastWithWhite(rgb)
+                    let black = 21 / white
+                    XCTAssertGreaterThanOrEqual(ProfileBubbleColors.prefersDarkText(rgb) ? black : white, 4.5, hex)
+                    XCTAssertGreaterThanOrEqual(AvatarPalette.initialsColor(on: hex) == .white ? white : black, 3, hex)
+                }
+            }
+        }
+    }
+
+    func testPresetsKeepWhiteInitials() {
+        for preset in AvatarPalette.colors {
+            XCTAssertEqual(AvatarPalette.initialsColor(on: preset), .white, preset)
+        }
+        XCTAssertEqual(AvatarPalette.initialsColor(on: "#FFFFFF"), .black)
     }
 }

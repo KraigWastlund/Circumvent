@@ -1,6 +1,47 @@
 import XCTest
 @testable import Circumvent
 
+final class ProfileAccentTests: XCTestCase {
+    func testAccentIsReadableForAnyProfileColor() throws {
+        for red in stride(from: 0, through: 255, by: 51) {
+            for green in stride(from: 0, through: 255, by: 51) {
+                for blue in stride(from: 0, through: 255, by: 51) {
+                    let hex = String(format: "#%02X%02X%02X", red, green, blue)
+                    let color = try XCTUnwrap(ProfileBubbleColors.rgb(hex))
+                    for dark in [false, true] {
+                        for background in [
+                            ProfileAccent.threadBackground(dark: dark),
+                            ProfileAccent.noteBackground(tint: color, dark: dark),
+                        ] {
+                            let accent = ProfileAccent.readable(color, on: background, dark: dark)
+                            XCTAssertGreaterThanOrEqual(
+                                ProfileAccent.contrast(accent, background), ProfileAccent.minContrast, "\(hex) dark: \(dark)"
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    func testAccentKeepsColorsThatAlreadyRead() throws {
+        let blue = try XCTUnwrap(ProfileBubbleColors.rgb("#2F5D8C"))
+        let accent = ProfileAccent.readable(blue, on: ProfileAccent.threadBackground(dark: false), dark: false)
+        XCTAssertTrue(accent == blue)
+    }
+
+    func testPresetAccentsStayDistinct() throws {
+        for dark in [false, true] {
+            let accents = try AvatarPalette.colors.map { hex in
+                let color = try XCTUnwrap(ProfileBubbleColors.rgb(hex))
+                let accent = ProfileAccent.readable(color, on: ProfileAccent.threadBackground(dark: dark), dark: dark)
+                return "\(accent)"
+            }
+            XCTAssertEqual(Set(accents).count, AvatarPalette.colors.count)
+        }
+    }
+}
+
 final class MappingAndSessionTests: XCTestCase {
     func testChatMappingKeepsM2Fields() {
         let created = Date(timeIntervalSince1970: 10)
@@ -92,7 +133,7 @@ final class MappingAndSessionTests: XCTestCase {
 
     func testChatMappingReadsSharedThreadStyle() {
         // Wire values must match firestore.rules.
-        XCTAssertEqual(ThreadStyle.allCases.map(\.rawValue), ["bubbles", "leftAligned", "compact", "notes"])
+        XCTAssertEqual(ThreadStyle.allCases.map(\.rawValue), ["bubbles", "leftAligned", "compact", "notes", "stickyNote"])
         for style in ThreadStyle.allCases {
             let chat = FirestoreMapper.chat(id: "alice_bob", data: chatData(threadStyle: style.rawValue))
             XCTAssertEqual(chat?.threadStyle, style)
@@ -191,5 +232,48 @@ final class SystemMessageTests: XCTestCase {
     func testNextMessageStartsANewRunAfterASystemLine() {
         let starts = ThreadGrouping.runStartIds([text("m1", from: "kraig"), memberAdded(), text("m2", from: "kraig")])
         XCTAssertTrue(starts.contains("m2"))
+    }
+}
+
+final class StickyNoteTests: XCTestCase {
+    private let ids = (0..<500).map { "message-\($0)" }
+
+    func testPlacementIsStableAcrossLaunches() {
+        // Fixed values: a change here would move every note people already have.
+        XCTAssertEqual(StickyNote.stableHash(""), 0xf52a15e9a9b5e89b)
+        XCTAssertEqual(StickyNote.stableHash("message-1"), 0x48c2837a944a4b57)
+        XCTAssertEqual(StickyNote(id: "message-1"), StickyNote(id: "message-1"))
+    }
+
+    func testPlacementVaries() {
+        let notes = ids.map(StickyNote.init(id:))
+        XCTAssertTrue(notes.contains { $0.position < 0.1 })
+        XCTAssertTrue(notes.contains { $0.position > 0.9 })
+        XCTAssertTrue(notes.contains { $0.tilt < -4 })
+        XCTAssertTrue(notes.contains { $0.tilt > 4 })
+        XCTAssertTrue(notes.allSatisfy { (1.5...5).contains(abs($0.tilt)) })
+        XCTAssertEqual(Set(ids.map(StickyNote.paper(for:))).count, StickyNote.Paper.allCases.count)
+    }
+
+    func testTurnedNotesStayOnScreen() {
+        // The thread's width on the narrowest iPhone, a current iPhone and an iPad.
+        for container in [296.0, 378, 1000] as [CGFloat] {
+            let widest = container - StickyNote.maxSideOverhang * 2
+            for size in [
+                CGSize(width: 170, height: 128),
+                CGSize(width: 264, height: 380),
+                CGSize(width: widest, height: 60),
+                CGSize(width: widest, height: 4000),
+            ] {
+                for id in ids {
+                    let note = StickyNote(id: id)
+                    let radians = abs(note.angle(for: size)) * .pi / 180
+                    let turnedWidth = size.width * cos(radians) + size.height * sin(radians)
+                    let center = note.originX(noteSize: size, containerWidth: container) + size.width / 2
+                    XCTAssertGreaterThanOrEqual(center - turnedWidth / 2, -0.01)
+                    XCTAssertLessThanOrEqual(center + turnedWidth / 2, container + 0.01)
+                }
+            }
+        }
     }
 }

@@ -49,7 +49,7 @@ rules_version = '2';
 //   - typingAt: map of uid -> timestamp (optional, max 16 keys)
 //   - lastReadAt: map of uid -> timestamp (optional, max 16 keys)
 //   - mutedBy: map of uid -> bool (optional, max 16 keys)
-//   - threadStyle: string (optional, 'bubbles' | 'leftAligned' | 'compact' | 'notes');
+//   - threadStyle: string (optional, 'bubbles' | 'leftAligned' | 'compact' | 'notes' | 'stickyNote');
 //       shared by the whole chat. Any member may set it, only on its own (no other field,
 //       updatedAt untouched), never on create, and it can't be removed once set.
 //
@@ -72,6 +72,7 @@ rules_version = '2';
 //   - waveform: string (optional, audio only; up to 128 lowercase hex digits,
 //       one per bar, 0 = silent .. f = loudest)
 //   - createdAt: timestamp (required, immutable)
+//   - editedAt: timestamp (optional, text only; server time of the sender's last edit)
 //   - reactions: map of uid -> 'thumbsUp' | 'heart' | 'laugh' | '👍' | '❤️' | '😂'
 //   - tapbacks: legacy alias of reactions (optional)
 //   - readBy: map of uid -> timestamp (optional)
@@ -80,7 +81,8 @@ rules_version = '2';
 //   - deletedBy: uid string (tombstone only; must equal senderId for now)
 //   A deleted message ("tombstone") keeps only senderId, type, createdAt, deleted,
 //   deletedAt and deletedBy. All content (text, media paths and metadata, reactions,
-//   read markers) is removed, and a tombstone can never be edited or un-deleted.
+//   read markers) is removed, and a tombstone can never be edited or un-deleted. (App
+//   versions from before editing may leave editedAt behind.)
 //   Message documents are never hard-deleted so everyone keeps seeing the tombstone.
 //
 //   System messages (type 'memberAdded', e.g. "Kraig added Logan") are written only by the
@@ -229,7 +231,7 @@ service cloud.firestore {
     }
 
     function isValidThreadStyle(value) {
-      return value in ['bubbles', 'leftAligned', 'compact', 'notes'];
+      return value in ['bubbles', 'leftAligned', 'compact', 'notes', 'stickyNote'];
     }
 
     function isValidDmKey(data, chatId) {
@@ -460,7 +462,7 @@ service cloud.firestore {
           'senderId', 'type', 'text', 'mediaPath', 'createdAt',
           'reactions', 'tapbacks', 'readBy',
           'thumbnailPath', 'contentType', 'width', 'height', 'durationSeconds', 'sizeBytes',
-          'waveform'
+          'waveform', 'editedAt'
         ])
         && data.keys().hasAll(['senderId', 'type', 'createdAt'])
         && isValidUid(data.senderId)
@@ -511,16 +513,32 @@ service cloud.firestore {
         && isValidMessage(request.resource.data);
     }
 
+    // Edit: only the sender, only the text of a text message, always stamped with the
+    // server time so an edit can't go unmarked. Checks the new text itself instead of
+    // calling isValidMessage: nothing else can change, and a second isValidMessage in the
+    // update rule goes over the 1000-expression limit.
+    function isTextEditBySender() {
+      return resource.data.senderId == request.auth.uid
+        && resource.data.type == 'text'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['text', 'editedAt'])
+        && request.resource.data.editedAt == request.time
+        && request.resource.data.text is string
+        && request.resource.data.text.size() >= 1
+        && request.resource.data.text.size() <= 4000;
+    }
+
     function isDeletedMessage(data) {
       return 'deleted' in data && data.deleted == true;
     }
 
     // Delete for everyone: only the sender, only once, and the result must be a bare
-    // tombstone (every content field cleared, server time, deleter = sender).
+    // tombstone (every content field cleared, server time, deleter = sender). An existing
+    // editedAt may stay, unchanged: app versions from before editing don't clear it.
     function isSoftDeleteBySender() {
       let after = request.resource.data;
       return resource.data.senderId == request.auth.uid
-        && after.keys().hasOnly(['senderId', 'type', 'createdAt', 'deleted', 'deletedAt', 'deletedBy'])
+        && after.keys().hasOnly(['senderId', 'type', 'createdAt', 'deleted', 'deletedAt', 'deletedBy', 'editedAt'])
+        && (!('editedAt' in after) || after.editedAt == resource.data.editedAt)
         && after.keys().hasAll(['senderId', 'type', 'createdAt', 'deleted', 'deletedAt', 'deletedBy'])
         && after.deleted == true
         && after.deletedAt == request.time
@@ -602,6 +620,7 @@ service cloud.firestore {
           && request.resource.data.senderId == request.auth.uid
           && isOwnMediaLocation(chatId, request.resource.data)
           && request.resource.data.createdAt == request.time
+          && !('editedAt' in request.resource.data)
           && (!('reactions' in request.resource.data) || request.resource.data.reactions.keys().size() == 0)
           && (!('tapbacks' in request.resource.data) || request.resource.data.tapbacks.keys().size() == 0)
           && (!('readBy' in request.resource.data)
@@ -611,7 +630,7 @@ service cloud.firestore {
           && request.resource.data.createdAt == resource.data.createdAt
           && request.resource.data.type == resource.data.type
           && !isDeletedMessage(resource.data)
-          && (isTapbackOrReadReceiptUpdate() || isSoftDeleteBySender());
+          && (isTapbackOrReadReceiptUpdate() || isTextEditBySender() || isSoftDeleteBySender());
         // Hard deletes would erase the "deleted by" tombstone; deletion is the
         // soft-delete update above. (The app never hard-deletes message documents.)
         allow delete: if false;
