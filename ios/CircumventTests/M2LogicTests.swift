@@ -97,6 +97,63 @@ final class M2LogicTests: XCTestCase {
         XCTAssertEqual(Tapback.fromWire("❤️"), .heart)
     }
 
+    func testReactionsKeepTheirStoredValues() {
+        // Builds that only know the first three reactions read these names.
+        XCTAssertEqual(Tapback(rawValue: "👍")?.rawValue, "thumbsUp")
+        XCTAssertEqual(Tapback(rawValue: "❤️")?.rawValue, "heart")
+        XCTAssertEqual(Tapback(rawValue: "😂")?.rawValue, "laugh")
+        XCTAssertEqual(Tapback.party.rawValue, "🎉")
+        for tapback in Tapback.quickPicks {
+            XCTAssertEqual(Tapback.fromWire(tapback.rawValue), tapback)
+            XCTAssertEqual(Tapback.fromWire(tapback.emoji), tapback)
+        }
+    }
+
+    func testAnySingleEmojiIsAReaction() {
+        for value in ["🔥", "👍🏽", "☺️", "✅", "©️", "1️⃣", "🇺🇸", "👨‍👩‍👧‍👦", "👩🏽‍❤️‍💋‍👨🏽", "🏳️‍🌈", "🏴󠁧󠁢󠁥󠁮󠁧󠁿"] {
+            XCTAssertEqual(Tapback.fromWire(value)?.emoji, value)
+        }
+        for value in ["", "fire", "5", "日", "🎉🎉", "🎉 ", "🎉\n", "🇺"] {
+            XCTAssertNil(Tapback.fromWire(value), value)
+        }
+        // Every emoji the system knows that is one code point (flags need two).
+        for code in UInt32(0x80)...0x1FFFF {
+            guard let scalar = Unicode.Scalar(code), scalar.properties.isEmojiPresentation,
+                  !(0x1F1E6...0x1F1FF).contains(code) else { continue }
+            XCTAssertNotNil(Tapback.fromWire(String(scalar)), "U+\(String(code, radix: 16))")
+        }
+    }
+
+    func testMenuAndAggregatesIncludeOtherEmoji() throws {
+        let fire = try XCTUnwrap(Tapback.fromWire("🔥"))
+        XCTAssertEqual(TapbackLogic.menuChoices(current: nil), Tapback.quickPicks)
+        XCTAssertEqual(TapbackLogic.menuChoices(current: .clap), Tapback.quickPicks)
+        XCTAssertEqual(TapbackLogic.menuChoices(current: fire), Tapback.quickPicks + [fire])
+        XCTAssertNil(TapbackLogic.toggled(fire, tapped: fire))
+
+        let aggregates = TapbackLogic.aggregates(
+            from: ["a": fire, "b": .party, "c": fire, "d": .heart],
+            currentUid: "c"
+        )
+        XCTAssertEqual(aggregates.map(\.tapback), [.heart, .party, fire])
+        XCTAssertEqual(aggregates.last?.userIds, ["a", "c"])
+        XCTAssertEqual(aggregates.last?.includesCurrentUser, true)
+    }
+
+    func testFirstReactionInTypedText() {
+        XCTAssertEqual(TapbackLogic.firstReaction(in: "ok 👩🏽‍❤️‍💋‍👨🏽🎉")?.emoji, "👩🏽‍❤️‍💋‍👨🏽")
+        XCTAssertEqual(TapbackLogic.firstReaction(in: "👍"), .thumbsUp)
+        XCTAssertNil(TapbackLogic.firstReaction(in: "ok 5"))
+    }
+
+    func testReactionPillsWrapWhenTheyRunOutOfWidth() {
+        let sizes = Array(repeating: CGSize(width: 30, height: 20), count: 5)
+        XCTAssertEqual(WrappingRow.arrange(sizes, spacing: 4, maxWidth: nil).size, CGSize(width: 166, height: 20))
+        let wrapped = WrappingRow.arrange(sizes, spacing: 4, maxWidth: 70)
+        XCTAssertEqual(wrapped.size, CGSize(width: 64, height: 68))
+        XCTAssertEqual(wrapped.origins.last, CGPoint(x: 0, y: 48))
+    }
+
     func testNotificationRouting() {
         XCTAssertEqual(NotificationRouting.chatId(from: ["chatId": "alice_bob"]), "alice_bob")
         XCTAssertTrue(NotificationRouting.shouldSuppressForegroundBanner(viewingChatId: "c1", payloadChatId: "c1"))

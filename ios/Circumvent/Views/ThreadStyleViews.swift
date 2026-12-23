@@ -137,7 +137,7 @@ struct TapbackSummaryRow: View {
     let onInspect: (TapbackAggregate) -> Void
 
     var body: some View {
-        HStack(spacing: 4) {
+        WrappingRow(spacing: 4) {
             ForEach(aggregates) { item in
                 Button {
                     onInspect(item)

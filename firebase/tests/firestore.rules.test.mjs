@@ -443,6 +443,49 @@ describe("M2 typing, read receipts, mute, and reactions", () => {
     await assertSucceeds(updateDoc(message, {[`reactions.${BOB}`]: deleteField()}));
   });
 
+  it("accepts any single emoji as a reaction", async () => {
+    await seedDm();
+    const message = doc(authed(BOB, BOB_PHONE), "chats", chatId, "messages", "m1");
+    for (const emoji of [
+      "👍", "❤️", "😂", "👎", "😮", "😢", "🙏", "🎉", "👏",
+      "🔥", "👍🏽", "☺️", "✅", "⭐", "©️", "‼️", "㊗️", "🀄", "🫠", "1️⃣", "#️⃣", "🇺🇸",
+      "👨‍👩‍👧‍👦", "👩🏽‍❤️‍💋‍👨🏽", "🏳️‍🌈", "🏴‍☠️", "🏴󠁧󠁢󠁥󠁮󠁧󠁿", "👁️‍🗨️",
+    ]) {
+      await assertSucceeds(updateDoc(message, {[`reactions.${BOB}`]: emoji}));
+    }
+  });
+
+  it("denies reactions that are not exactly one emoji", async () => {
+    await seedDm();
+    const message = doc(authed(BOB, BOB_PHONE), "chats", chatId, "messages", "m1");
+    for (const value of [
+      "", " ", "a", "5", "é", "日", "あ", "🎉🎉", "🎉 ", "🎉a", "a🎉", "🎉\n", "🇺", "🎉\u200D",
+      "\uFE0F", "👨\u200D".repeat(20) + "👨", 5, true, null, ["🎉"], {emoji: "🎉"},
+    ]) {
+      await assertFails(updateDoc(message, {[`reactions.${BOB}`]: value}));
+    }
+  });
+
+  it("accepts a new reaction in a full 16-member chat on a message with every media field", async () => {
+    const ids = [ALICE, BOB, ...Array.from({length: 14}, (_, i) => `member${i}`)];
+    const mapOf = (value) => Object.fromEntries(ids.map((id) => [id, value]));
+    await seedDm();
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      const db = context.firestore();
+      await updateDoc(doc(db, "chats", chatId), {memberIds: ids});
+      await setDoc(doc(db, "chats", chatId, "messages", "full"), {
+        senderId: ALICE, type: "video", createdAt: new Date(), text: "Look",
+        mediaPath: `chats/${chatId}/media/${ALICE}/full.mp4`,
+        thumbnailPath: `chats/${chatId}/media/${ALICE}/full_thumb.jpg`,
+        contentType: "video/mp4", width: 1920, height: 1080, durationSeconds: 12.5, sizeBytes: 1000,
+        reactions: mapOf("👨‍👩‍👧‍👦"), readBy: mapOf(new Date()),
+      });
+    });
+    const message = doc(authed(BOB, BOB_PHONE), "chats", chatId, "messages", "full");
+    await assertSucceeds(updateDoc(message, {[`reactions.${BOB}`]: "👩🏽‍❤️‍💋‍👨🏽"}));
+    await assertSucceeds(updateDoc(message, {[`reactions.${BOB}`]: deleteField()}));
+  });
+
   it("denies invalid reactions and writing someone else's reaction", async () => {
     await seedDm();
     const bob = authed(BOB, BOB_PHONE);

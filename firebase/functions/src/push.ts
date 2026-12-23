@@ -1,6 +1,7 @@
 export type MessageType = "text" | "image" | "video" | "audio";
 
-export type Tapback = "thumbsUp" | "heart" | "laugh";
+/** "thumbsUp", "heart", "laugh", or any single emoji. */
+export type Tapback = string;
 
 export interface ChatMessagePayload {
   senderId?: unknown;
@@ -42,11 +43,15 @@ export interface MulticastPayload {
   };
 }
 
-const TAPBACK_EMOJI: Record<Tapback, string> = {
+const TAPBACK_EMOJI: Record<string, string> = {
   thumbsUp: "👍",
   heart: "❤️",
   laugh: "😂",
 };
+
+/** Exactly one emoji. Keep the same as isValidTapbackValue in firestore.rules. */
+const SINGLE_EMOJI =
+  /^([0-9#*]\u{FE0F}?\u{20E3}|[\u{1F1E6}-\u{1F1FF}]{2}|[\u{A9}\u{AE}\u{203C}-\u{2BFF}\u{3030}\u{303D}\u{3297}\u{3299}\u{1F000}-\u{1F1E5}\u{1F200}-\u{1FAFF}][\u{FE0F}\u{1F3FB}-\u{1F3FF}]{0,2}[\u{E0020}-\u{E007F}]*(\u{200D}[\u{A9}\u{AE}\u{203C}-\u{2BFF}\u{3030}\u{303D}\u{3297}\u{3299}\u{1F000}-\u{1F1E5}\u{1F200}-\u{1FAFF}][\u{FE0F}\u{1F3FB}-\u{1F3FF}]{0,2}[\u{E0020}-\u{E007F}]*)*)$/u;
 
 const STALE_TOKEN_CODES = new Set([
   "messaging/registration-token-not-registered",
@@ -59,11 +64,12 @@ export function isMessageType(value: unknown): value is MessageType {
 }
 
 export function isTapback(value: unknown): value is Tapback {
-  return value === "thumbsUp" || value === "heart" || value === "laugh";
+  return typeof value === "string" &&
+    (Object.hasOwn(TAPBACK_EMOJI, value) || (value.length <= 32 && SINGLE_EMOJI.test(value)));
 }
 
 export function tapbackEmoji(tapback: Tapback): string {
-  return TAPBACK_EMOJI[tapback];
+  return Object.hasOwn(TAPBACK_EMOJI, tapback) ? TAPBACK_EMOJI[tapback] : tapback;
 }
 
 export function recipientIds(memberIds: unknown, senderId: unknown): string[] {

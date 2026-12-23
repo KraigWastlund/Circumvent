@@ -24,7 +24,9 @@ enum TapbackLogic {
     }
 
     static func aggregates(from reactions: [String: Tapback], currentUid: String) -> [TapbackAggregate] {
-        Tapback.allCases.compactMap { tapback in
+        // The menu's reactions first, in its order; then the others in a fixed order.
+        let others = Set(reactions.values).subtracting(Tapback.quickPicks).sorted { $0.rawValue < $1.rawValue }
+        return (Tapback.quickPicks + others).compactMap { tapback in
             let userIds = reactions.compactMap { uid, value in value == tapback ? uid : nil }.sorted()
             guard !userIds.isEmpty else { return nil }
             return TapbackAggregate(
@@ -34,6 +36,18 @@ enum TapbackLogic {
                 userIds: userIds
             )
         }
+    }
+
+    /// What the long-press menu offers. The user's own reaction is always there, so tapping it
+    /// again can remove it.
+    static func menuChoices(current: Tapback?) -> [Tapback] {
+        guard let current, !Tapback.quickPicks.contains(current) else { return Tapback.quickPicks }
+        return Tapback.quickPicks + [current]
+    }
+
+    /// The first emoji in typed or pasted text that can be a reaction.
+    static func firstReaction(in text: String) -> Tapback? {
+        text.lazy.compactMap { Tapback(rawValue: String($0)) }.first
     }
 
     static func inspectorText(userIds: [String], names: [String: String]) -> String {

@@ -81,7 +81,7 @@ rules_version = '2';
 //       (1-20000 pixels), title (optional, max 200 chars). A GIF message can't be edited.
 //   - createdAt: timestamp (required, immutable)
 //   - editedAt: timestamp (optional, text only; server time of the sender's last edit)
-//   - reactions: map of uid -> 'thumbsUp' | 'heart' | 'laugh' | '👍' | '❤️' | '😂'
+//   - reactions: map of uid -> 'thumbsUp' | 'heart' | 'laugh' | any single emoji
 //   - tapbacks: legacy alias of reactions (optional)
 //   - readBy: map of uid -> timestamp (optional)
 //   - deleted: bool (tombstone only; true once the sender deleted it for everyone)
@@ -398,8 +398,13 @@ service cloud.firestore {
           .hasOnly(['memberIds', 'memberPhones', 'updatedAt']);
     }
 
+    // The three original names, or exactly one emoji: a keycap, a flag, or a symbol with its
+    // skin tone, variation and joined parts. Keep the pattern the same as in the apps
+    // (Tapback.swift, Tapback.kt) and functions/src/push.ts.
     function isValidTapbackValue(value) {
-      return value in ['thumbsUp', 'heart', 'laugh', '👍', '❤️', '😂'];
+      return value in ['thumbsUp', 'heart', 'laugh']
+        || (value is string && value.size() <= 32
+          && value.matches('^([0-9#*]\\x{FE0F}?\\x{20E3}|[\\x{1F1E6}-\\x{1F1FF}]{2}|[\\x{A9}\\x{AE}\\x{203C}-\\x{2BFF}\\x{3030}\\x{303D}\\x{3297}\\x{3299}\\x{1F000}-\\x{1F1E5}\\x{1F200}-\\x{1FAFF}][\\x{FE0F}\\x{1F3FB}-\\x{1F3FF}]{0,2}[\\x{E0020}-\\x{E007F}]*(\\x{200D}[\\x{A9}\\x{AE}\\x{203C}-\\x{2BFF}\\x{3030}\\x{303D}\\x{3297}\\x{3299}\\x{1F000}-\\x{1F1E5}\\x{1F200}-\\x{1FAFF}][\\x{FE0F}\\x{1F3FB}-\\x{1F3FF}]{0,2}[\\x{E0020}-\\x{E007F}]*)*)$'));
     }
 
     function isValidTapbacks(tapbacks) {
