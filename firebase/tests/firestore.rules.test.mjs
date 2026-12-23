@@ -2856,3 +2856,86 @@ describe("complimentary Yak Yak Plus", () => {
     await assertFails(deleteDoc(doc(authed(BOB, BOB_PHONE), "complimentaryPlus", BOB)));
   });
 });
+
+describe("encrypted message text", () => {
+  const groupId = "group1";
+  const ids = [ALICE, BOB, ...Array.from({length: 14}, (_, i) => `member${i}`)];
+  const mapOf = (value) => Object.fromEntries(ids.map((id) => [id, value]));
+  // The length of encrypted text whose characters all take `bytes` bytes.
+  let nonce = 0;
+  const sealed = (characters, bytes = 4) => {
+    nonce += 1;
+    return `yy1:${Buffer.alloc(characters * bytes + 28, nonce).toString("base64")}`;
+  };
+  const alice = () => authed(ALICE, ALICE_PHONE);
+  const bob = () => authed(BOB, BOB_PHONE);
+  const chat = (db) => doc(db, "chats", groupId);
+  const message = (db, id = "m1") => doc(db, "chats", groupId, "messages", id);
+  const text = (value, extra = {}) => ({
+    senderId: ALICE, type: "text", text: value, createdAt: serverTimestamp(), ...extra,
+  });
+
+  // The fullest group, so this also covers the expression limit.
+  beforeEach(async () => {
+    await seedFamily();
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      await setDoc(chat(context.firestore()), {
+        ...groupChat(),
+        createdAt: new Date(),
+        updatedAt: new Date(),
+        memberIds: ids,
+        memberPhones: mapOf(ALICE_PHONE),
+        lastMessageText: sealed(280),
+        lastMessageSenderId: BOB,
+        lastMessageAt: new Date(),
+        typingAt: mapOf(new Date()),
+        lastReadAt: mapOf(new Date()),
+        mutedBy: mapOf(false),
+        threadStyle: "notes",
+      });
+    });
+  });
+
+  it("allows sending, reacting, editing and deleting the longest message", async () => {
+    const db = alice();
+    const send = writeBatch(db);
+    send.set(message(db), text(sealed(4000), {
+      formatting: "f".repeat(20000), replyTo: "r1", mentions: mapOf("Name"),
+    }));
+    send.update(chat(db), {
+      lastMessageText: sealed(280), lastMessageSenderId: ALICE,
+      lastMessageAt: serverTimestamp(), updatedAt: serverTimestamp(), [`typingAt.${ALICE}`]: deleteField(),
+    });
+    await assertSucceeds(send.commit());
+    await assertSucceeds(updateDoc(message(bob()), {
+      [`reactions.${BOB}`]: "laugh", [`tapbacks.${BOB}`]: "laugh", [`readBy.${BOB}`]: serverTimestamp(),
+    }));
+    await assertSucceeds(updateDoc(message(alice()), {text: sealed(4000), editedAt: serverTimestamp()}));
+    await assertSucceeds(updateDoc(chat(alice()), {lastMessageText: sealed(280), updatedAt: serverTimestamp()}));
+    await assertSucceeds(updateDoc(chat(bob()), {[`lastReadAt.${BOB}`]: serverTimestamp()}));
+    await assertSucceeds(updateDoc(chat(bob()), {title: "Renamed", updatedAt: serverTimestamp()}));
+    await assertSucceeds(updateDoc(message(alice()), {
+      text: deleteField(), formatting: deleteField(), mentions: deleteField(), replyTo: deleteField(),
+      reactions: deleteField(), tapbacks: deleteField(), readBy: deleteField(), editedAt: deleteField(),
+      deleted: true, deletedAt: serverTimestamp(), deletedBy: ALICE,
+    }));
+  });
+
+  it("allows the largest encrypted poll, and votes and reactions on it", async () => {
+    const poll = {question: sealed(300, 3), options: Array.from({length: 10}, () => sealed(100, 3))};
+    await assertSucceeds(setDoc(message(alice()), text(sealed(1400), {
+      poll, replyTo: "r1", reactions: {}, tapbacks: {}, readBy: {[ALICE]: serverTimestamp()},
+    })));
+    await assertSucceeds(updateDoc(message(bob()), {[`votes.${BOB}`]: 9}));
+    await assertSucceeds(updateDoc(message(bob()), {[`reactions.${BOB}`]: "laugh"}));
+  });
+
+  it("denies long text that isn't encrypted, and encrypted text that is too long", async () => {
+    for (const value of ["a".repeat(4001), `yy1:${"-".repeat(5000)}`, sealed(4200)]) {
+      await assertFails(setDoc(message(alice()), text(value)));
+    }
+    for (const lastMessageText of ["a".repeat(281), `yy1:${"-".repeat(300)}`, sealed(320)]) {
+      await assertFails(updateDoc(chat(alice()), {lastMessageText, updatedAt: serverTimestamp()}));
+    }
+  });
+});

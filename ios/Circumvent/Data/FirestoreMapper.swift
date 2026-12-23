@@ -69,7 +69,7 @@ enum FirestoreMapper {
         return tapbacks
     }
 
-    static func chat(id: String, data: [String: Any]) -> Chat? {
+    static func chat(id: String, data: [String: Any], keys: ChatKeys = .shared) -> Chat? {
         guard
             let memberIds = data["memberIds"] as? [String],
             let createdBy = data["createdBy"] as? String,
@@ -89,7 +89,7 @@ enum FirestoreMapper {
             createdBy: createdBy,
             createdAt: createdAt,
             updatedAt: updatedAt,
-            lastMessageText: data["lastMessageText"] as? String,
+            lastMessageText: (data["lastMessageText"] as? String).map { keys.open($0, chatId: id) ?? "New message" },
             lastMessageSenderId: data["lastMessageSenderId"] as? String,
             lastMessageAt: date(from: data["lastMessageAt"]),
             typingUserIds: Array(typingAt.keys).sorted(),
@@ -129,7 +129,10 @@ enum FirestoreMapper {
         rawData["createdAt"] is NSNull
     }
 
-    static func message(id: String, chatId: String, data: [String: Any], isSending: Bool = false) -> Message? {
+    /// Text that can't be decrypted (yet) becomes nil, which shows as "New message".
+    static func message(
+        id: String, chatId: String, data: [String: Any], isSending: Bool = false, keys: ChatKeys = .shared
+    ) -> Message? {
         guard
             let senderId = data["senderId"] as? String,
             let typeRaw = data["type"] as? String,
@@ -154,7 +157,7 @@ enum FirestoreMapper {
             )
         }
 
-        let poll = type == .text ? PollMessage.decode(data[PollMessage.field]) : nil
+        let poll = type == .text ? PollMessage.decode(data[PollMessage.field], open: { keys.open($0, chatId: chatId) }) : nil
         let tapbacks = tapbackMap(data["reactions"] ?? data["tapbacks"])
 
         let readReceipts = dateMap(data["readBy"]).map { ReadReceipt(userId: $0.key, readAt: $0.value) }
@@ -165,7 +168,7 @@ enum FirestoreMapper {
             chatId: chatId,
             senderId: senderId,
             type: type,
-            text: data["text"] as? String,
+            text: (data["text"] as? String).flatMap { keys.open($0, chatId: chatId) },
             formatting: type == .text ? MessageFormatting(wire: data["formatting"]) : nil,
             mediaPath: data["mediaPath"] as? String,
             thumbnailPath: data["thumbnailPath"] as? String,

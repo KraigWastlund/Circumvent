@@ -56,6 +56,30 @@ Firebase client config files are committed because this is a private repo and lo
 - After sign-in, iOS and Android register FCM tokens on `users/{uid}.fcmTokens` and remove the device token on Sign Out. Notification taps deep-link to `chatId`.
 - The `onMessageCreated` Cloud Function sends APNs/FCM payloads, excludes the sender and muted members, and prunes invalid tokens.
 
+## Encrypted messages
+
+The text of messages is stored encrypted, so the Firebase console shows no readable messages: `text` and the `poll` question and choices of a message, `lastMessageText` of a chat, and the message copied into a report. Photos, videos, voice messages, GIFs, names, lists and events are not encrypted, nor is a preview the app made up, such as "Photo".
+
+This is **not** end-to-end encryption. The master key is the secret `MESSAGE_KEY` in Secret Manager, and anyone who can read that secret can read the messages. Each chat has its own key, worked out from the master key and the chat's ID. The `getChatKeys` function gives members the keys of their own chats; the iPhone keeps them in the keychain (shared with the share extension), so reading and writing work offline. The master key never leaves the server.
+
+- Format: `yy1:` + base64(12-byte nonce + AES-256-GCM ciphertext + 16-byte tag). Chat key: HKDF-SHA256 of the master key, no salt, info `yakyak/chat-text/1/{chatId}`, 32 bytes. `messageCrypto.ts` and `MessageCipher.swift` must match; both have tests with the same values. Anything without that form is plain text from before and is shown as it is.
+- Apps encrypt before writing. If plain text arrives anyway, from an older version or a phone without the chat's key, `onMessageWritten` encrypts it within moments.
+- Nothing is encrypted until `config/messageEncryption` says so. Versions without this feature show the encrypted text, so turn it on only when everyone has updated.
+
+**Never delete or replace `MESSAGE_KEY`.** Without it, every encrypted message is lost.
+
+```bash
+# Once, before deploying the functions. Don't run it again.
+openssl rand -base64 32 | tr -d '\n' | npx -y firebase-tools@latest functions:secrets:set MESSAGE_KEY --data-file=- --project circumvent-ktw
+
+npm --prefix firebase/functions run build
+node firebase/scripts/message-encryption.mjs status --project circumvent-ktw            # is it on, and how much is still plain
+node firebase/scripts/message-encryption.mjs enable --project circumvent-ktw            # when everyone has updated
+node firebase/scripts/message-encryption.mjs migrate --project circumvent-ktw --apply   # encrypt the messages already stored
+node firebase/scripts/message-encryption.mjs reports --project circumvent-ktw           # read reports, with the reported messages
+node firebase/scripts/message-encryption.mjs disable --project circumvent-ktw           # new messages are plain again; encrypted ones stay readable
+```
+
 ## Shared lists (iOS)
 
 - Lists in Chat Info or the composer's + menu shows the chat's shared lists, such as groceries. Any member can make or delete a list and add, check off, uncheck and remove items; everyone sees changes live.
@@ -222,6 +246,9 @@ npx -y firebase-tools@latest --project demo-circumvent emulators:exec --only fir
 # Join link functions
 npx -y firebase-tools@latest --project demo-circumvent emulators:exec --only firestore "npm run test:join-links"
 
+# Message encryption functions and script
+npx -y firebase-tools@latest --project demo-circumvent emulators:exec --only firestore "npm run test:message-encryption"
+
 # Birthday and event reminders
 npx -y firebase-tools@latest --project demo-circumvent emulators:exec --only firestore "npm run test:event-reminders"
 
@@ -247,4 +274,4 @@ Settings > Delete Account calls the `deleteMyAccount` Cloud Function, which dele
 
 ## Security rules
 
-Firestore and Storage rules are a deny-by-default v1 prototype. For M3 media, Storage only accepts writes into `chats/{chatId}/media/{yourUid}/{id}.jpg` (`image/jpeg`, non-empty, under 15 MB) or `.mp4` (`video/mp4`, non-empty, under 50 MB) from current chat members. Reads are members-only, and only the uploader may delete. Firestore requires a media message's `mediaPath` and `thumbnailPath` to point into the same chat and the sender's own folder with a type-matching extension, and validates the optional metadata fields. Beyond media: private profiles stay owner-only, phone lookup requires the exact E.164 document ID, chat members only can read/write chats and messages, sender checks apply on messages, and members may update only their own `typingAt`, `lastReadAt`, `mutedBy`, and `reactions` keys. A group's creator may remove other members. Blocks live in `blocks/{uid}` (readable by that person) and `blockedBy/{uid}` (server only), written by the `setUserBlocked` function; while either person in a 1:1 chat has blocked the other, neither can send, edit or react there, and a blocked person can't invite the blocker to a group. Reports are saved by the `reportUser` function in the server-only `reports` collection, and people listed in `config/reports` (`{notifyUids: [uid]}`) get a push for each one. Any member may also set the chat's shared `threadStyle` (`bubbles`, `leftAligned`, `compact`, `notes`, or `stickyNote`), which applies to everyone in the chat, and set or remove its shared background image: `backgroundPath` on the chat, stored at `chats/{chatId}/background/{id}.jpg` (`image/jpeg`, under 15 MB, members only). A text message's bold, colors, lists and so on are in its optional `formatting` JSON string (up to 20,000 characters); `text` stays the plain words. Any member may pin a message for the whole chat and unpin any pin: `chats/{chatId}/pins/{messageId}` holds only who pinned it and when, and deleting a message deletes its pin. Reaction values are limited to one emoji each; 👍 ❤️ 😂 are stored as `thumbsUp` / `heart` / `laugh`. Media size caps remain 15 MB images / 50 MB video. Review and harden them before sharing the app beyond the family. I've set up prototype Security Rules to keep the data in Firestore safe. They are designed to be secure because members can only touch their own presence, mute, and reaction fields. However, you should review and verify them before broadly sharing your app. If you'd like, I can help you harden these rules.
+Firestore and Storage rules are a deny-by-default v1 prototype. For M3 media, Storage only accepts writes into `chats/{chatId}/media/{yourUid}/{id}.jpg` (`image/jpeg`, non-empty, under 15 MB) or `.mp4` (`video/mp4`, non-empty, under 50 MB) from current chat members. Reads are members-only, and only the uploader may delete. Firestore requires a media message's `mediaPath` and `thumbnailPath` to point into the same chat and the sender's own folder with a type-matching extension, and validates the optional metadata fields. Beyond media: private profiles stay owner-only, phone lookup requires the exact E.164 document ID, chat members only can read/write chats and messages, sender checks apply on messages, and members may update only their own `typingAt`, `lastReadAt`, `mutedBy`, and `reactions` keys. A group's creator may remove other members. Blocks live in `blocks/{uid}` (readable by that person) and `blockedBy/{uid}` (server only), written by the `setUserBlocked` function; while either person in a 1:1 chat has blocked the other, neither can send, edit or react there, and a blocked person can't invite the blocker to a group. Reports are saved by the `reportUser` function in the server-only `reports` collection, and people listed in `config/reports` (`{notifyUids: [uid]}`) get a push for each one; read them with `message-encryption.mjs reports`, because the message in them is encrypted. Any member may also set the chat's shared `threadStyle` (`bubbles`, `leftAligned`, `compact`, `notes`, or `stickyNote`), which applies to everyone in the chat, and set or remove its shared background image: `backgroundPath` on the chat, stored at `chats/{chatId}/background/{id}.jpg` (`image/jpeg`, under 15 MB, members only). A text message's bold, colors, lists and so on are in its optional `formatting` JSON string (up to 20,000 characters); `text` stays the plain words. Any member may pin a message for the whole chat and unpin any pin: `chats/{chatId}/pins/{messageId}` holds only who pinned it and when, and deleting a message deletes its pin. Reaction values are limited to one emoji each; 👍 ❤️ 😂 are stored as `thumbsUp` / `heart` / `laugh`. Media size caps remain 15 MB images / 50 MB video. Review and harden them before sharing the app beyond the family. I've set up prototype Security Rules to keep the data in Firestore safe. They are designed to be secure because members can only touch their own presence, mute, and reaction fields. However, you should review and verify them before broadly sharing your app. If you'd like, I can help you harden these rules.

@@ -29,6 +29,7 @@ struct RootView: View {
             if phase == .active {
                 appSession.retryChatListIfFailed()
                 appSession.updateBadge()
+                if authSession.userId != nil { ChatKeys.shared.refresh() }
                 AlertSoundLibrary.shared.retryIfNeeded()
                 PlusStore.shared.retryComplimentaryIfFailed()
                 Task { await PlusStore.shared.refresh() }

@@ -444,6 +444,18 @@ service cloud.firestore {
         && !('dmKey' in data);
     }
 
+    // Text encrypted by the app or the server; see functions/src/messageCrypto.ts.
+    function isSealedText(value, maxSize) {
+      return value.size() <= maxSize && value.matches('^yy1:[A-Za-z0-9+/]+={0,2}$');
+    }
+
+    // Encrypted text is longer: up to 4 bytes a character, then base64.
+    function isValidMessageText(text) {
+      return text is string
+        && text.size() >= 1
+        && (text.size() <= 4000 || isSealedText(text, 22000));
+    }
+
     // Creates also need isValidMemberIds. Updates don't: they keep the member list, or take one
     // person off it (isLeaveOrRemoveMemberUpdate). Checking 16 members again would leave
     // hardly any of the 1000 expressions for the rest.
@@ -470,7 +482,8 @@ service cloud.firestore {
           data.title is string && data.title.size() >= 1 && data.title.size() <= 80
         ))
         && (!('lastMessageText' in data) || (
-          data.lastMessageText is string && data.lastMessageText.size() <= 280
+          data.lastMessageText is string
+          && (data.lastMessageText.size() <= 280 || isSealedText(data.lastMessageText, 1600))
         ))
         && (!('lastMessageSenderId' in data) || isValidUid(data.lastMessageSenderId))
         && (!('lastMessageAt' in data) || isValidTimestamp(data.lastMessageAt))
@@ -729,9 +742,7 @@ service cloud.firestore {
         && isValidTimestamp(data.createdAt)
         && (
           (data.type == 'text'
-            && data.text is string
-            && data.text.size() >= 1
-            && data.text.size() <= 4000
+            && isValidMessageText(data.text)
             && !('mediaPath' in data)
             && (!('gif' in data) || (data.text == 'GIF' && isValidGif(data.gif))))
           || (data.type in ['image', 'video', 'audio']
@@ -769,11 +780,12 @@ service cloud.firestore {
       );
     }
 
+    // Up to 100 characters, or encrypted. One pattern, because the largest poll is close to the
+    // 1000-expression limit.
     function isValidPollOption(options, index) {
       return options.size() <= index || (
         options[index] is string
-        && options[index].size() >= 1
-        && options[index].size() <= 100
+        && options[index].matches('(?s)^(.{1,100}|yy1:[A-Za-z0-9+/=]{1,496})$')
       );
     }
 
@@ -787,7 +799,7 @@ service cloud.firestore {
         && data.poll.keys().hasOnly(['question', 'options'])
         && data.poll.question is string
         && data.poll.question.size() >= 1
-        && data.poll.question.size() <= 300
+        && (data.poll.question.size() <= 300 || isSealedText(data.poll.question, 1300))
         && data.poll.options is list
         && data.poll.options.size() >= 2
         && data.poll.options.size() <= 10
@@ -867,9 +879,7 @@ service cloud.firestore {
         && !('poll' in resource.data)
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['text', 'formatting', 'editedAt'])
         && request.resource.data.editedAt == request.time
-        && request.resource.data.text is string
-        && request.resource.data.text.size() >= 1
-        && request.resource.data.text.size() <= 4000
+        && isValidMessageText(request.resource.data.text)
         && isValidFormatting(request.resource.data);
     }
 

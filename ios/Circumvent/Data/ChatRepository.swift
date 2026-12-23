@@ -38,32 +38,33 @@ extension Error {
 
 final class ChatRepository {
     private var db: Firestore { Firestore.firestore() }
+    private var keys: ChatKeys { .shared }
 
     func listenToChats(
         uid: String,
         onChange: @escaping ([Chat]) -> Void,
         onError: @escaping (Error) -> Void = { _ in }
     ) -> ListenerRegistration {
-        db.collection("chats")
+        let query = db.collection("chats")
             .whereField("memberIds", arrayContains: uid)
             .order(by: "updatedAt", descending: true)
-            .addSnapshotListener { snapshot, error in
-                // A listener error (missing index, offline, permission) is not
-                // "no chats". Firestore stops the listener after an error, so
-                // report it and let the session re-attach.
-                if let error {
-                    onError(error)
-                    return
-                }
-                guard let snapshot else {
-                    onError(ChatRepositoryError.chatListUnavailable)
-                    return
-                }
-                let chats = snapshot.documents.compactMap { document in
-                    FirestoreMapper.chat(id: document.documentID, data: document.data(with: .estimate))
-                }
-                onChange(ChatIdentity.sortedChats(chats))
+        return KeyedListener.listen(onChange: { (snapshot: QuerySnapshot?, error: Error?) in
+            // A listener error (missing index, offline, permission) is not
+            // "no chats". Firestore stops the listener after an error, so
+            // report it and let the session re-attach.
+            if let error {
+                onError(error)
+                return
             }
+            guard let snapshot else {
+                onError(ChatRepositoryError.chatListUnavailable)
+                return
+            }
+            let chats = snapshot.documents.compactMap { document in
+                FirestoreMapper.chat(id: document.documentID, data: document.data(with: .estimate))
+            }
+            onChange(ChatIdentity.sortedChats(chats))
+        }, attach: { query.addSnapshotListener($0) })
     }
 
     func fetchChats(uid: String) async throws -> [Chat] {
@@ -73,7 +74,8 @@ final class ChatRepository {
     }
 
     func listenToChat(chatId: String, uid: String, onChange: @escaping (ChatAccess) -> Void) -> ListenerRegistration {
-        db.collection("chats").document(chatId).addSnapshotListener { snapshot, error in
+        let ref = db.collection("chats").document(chatId)
+        return KeyedListener.listen(onChange: { (snapshot: DocumentSnapshot?, error: Error?) in
             let chat = snapshot.flatMap { snapshot in
                 snapshot.data(with: .estimate).flatMap { FirestoreMapper.chat(id: snapshot.documentID, data: $0) }
             }
@@ -83,7 +85,7 @@ final class ChatRepository {
                 isFromCache: snapshot?.metadata.isFromCache ?? true,
                 error: error
             ))
-        }
+        }, attach: { ref.addSnapshotListener($0) })
     }
 
     /// Groups `uid` is invited to and hasn't answered yet.
@@ -138,32 +140,34 @@ final class ChatRepository {
         range: MessageRange,
         onChange: @escaping (MessagePageSnapshot) -> Void
     ) -> ListenerRegistration {
-        // Metadata changes too: they tell when the server has confirmed the local copy.
-        messagesQuery(chatId: chatId, range: range)
-            .addSnapshotListener(includeMetadataChanges: true) { snapshot, _ in
-                // An error (e.g. no longer a member) is not "no messages": keep what is shown.
-                guard let snapshot else { return }
-                let messages = snapshot.documents.compactMap { document in
-                    FirestoreMapper.message(
-                        id: document.documentID,
-                        chatId: chatId,
-                        data: document.data(with: .estimate),
-                        isSending: document.metadata.hasPendingWrites
-                            && FirestoreMapper.isAwaitingServer(rawData: document.data(with: .none))
-                    )
-                }
-                onChange(MessagePageSnapshot(
-                    messages: messages,
-                    documentCount: snapshot.documents.count,
-                    oldest: snapshot.documents.first.flatMap { document in
-                        // No estimate: the server hasn't stamped a message that is still being sent.
-                        (document.data(with: .none)["createdAt"] as? Timestamp).map {
-                            MessageCursor(id: document.documentID, createdAt: $0)
-                        }
-                    },
-                    isFromCache: snapshot.metadata.isFromCache
-                ))
+        let query = messagesQuery(chatId: chatId, range: range)
+        return KeyedListener.listen(onChange: { (snapshot: QuerySnapshot?, _: Error?) in
+            // An error (e.g. no longer a member) is not "no messages": keep what is shown.
+            guard let snapshot else { return }
+            let messages = snapshot.documents.compactMap { document in
+                FirestoreMapper.message(
+                    id: document.documentID,
+                    chatId: chatId,
+                    data: document.data(with: .estimate),
+                    isSending: document.metadata.hasPendingWrites
+                        && FirestoreMapper.isAwaitingServer(rawData: document.data(with: .none))
+                )
             }
+            onChange(MessagePageSnapshot(
+                messages: messages,
+                documentCount: snapshot.documents.count,
+                oldest: snapshot.documents.first.flatMap { document in
+                    // No estimate: the server hasn't stamped a message that is still being sent.
+                    (document.data(with: .none)["createdAt"] as? Timestamp).map {
+                        MessageCursor(id: document.documentID, createdAt: $0)
+                    }
+                },
+                isFromCache: snapshot.metadata.isFromCache
+            ))
+        }, attach: {
+            // Metadata changes too: they tell when the server has confirmed the local copy.
+            query.addSnapshotListener(includeMetadataChanges: true, listener: $0)
+        })
     }
 
     /// Listens to one message, for the quote of an original that isn't loaded with the thread.
@@ -173,15 +177,15 @@ final class ChatRepository {
         messageId: String,
         onChange: @escaping (Message?) -> Void
     ) -> ListenerRegistration {
-        db.collection("chats").document(chatId).collection("messages").document(messageId)
-            .addSnapshotListener(includeMetadataChanges: true) { snapshot, _ in
-                guard let snapshot else { return }
-                if let data = snapshot.data(with: .estimate) {
-                    onChange(FirestoreMapper.message(id: messageId, chatId: chatId, data: data))
-                } else if !snapshot.metadata.isFromCache {
-                    onChange(nil)
-                }
+        let ref = db.collection("chats").document(chatId).collection("messages").document(messageId)
+        return KeyedListener.listen(onChange: { (snapshot: DocumentSnapshot?, _: Error?) in
+            guard let snapshot else { return }
+            if let data = snapshot.data(with: .estimate) {
+                onChange(FirestoreMapper.message(id: messageId, chatId: chatId, data: data))
+            } else if !snapshot.metadata.isFromCache {
+                onChange(nil)
             }
+        }, attach: { ref.addSnapshotListener(includeMetadataChanges: true, listener: $0) })
     }
 
     /// The chat's pinned messages, newest pin first. Only IDs: the messages are looked up apart.
@@ -296,6 +300,8 @@ final class ChatRepository {
                 }
                 throw error.isFirestorePermissionDenied ? ChatRepositoryError.cannotStartChat : error
             }
+            // So it's here by the time the first message is written.
+            keys.need(chatId)
             let created = try await ref.getDocument()
             guard let data = created.data(), let chat = FirestoreMapper.chat(id: chatId, data: data) else {
                 return Chat(
@@ -333,15 +339,20 @@ final class ChatRepository {
     func sendGif(_ gif: GifAttachment, chatId: String, senderId: String, replyToId: String? = nil) async throws {
         try await sendText(
             chatId: chatId, senderId: senderId, text: RichText(GifMessage.fallbackText),
-            attachment: [GifMessage.field: GifMessage.fields(for: gif)], replyToId: replyToId
+            attachment: [GifMessage.field: GifMessage.fields(for: gif)], isEncrypted: false, replyToId: replyToId
         )
     }
 
     /// Sends a poll: a text message that spells it out, with the poll attached. See `PollMessage`.
     func sendPoll(_ poll: Poll, chatId: String, senderId: String, replyToId: String? = nil) async throws {
+        await keys.prepare(chatId: chatId)
+        let stored = Poll(
+            question: try keys.textToStore(poll.question, chatId: chatId),
+            options: try poll.options.map { try keys.textToStore($0, chatId: chatId) }
+        )
         try await sendText(
             chatId: chatId, senderId: senderId, text: RichText(PollMessage.fallbackText(for: poll)),
-            attachment: [PollMessage.field: PollMessage.fields(for: poll)],
+            attachment: [PollMessage.field: PollMessage.fields(for: stored)],
             preview: PollMessage.previewText(for: poll), replyToId: replyToId
         )
     }
@@ -368,9 +379,10 @@ final class ChatRepository {
 
     /// - Parameters:
     ///   - attachment: Fields that make it more than a text message (a GIF or poll).
+    ///   - isEncrypted: False for a GIF, whose text the server checks.
     ///   - preview: Chat-list text, when it isn't the message's own text.
     private func sendText(
-        chatId: String, senderId: String, text: RichText, attachment: [String: Any]?,
+        chatId: String, senderId: String, text: RichText, attachment: [String: Any]?, isEncrypted: Bool = true,
         preview: String? = nil, replyToId: String?, mentions: [String: String] = [:],
         messageId: String? = nil
     ) async throws {
@@ -379,11 +391,15 @@ final class ChatRepository {
         guard !trimmed.isEmpty else { return }
         let chatRef = db.collection("chats").document(chatId)
         let messageRef = chatRef.collection("messages").document(messageId ?? newMessageId(chatId: chatId))
-        let preview = String((preview ?? trimmed).prefix(280))
+        let preview = MessageCipher.preview(preview ?? trimmed)
+        if isEncrypted { await keys.prepare(chatId: chatId) }
+        let stored = { (text: String) in
+            isEncrypted ? try self.keys.textToStore(text, chatId: chatId) : text
+        }
         var fields: [String: Any] = [
             "senderId": senderId,
             "type": MessageType.text.rawValue,
-            "text": trimmed,
+            "text": try stored(trimmed),
             "createdAt": FieldValue.serverTimestamp()
         ]
         if let formatting = MessageFormatting(message)?.wireString {
@@ -395,7 +411,7 @@ final class ChatRepository {
         let batch = db.batch()
         batch.setData(fields, forDocument: messageRef)
         var chatFields: [String: Any] = [
-            "lastMessageText": preview,
+            "lastMessageText": try stored(preview),
             "lastMessageSenderId": senderId,
             "lastMessageAt": FieldValue.serverTimestamp(),
             "updatedAt": FieldValue.serverTimestamp()
@@ -548,8 +564,9 @@ final class ChatRepository {
     func editText(_ message: Message, uid: String, newText: RichText, chatPreview: String?) async throws {
         guard MessageEditing.canEdit(message, currentUid: uid) else { return }
         let chatRef = db.collection("chats").document(message.chatId)
+        await keys.prepare(chatId: message.chatId)
         var fields: [String: Any] = [
-            "text": newText.text,
+            "text": try keys.textToStore(newText.text, chatId: message.chatId),
             "editedAt": FieldValue.serverTimestamp()
         ]
         if let formatting = MessageFormatting(newText)?.wireString {
@@ -561,7 +578,7 @@ final class ChatRepository {
         batch.updateData(fields, forDocument: chatRef.collection("messages").document(message.id))
         if let chatPreview {
             batch.updateData([
-                "lastMessageText": chatPreview,
+                "lastMessageText": try keys.textToStore(MessageCipher.preview(chatPreview), chatId: message.chatId),
                 "updatedAt": FieldValue.serverTimestamp()
             ], forDocument: chatRef)
         }
@@ -709,6 +726,11 @@ extension ChatRepository: MessageSearchSource {
         let snapshot: QuerySnapshot
         do {
             snapshot = try await query.getDocuments(source: .server)
+            if isWaitingForKey(snapshot, chatId: chatId) {
+                await keys.waitForKey(chatId)
+                // Never save words that couldn't be read as if there were none.
+                if isWaitingForKey(snapshot, chatId: chatId) { throw MessageSearchError.notReadable }
+            }
         } catch let error as NSError where error.domain == FirestoreErrorDomain
             && error.code == FirestoreErrorCode.permissionDenied.rawValue {
             throw MessageSearchError.notAllowed
@@ -724,7 +746,8 @@ extension ChatRepository: MessageSearchSource {
 
     func messagesOnDevice(chatId: String) async -> [Message] {
         let query = db.collection("chats").document(chatId).collection("messages")
-        guard let snapshot = try? await query.getDocuments(source: .cache) else { return [] }
+        guard let snapshot = try? await query.getDocuments(source: .cache),
+              !isWaitingForKey(snapshot, chatId: chatId) else { return [] }
         return messages(in: snapshot, chatId: chatId)
     }
 
@@ -734,21 +757,32 @@ extension ChatRepository: MessageSearchSource {
         from date: Date,
         onChange: @escaping (Result<MessageChangeSnapshot, Error>) -> Void
     ) -> () -> Void {
-        // Metadata changes too: they tell when the server has confirmed the local copy.
-        let listener = db.collection("chats").document(chatId).collection("messages")
+        let query = db.collection("chats").document(chatId).collection("messages")
             .whereField(change.field, isGreaterThanOrEqualTo: Timestamp(date: date))
-            .addSnapshotListener(includeMetadataChanges: true) { snapshot, error in
-                guard let snapshot else {
-                    onChange(.failure(error ?? ChatRepositoryError.chatMissing))
-                    return
-                }
-                onChange(.success(MessageChangeSnapshot(
-                    messages: self.messages(in: snapshot, chatId: chatId),
-                    pendingIds: Set(snapshot.documents.filter(\.metadata.hasPendingWrites).map(\.documentID)),
-                    isFromCache: snapshot.metadata.isFromCache
-                )))
+        let listener = KeyedListener.listen(onChange: { (snapshot: QuerySnapshot?, error: Error?) in
+            guard let snapshot else {
+                onChange(.failure(error ?? ChatRepositoryError.chatMissing))
+                return
             }
+            if self.isWaitingForKey(snapshot, chatId: chatId) {
+                // Comes again with the key.
+                self.keys.need(chatId)
+                return
+            }
+            onChange(.success(MessageChangeSnapshot(
+                messages: self.messages(in: snapshot, chatId: chatId),
+                pendingIds: Set(snapshot.documents.filter(\.metadata.hasPendingWrites).map(\.documentID)),
+                isFromCache: snapshot.metadata.isFromCache
+            )))
+        }, attach: {
+            // Metadata changes too: they tell when the server has confirmed the local copy.
+            query.addSnapshotListener(includeMetadataChanges: true, listener: $0)
+        })
         return { listener.remove() }
+    }
+
+    private func isWaitingForKey(_ snapshot: QuerySnapshot, chatId: String) -> Bool {
+        snapshot.documents.contains { keys.isWaitingForKey($0.get("text"), chatId: chatId) }
     }
 
     private func messages(in snapshot: QuerySnapshot, chatId: String, includingPending: Bool = true) -> [Message] {

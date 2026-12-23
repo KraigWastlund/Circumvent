@@ -11,7 +11,8 @@
     "test:group-invites": "npm --prefix functions run build && node --test tests/groupInvites.emulator.test.mjs",
     "test:join-links": "npm --prefix functions run build && node --test tests/joinLinks.emulator.test.mjs",
     "test:event-reminders": "npm --prefix functions run build && node --test tests/eventReminders.emulator.test.mjs",
-    "test:profile-events": "npm --prefix functions run build && node --test tests/profileEvents.emulator.test.mjs"
+    "test:profile-events": "npm --prefix functions run build && node --test tests/profileEvents.emulator.test.mjs",
+    "test:message-encryption": "npm --prefix functions run build && node --test tests/messageEncryption.emulator.test.mjs"
   },
   "devDependencies": {
     "@firebase/rules-unit-testing": "^4.0.1",
