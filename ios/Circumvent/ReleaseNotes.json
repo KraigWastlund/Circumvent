@@ -1,5 +1,11 @@
 [
   {
+    "build": 10,
+    "version": "0.1.0",
+    "date": "2026-12-22",
+    "notes": "Edit your own text messages: press and hold one, then tap Edit. It changes for everyone and is marked Edited.\nPick any profile color with the full color picker, in Settings or when you set up your profile.\nNew thread style: Sticky Note. Each message is a paper note stuck at its own spot and angle. Choose it in Chat info or Group info. Everyone in the chat needs this build to see it.\nEvery thread style now shows each sender's profile color, on names, bars, card edges, or photo frames.\nThe chat list shows who is in each group, and group previews start with the name of the person who sent the last message. Unread chats stand out more."
+  },
+  {
     "build": 9,
     "version": "0.1.0",
     "date": "2026-12-22",
