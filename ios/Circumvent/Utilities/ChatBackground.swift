@@ -137,7 +137,7 @@ enum ThreadGlass {
         })
     }
 
-    /// Fill of the message box and its buttons. The photo shows through a little on a photo.
+    /// Fill of the message box and its buttons. A background image shows through it a little.
     static func composerFill(on surface: ThreadSurface) -> Color {
         Color(.secondarySystemBackground).opacity(surface.isOverPhoto ? composerOpacity : 1)
     }
