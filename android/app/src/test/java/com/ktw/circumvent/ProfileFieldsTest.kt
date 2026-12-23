@@ -62,6 +62,17 @@ class ProfileFieldsTest {
         )
     }
 
+    @Test
+    fun aPhotoChosenDuringSetupIsOnBothNewDocuments() {
+        assertEquals(PHOTO, ProfileFields.newUser("alice", "+15550100100", "Alice", "#2E6150", NOW, PHOTO)["photoURL"])
+        assertEquals(PHOTO, ProfileFields.publicCard("alice", "Alice", "#2E6150", null, NOW, PHOTO)["photoURL"])
+    }
+
+    @Test
+    fun changingThePhotoWritesNothingElse() {
+        assertEquals(mapOf("photoURL" to PHOTO, "updatedAt" to NOW), ProfileFields.photoUpdate(PHOTO, NOW))
+    }
+
     private fun profile(photoURL: String?) = UserProfile(
         uid = "alice",
         phoneNumber = "+15550100100",

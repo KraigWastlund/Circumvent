@@ -2,6 +2,9 @@ package com.ktw.circumvent.ui
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -47,6 +50,13 @@ fun CircumventRoot(
                 if (session.profile != null) onRequestNotificationPermission()
             }
             SignedInNav(appViewModel)
+            session.notice?.let { notice ->
+                AlertDialog(
+                    onDismissRequest = appViewModel::dismissNotice,
+                    text = { Text(notice) },
+                    confirmButton = { TextButton(onClick = appViewModel::dismissNotice) { Text("OK") } },
+                )
+            }
         }
     }
 }
@@ -95,7 +105,10 @@ private fun SignedInNav(appViewModel: AppViewModel) {
             val context = androidx.compose.ui.platform.LocalContext.current
             SettingsScreen(
                 session = session,
-                onSave = appViewModel::saveProfile,
+                onSave = { name, color -> appViewModel.saveProfile(name, color) },
+                onPhotoPicked = appViewModel::updateProfilePhoto,
+                onPhotoRemoved = appViewModel::removeProfilePhoto,
+                onPhotoError = appViewModel::showError,
                 onSignOut = { appViewModel.signOut(context) },
                 onBack = { navController.popBackStack() },
             )

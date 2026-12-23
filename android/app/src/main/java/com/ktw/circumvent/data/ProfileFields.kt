@@ -10,6 +10,7 @@ object ProfileFields {
         displayName: String,
         avatarColor: String,
         now: Any,
+        photoURL: String? = null,
     ): Map<String, Any> = mapOf(
         "uid" to uid,
         "phoneNumber" to phoneNumber,
@@ -18,7 +19,10 @@ object ProfileFields {
         "fcmTokens" to emptyMap<String, String>(),
         "createdAt" to now,
         "updatedAt" to now,
-    )
+    ) + listOfNotNull(photoURL?.let { "photoURL" to it })
+
+    /** For both `users/{uid}` and the public card. [photoURL] is the marker for deleting it when removed. */
+    fun photoUpdate(photoURL: Any, now: Any): Map<String, Any> = mapOf("photoURL" to photoURL, "updatedAt" to now)
 
     /** An update, not a full write: fields left out here, such as `photoURL`, stay as they are. */
     fun userUpdate(displayName: String, avatarColor: String, now: Any): Map<String, Any> = mapOf(
@@ -30,7 +34,7 @@ object ProfileFields {
     /**
      * The whole public card, replacing the old one. `users/{uid}` is the source of truth for the
      * photo, so it is copied from [existing]: a new name or color never wipes the photo, and a
-     * removed photo doesn't stay on the card.
+     * removed photo doesn't stay on the card. [initialPhotoURL] is for a profile that is being created.
      */
     fun publicCard(
         uid: String,
@@ -38,11 +42,12 @@ object ProfileFields {
         avatarColor: String,
         existing: UserProfile?,
         now: Any,
+        initialPhotoURL: String? = null,
     ): Map<String, Any> = buildMap {
         put("uid", uid)
         put("displayName", displayName)
         put("avatarColor", avatarColor)
         put("updatedAt", now)
-        existing?.photoURL?.let { put("photoURL", it) }
+        (if (existing != null) existing.photoURL else initialPhotoURL)?.let { put("photoURL", it) }
     }
 }

@@ -152,6 +152,7 @@ object FirestoreMapper {
             uid = data["uid"] as? String ?: id,
             displayName = displayName,
             avatarColor = data["avatarColor"] as? String ?: AvatarPalette.colors.first(),
+            photoURL = data["photoURL"] as? String,
             updatedAtEpochMs = epochMs(data["updatedAt"]) ?: 0L,
         )
     }

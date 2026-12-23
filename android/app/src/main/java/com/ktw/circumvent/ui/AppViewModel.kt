@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestoreException
+import com.ktw.circumvent.data.AvatarImages
 import com.ktw.circumvent.data.ChatRepository
 import com.ktw.circumvent.data.UserRepository
 import com.ktw.circumvent.data.keepListening
@@ -12,15 +13,18 @@ import com.ktw.circumvent.model.Chat
 import com.ktw.circumvent.model.GroupInvite
 import com.ktw.circumvent.model.PublicProfile
 import com.ktw.circumvent.model.UserProfile
+import com.ktw.circumvent.model.publicCard
 import com.ktw.circumvent.util.ChatIdentity
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 data class SessionState(
@@ -44,10 +48,18 @@ data class SessionState(
     val inviteError: String? = null,
     val publicProfiles: Map<String, PublicProfile> = emptyMap(),
     val error: String? = null,
+    val isSavingProfile: Boolean = false,
+    val isUpdatingPhoto: Boolean = false,
+    /** Shown in a dialog, whatever screen is open. */
+    val notice: String? = null,
     val pendingChatId: String? = null,
 ) {
     val isSignedIn: Boolean get() = !uid.isNullOrBlank()
     val needsProfileSetup: Boolean get() = isSignedIn && profileLoaded && profile == null
+
+    /** Someone's name, color and photo. Your own come from your profile, which is always current. */
+    fun profileFor(uid: String?): PublicProfile? =
+        if (profile != null && profile.uid == uid) profile.publicCard() else publicProfiles[uid]
 
     val chatListStatus: ChatListStatus
         get() = when {
@@ -90,20 +102,95 @@ class AppViewModel(
     fun titleFor(chat: Chat): String =
         ChatIdentity.displayTitle(chat, _state.value.uid.orEmpty(), _state.value.publicProfiles)
 
-    fun saveProfile(displayName: String, avatarColor: String) {
+    /** [newPhoto] is the finished JPEG chosen during profile setup. */
+    fun saveProfile(displayName: String, avatarColor: String, newPhoto: ByteArray? = null) {
         val uid = _state.value.uid ?: return
         val phone = _state.value.phoneNumber
         if (phone.isNullOrBlank()) {
             _state.update { it.copy(error = "Your account is missing a verified phone number.") }
             return
         }
-        viewModelScope.launch {
-            runCatching {
-                users.saveProfile(uid, phone, displayName, avatarColor, _state.value.profile)
-            }.onFailure { error ->
-                _state.update { it.copy(error = error.message) }
+        val existing = _state.value.profile
+        // Only for a new profile: offline, a later change is queued behind an earlier one.
+        if (existing == null && _state.value.isSavingProfile) return
+        _state.update { it.copy(isSavingProfile = true, error = null) }
+        launchToTheEnd {
+            var photoURL: String? = null
+            var photoProblem: String? = null
+            if (existing == null && newPhoto != null) {
+                runCatching { uploadPhoto(uid, newPhoto) }
+                    .onSuccess { photoURL = it }
+                    .onFailure { photoProblem = it.message.orEmpty() }
             }
+            runCatching {
+                users.saveProfile(uid, phone, displayName, avatarColor, existing, photoURL)
+            }.onSuccess {
+                photoProblem?.let { problem ->
+                    val notice = "Your profile was saved, but the photo couldn't be uploaded. $problem " +
+                        "You can add it later in Settings."
+                    updateIfSignedIn(uid) { it.copy(notice = notice) }
+                }
+            }.onFailure { error ->
+                updateIfSignedIn(uid) { it.copy(error = error.message) }
+                photoURL?.let { users.deleteProfilePhoto(uid, it) }
+            }
+            updateIfSignedIn(uid) { it.copy(isSavingProfile = false) }
         }
+    }
+
+    fun updateProfilePhoto(jpeg: ByteArray) = changePhoto { uid, previous ->
+        val url = uploadPhoto(uid, jpeg)
+        try {
+            users.setPhotoURL(uid, url)
+        } catch (error: Exception) {
+            users.deleteProfilePhoto(uid, url)
+            throw error
+        }
+        previous?.let { users.deleteProfilePhoto(uid, it) }
+    }
+
+    fun removeProfilePhoto() = changePhoto { uid, previous ->
+        if (previous != null) {
+            users.setPhotoURL(uid, null)
+            users.deleteProfilePhoto(uid, previous)
+        }
+    }
+
+    fun showError(message: String) {
+        _state.update { it.copy(error = message) }
+    }
+
+    fun dismissNotice() {
+        _state.update { it.copy(notice = null) }
+    }
+
+    /** Runs [change] with the uid and the current photo, one change at a time. */
+    private fun changePhoto(change: suspend (String, String?) -> Unit) {
+        val session = _state.value
+        val uid = session.uid ?: return
+        val profile = session.profile ?: return
+        if (session.isUpdatingPhoto) return
+        _state.update { it.copy(isUpdatingPhoto = true, error = null) }
+        launchToTheEnd {
+            val problem = runCatching { change(uid, profile.photoURL) }.exceptionOrNull()?.message
+            updateIfSignedIn(uid) { it.copy(isUpdatingPhoto = false, error = problem ?: it.error) }
+        }
+    }
+
+    /**
+     * Not stopped when the app's screen closes: the photo file and the profile that points to it
+     * have to end up matching.
+     */
+    private fun launchToTheEnd(work: suspend () -> Unit) {
+        viewModelScope.launch { withContext(NonCancellable) { work() } }
+    }
+
+    private suspend fun uploadPhoto(uid: String, jpeg: ByteArray): String =
+        users.uploadProfilePhoto(uid, jpeg).also { AvatarImages.insert(it, jpeg) }
+
+    /** Someone may have signed out, or in as someone else, while work was going on. */
+    private fun updateIfSignedIn(uid: String, change: (SessionState) -> SessionState) {
+        _state.update { if (it.uid == uid) change(it) else it }
     }
 
     fun signOut(context: android.content.Context) {

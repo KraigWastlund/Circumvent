@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import com.ktw.circumvent.model.AvatarPalette
 import com.ktw.circumvent.model.Chat
 import com.ktw.circumvent.model.GroupInvite
+import com.ktw.circumvent.model.PublicProfile
 import com.ktw.circumvent.util.ChatIdentity
 import com.ktw.circumvent.util.ReadReceiptLogic
 import com.ktw.circumvent.util.RelativeTimestamp
@@ -106,6 +107,7 @@ fun ChatListScreen(
                             chat = chat,
                             title = titleFor(chat),
                             colorHex = avatarColor(chat, session),
+                            photoURL = otherMember(chat, session)?.photoURL,
                             currentUid = session.uid.orEmpty(),
                             onClick = { onOpenChat(chat.id) },
                         )
@@ -167,7 +169,7 @@ private fun InviteRow(invite: GroupInvite, enabled: Boolean, onAnswer: (Boolean)
 }
 
 @Composable
-private fun ChatRow(chat: Chat, title: String, colorHex: String, currentUid: String, onClick: () -> Unit) {
+private fun ChatRow(chat: Chat, title: String, colorHex: String, photoURL: String?, currentUid: String, onClick: () -> Unit) {
     val unread = ReadReceiptLogic.isUnread(chat, currentUid)
     Row(
         modifier = Modifier
@@ -176,7 +178,7 @@ private fun ChatRow(chat: Chat, title: String, colorHex: String, currentUid: Str
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        AvatarCircle(title, colorHex, 44)
+        AvatarCircle(title, colorHex, 44, photoURL)
         Column(Modifier.padding(start = 12.dp).weight(1f)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
@@ -225,10 +227,9 @@ private fun ChatRow(chat: Chat, title: String, colorHex: String, currentUid: Str
     }
 }
 
-private fun avatarColor(chat: Chat, session: SessionState): String {
-    if (!chat.isGroup) {
-        val other = ChatIdentity.otherMemberId(chat, session.uid.orEmpty())
-        return session.publicProfiles[other]?.avatarColor ?: AvatarPalette.colors.first()
-    }
-    return AvatarPalette.colors.first()
-}
+private fun avatarColor(chat: Chat, session: SessionState): String =
+    otherMember(chat, session)?.avatarColor ?: AvatarPalette.colors.first()
+
+/** The other person in a one-to-one chat; null in a group. */
+fun otherMember(chat: Chat, session: SessionState): PublicProfile? =
+    if (chat.isGroup) null else session.profileFor(ChatIdentity.otherMemberId(chat, session.uid.orEmpty()))

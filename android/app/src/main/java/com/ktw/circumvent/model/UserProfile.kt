@@ -18,9 +18,13 @@ data class PublicProfile(
     val displayName: String,
     val avatarColor: String,
     val updatedAtEpochMs: Long,
+    val photoURL: String? = null,
 ) {
     val initials: String get() = AvatarPalette.initials(displayName)
 }
+
+/** What others see of this profile. */
+fun UserProfile.publicCard() = PublicProfile(uid, displayName, avatarColor, updatedAtEpochMs, photoURL)
 
 data class PhoneLookup(
     val e164: String,
