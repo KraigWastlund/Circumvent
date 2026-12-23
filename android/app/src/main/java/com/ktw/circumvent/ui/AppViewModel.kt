@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.FirebaseFirestoreException
 import com.ktw.circumvent.data.ChatRepository
 import com.ktw.circumvent.data.UserRepository
 import com.ktw.circumvent.model.Chat
@@ -141,7 +142,8 @@ class AppViewModel(
         chatsJob = viewModelScope.launch {
             chats.observeChats(uid).collect { list ->
                 _state.update { it.copy(chats = list) }
-                prefetch(list.flatMap { it.memberIds }.toSet())
+                // On its own, so a slow or offline lookup doesn't hold up the chat list.
+                launch { prefetch(list.flatMap { it.memberIds }.toSet()) }
             }
         }
     }
@@ -149,7 +151,11 @@ class AppViewModel(
     private suspend fun prefetch(uids: Set<String>) {
         val missing = uids.filter { _state.value.publicProfiles[it] == null }
         val loaded = missing.mapNotNull { id ->
-            users.fetchPublicProfile(id)?.let { id to it }
+            try {
+                users.fetchPublicProfile(id)?.let { id to it }
+            } catch (_: FirebaseFirestoreException) {
+                null // Offline and never loaded before; tried again when the list changes.
+            }
         }.toMap()
         if (loaded.isNotEmpty()) {
             _state.update { it.copy(publicProfiles = it.publicProfiles + loaded) }

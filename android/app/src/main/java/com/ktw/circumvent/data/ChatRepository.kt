@@ -26,7 +26,7 @@ class ChatRepository(
             .orderBy("updatedAt", Query.Direction.DESCENDING)
             .addSnapshotListener { snapshot, _ ->
                 val chats = snapshot?.documents.orEmpty().mapNotNull { document ->
-                    document.data?.let { FirestoreMapper.chat(document.id, it) }
+                    document.estimatedData?.let { FirestoreMapper.chat(document.id, it) }
                 }
                 trySend(ChatIdentity.sortedChats(chats))
             }
@@ -36,7 +36,7 @@ class ChatRepository(
     fun observeChat(chatId: String): Flow<Chat?> = callbackFlow {
         val registration = db.collection("chats").document(chatId)
             .addSnapshotListener { snapshot, _ ->
-                val data = snapshot?.data
+                val data = snapshot?.estimatedData
                 trySend(if (snapshot?.exists() == true && data != null) FirestoreMapper.chat(chatId, data) else null)
             }
         awaitClose { registration.remove() }
@@ -47,7 +47,16 @@ class ChatRepository(
             .orderBy("createdAt", Query.Direction.ASCENDING)
             .addSnapshotListener { snapshot, _ ->
                 val messages = snapshot?.documents.orEmpty().mapNotNull { document ->
-                    document.data?.let { FirestoreMapper.message(document.id, chatId, it) }
+                    document.estimatedData?.let { data ->
+                        FirestoreMapper.message(
+                            id = document.id,
+                            chatId = chatId,
+                            data = data,
+                            // `data` leaves an unconfirmed server timestamp null.
+                            isSending = document.metadata.hasPendingWrites() &&
+                                FirestoreMapper.isAwaitingServer(document.data.orEmpty()),
+                        )
+                    }
                 }
                 trySend(messages)
             }
@@ -67,7 +76,7 @@ class ChatRepository(
             if (snapshot == null) return@addSnapshotListener
             trySend(
                 snapshot.documents
-                    .mapNotNull { document -> document.data?.let(FirestoreMapper::groupInvite) }
+                    .mapNotNull { document -> document.estimatedData?.let(FirestoreMapper::groupInvite) }
                     .sortedByDescending { it.createdAtEpochMs },
             )
         }
@@ -98,7 +107,7 @@ class ChatRepository(
             val chatId = ChatIdentity.dmKey(memberIds[0], memberIds[1])
             val ref = db.collection("chats").document(chatId)
             val existing = ref.get().await()
-            existing.data?.let { data ->
+            existing.estimatedData?.let { data ->
                 FirestoreMapper.chat(chatId, data)?.let { return it }
             }
             try {
@@ -114,13 +123,13 @@ class ChatRepository(
                 ).await()
             } catch (error: Exception) {
                 val raced = ref.get().await()
-                raced.data?.let { data ->
+                raced.estimatedData?.let { data ->
                     FirestoreMapper.chat(chatId, data)?.let { return it }
                 }
                 throw error
             }
             val created = ref.get().await()
-            return created.data?.let { FirestoreMapper.chat(chatId, it) }
+            return created.estimatedData?.let { FirestoreMapper.chat(chatId, it) }
                 ?: Chat(
                     id = chatId,
                     memberIds = memberIds,

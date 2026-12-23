@@ -17,28 +17,35 @@ class UserRepository(
 ) {
     suspend fun fetchProfile(uid: String): UserProfile? {
         val snapshot = db.collection("users").document(uid).get().await()
-        val data = snapshot.data ?: return null
+        val data = snapshot.estimatedData ?: return null
         return FirestoreMapper.userProfile(uid, data)
     }
 
     fun observeProfile(uid: String): Flow<UserProfile?> = callbackFlow {
         val registration: ListenerRegistration = db.collection("users").document(uid)
             .addSnapshotListener { snapshot, _ ->
-                val data = snapshot?.data
-                trySend(if (snapshot?.exists() == true && data != null) FirestoreMapper.userProfile(uid, data) else null)
+                // Only a missing document means "no profile". After an error, or if the document
+                // can't be read, keep the last value: null would open profile setup.
+                if (snapshot == null) return@addSnapshotListener
+                val data = snapshot.estimatedData
+                if (data == null) {
+                    trySend(null)
+                } else {
+                    FirestoreMapper.userProfile(uid, data)?.let { trySend(it) }
+                }
             }
         awaitClose { registration.remove() }
     }
 
     suspend fun fetchPublicProfile(uid: String): PublicProfile? {
         val snapshot = db.collection("publicProfiles").document(uid).get().await()
-        val data = snapshot.data ?: return null
+        val data = snapshot.estimatedData ?: return null
         return FirestoreMapper.publicProfile(uid, data)
     }
 
     suspend fun lookupPhone(e164: String): PhoneLookup? {
         val snapshot = db.collection("phoneNumbers").document(e164).get().await()
-        val data = snapshot.data ?: return null
+        val data = snapshot.estimatedData ?: return null
         return FirestoreMapper.phoneLookup(e164, data)
     }
 

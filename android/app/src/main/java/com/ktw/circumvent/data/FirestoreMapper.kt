@@ -1,6 +1,7 @@
 package com.ktw.circumvent.data
 
 import com.google.firebase.Timestamp
+import com.google.firebase.firestore.DocumentSnapshot
 import com.ktw.circumvent.model.AvatarPalette
 import com.ktw.circumvent.model.Chat
 import com.ktw.circumvent.model.GroupInvite
@@ -11,6 +12,14 @@ import com.ktw.circumvent.model.PublicProfile
 import com.ktw.circumvent.model.ReadReceipt
 import com.ktw.circumvent.model.Tapback
 import com.ktw.circumvent.model.UserProfile
+
+/**
+ * The document's fields, with this device's time standing in for server timestamps that aren't
+ * confirmed yet. Plain `data` has null there, which would make the mapper drop the document
+ * while a change is being saved.
+ */
+val DocumentSnapshot.estimatedData: Map<String, Any?>?
+    get() = getData(DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
 
 object FirestoreMapper {
     fun epochMs(value: Any?): Long? = when (value) {
@@ -90,7 +99,16 @@ object FirestoreMapper {
         )
     }
 
-    fun message(id: String, chatId: String, data: Map<String, *>): Message? {
+    /**
+     * Whether a message was written on this device and the server doesn't have it yet.
+     * [rawData] must be read without estimated timestamps: `createdAt` is then null until the
+     * server sets it. Unlike `hasPendingWrites`, this stays false for a delivered message that
+     * only has a reaction waiting to be saved.
+     */
+    fun isAwaitingServer(rawData: Map<String, *>): Boolean =
+        rawData.containsKey("createdAt") && rawData["createdAt"] == null
+
+    fun message(id: String, chatId: String, data: Map<String, *>, isSending: Boolean = false): Message? {
         val senderId = data["senderId"] as? String ?: return null
         val type = MessageType.fromWire(data["type"] as? String ?: return null) ?: return null
         val createdAt = epochMs(data["createdAt"]) ?: return null
@@ -107,6 +125,7 @@ object FirestoreMapper {
             createdAtEpochMs = createdAt,
             tapbacks = tapbacks,
             readReceipts = readReceipts,
+            isSending = isSending,
         )
     }
 
