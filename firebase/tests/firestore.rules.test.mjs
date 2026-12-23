@@ -1011,7 +1011,7 @@ describe("delete for everyone (soft delete)", () => {
 describe("shared thread style", () => {
   const dmId = `${ALICE}_${BOB}`;
   const groupId = "group1";
-  const STYLES = ["bubbles", "leftAligned", "compact", "notes"];
+  const STYLES = ["bubbles", "leftAligned", "compact", "notes", "stickyNote"];
 
   async function seedChats(extra = {}) {
     await testEnv.withSecurityRulesDisabled(async (context) => {
@@ -1067,7 +1067,7 @@ describe("shared thread style", () => {
   it("denies invalid values and removing the style", async () => {
     await seedChats({threadStyle: "compact"});
     const alice = authed(ALICE, ALICE_PHONE);
-    for (const threadStyle of ["", "Bubbles", "sparkles", 1, true, null, ["notes"], {style: "notes"}, deleteField()]) {
+    for (const threadStyle of ["", "Bubbles", "sparkles", "stickynote", "Sticky Note", 1, true, null, ["notes"], {style: "notes"}, deleteField()]) {
       await assertFails(updateDoc(doc(alice, "chats", dmId), {threadStyle}));
       await assertFails(updateDoc(doc(alice, "chats", groupId), {threadStyle}));
     }

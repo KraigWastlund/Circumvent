@@ -117,7 +117,7 @@ struct PendingMediaBubble: View {
     let onRetry: () -> Void
     let onDiscard: () -> Void
     /// nil: right-aligned like an outgoing bubble (Bubbles style).
-    /// Otherwise left-aligned, indented by this much (Left Aligned, Compact, Notes).
+    /// Otherwise left-aligned, indented by this much (every other style).
     var leadingInset: CGFloat? = nil
 
     var body: some View {
