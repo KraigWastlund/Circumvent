@@ -87,8 +87,10 @@ struct ChatThreadView: View {
                             let runStarts = threadStyle == .leftAligned
                                 ? ThreadGrouping.runStartIds(messages)
                                 : []
+                            let senderChanges = ThreadGrouping.senderChangeIds(messages)
                             ForEach(messages) { message in
                                 messageRow(for: message, startsRun: runStarts.contains(message.id))
+                                    .padding(.top, senderChanges.contains(message.id) ? threadStyle.senderChangeSpacing : 0)
                                     .id(message.id)
                                     .modifier(ChatRowFoldTracking { fold in
                                         rowGeometryChanged(id: message.id, fold: fold, proxy: proxy)
@@ -103,6 +105,7 @@ struct ChatThreadView: View {
                                     onDiscard: { mediaOutbox.discard(item.id) },
                                     leadingInset: pendingMediaLeadingInset
                                 )
+                                .padding(.top, pendingMediaTopSpacing(for: item))
                                 .id(item.id)
                                 .modifier(ChatRowFoldTracking { fold in
                                     rowGeometryChanged(id: item.id, fold: fold, proxy: proxy)
@@ -489,6 +492,15 @@ struct ChatThreadView: View {
                 onOpenMedia: onOpenMedia
             )
         }
+    }
+
+    /// The first pending photo/video is spaced like the sent message it will become.
+    private func pendingMediaTopSpacing(for item: PendingMedia) -> CGFloat {
+        guard item.id == pendingMedia.first?.id,
+              let uid = appSession.auth.userId,
+              ThreadGrouping.changesSender(from: messages.last, to: uid)
+        else { return 0 }
+        return threadStyle.senderChangeSpacing
     }
 
     /// Pending photos/videos line up with the current user's own rows in each style.

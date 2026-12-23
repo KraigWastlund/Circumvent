@@ -51,6 +51,15 @@ enum ThreadStyle: String, CaseIterable, Codable, Identifiable, Sendable {
         case .stickyNote: return 14
         }
     }
+
+    /// Extra space, on top of `rowSpacing`, above a message from someone other than the
+    /// sender of the message before it.
+    var senderChangeSpacing: CGFloat {
+        switch self {
+        case .compact: return 6
+        case .bubbles, .leftAligned, .notes, .stickyNote: return 8
+        }
+    }
 }
 
 /// Reads the per user, per chat styles build 5 saved on this device, from before styles
@@ -86,6 +95,20 @@ enum ThreadGrouping {
             previous = message
         }
         return starts
+    }
+
+    /// Ids of messages from a different person than the message right before them, which get
+    /// `ThreadStyle.senderChangeSpacing` above. Unlike a run start, a time gap doesn't count.
+    static func senderChangeIds(_ messages: [Message]) -> Set<String> {
+        Set(zip(messages, messages.dropFirst()).compactMap { previous, message in
+            !message.isSystem && changesSender(from: previous, to: message.senderId) ? message.id : nil
+        })
+    }
+
+    /// False at the top of the thread and after a system line, which has its own space.
+    static func changesSender(from previous: Message?, to senderId: String) -> Bool {
+        guard let previous, !previous.isSystem else { return false }
+        return previous.senderId != senderId
     }
 }
 
