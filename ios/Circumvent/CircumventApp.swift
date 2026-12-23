@@ -13,6 +13,7 @@ struct CircumventApp: App {
         let auth = AuthSession()
         _authSession = State(initialValue: auth)
         _appSession = State(initialValue: AppSession(auth: auth))
+        Task { @MainActor in await PlusStore.shared.start() }
     }
 
     var body: some Scene {

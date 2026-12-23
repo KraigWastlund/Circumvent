@@ -78,6 +78,7 @@ struct ChatThreadView: View {
     @State private var autoScroll = ChatAutoScrollTracker()
     /// Style this device saved before styles were shared; shown until a shared one is set.
     @State private var localThreadStyle: ThreadStyle?
+    @State private var showPaywall = false
     /// The chat's background image, once loaded.
     @State private var backgroundImage: UIImage?
     /// Voice recording for this thread's composer.
@@ -380,6 +381,7 @@ struct ChatThreadView: View {
                     }
             }
         }
+        .sheet(isPresented: $showPaywall) { PaywallView() }
         .sheet(item: $advancedDraft) { advanced in
             AdvancedComposerView(
                 draft: advanced.text,
@@ -1631,8 +1633,12 @@ struct ChatThreadView: View {
         sendText(message, uid: uid)
     }
 
-    /// Opens the advanced composer with what is in the message box.
+    /// Opens the advanced composer with what is in the message box, or the paywall.
     private func openAdvancedComposer() {
+        guard PlusStore.shared.hasPlus else {
+            showPaywall = true
+            return
+        }
         // Before reading the text: ending dictation can still add its last words.
         _ = KeyboardDictation.endIfActive()
         var text = formattedDraft ?? RichText()

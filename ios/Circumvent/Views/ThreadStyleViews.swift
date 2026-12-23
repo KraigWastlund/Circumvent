@@ -854,12 +854,16 @@ struct StickyNoteLayout: Layout {
 /// Picker rows for the Chat info / Group info screen.
 struct ThreadStylePickerSection: View {
     @Binding var selection: ThreadStyle
+    /// Without Yak Yak Plus only the default style can be chosen; the others call `onLocked`.
+    let isLocked: Bool
+    let onLocked: () -> Void
 
     var body: some View {
         Section {
             ForEach(ThreadStyle.allCases) { style in
+                let needsPlus = isLocked && style != .defaultStyle
                 Button {
-                    selection = style
+                    if needsPlus { onLocked() } else { selection = style }
                 } label: {
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
@@ -875,6 +879,7 @@ struct ThreadStylePickerSection: View {
                                 .fontWeight(.semibold)
                                 .foregroundStyle(Color.accentColor)
                         }
+                        if needsPlus { PlusLock() }
                     }
                     .contentShape(Rectangle())
                 }

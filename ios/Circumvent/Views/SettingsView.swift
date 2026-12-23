@@ -17,6 +17,7 @@ struct SettingsView: View {
     @State private var crashReportsEnabled = AppDiagnostics.crashReportsEnabled
     @State private var showFeedback = false
     @State private var showMoreApps = false
+    @State private var showPaywall = false
     /// Device-only voice message setting.
     @LiveModeStorage private var liveMode
 
@@ -131,6 +132,8 @@ struct SettingsView: View {
                     .accessibilityIdentifier("whatsNew")
                 }
 
+                StoreSettingsSections(showPaywall: $showPaywall)
+
                 // KraigKit settings, matching Boing, RideSpeed and Lost in Spacey.
                 Section {
                     Button {
@@ -194,6 +197,8 @@ struct SettingsView: View {
                     Text("Support")
                 }
 
+                SimulateFreeSection()
+
                 Section {
                     Toggle(isOn: $crashReportsEnabled) {
                         SettingsToggleLabel(
@@ -230,10 +235,13 @@ struct SettingsView: View {
             .sheet(isPresented: $showFeedback) {
                 ChatterificFeedbackSheet()
             }
+            .sheet(isPresented: $showPaywall) { PaywallView() }
+            .modifier(StoreNoticeAlert(isFrontmost: !showPaywall))
             .sheet(isPresented: $showMoreApps) {
                 ChatterificMoreAppsSheet()
             }
         }
+        .task { await PlusStore.shared.loadProducts() }
         // On the stack, not the form, so coming back from What's New keeps unsaved profile edits.
         .onAppear {
             crashReportsEnabled = AppDiagnostics.crashReportsEnabled

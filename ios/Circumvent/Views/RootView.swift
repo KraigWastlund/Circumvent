@@ -28,7 +28,12 @@ struct RootView: View {
                 appSession.retryChatListIfFailed()
                 appSession.updateBadge()
                 AlertSoundLibrary.shared.retryIfNeeded()
+                PlusStore.shared.retryComplimentaryIfFailed()
+                Task { await PlusStore.shared.refresh() }
             }
+        }
+        .onChange(of: PlusStore.shared.status, initial: true) { _, status in
+            AlertSoundLibrary.shared.setPlus(status)
         }
         .onChange(of: authSession.userId) { _, uid in
             // Signed out: the messages saved for search and unsent notification replies go too.

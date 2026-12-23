@@ -97,6 +97,32 @@ The app stores when the next reminder is due in `remindAt`. The `sendEventRemind
 - The sounds everyone can pick are in `firebase/alertSounds`. To add, replace, rename or remove one, change the files and `catalog.json` there and run `node firebase/scripts/publish-alert-sounds.mjs --project circumvent-ktw --apply`. No new build is needed.
 - People can record a sound or choose an audio file. It is converted to a `.caf` under 30 seconds and stored in `customAlertSounds/{uid}`, which only they can read. Deleting a sound puts the chats that used it back on the default, in the same write.
 
+## Yak Yak Plus and tips (iOS)
+
+Messaging is free. Yak Yak Plus, $0.99 a month, adds alert sounds, chat background photos, thread styles and writing formatted text. Reading formatted messages, seeing a chat's background or style, removing a background, and going back to the default style are free.
+
+| Product | ID | Price |
+| --- | --- | --- |
+| Small Tip (consumable) | `com.ktw.circumvent.tip.small` | $0.99 |
+| Big Tip (consumable) | `com.ktw.circumvent.tip.big` | $4.99 |
+| Yak Yak Plus (monthly) | `com.ktw.circumvent.plus.monthly` | $0.99 |
+
+- `PlusStore` decides who has Plus: a current subscription (bought or from an offer code), a complimentary unlock, or a debug or TestFlight build. Gate a new paid feature with `PlusStore.shared.hasPlus`, show `PlusLock`, and open `PaywallView`. Only the app enforces this; the Firebase rules don't know about subscriptions.
+- When Plus ends, nothing on the server is deleted. The alert sound files leave the phone, so iOS plays its own sound, and they come back with Plus.
+- Settings > Debug > Simulate Free tier shows the locks in debug and TestFlight builds. App Store installs don't have it and ignore a leftover value.
+- Running from Xcode uses the prices in `Store/YakYak.storekit`. Keep it, `StoreProduct` and App Store Connect the same.
+- Offer codes for Redeem Code are made in App Store Connect, on the subscription.
+
+To give someone Plus for free, or take it back:
+
+```bash
+node firebase/scripts/complimentary-plus.mjs --project circumvent-ktw --phone +15555550100 --grant
+node firebase/scripts/complimentary-plus.mjs --project circumvent-ktw --phone +15555550100 --revoke
+node firebase/scripts/complimentary-plus.mjs --project circumvent-ktw --list
+```
+
+It needs `gcloud auth login` with access to the project. By hand in the Firebase console: in Firestore, make the document `complimentaryPlus/{uid}` with the boolean field `active` set to true, and delete it to take Plus back. Their uid is in `phoneNumbers/{their number}`. The rules let nobody write these documents from the app.
+
 ## On This Day (iOS)
 
 The chat list shows photos sent in the user's chats on today's date in earlier years, and nothing when there are none. For each chat and earlier year since the chat was created, `OnThisDayPhotos` listens to that one day's messages (a `createdAt` range, so no composite index is needed). Only photos the server has confirmed are shown, so a photo deleted while the phone was offline never comes back. Photos from blocked people are left out.
@@ -211,7 +237,7 @@ Enable the Phone sign-in provider in Firebase Authentication, and add Auth test 
 
 ## Deleting an account
 
-Settings > Delete Account calls the `deleteMyAccount` Cloud Function, which deletes the profile, public card, phone lookup, push tokens, profile photo, alert sounds, requests to join groups, private birthdays and events, and sign-in account, and takes the person out of their groups. Every step can be repeated, so the app offers to try again after a failure. `deletedAccounts/{uid}` stays behind (uid and time only) so a device that is still signed in can't recreate the profile. Signing up again with the same number makes a new account. In 1:1 chats the uid stays and the phone number becomes "Deleted account". Messages and photos already sent, and birthdays and events shared with a chat, are kept.
+Settings > Delete Account calls the `deleteMyAccount` Cloud Function, which deletes the profile, public card, phone lookup, push tokens, profile photo, alert sounds, complimentary Plus unlock, requests to join groups, private birthdays and events, and sign-in account, and takes the person out of their groups. Every step can be repeated, so the app offers to try again after a failure. `deletedAccounts/{uid}` stays behind (uid and time only) so a device that is still signed in can't recreate the profile. Signing up again with the same number makes a new account. In 1:1 chats the uid stays and the phone number becomes "Deleted account". Messages and photos already sent, and birthdays and events shared with a chat, are kept.
 
 ## Security rules
 

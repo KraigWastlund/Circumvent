@@ -1,21 +1,37 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Opens the sound picker, showing the current choice. For Settings and Chat info.
+/// Opens the sound picker, showing the current choice, or the paywall without Yak Yak Plus.
+/// For Settings and Chat info.
 struct AlertSoundLink: View {
     let target: AlertSoundTarget
+    @State private var showPaywall = false
 
     var body: some View {
-        NavigationLink {
-            AlertSoundPickerView(target: target)
-        } label: {
-            LabeledContent {
-                Text(AlertSoundLibrary.shared.summary(for: target))
-            } label: {
-                Label("Alert Sound", systemImage: "bell")
+        Group {
+            if PlusStore.shared.hasPlus {
+                NavigationLink {
+                    AlertSoundPickerView(target: target)
+                } label: {
+                    LabeledContent {
+                        Text(AlertSoundLibrary.shared.summary(for: target))
+                    } label: {
+                        Label("Alert Sound", systemImage: "bell")
+                    }
+                }
+            } else {
+                Button { showPaywall = true } label: {
+                    LabeledContent {
+                        PlusLock()
+                    } label: {
+                        Label("Alert Sound", systemImage: "bell")
+                    }
+                }
+                .foregroundStyle(.primary)
             }
         }
         .accessibilityIdentifier("alertSound")
+        .sheet(isPresented: $showPaywall) { PaywallView() }
     }
 }
 

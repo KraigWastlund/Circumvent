@@ -100,6 +100,9 @@ struct ChatBackgroundSection: View {
     let backgroundPath: String?
     let isSaving: Bool
     let errorMessage: String?
+    /// Without Yak Yak Plus, `onChoose` opens the paywall. Removing stays free, so nobody is
+    /// stuck with a photo someone else in the chat chose.
+    let isLocked: Bool
     /// Opens the photo library. The screen presents it, not this row: with a `PhotosPicker`
     /// in the list, the app froze while building the library and iOS closed it.
     let onChoose: () -> Void
@@ -118,6 +121,8 @@ struct ChatBackgroundSection: View {
                     Spacer()
                     if isSaving {
                         ProgressView()
+                    } else if isLocked {
+                        PlusLock()
                     } else if backgroundPath != nil, let thumbnail {
                         Image(uiImage: thumbnail)
                             .resizable()

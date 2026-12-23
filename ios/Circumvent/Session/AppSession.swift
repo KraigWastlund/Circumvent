@@ -108,8 +108,11 @@ final class AppSession {
         blockedUids = []
         closedChat = nil
 
-        let soundsUid = auth.userId
-        Task { @MainActor in AlertSoundLibrary.shared.setUser(soundsUid) }
+        let newUid = auth.userId
+        Task { @MainActor in
+            PlusStore.shared.setUser(newUid)
+            AlertSoundLibrary.shared.setUser(newUid)
+        }
 
         guard let uid = auth.userId else {
             profileLoaded = true
