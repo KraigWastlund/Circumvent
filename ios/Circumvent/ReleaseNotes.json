@@ -1,5 +1,11 @@
 [
   {
+    "build": 38,
+    "version": "1.0",
+    "date": "2026-12-23",
+    "notes": "New: the chat now shows a line when someone creates, changes or deletes a shared list, such as \"Brenda added Milk to Groceries\". Tap the line to open the list. Several quick changes by one person share one line, and list changes don't send notifications."
+  },
+  {
     "build": 37,
     "version": "1.0",
     "date": "2026-12-23",
