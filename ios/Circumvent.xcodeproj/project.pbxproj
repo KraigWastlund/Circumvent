@@ -11,6 +11,7 @@
 		7D1E00000000000000260003 /* WhatsNewView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1E00000000000000260004 /* WhatsNewView.swift */; };
 		7D1E0000000000000059B002 /* AccountDeletionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1E0000000000000059F002 /* AccountDeletionView.swift */; };
 		7D1E00000000000000260005 /* ReleaseNotesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1E00000000000000260006 /* ReleaseNotesTests.swift */; };
+		7D1E00000000000000740005 /* NotificationReplyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1E00000000000000740006 /* NotificationReplyTests.swift */; };
 		7D1E00000000000000330001 /* FeedbackStatusTextTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1E00000000000000330002 /* FeedbackStatusTextTests.swift */; };
 		7D1E00000000000000180003 /* ChatListRowTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1E00000000000000180004 /* ChatListRowTests.swift */; };
 		7D1E00000000000000570003 /* ChatSplitNavigationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1E00000000000000570004 /* ChatSplitNavigationTests.swift */; };
@@ -93,7 +94,9 @@
 		7C1A000000000000000000B1 /* ReadReceiptLogic.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A00000000000000000151 /* ReadReceiptLogic.swift */; };
 		7C1A000000000000000000B2 /* TapbackLogic.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A00000000000000000152 /* TapbackLogic.swift */; };
 		7C1A000000000000000000B3 /* NotificationRouting.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A00000000000000000153 /* NotificationRouting.swift */; };
+		7D1E00000000000000740003 /* NotificationReply.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1E00000000000000740004 /* NotificationReply.swift */; };
 		7C1A000000000000000000B4 /* PushNotificationService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A00000000000000000154 /* PushNotificationService.swift */; };
+		7D1E00000000000000740001 /* NotificationReplySender.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1E00000000000000740002 /* NotificationReplySender.swift */; };
 		7C1A000000000000000000B5 /* M2LogicTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A00000000000000000155 /* M2LogicTests.swift */; };
 		7C1A000000000000000000C0 /* MediaRules.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A00000000000000000160 /* MediaRules.swift */; };
 		7D1E00000000000000650001 /* ChatAlbum.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1E00000000000000650002 /* ChatAlbum.swift */; };
@@ -168,6 +171,7 @@
 		7D1E00000000000000260004 /* WhatsNewView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WhatsNewView.swift; sourceTree = "<group>"; };
 		7D1E0000000000000059F002 /* AccountDeletionView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountDeletionView.swift; sourceTree = "<group>"; };
 		7D1E00000000000000260006 /* ReleaseNotesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReleaseNotesTests.swift; sourceTree = "<group>"; };
+		7D1E00000000000000740006 /* NotificationReplyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationReplyTests.swift; sourceTree = "<group>"; };
 		7D1E00000000000000330002 /* FeedbackStatusTextTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FeedbackStatusTextTests.swift; sourceTree = "<group>"; };
 		7D1E00000000000000180004 /* ChatListRowTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatListRowTests.swift; sourceTree = "<group>"; };
 		7D1E00000000000000570004 /* ChatSplitNavigationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatSplitNavigationTests.swift; sourceTree = "<group>"; };
@@ -240,7 +244,9 @@
 		7C1A00000000000000000151 /* ReadReceiptLogic.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReadReceiptLogic.swift; sourceTree = "<group>"; };
 		7C1A00000000000000000152 /* TapbackLogic.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TapbackLogic.swift; sourceTree = "<group>"; };
 		7C1A00000000000000000153 /* NotificationRouting.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationRouting.swift; sourceTree = "<group>"; };
+		7D1E00000000000000740004 /* NotificationReply.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationReply.swift; sourceTree = "<group>"; };
 		7C1A00000000000000000154 /* PushNotificationService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PushNotificationService.swift; sourceTree = "<group>"; };
+		7D1E00000000000000740002 /* NotificationReplySender.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationReplySender.swift; sourceTree = "<group>"; };
 		7C1A00000000000000000155 /* M2LogicTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = M2LogicTests.swift; sourceTree = "<group>"; };
 		7C1A00000000000000000156 /* Circumvent.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Circumvent.entitlements; sourceTree = "<group>"; };
 		7C1A00000000000000000160 /* MediaRules.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaRules.swift; sourceTree = "<group>"; };
@@ -398,6 +404,7 @@
 				7D1E00000000000000440003 /* MessageLinksTests.swift */,
 				7D1E00000000000000070006 /* DictationEchoTests.swift */,
 				7D1E00000000000000260006 /* ReleaseNotesTests.swift */,
+				7D1E00000000000000740006 /* NotificationReplyTests.swift */,
 				7D1E00000000000000330002 /* FeedbackStatusTextTests.swift */,
 				7D1E00000000000000540004 /* PrivacyManifestTests.swift */,
 				7D1E00000000000000180004 /* ChatListRowTests.swift */,
@@ -532,6 +539,7 @@
 				7C1A00000000000000000151 /* ReadReceiptLogic.swift */,
 				7C1A00000000000000000152 /* TapbackLogic.swift */,
 				7C1A00000000000000000153 /* NotificationRouting.swift */,
+				7D1E00000000000000740004 /* NotificationReply.swift */,
 				7C1A00000000000000000160 /* MediaRules.swift */,
 				7D1E00000000000000650002 /* ChatAlbum.swift */,
 				7C1A00000000000000000161 /* MediaOutboxState.swift */,
@@ -554,6 +562,7 @@
 			isa = PBXGroup;
 			children = (
 				7C1A00000000000000000154 /* PushNotificationService.swift */,
+				7D1E00000000000000740002 /* NotificationReplySender.swift */,
 			);
 			path = Push;
 			sourceTree = "<group>";
@@ -773,7 +782,9 @@
 				7C1A000000000000000000B1 /* ReadReceiptLogic.swift in Sources */,
 				7C1A000000000000000000B2 /* TapbackLogic.swift in Sources */,
 				7C1A000000000000000000B3 /* NotificationRouting.swift in Sources */,
+				7D1E00000000000000740003 /* NotificationReply.swift in Sources */,
 				7C1A000000000000000000B4 /* PushNotificationService.swift in Sources */,
+				7D1E00000000000000740001 /* NotificationReplySender.swift in Sources */,
 				7C1A000000000000000000C0 /* MediaRules.swift in Sources */,
 				7D1E00000000000000650001 /* ChatAlbum.swift in Sources */,
 				7C1A000000000000000000C1 /* MediaOutboxState.swift in Sources */,
@@ -847,6 +858,7 @@
 				7D1E00000000000000440004 /* MessageLinksTests.swift in Sources */,
 				7D1E00000000000000070005 /* DictationEchoTests.swift in Sources */,
 				7D1E00000000000000260005 /* ReleaseNotesTests.swift in Sources */,
+				7D1E00000000000000740005 /* NotificationReplyTests.swift in Sources */,
 				7D1E00000000000000330001 /* FeedbackStatusTextTests.swift in Sources */,
 				7D1E00000000000000540003 /* PrivacyManifestTests.swift in Sources */,
 				7D1E00000000000000180003 /* ChatListRowTests.swift in Sources */,
