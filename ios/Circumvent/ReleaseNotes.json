@@ -1,5 +1,11 @@
 [
   {
+    "build": 18,
+    "version": "1.0",
+    "date": "2026-12-23",
+    "notes": "Polls: tap + beside the message box, then Poll. Everyone can vote, change their vote and see the results live.\nPin a message: press and hold it, then tap Pin. It stays at the top of the chat for everyone.\nShared lists: make a grocery or to-do list in a chat. Anyone in the chat can add, check off or remove items. Tap + and then Lists, or open Chat info.\nBirthdays and events: tap the gift button above your chats to add one, just for you or for a whole chat. You get a reminder before each one.\nMention someone: type @ and pick a name. They get a notification even if they muted the chat.\nOn This Day: photos shared in your chats on this day in earlier years show above your chats."
+  },
+  {
     "build": 17,
     "version": "1.0",
     "date": "2026-12-23",
