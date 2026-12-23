@@ -9,6 +9,8 @@ export interface ChatMessagePayload {
   text?: unknown;
   /** GIF messages are text messages ("GIF") that carry this map. */
   gif?: unknown;
+  /** Mentioned members: uid -> the name as written after an @ in the text. */
+  mentions?: unknown;
 }
 
 export interface ChatPayload {
@@ -107,6 +109,41 @@ export function unmutedRecipientIds(
 ): string[] {
   const muted = mutedUids(mutedBy);
   return recipientIds(memberIds, senderId).filter((uid) => !muted.has(uid));
+}
+
+/**
+ * People mentioned in the message. The sender's app writes the list, so a person only counts
+ * when the text really has the @ and their name: a mention can't be hidden.
+ */
+export function mentionedUids(message: ChatMessagePayload): Set<string> {
+  const mentioned = new Set<string>();
+  const {type, text, mentions} = message;
+  if (type !== "text" || typeof text !== "string" ||
+    !mentions || typeof mentions !== "object" || Array.isArray(mentions)) {
+    return mentioned;
+  }
+  for (const [uid, name] of Object.entries(mentions as Record<string, unknown>)) {
+    if (uid.length > 0 && typeof name === "string" && name.trim().length > 0 && text.includes(`@${name}`)) {
+      mentioned.add(uid);
+    }
+  }
+  return mentioned;
+}
+
+/**
+ * Members who muted the chat but are mentioned in the message, so they are notified anyway.
+ * `blockedSenderUids` (who has blocked the sender) keeps a blocked person from getting
+ * through a mute.
+ */
+export function mentionedMutedIds(
+  chat: ChatPayload,
+  message: ChatMessagePayload,
+  blockedSenderUids: string[] = [],
+): string[] {
+  const muted = mutedUids(chat.mutedBy);
+  const mentioned = mentionedUids(message);
+  return recipientIds(chat.memberIds, message.senderId)
+    .filter((uid) => muted.has(uid) && mentioned.has(uid) && !blockedSenderUids.includes(uid));
 }
 
 export function notificationBody(message: ChatMessagePayload): string {

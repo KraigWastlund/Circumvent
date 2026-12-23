@@ -15,7 +15,7 @@ enum MessageDeletion {
     static let clearedFields: [String] = [
         "text", "formatting", "editedAt", "mediaPath", "thumbnailPath", "contentType",
         "width", "height", "durationSeconds", "sizeBytes", "waveform", "gif", "replyTo",
-        "reactions", "tapbacks", "readBy"
+        "mentions", "reactions", "tapbacks", "readBy"
     ]
 
     /// Fields the tombstone keeps from the original message, plus the deletion markers.

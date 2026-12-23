@@ -175,6 +175,7 @@ enum FirestoreMapper {
             waveform: type == .audio ? VoiceWaveform.decode(data["waveform"] as? String) : nil,
             gif: type == .text ? GifMessage.decode(data[GifMessage.field]) : nil,
             replyToId: MessageReply.decode(data[MessageReply.field]),
+            mentions: type == .text ? MessageMentions.decode(data[MessageMentions.field]) : [:],
             createdAt: createdAt,
             editedAt: date(from: data["editedAt"]),
             tapbacks: tapbacks,

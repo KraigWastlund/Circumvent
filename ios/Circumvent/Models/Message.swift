@@ -22,6 +22,8 @@ struct Message: Identifiable, Codable, Equatable, Hashable, Sendable {
     var gif: GifAttachment?
     /// ID of the message in this chat that this one replies to; see `MessageReply`.
     var replyToId: String?
+    /// Members mentioned with "@Name": uid -> the name as written in `text`; see `MessageMentions`.
+    var mentions: [String: String]
     var createdAt: Date
     /// When the sender last changed the text; nil when it was never edited.
     var editedAt: Date?
@@ -52,6 +54,7 @@ struct Message: Identifiable, Codable, Equatable, Hashable, Sendable {
         waveform: [Float]? = nil,
         gif: GifAttachment? = nil,
         replyToId: String? = nil,
+        mentions: [String: String] = [:],
         createdAt: Date,
         editedAt: Date? = nil,
         tapbacks: [String: Tapback] = [:],
@@ -77,6 +80,7 @@ struct Message: Identifiable, Codable, Equatable, Hashable, Sendable {
         self.waveform = waveform
         self.gif = gif
         self.replyToId = replyToId
+        self.mentions = mentions
         self.createdAt = createdAt
         self.editedAt = editedAt
         self.tapbacks = tapbacks

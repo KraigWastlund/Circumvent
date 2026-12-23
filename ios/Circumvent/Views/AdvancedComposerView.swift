@@ -3,6 +3,7 @@ import SwiftUI
 /// The format button beside the message box opens this: the draft in a larger editor with
 /// formatting tools. Closing it any way other than Send gives the draft back.
 struct AdvancedComposerView: View {
+    let mentionCandidates: [MentionCandidate]
     let onChange: (RichText) -> Void
     let onSend: (RichText) -> Void
     /// Closed without sending.
@@ -14,10 +15,12 @@ struct AdvancedComposerView: View {
 
     init(
         draft: RichText,
+        mentionCandidates: [MentionCandidate] = [],
         onChange: @escaping (RichText) -> Void,
         onSend: @escaping (RichText) -> Void,
         onClose: @escaping (RichText) -> Void
     ) {
+        self.mentionCandidates = mentionCandidates
         self.onChange = onChange
         self.onSend = onSend
         self.onClose = onClose
@@ -31,7 +34,7 @@ struct AdvancedComposerView: View {
                 if let limitText {
                     EditorNote(text: limitText)
                 }
-                RichTextEditor(controller: controller)
+                RichTextEditor(controller: controller, mentionCandidates: mentionCandidates)
             }
             .navigationTitle("Format Message")
             .navigationBarTitleDisplayMode(.inline)

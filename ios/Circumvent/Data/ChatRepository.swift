@@ -274,15 +274,21 @@ final class ChatRepository {
 
     /// Sends a GIF: a text message that says "GIF", with the GIF attached. See `GifMessage`.
     func sendGif(_ gif: GifAttachment, chatId: String, senderId: String, replyToId: String? = nil) async throws {
-        try await sendText(chatId: chatId, senderId: senderId, text: RichText(GifMessage.fallbackText), gif: gif, replyToId: replyToId)
+        try await sendText(chatId: chatId, senderId: senderId, text: RichText(GifMessage.fallbackText), gif: gif, replyToId: replyToId, mentions: [:])
     }
 
-    func sendText(chatId: String, senderId: String, text: RichText, replyToId: String? = nil) async throws {
-        try await sendText(chatId: chatId, senderId: senderId, text: text, gif: nil, replyToId: replyToId)
+    /// - Parameter mentions: uid -> name for the members mentioned in `text`; see `MessageMentions`.
+    func sendText(
+        chatId: String, senderId: String, text: RichText, replyToId: String? = nil, mentions: [String: String] = [:]
+    ) async throws {
+        try await sendText(
+            chatId: chatId, senderId: senderId, text: text, gif: nil, replyToId: replyToId, mentions: mentions
+        )
     }
 
     private func sendText(
-        chatId: String, senderId: String, text: RichText, gif: GifAttachment?, replyToId: String?
+        chatId: String, senderId: String, text: RichText, gif: GifAttachment?, replyToId: String?,
+        mentions: [String: String]
     ) async throws {
         let message = text.trimmed()
         let trimmed = message.text
@@ -301,6 +307,7 @@ final class ChatRepository {
         }
         if let gif { fields[GifMessage.field] = GifMessage.fields(for: gif) }
         if let replyToId { fields[MessageReply.field] = replyToId }
+        if !mentions.isEmpty { fields[MessageMentions.field] = mentions }
         let batch = db.batch()
         batch.setData(fields, forDocument: messageRef)
         var chatFields: [String: Any] = [

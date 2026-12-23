@@ -76,7 +76,8 @@ enum MessageTextFont {
     }
 }
 
-/// A message's text with its formatting and tappable links. Plain messages without links look
+/// A message's text with its formatting, tappable links and mentions. Plain messages without
+/// links or mentions look
 /// exactly like a plain `Text`.
 struct FormattedMessageText: View {
     let richText: RichText
@@ -87,23 +88,28 @@ struct FormattedMessageText: View {
     let background: Color
     /// The surrounding text color. Links need it spelled out, or they get the app's tint.
     var textColor: Color = .primary
+    /// Names that stand out where they follow an @.
+    var mentionedNames: [String] = []
 
     @Environment(\.self) private var environment
     @ScaledMetric(relativeTo: .body) private var markerWidth: CGFloat = 18
 
     var body: some View {
-        if richText.isPlain, MessageLinks.links(in: richText.text).isEmpty {
+        let mentions = MessageMentions.ranges(in: richText.text, names: mentionedNames)
+        if richText.isPlain, mentions.isEmpty, MessageLinks.links(in: richText.text).isEmpty {
             Text(verbatim: richText.text)
                 .font(font.font(for: .plain, lightBase: false))
         } else if richText.hasPlainParagraphs {
-            let text = Text(Self.attributed(richText, font: font, background: backgroundRGB, textColor: textColor))
+            let text = Text(Self.attributed(
+                richText, font: font, background: backgroundRGB, textColor: textColor, mentions: mentions
+            ))
             if let prefix {
                 Text("\(prefix.font(font.font(for: .plain, lightBase: false)))\(text)")
             } else {
                 text
             }
         } else {
-            lines
+            lines(mentions: mentions)
         }
     }
 
@@ -112,11 +118,11 @@ struct FormattedMessageText: View {
         return (Double(color.red), Double(color.green), Double(color.blue))
     }
 
-    private var lines: some View {
+    private func lines(mentions: [Range<Int>]) -> some View {
         let ranges = richText.lineRanges
         let numbers = richText.listNumbers
         let rgb = backgroundRGB
-        let hasBold = Self.hasBold(richText)
+        let hasBold = Self.hasBold(richText, mentions: mentions)
         return AlignedLinesLayout(fillsWidth: richText.needsFullWidth) {
             ForEach(ranges.indices, id: \.self) { index in
                 let paragraph = richText.paragraphs[index]
@@ -134,7 +140,8 @@ struct FormattedMessageText: View {
                             .font(font.font(for: .plain, lightBase: hasBold))
                     } else {
                         Text(Self.attributed(
-                            richText, in: ranges[index], font: font, background: rgb, textColor: textColor
+                            richText, in: ranges[index], font: font, background: rgb, textColor: textColor,
+                            mentions: mentions
                         ))
                             .multilineTextAlignment(paragraph.alignment.textAlignment)
                             .fixedSize(horizontal: false, vertical: true)
@@ -146,8 +153,8 @@ struct FormattedMessageText: View {
         .accessibilityElement(children: .combine)
     }
 
-    private static func hasBold(_ richText: RichText) -> Bool {
-        richText.styles.contains { $0.bold }
+    private static func hasBold(_ richText: RichText, mentions: [Range<Int>]) -> Bool {
+        !mentions.isEmpty || richText.styles.contains { $0.bold }
     }
 
     static func attributed(
@@ -155,14 +162,16 @@ struct FormattedMessageText: View {
         in range: Range<Int>? = nil,
         font: MessageTextFont,
         background: RichTextColors.RGB,
-        textColor: Color
+        textColor: Color,
+        mentions: [Range<Int>] = []
     ) -> AttributedString {
-        let hasBold = hasBold(richText)
+        let hasBold = hasBold(richText, mentions: mentions)
         let links = MessageLinks.links(in: richText.text)
         var result = AttributedString()
         for run in richText.runs(in: range ?? 0..<richText.length) {
-            let style = run.style
-            for piece in pieces(of: run.range, links: links) {
+            for piece in pieces(of: run.range, links: links, mentions: mentions) {
+                var style = run.style
+                if piece.isMention { style.bold = true }
                 var part = AttributedString(richText.string(in: piece.range))
                 part.swiftUI.font = font.font(for: style, lightBase: hasBold)
                 // Links are underlined in the text's own color: readable on every bubble.
@@ -170,6 +179,9 @@ struct FormattedMessageText: View {
                 if style.strikethrough { part.swiftUI.strikethroughStyle = .single }
                 if let rgb = style.highlight?.rgb {
                     part.swiftUI.backgroundColor = Color(red: rgb.r, green: rgb.g, blue: rgb.b)
+                } else if piece.isMention {
+                    // A tint of the text's own color: visible on every bubble.
+                    part.swiftUI.backgroundColor = textColor.opacity(0.15)
                 }
                 if let rgb = RichTextColors.text(for: style, on: background) {
                     part.swiftUI.foregroundColor = Color(red: rgb.r, green: rgb.g, blue: rgb.b)
@@ -183,18 +195,17 @@ struct FormattedMessageText: View {
         return result
     }
 
-    /// Cuts a run of one style where links start and end.
-    private static func pieces(of range: Range<Int>, links: [MessageLink]) -> [(range: Range<Int>, url: URL?)] {
-        var result: [(range: Range<Int>, url: URL?)] = []
-        var start = range.lowerBound
-        for link in links where link.range.overlaps(range) {
-            let linked = link.range.clamped(to: range)
-            if start < linked.lowerBound { result.append((start..<linked.lowerBound, nil)) }
-            result.append((linked, link.url))
-            start = linked.upperBound
+    /// Cuts a run of one style where links and mentions start and end.
+    private static func pieces(
+        of range: Range<Int>, links: [MessageLink], mentions: [Range<Int>]
+    ) -> [(range: Range<Int>, url: URL?, isMention: Bool)] {
+        let inside = (links.map(\.range) + mentions)
+            .flatMap { [$0.lowerBound, $0.upperBound] }
+            .filter { $0 > range.lowerBound && $0 < range.upperBound }
+        let cuts = Set(inside + [range.lowerBound, range.upperBound]).sorted()
+        return zip(cuts, cuts.dropFirst()).map { start, end in
+            (start..<end, links.first { $0.range.contains(start) }?.url, mentions.contains { $0.contains(start) })
         }
-        if start < range.upperBound { result.append((start..<range.upperBound, nil)) }
-        return result
     }
 }
 

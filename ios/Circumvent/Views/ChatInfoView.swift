@@ -90,6 +90,8 @@ struct ChatInfoView: View {
                             }
                         }
                     ))
+                } footer: {
+                    Text("You'll still be notified when someone mentions you with @.")
                 }
 
                 ThreadStylePickerSection(selection: Binding(

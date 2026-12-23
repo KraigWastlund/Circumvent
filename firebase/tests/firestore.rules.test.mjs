@@ -1133,6 +1133,66 @@ describe("GIF messages", () => {
   });
 });
 
+describe("mentions", () => {
+  const chatId = `${ALICE}_${BOB}`;
+  const messageRef = (id) => doc(authed(ALICE, ALICE_PHONE), "chats", chatId, "messages", id);
+  const message = (extra = {}) => ({
+    senderId: ALICE, type: "text", text: "Hi @Bob", mentions: {[BOB]: "Bob"}, createdAt: serverTimestamp(), ...extra,
+  });
+
+  beforeEach(async () => {
+    await seedFamily();
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      await setDoc(doc(context.firestore(), "chats", chatId), {
+        ...dmChat(), createdAt: new Date(), updatedAt: new Date(),
+      });
+    });
+  });
+
+  it("lets a member mention people, also in a formatted reply", async () => {
+    await assertSucceeds(setDoc(messageRef("m1"), message()));
+    const many = Object.fromEntries(Array.from({length: 16}, (_, i) => [`uid${i}`, "n".repeat(40)]));
+    await assertSucceeds(setDoc(messageRef("m2"), message({formatting: "{}", replyTo: "m1", mentions: many})));
+  });
+
+  it("denies malformed mentions", async () => {
+    const tooMany = Object.fromEntries(Array.from({length: 17}, (_, i) => [`uid${i}`, "n"]));
+    for (const [index, mentions] of ["Bob", [BOB], null, {}, tooMany, {[BOB]: "n".repeat(1001)}].entries()) {
+      await assertFails(setDoc(messageRef(`bad${index}`), message({mentions})));
+    }
+    await assertFails(setDoc(messageRef("gif"), message({
+      text: "GIF", gif: {url: "https://static.klipy.com/a.gif", width: 10, height: 10},
+    })));
+    const photo = message({type: "image", mediaPath: `chats/${chatId}/media/${ALICE}/p1.jpg`});
+    await assertFails(setDoc(messageRef("p1"), photo));
+    delete photo.mentions;
+    await assertSucceeds(setDoc(messageRef("p1"), photo));
+  });
+
+  it("allows reactions and edits but never changes who is mentioned", async () => {
+    await assertSucceeds(setDoc(messageRef("m1"), message()));
+    await assertSucceeds(updateDoc(doc(authed(BOB, BOB_PHONE), "chats", chatId, "messages", "m1"), {
+      [`reactions.${BOB}`]: "heart",
+    }));
+    await assertSucceeds(updateDoc(messageRef("m1"), {text: "Hey @Bob", editedAt: serverTimestamp()}));
+    await assertFails(updateDoc(messageRef("m1"), {mentions: {[BOB]: "Bobby"}}));
+    await assertFails(updateDoc(messageRef("m1"), {
+      text: "Hey", editedAt: serverTimestamp(), mentions: deleteField(),
+    }));
+  });
+
+  it("lets the sender delete it, also from an app that leaves mentions behind", async () => {
+    const tombstone = {
+      text: deleteField(), deleted: true, deletedAt: serverTimestamp(), deletedBy: ALICE,
+    };
+    await assertSucceeds(setDoc(messageRef("m1"), message()));
+    await assertSucceeds(updateDoc(messageRef("m1"), {...tombstone, mentions: deleteField()}));
+    await assertSucceeds(setDoc(messageRef("m2"), message()));
+    await assertFails(updateDoc(messageRef("m2"), {...tombstone, mentions: {[BOB]: "Other"}}));
+    await assertSucceeds(updateDoc(messageRef("m2"), tombstone));
+  });
+});
+
 describe("replies", () => {
   const chatId = `${ALICE}_${BOB}`;
   const media = (id, ext) => `chats/${chatId}/media/${ALICE}/${id}.${ext}`;
