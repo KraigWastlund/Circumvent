@@ -172,6 +172,11 @@ struct SettingsView: View {
                         Label("Privacy Policy", systemImage: "hand.raised")
                     }
                     .accessibilityIdentifier("privacyPolicy")
+
+                    Link(destination: AppLinks.termsOfUseURL) {
+                        Label("Terms of Use", systemImage: "doc.text")
+                    }
+                    .accessibilityIdentifier("termsOfUse")
                 } header: {
                     Text("Support")
                 }

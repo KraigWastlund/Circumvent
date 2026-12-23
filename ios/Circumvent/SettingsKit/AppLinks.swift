@@ -1,12 +1,13 @@
 import Foundation
 
-/// Yak Yak's support, privacy and store links (KTW APPS LLC).
+/// Yak Yak's support, privacy, terms and store links (KTW APPS LLC).
 enum AppLinks {
     static let appName = "Yak Yak"
 
     static let supportEmail = "support@ktwappsllc.com"
     static let supportPageURL = URL(string: "https://ktwappsllc.com/support/")!
     static let privacyPolicyURL = URL(string: "https://ktwappsllc.com/privacy/")!
+    static let termsOfUseURL = URL(string: "https://ktwappsllc.com/terms/")!
 
     /// A mail to support with the app name, version and build in the subject.
     static var supportMailURL: URL {
