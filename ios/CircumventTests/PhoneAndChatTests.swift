@@ -33,7 +33,6 @@ final class PhoneAndChatTests: XCTestCase {
         let older = Chat(
             id: "alice_bob",
             memberIds: ["alice", "bob"],
-            memberPhones: ["alice": "+15550100100", "bob": "+15550100101"],
             isGroup: false,
             dmKey: "alice_bob",
             createdBy: "alice",
@@ -54,6 +53,7 @@ final class PhoneAndChatTests: XCTestCase {
         ]
 
         XCTAssertEqual(ChatIdentity.displayTitle(for: older, currentUid: "alice", profiles: profiles), "Bob")
+        XCTAssertEqual(ChatIdentity.displayTitle(for: older, currentUid: "alice", profiles: [:]), "Chat")
         XCTAssertEqual(ChatIdentity.displayTitle(for: newer, currentUid: "alice", profiles: profiles), "Family")
         XCTAssertEqual(ChatIdentity.sortedChats([older, newer]).map(\.id), ["group-1", "alice_bob"])
         XCTAssertEqual(ChatIdentity.otherMemberId(in: older, currentUid: "alice"), "bob")

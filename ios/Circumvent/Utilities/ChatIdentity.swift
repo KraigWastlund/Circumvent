@@ -32,9 +32,6 @@ enum ChatIdentity {
             if let name = profiles[otherId]?.displayName, !name.isEmpty {
                 return name
             }
-            if let phone = chat.memberPhones[otherId] {
-                return PhoneNumberNormalizer.prettyE164(phone)
-            }
         }
         // Untitled group (e.g. created before default titles were saved).
         let others = chat.memberIds.filter { $0 != currentUid }

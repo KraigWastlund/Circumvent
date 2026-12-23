@@ -49,6 +49,7 @@
 		7C1A000000000000000BB002 /* MemberDirectoryRepository.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A000000000000000BB005 /* MemberDirectoryRepository.swift */; };
 		7C1A000000000000000BB003 /* MemberNameSearchViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A000000000000000BB006 /* MemberNameSearchViews.swift */; };
 		7C1A00000000000000000090 /* UserProfile.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A00000000000000000130 /* UserProfile.swift */; };
+		7C1A000000000000062AA001 /* GroupInvite.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A000000000000062AA002 /* GroupInvite.swift */; };
 		7C1A00000000000000000091 /* PhoneNumberNormalizer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A00000000000000000131 /* PhoneNumberNormalizer.swift */; };
 		7C1A00000000000000000092 /* ChatIdentity.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A00000000000000000132 /* ChatIdentity.swift */; };
 		7C1A00000000000000000093 /* AvatarPalette.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A00000000000000000133 /* AvatarPalette.swift */; };
@@ -155,6 +156,7 @@
 		7C1A00000000000000000122 /* GoogleService-Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "GoogleService-Info.plist"; sourceTree = "<group>"; };
 		7C1A00000000000000000123 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		7C1A00000000000000000130 /* UserProfile.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UserProfile.swift; sourceTree = "<group>"; };
+		7C1A000000000000062AA002 /* GroupInvite.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GroupInvite.swift; sourceTree = "<group>"; };
 		7C1A00000000000000000131 /* PhoneNumberNormalizer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneNumberNormalizer.swift; sourceTree = "<group>"; };
 		7C1A00000000000000000132 /* ChatIdentity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatIdentity.swift; sourceTree = "<group>"; };
 		7C1A00000000000000000133 /* AvatarPalette.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AvatarPalette.swift; sourceTree = "<group>"; };
@@ -331,6 +333,7 @@
 				7C1A00000000000000000108 /* MessageHelpers.swift */,
 				7D1E00000000000000300002 /* RichText.swift */,
 				7C1A00000000000000000130 /* UserProfile.swift */,
+				7C1A000000000000062AA002 /* GroupInvite.swift */,
 			);
 			path = Models;
 			sourceTree = "<group>";
@@ -622,6 +625,7 @@
 				7C1A00000000000000000069 /* AuthGateView.swift in Sources */,
 				7C1A0000000000000000006A /* ChatListView.swift in Sources */,
 				7C1A00000000000000000090 /* UserProfile.swift in Sources */,
+				7C1A000000000000062AA001 /* GroupInvite.swift in Sources */,
 				7C1A00000000000000000091 /* PhoneNumberNormalizer.swift in Sources */,
 				7C1A00000000000000000092 /* ChatIdentity.swift in Sources */,
 				7C1A00000000000000000093 /* AvatarPalette.swift in Sources */,

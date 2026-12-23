@@ -3,7 +3,6 @@ import Foundation
 struct Chat: Identifiable, Codable, Equatable, Hashable, Sendable {
     var id: String
     var memberIds: [String]
-    var memberPhones: [String: String]
     var isGroup: Bool
     var dmKey: String?
     var title: String?
@@ -25,7 +24,6 @@ struct Chat: Identifiable, Codable, Equatable, Hashable, Sendable {
     init(
         id: String,
         memberIds: [String],
-        memberPhones: [String: String] = [:],
         isGroup: Bool = false,
         dmKey: String? = nil,
         title: String? = nil,
@@ -44,7 +42,6 @@ struct Chat: Identifiable, Codable, Equatable, Hashable, Sendable {
     ) {
         self.id = id
         self.memberIds = memberIds
-        self.memberPhones = memberPhones
         self.isGroup = isGroup
         self.dmKey = dmKey
         self.title = title

@@ -17,6 +17,8 @@ final class AppSession {
     private(set) var chatListError: String?
     /// True once the chat list listener has delivered a snapshot this sign-in.
     private(set) var chatListLoaded = false
+    /// Groups this person is invited to and hasn't answered yet.
+    private(set) var groupInvites: [GroupInvite] = []
     private(set) var publicProfiles: [String: PublicProfile] = [:]
     var bannerError: String?
     /// Profile problems that should surface on the chat list, after profile setup
@@ -27,6 +29,7 @@ final class AppSession {
 
     private var profileListener: ListenerRegistration?
     private var chatsListener: ListenerRegistration?
+    private var invitesListener: ListenerRegistration?
     private var chatListenerUid: String?
     /// Bumped whenever the chat listener is (re)started or stopped, so callbacks
     /// from an older listener are ignored.
@@ -59,6 +62,7 @@ final class AppSession {
         profile = nil
         profileLoaded = false
         chatList = []
+        groupInvites = []
         chatListError = nil
         chatListLoaded = false
         chatListenerUid = nil
@@ -214,8 +218,11 @@ final class AppSession {
     /// Ensures a live listener on each member's public card (one per uid per
     /// sign-in), so name, color, and photo changes are reflected everywhere.
     func prefetchProfiles(for chats: [Chat]) async {
+        await prefetchProfiles(uids: Set(chats.flatMap(\.memberIds)))
+    }
+
+    func prefetchProfiles(uids ids: Set<String>) async {
         guard auth.userId != nil else { return }
-        let ids = Set(chats.flatMap(\.memberIds))
         await ensurePublicProfileListeners(for: ids)
     }
 
@@ -253,6 +260,18 @@ final class AppSession {
         }
     }
 
+    /// Joins the group or declines. The invites listener also drops the answered invite.
+    @MainActor
+    func answer(_ invite: GroupInvite, accept: Bool) async throws {
+        do {
+            try await MemberDirectoryRepository().answerInvite(chatId: invite.chatId, accept: accept)
+        } catch let error as MemberDirectoryError where error.failure == .inviteGone {
+            groupInvites.removeAll { $0.id == invite.id }
+            throw error
+        }
+        groupInvites.removeAll { $0.id == invite.id }
+    }
+
     func consumePendingChatId() -> String? {
         let chatId = pendingChatId
         pendingChatId = nil
@@ -269,6 +288,12 @@ final class AppSession {
         chatListenerUid = uid
         chatListenerGeneration += 1
         let generation = chatListenerGeneration
+        // With the chat list, so pull to refresh and retries bring this back too.
+        invitesListener?.remove()
+        invitesListener = chats.listenToMyInvites(uid: uid) { [weak self] invites in
+            guard let self, generation == self.chatListenerGeneration else { return }
+            self.groupInvites = invites
+        }
         chatsListener = chats.listenToChats(uid: uid, onChange: { [weak self] chats in
             guard let self, generation == self.chatListenerGeneration else { return }
             self.chatList = chats
@@ -353,6 +378,8 @@ final class AppSession {
     private func stopListeners() {
         profileListener?.remove()
         chatsListener?.remove()
+        invitesListener?.remove()
+        invitesListener = nil
         profileListener = nil
         chatsListener = nil
         chatListenerGeneration += 1

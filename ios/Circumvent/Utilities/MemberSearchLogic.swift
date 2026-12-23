@@ -37,6 +37,8 @@ enum MemberDirectoryFailure: Equatable {
     case alreadyMember
     case notAMember
     case personNotFound
+    /// Already answered, or everyone left the group.
+    case inviteGone
     case unavailable
     /// failed-precondition / invalid-argument: the server's message is user facing
     /// (e.g. "This group is full (16 members).").
@@ -50,6 +52,7 @@ enum MemberDirectoryFailure: Equatable {
         case .alreadyMember: return "That person is already in this group."
         case .notAMember: return "You are no longer a member of this group."
         case .personNotFound: return "That person is not on Yak Yak."
+        case .inviteGone: return "That invite is no longer available."
         case .unavailable: return "Couldn't reach Yak Yak. Check your connection and try again."
         case .server(let message), .other(let message): return message
         }

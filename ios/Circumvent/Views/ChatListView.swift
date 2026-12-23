@@ -9,7 +9,7 @@ struct ChatListView: View {
     var body: some View {
         NavigationStack(path: $path) {
             Group {
-                if appSession.chatList.isEmpty {
+                if appSession.chatList.isEmpty && appSession.groupInvites.isEmpty {
                     // ContentUnavailableView isn't scrollable, so wrap it in a
                     // ScrollView to make pull to refresh work on the empty screen.
                     ScrollView {
@@ -21,9 +21,14 @@ struct ChatListView: View {
                         await refreshKeepingSpinnerVisible()
                     }
                 } else {
-                    List(appSession.chatList) { chat in
-                        NavigationLink(value: chat.id) {
-                            ChatRowView(chat: chat)
+                    List {
+                        ForEach(appSession.groupInvites) { invite in
+                            GroupInviteRow(invite: invite) { path.append(invite.chatId) }
+                        }
+                        ForEach(appSession.chatList) { chat in
+                            NavigationLink(value: chat.id) {
+                                ChatRowView(chat: chat)
+                            }
                         }
                     }
                     .listStyle(.plain)
@@ -143,6 +148,52 @@ struct ChatListView: View {
             path.append(chatId)
         }
         _ = appSession.consumePendingChatId()
+    }
+}
+
+/// "Kraig invited you to “Family”", with Join and Decline.
+struct GroupInviteRow: View {
+    @Environment(AppSession.self) private var appSession
+    let invite: GroupInvite
+    var onJoined: () -> Void
+
+    @State private var isAnswering = false
+    @State private var errorText: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Label(invite.message, systemImage: "person.2.badge.plus")
+                .font(.headline)
+            HStack(spacing: 12) {
+                Button("Join") { answer(accept: true) }
+                    .buttonStyle(.borderedProminent)
+                Button("Decline") { answer(accept: false) }
+                    .buttonStyle(.bordered)
+                if isAnswering { ProgressView() }
+            }
+            .disabled(isAnswering)
+            if let errorText {
+                Text(errorText)
+                    .font(.footnote)
+                    .foregroundStyle(.red)
+            }
+        }
+        .padding(.vertical, 6)
+    }
+
+    private func answer(accept: Bool) {
+        guard !isAnswering else { return }
+        isAnswering = true
+        errorText = nil
+        Task {
+            do {
+                try await appSession.answer(invite, accept: accept)
+                if accept { onJoined() }
+            } catch {
+                errorText = error.localizedDescription
+            }
+            isAnswering = false
+        }
     }
 }
 

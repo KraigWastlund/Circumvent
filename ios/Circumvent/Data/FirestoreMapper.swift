@@ -83,7 +83,6 @@ enum FirestoreMapper {
         return Chat(
             id: id,
             memberIds: memberIds,
-            memberPhones: stringMap(data["memberPhones"]),
             isGroup: data["isGroup"] as? Bool ?? (memberIds.count > 2 || (data["title"] as? String)?.isEmpty == false),
             dmKey: data["dmKey"] as? String,
             title: data["title"] as? String,
@@ -99,6 +98,25 @@ enum FirestoreMapper {
             mutedBy: boolMap(data["mutedBy"]),
             threadStyle: (data["threadStyle"] as? String).flatMap(ThreadStyle.init(rawValue:)),
             backgroundPath: ChatBackgroundPaths.validated(data["backgroundPath"], chatId: id)
+        )
+    }
+
+    static func groupInvite(data: [String: Any]) -> GroupInvite? {
+        guard
+            let chatId = data["chatId"] as? String, !chatId.isEmpty,
+            let uid = data["uid"] as? String,
+            let invitedBy = data["invitedBy"] as? String,
+            let createdAt = date(from: data["createdAt"])
+        else {
+            return nil
+        }
+        return GroupInvite(
+            chatId: chatId,
+            uid: uid,
+            invitedBy: invitedBy,
+            inviterName: data["inviterName"] as? String,
+            title: data["title"] as? String,
+            createdAt: createdAt
         )
     }
 

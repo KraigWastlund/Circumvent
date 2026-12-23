@@ -1,25 +1,25 @@
 import SwiftUI
 
-/// Group info "Add member" section: find people on Yak Yak by name and add
-/// them. Search and add run in Cloud Functions, so no phone number is shown or
-/// sent to this device by either step.
+/// Group info "Invite someone" section: find people on Yak Yak by name and
+/// invite them. Both steps run in Cloud Functions, so no phone number is shown or sent to
+/// this device.
 struct MemberNameSearchSection: View {
     let chatId: String
     let memberIds: [String]
-    /// Called after the server added `person` (or reported they already are a member).
-    var onAdded: (DirectoryPerson) -> Void
+    /// People with an open invite. They count toward the size limit.
+    let invitedIds: [String]
 
     @State private var query = ""
     @State private var results: [DirectoryPerson] = []
     @State private var isSearching = false
-    @State private var addingUid: String?
+    @State private var invitingUid: String?
     @State private var statusText: String?
     @State private var errorText: String?
 
     private let directory = MemberDirectoryRepository()
     private static let maxMembers = 16
 
-    private var isFull: Bool { memberIds.count >= Self.maxMembers }
+    private var isFull: Bool { memberIds.count + invitedIds.count >= Self.maxMembers }
 
     var body: some View {
         Section {
@@ -50,12 +50,12 @@ struct MemberNameSearchSection: View {
                     .foregroundStyle(.secondary)
             }
         } header: {
-            Text("Add member")
+            Text("Invite someone")
         } footer: {
             if isFull {
-                Text("This group is full (\(Self.maxMembers) members).")
+                Text("This group is full (\(Self.maxMembers) people, counting open invites).")
             } else {
-                Text("Type at least \(MemberSearchLogic.minimumQueryLength) letters of a name.")
+                Text("Type at least \(MemberSearchLogic.minimumQueryLength) letters of a name. People join when they accept your invite.")
             }
         }
     }
@@ -72,17 +72,21 @@ struct MemberNameSearchSection: View {
                 .lineLimit(1)
             Spacer(minLength: 8)
             if memberIds.contains(person.uid) {
-                Label("Added", systemImage: "checkmark")
+                Label("Member", systemImage: "checkmark")
                     .labelStyle(.titleAndIcon)
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
-            } else if addingUid == person.uid {
+            } else if invitedIds.contains(person.uid) {
+                Text("Invited")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            } else if invitingUid == person.uid {
                 ProgressView()
             } else {
-                Button("Add") { add(person) }
+                Button("Invite") { invite(person) }
                     .buttonStyle(.bordered)
-                    .disabled(addingUid != nil || isFull)
-                    .accessibilityLabel("Add \(person.displayName)")
+                    .disabled(invitingUid != nil || isFull)
+                    .accessibilityLabel("Invite \(person.displayName)")
             }
         }
     }
@@ -118,22 +122,20 @@ struct MemberNameSearchSection: View {
         isSearching = false
     }
 
-    private func add(_ person: DirectoryPerson) {
-        guard addingUid == nil else { return }
-        addingUid = person.uid
+    private func invite(_ person: DirectoryPerson) {
+        guard invitingUid == nil else { return }
+        invitingUid = person.uid
         errorText = nil
         Task {
             do {
-                try await directory.addGroupMember(chatId: chatId, uid: person.uid)
-                statusText = "Added \(person.displayName)."
-                onAdded(person)
+                try await directory.invite(chatId: chatId, uid: person.uid)
+                statusText = "Invited \(person.displayName)."
             } catch let error as MemberDirectoryError where error.failure == .alreadyMember {
                 statusText = error.localizedDescription
-                onAdded(person)
             } catch {
                 errorText = error.localizedDescription
             }
-            addingUid = nil
+            invitingUid = nil
         }
     }
 }

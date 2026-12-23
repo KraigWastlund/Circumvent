@@ -48,8 +48,8 @@ struct NewChatView: View {
                     Text("Group name")
                 } footer: {
                     Text(recipients.count > 1
-                         ? "Leave blank to name the group after its members."
-                         : "Leave blank for a one-on-one chat, or add a name to start a group.")
+                         ? "Leave blank to name the group after its members. People join when they accept your invite."
+                         : "Leave blank for a one-on-one chat, or add a name to start a group. People join a group when they accept your invite.")
                 }
 
                 if let errorMessage {
@@ -100,14 +100,13 @@ struct NewChatView: View {
     }
 
     private func createChat() {
-        guard let uid = appSession.auth.userId, let phone = appSession.auth.phoneNumber else { return }
+        guard let uid = appSession.auth.userId else { return }
         isWorking = true
         errorMessage = nil
         Task {
             do {
                 let chat = try await chats.openOrCreateChat(
                     currentUid: uid,
-                    currentPhone: phone,
                     recipients: recipients,
                     groupTitle: groupName,
                     currentDisplayName: appSession.profile?.displayName

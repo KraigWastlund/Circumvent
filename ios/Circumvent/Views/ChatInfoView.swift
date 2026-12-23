@@ -22,12 +22,16 @@ struct ChatInfoView: View {
     /// Style this device saved before styles were shared; shown until a shared one is set.
     @State private var localThreadStyle: ThreadStyle?
     @State private var chatListener: ListenerRegistration?
+    @State private var invites: [GroupInvite] = []
+    @State private var invitesListener: ListenerRegistration?
+    @State private var inviteStatus: String?
     @State private var backgroundItem: PhotosPickerItem?
     @State private var isSavingBackground = false
     @State private var backgroundError: String?
 
     private let users = UserRepository()
     private let chats = ChatRepository()
+    private let directory = MemberDirectoryRepository()
 
     var body: some View {
         NavigationStack {
@@ -78,22 +82,19 @@ struct ChatInfoView: View {
 
                 Section("Members") {
                     ForEach(chat.memberIds, id: \.self) { uid in
-                        HStack {
-                            AvatarView(
-                                name: appSession.profile(for: uid)?.displayName ?? "Member",
-                                colorHex: appSession.profile(for: uid)?.avatarColor ?? AvatarPalette.colors[0],
-                                photoURL: appSession.profile(for: uid)?.photoURL,
-                                size: 32
-                            )
-                            VStack(alignment: .leading) {
-                                Text(appSession.profile(for: uid)?.displayName ?? "Family member")
-                                if let phone = chat.memberPhones[uid] {
-                                    Text(PhoneNumberNormalizer.prettyE164(phone))
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                }
-                            }
+                        personRow(uid)
+                    }
+                }
+
+                if !openInvites.isEmpty {
+                    Section {
+                        ForEach(openInvites) { invite in
+                            personRow(invite.uid)
                         }
+                    } header: {
+                        Text("Invited")
+                    } footer: {
+                        Text("They can't see this chat until they accept.")
                     }
                 }
 
@@ -101,13 +102,19 @@ struct ChatInfoView: View {
                     MemberNameSearchSection(
                         chatId: chat.id,
                         memberIds: chat.memberIds,
-                        onAdded: memberAddedByName
+                        invitedIds: openInvites.map(\.uid)
                     )
-                    Section("Add by phone number") {
+                    Section {
                         TextField("Phone number", text: $phoneInput)
                             .keyboardType(.phonePad)
-                        Button("Add by phone number") { addMember() }
+                        Button("Invite by phone number") { inviteByPhone() }
                             .disabled(isWorking)
+                    } header: {
+                        Text("Invite by phone number")
+                    } footer: {
+                        if let inviteStatus {
+                            Text(inviteStatus)
+                        }
                     }
                     Section {
                         Button("Leave group", role: .destructive) { leave() }
@@ -144,6 +151,8 @@ struct ChatInfoView: View {
             .onDisappear {
                 chatListener?.remove()
                 chatListener = nil
+                invitesListener?.remove()
+                invitesListener = nil
             }
         }
         // On the whole sheet, so it runs when the sheet closes (swipe down included).
@@ -198,11 +207,32 @@ struct ChatInfoView: View {
         }
     }
 
-    /// Keeps memberIds / memberPhones current while the sheet is open. Members
-    /// added by name are written server-side, so the local copy only learns their
-    /// memberPhones entry from here; the phone-number add and Leave group build
-    /// on that map. A group name being typed is kept.
+    /// Someone who just joined can be in both lists for a moment.
+    private var openInvites: [GroupInvite] {
+        invites.filter { !chat.memberIds.contains($0.uid) }
+    }
+
+    private func personRow(_ uid: String) -> some View {
+        HStack {
+            AvatarView(
+                name: appSession.profile(for: uid)?.displayName ?? "Member",
+                colorHex: appSession.profile(for: uid)?.avatarColor ?? AvatarPalette.colors[0],
+                photoURL: appSession.profile(for: uid)?.photoURL,
+                size: 32
+            )
+            Text(appSession.profile(for: uid)?.displayName ?? "Family member")
+        }
+    }
+
+    /// Keeps the members and open invites current while the sheet is open. A group name
+    /// being typed is kept.
     private func startListening() {
+        if chat.isGroup, invitesListener == nil {
+            invitesListener = chats.listenToInvites(chatId: chat.id) { updated in
+                invites = updated
+                Task { await appSession.prefetchProfiles(uids: Set(updated.map(\.uid))) }
+            }
+        }
         guard chatListener == nil else { return }
         chatListener = chats.listenToChat(chatId: chat.id) { updated in
             // nil = gone or no longer readable (e.g. just left); keep the last copy.
@@ -217,13 +247,6 @@ struct ChatInfoView: View {
             chat = updated
             Task { await appSession.prefetchProfiles(for: [updated]) }
         }
-    }
-
-    private func memberAddedByName(_ person: DirectoryPerson) {
-        if !chat.memberIds.contains(person.uid) {
-            chat.memberIds.append(person.uid)
-        }
-        Task { await appSession.prefetchProfiles(for: [chat]) }
     }
 
     private var nameChanged: Bool {
@@ -298,8 +321,9 @@ struct ChatInfoView: View {
         return "Couldn't save \(what). \(error.localizedDescription)"
     }
 
-    private func addMember() {
+    private func inviteByPhone() {
         errorMessage = nil
+        inviteStatus = nil
         guard let e164 = PhoneNumberNormalizer.normalize(phoneInput) else {
             errorMessage = "Enter a valid phone number."
             return
@@ -312,11 +336,8 @@ struct ChatInfoView: View {
                     isWorking = false
                     return
                 }
-                try await chats.addMember(chat: chat, lookup: lookup)
-                if !chat.memberIds.contains(lookup.uid) {
-                    chat.memberIds.append(lookup.uid)
-                    chat.memberPhones[lookup.uid] = lookup.e164
-                }
+                try await directory.invite(chatId: chat.id, uid: lookup.uid)
+                inviteStatus = "Invited \(lookup.displayName)."
                 phoneInput = ""
             } catch {
                 errorMessage = error.localizedDescription

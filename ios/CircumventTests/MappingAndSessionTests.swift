@@ -127,7 +127,30 @@ final class MappingAndSessionTests: XCTestCase {
         XCTAssertEqual(chat?.typingUserIds, ["bob"])
         XCTAssertEqual(chat?.lastReadAt["alice"], updated)
         XCTAssertEqual(chat?.mutedBy["alice"], true)
-        XCTAssertEqual(chat?.memberPhones["bob"], "+15550100101")
+        // Older chats still have numbers stored; none may reach the app's screens.
+        XCTAssertFalse(String(describing: chat).contains("+1555"))
+    }
+
+    func testGroupInviteMapping() {
+        let data: [String: Any] = [
+            "chatId": "g1", "uid": "bob", "invitedBy": "alice", "inviterName": "Alice",
+            "title": "Family", "createdAt": Date(timeIntervalSince1970: 10)
+        ]
+        let invite = FirestoreMapper.groupInvite(data: data)
+        XCTAssertEqual(invite?.chatId, "g1")
+        XCTAssertEqual(invite?.message, "Alice invited you to “Family”")
+
+        var bare = data
+        bare["inviterName"] = nil
+        bare["title"] = nil
+        bare["createdAt"] = Date(timeIntervalSince1970: 20)
+        bare["chatId"] = "g2"
+        let unnamed = FirestoreMapper.groupInvite(data: bare)
+        XCTAssertEqual(unnamed?.message, "Someone invited you to a group")
+        XCTAssertEqual(GroupInvite.newestFirst([invite, unnamed].compactMap { $0 }).map(\.chatId), ["g2", "g1"])
+
+        bare["chatId"] = nil
+        XCTAssertNil(FirestoreMapper.groupInvite(data: bare))
     }
 
     func testMessageAndProfileMapping() {

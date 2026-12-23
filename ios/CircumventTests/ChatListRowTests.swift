@@ -7,11 +7,10 @@ final class ChatListRowTests: XCTestCase {
         createdBy: String = "me",
         text: String? = "Hi",
         sender: String? = nil,
-        phones: [String: String] = [:],
         isGroup: Bool = true
     ) -> Chat {
         Chat(
-            id: "g", memberIds: memberIds, memberPhones: phones, isGroup: isGroup, title: "❤️ Family ❤️",
+            id: "g", memberIds: memberIds, isGroup: isGroup, title: "❤️ Family ❤️",
             createdBy: createdBy, createdAt: Date(), updatedAt: Date(),
             lastMessageText: text, lastMessageSenderId: sender
         )
@@ -55,13 +54,12 @@ final class ChatListRowTests: XCTestCase {
     }
 
     func testSenderLabelForSelfAndUnknownNames() {
-        let phones = ["a": "+15550100123"]
         XCTAssertEqual(ChatListRowLogic.senderLabel(
             for: group(["a", "me"], sender: "me"), currentUid: "me", profiles: [:]
         ), "You")
-        XCTAssertEqual(ChatListRowLogic.senderLabel(
-            for: group(["a", "me"], sender: "a", phones: phones), currentUid: "me", profiles: profiles(["a": " "])
-        ), "(555) 010-0123")
+        XCTAssertNil(ChatListRowLogic.senderLabel(
+            for: group(["a", "me"], sender: "a"), currentUid: "me", profiles: profiles(["a": " "])
+        ))
         XCTAssertNil(ChatListRowLogic.senderLabel(
             for: group(["a", "me"], sender: "gone"), currentUid: "me", profiles: [:]
         ))
