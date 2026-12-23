@@ -9,6 +9,7 @@ object MessageHelpers {
             }
             MessageType.IMAGE -> "Photo"
             MessageType.VIDEO -> "Video"
+            MessageType.AUDIO -> "Voice message"
         }
 
     fun applyingTapback(message: Message, tapback: Tapback, userId: String): Message =
