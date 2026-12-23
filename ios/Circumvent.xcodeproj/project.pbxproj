@@ -45,9 +45,12 @@
 		7C1A00000000000000000055 /* FirebaseCrashlytics in Frameworks */ = {isa = PBXBuildFile; productRef = 7C1A00000000000000000045 /* FirebaseCrashlytics */; };
 		7C1A00000000000000000056 /* FirebaseFunctions in Frameworks */ = {isa = PBXBuildFile; productRef = 7C1A00000000000000000047 /* FirebaseFunctions */; };
 		7C1A000000000000000BB001 /* MemberSearchLogic.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A000000000000000BB004 /* MemberSearchLogic.swift */; };
+		7D6600000000000000660001 /* MessageSearchLogic.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D6600000000000000660101 /* MessageSearchLogic.swift */; };
 		7D1E00000000000000180001 /* ChatListRowLogic.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1E00000000000000180002 /* ChatListRowLogic.swift */; };
 		7C1A000000000000000BB002 /* MemberDirectoryRepository.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A000000000000000BB005 /* MemberDirectoryRepository.swift */; };
+		7D6600000000000000660002 /* MessageSearchStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D6600000000000000660102 /* MessageSearchStore.swift */; };
 		7C1A000000000000000BB003 /* MemberNameSearchViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A000000000000000BB006 /* MemberNameSearchViews.swift */; };
+		7D6600000000000000660004 /* MessageSearchViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D6600000000000000660104 /* MessageSearchViews.swift */; };
 		7C1A00000000000000000090 /* UserProfile.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A00000000000000000130 /* UserProfile.swift */; };
 		7C1A00000000000000000091 /* PhoneNumberNormalizer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A00000000000000000131 /* PhoneNumberNormalizer.swift */; };
 		7C1A00000000000000000092 /* ChatIdentity.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A00000000000000000132 /* ChatIdentity.swift */; };
@@ -91,6 +94,7 @@
 		7D2000000000000020000001 /* ChatBackground.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D2000000000000020000002 /* ChatBackground.swift */; };
 		7D1E000000000000000DD003 /* MessageDeletionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1E000000000000000DD004 /* MessageDeletionTests.swift */; };
 		7D1E0000000000000000B003 /* MessageEditingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1E0000000000000000B004 /* MessageEditingTests.swift */; };
+		7D6600000000000000660005 /* MessageSearchTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D6600000000000000660105 /* MessageSearchTests.swift */; };
 		7D1F000000000000000000C8 /* GifMessageTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1F000000000000000000C7 /* GifMessageTests.swift */; };
 		7D1E00000000000000300011 /* RichTextTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1E00000000000000300010 /* RichTextTests.swift */; };
 		7D1E00000000000000070005 /* DictationEchoTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1E00000000000000070006 /* DictationEchoTests.swift */; };
@@ -101,6 +105,7 @@
 		7D1F000000000000000000C6 /* KlipyClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1F000000000000000000C5 /* KlipyClient.swift */; };
 		7D2000000000000020000003 /* ChatBackgroundStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D2000000000000020000004 /* ChatBackgroundStore.swift */; };
 		7C1A000000000000000000C4 /* MediaOutbox.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A00000000000000000164 /* MediaOutbox.swift */; };
+		7D6600000000000000660003 /* MessageSearch.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D6600000000000000660103 /* MessageSearch.swift */; };
 		7C1A00000000000000000204 /* VoicePlayer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A00000000000000000205 /* VoicePlayer.swift */; };
 		7C1A00000000000000000202 /* VoiceRecorder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A00000000000000000203 /* VoiceRecorder.swift */; };
 		7C1A000000000000000000C5 /* MediaMessageViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A00000000000000000165 /* MediaMessageViews.swift */; };
@@ -172,9 +177,12 @@
 		7C1A0000000000000000013F /* ChatThreadView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatThreadView.swift; sourceTree = "<group>"; };
 		7C1A00000000000000000140 /* ChatInfoView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatInfoView.swift; sourceTree = "<group>"; };
 		7C1A000000000000000BB004 /* MemberSearchLogic.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MemberSearchLogic.swift; sourceTree = "<group>"; };
+		7D6600000000000000660101 /* MessageSearchLogic.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessageSearchLogic.swift; sourceTree = "<group>"; };
 		7D1E00000000000000180002 /* ChatListRowLogic.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatListRowLogic.swift; sourceTree = "<group>"; };
 		7C1A000000000000000BB005 /* MemberDirectoryRepository.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MemberDirectoryRepository.swift; sourceTree = "<group>"; };
+		7D6600000000000000660102 /* MessageSearchStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessageSearchStore.swift; sourceTree = "<group>"; };
 		7C1A000000000000000BB006 /* MemberNameSearchViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MemberNameSearchViews.swift; sourceTree = "<group>"; };
+		7D6600000000000000660104 /* MessageSearchViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessageSearchViews.swift; sourceTree = "<group>"; };
 		7C1A0000000000000000019D /* ThreadStyleViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ThreadStyleViews.swift; sourceTree = "<group>"; };
 		7C1A00000000000000000141 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		7C1A00000000000000000170 /* ProfilePhotoViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProfilePhotoViews.swift; sourceTree = "<group>"; };
@@ -202,6 +210,7 @@
 		7D2000000000000020000002 /* ChatBackground.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatBackground.swift; sourceTree = "<group>"; };
 		7D1E000000000000000DD004 /* MessageDeletionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessageDeletionTests.swift; sourceTree = "<group>"; };
 		7D1E0000000000000000B004 /* MessageEditingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessageEditingTests.swift; sourceTree = "<group>"; };
+		7D6600000000000000660105 /* MessageSearchTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessageSearchTests.swift; sourceTree = "<group>"; };
 		7D1F000000000000000000C7 /* GifMessageTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GifMessageTests.swift; sourceTree = "<group>"; };
 		7D1E00000000000000300010 /* RichTextTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RichTextTests.swift; sourceTree = "<group>"; };
 		7D1E00000000000000070006 /* DictationEchoTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DictationEchoTests.swift; sourceTree = "<group>"; };
@@ -212,6 +221,7 @@
 		7D1F000000000000000000C5 /* KlipyClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KlipyClient.swift; sourceTree = "<group>"; };
 		7D2000000000000020000004 /* ChatBackgroundStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatBackgroundStore.swift; sourceTree = "<group>"; };
 		7C1A00000000000000000164 /* MediaOutbox.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaOutbox.swift; sourceTree = "<group>"; };
+		7D6600000000000000660103 /* MessageSearch.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessageSearch.swift; sourceTree = "<group>"; };
 		7C1A00000000000000000205 /* VoicePlayer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoicePlayer.swift; sourceTree = "<group>"; };
 		7C1A00000000000000000203 /* VoiceRecorder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceRecorder.swift; sourceTree = "<group>"; };
 		7C1A00000000000000000165 /* MediaMessageViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaMessageViews.swift; sourceTree = "<group>"; };
@@ -309,6 +319,7 @@
 				7C1A000000000000000AA004 /* ChatAutoScrollTests.swift */,
 				7D1E000000000000000DD004 /* MessageDeletionTests.swift */,
 				7D1E0000000000000000B004 /* MessageEditingTests.swift */,
+				7D6600000000000000660105 /* MessageSearchTests.swift */,
 				7D1F000000000000000000C7 /* GifMessageTests.swift */,
 				7D1E00000000000000300010 /* RichTextTests.swift */,
 				7D1E00000000000000070006 /* DictationEchoTests.swift */,
@@ -347,6 +358,7 @@
 				7D1E00000000000000070008 /* ComposerTextField.swift */,
 				7C1A00000000000000000140 /* ChatInfoView.swift */,
 				7C1A000000000000000BB006 /* MemberNameSearchViews.swift */,
+				7D6600000000000000660104 /* MessageSearchViews.swift */,
 				7C1A0000000000000000019D /* ThreadStyleViews.swift */,
 				7C1A00000000000000000141 /* SettingsView.swift */,
 				7D1E00000000000000260004 /* WhatsNewView.swift */,
@@ -390,6 +402,7 @@
 			children = (
 				7C1A0000000000000000013C /* AppSession.swift */,
 				7C1A00000000000000000164 /* MediaOutbox.swift */,
+				7D6600000000000000660103 /* MessageSearch.swift */,
 				7C1A00000000000000000205 /* VoicePlayer.swift */,
 				7C1A00000000000000000203 /* VoiceRecorder.swift */,
 			);
@@ -408,6 +421,7 @@
 				7D1F000000000000000000C5 /* KlipyClient.swift */,
 				7D2000000000000020000004 /* ChatBackgroundStore.swift */,
 				7C1A000000000000000BB005 /* MemberDirectoryRepository.swift */,
+				7D6600000000000000660102 /* MessageSearchStore.swift */,
 			);
 			path = Data;
 			sourceTree = "<group>";
@@ -417,6 +431,7 @@
 			children = (
 				7C1A00000000000000000131 /* PhoneNumberNormalizer.swift */,
 				7C1A000000000000000BB004 /* MemberSearchLogic.swift */,
+				7D6600000000000000660101 /* MessageSearchLogic.swift */,
 				7D1E00000000000000180002 /* ChatListRowLogic.swift */,
 				7C1A00000000000000000132 /* ChatIdentity.swift */,
 				7C1A00000000000000000133 /* AvatarPalette.swift */,
@@ -639,9 +654,12 @@
 				7C1A0000000000000000009F /* ChatThreadView.swift in Sources */,
 				7C1A000000000000000000A0 /* ChatInfoView.swift in Sources */,
 				7C1A000000000000000BB001 /* MemberSearchLogic.swift in Sources */,
+				7D6600000000000000660001 /* MessageSearchLogic.swift in Sources */,
 				7D1E00000000000000180001 /* ChatListRowLogic.swift in Sources */,
 				7C1A000000000000000BB002 /* MemberDirectoryRepository.swift in Sources */,
+				7D6600000000000000660002 /* MessageSearchStore.swift in Sources */,
 				7C1A000000000000000BB003 /* MemberNameSearchViews.swift in Sources */,
+				7D6600000000000000660004 /* MessageSearchViews.swift in Sources */,
 				7C1A0000000000000000019C /* ThreadStyleViews.swift in Sources */,
 				7C1A000000000000000000A1 /* SettingsView.swift in Sources */,
 				7C1A00000000000000000171 /* ProfilePhotoViews.swift in Sources */,
@@ -668,6 +686,7 @@
 				7D1F000000000000000000C6 /* KlipyClient.swift in Sources */,
 				7D2000000000000020000003 /* ChatBackgroundStore.swift in Sources */,
 				7C1A000000000000000000C4 /* MediaOutbox.swift in Sources */,
+				7D6600000000000000660003 /* MessageSearch.swift in Sources */,
 				7C1A00000000000000000204 /* VoicePlayer.swift in Sources */,
 				7C1A00000000000000000202 /* VoiceRecorder.swift in Sources */,
 				7C1A000000000000000000C5 /* MediaMessageViews.swift in Sources */,
@@ -699,6 +718,7 @@
 				7C1A000000000000000AA003 /* ChatAutoScrollTests.swift in Sources */,
 				7D1E000000000000000DD003 /* MessageDeletionTests.swift in Sources */,
 				7D1E0000000000000000B003 /* MessageEditingTests.swift in Sources */,
+				7D6600000000000000660005 /* MessageSearchTests.swift in Sources */,
 				7D1F000000000000000000C8 /* GifMessageTests.swift in Sources */,
 				7D1E00000000000000300011 /* RichTextTests.swift in Sources */,
 				7D1E00000000000000070005 /* DictationEchoTests.swift in Sources */,

@@ -410,3 +410,70 @@ final class ChatRepository {
         ])
     }
 }
+
+// MARK: - Search
+
+extension ChatRepository: MessageSearchSource {
+    private static let searchPageSize = 500
+
+    func searchPage(chatId: String) async throws -> MessageSearchPage {
+        try await searchPage(chatId: chatId, after: nil)
+    }
+
+    private func searchPage(chatId: String, after last: DocumentSnapshot?) async throws -> MessageSearchPage {
+        var query = db.collection("chats").document(chatId).collection("messages")
+            .order(by: "createdAt", descending: true)
+            .limit(to: Self.searchPageSize)
+        if let last { query = query.start(afterDocument: last) }
+        let snapshot: QuerySnapshot
+        do {
+            snapshot = try await query.getDocuments(source: .server)
+        } catch let error as NSError where error.domain == FirestoreErrorDomain
+            && error.code == FirestoreErrorCode.permissionDenied.rawValue {
+            throw MessageSearchError.notAllowed
+        }
+        // Without what this device hasn't sent yet: its times are the device's, not the server's.
+        // The change listeners bring it once it's accepted.
+        var page = MessageSearchPage(messages: messages(in: snapshot, chatId: chatId, includingPending: false))
+        if snapshot.documents.count == Self.searchPageSize, let last = snapshot.documents.last {
+            page.next = { try await self.searchPage(chatId: chatId, after: last) }
+        }
+        return page
+    }
+
+    func messagesOnDevice(chatId: String) async -> [Message] {
+        let query = db.collection("chats").document(chatId).collection("messages")
+        guard let snapshot = try? await query.getDocuments(source: .cache) else { return [] }
+        return messages(in: snapshot, chatId: chatId)
+    }
+
+    func listenToChanges(
+        chatId: String,
+        change: MessageChange,
+        from date: Date,
+        onChange: @escaping (Result<MessageChangeSnapshot, Error>) -> Void
+    ) -> () -> Void {
+        // Metadata changes too: they tell when the server has confirmed the local copy.
+        let listener = db.collection("chats").document(chatId).collection("messages")
+            .whereField(change.field, isGreaterThanOrEqualTo: Timestamp(date: date))
+            .addSnapshotListener(includeMetadataChanges: true) { snapshot, error in
+                guard let snapshot else {
+                    onChange(.failure(error ?? ChatRepositoryError.chatMissing))
+                    return
+                }
+                onChange(.success(MessageChangeSnapshot(
+                    messages: self.messages(in: snapshot, chatId: chatId),
+                    pendingIds: Set(snapshot.documents.filter(\.metadata.hasPendingWrites).map(\.documentID)),
+                    isFromCache: snapshot.metadata.isFromCache
+                )))
+            }
+        return { listener.remove() }
+    }
+
+    private func messages(in snapshot: QuerySnapshot, chatId: String, includingPending: Bool = true) -> [Message] {
+        snapshot.documents.compactMap { document in
+            guard includingPending || !document.metadata.hasPendingWrites else { return nil }
+            return FirestoreMapper.message(id: document.documentID, chatId: chatId, data: document.data(with: .estimate))
+        }
+    }
+}

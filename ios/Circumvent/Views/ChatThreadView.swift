@@ -33,6 +33,11 @@ struct ChatThreadView: View {
     @State private var editDraft: MessageEditDraft?
     /// Own message waiting for the "Delete for everyone?" confirmation.
     @State private var deleteTarget: Message?
+    /// Search result to scroll to once it's loaded.
+    @State private var messageIdToOpen: String?
+    /// Message the thread just jumped to.
+    @State private var highlightedMessageId: String?
+    @State private var jumpTask: Task<Void, Never>?
     @State private var inspector: TapbackAggregate?
     @State private var showCamera = false
     @State private var viewerTarget: MediaViewerTarget?
@@ -89,6 +94,7 @@ struct ChatThreadView: View {
                                 : []
                             ForEach(messages) { message in
                                 messageRow(for: message, startsRun: runStarts.contains(message.id))
+                                    .modifier(JumpHighlight(isOn: highlightedMessageId == message.id))
                                     .id(message.id)
                                     .modifier(ChatRowFoldTracking { fold in
                                         rowGeometryChanged(id: message.id, fold: fold, proxy: proxy)
@@ -136,6 +142,8 @@ struct ChatThreadView: View {
                     updateScrollGeometry(proxy)
                 }
                 .modifier(ChatScrollManipulationTracking { manipulating in
+                    // Don't pull the list away from someone who started reading elsewhere.
+                    if manipulating { messageIdToOpen = nil }
                     perform(autoScroll.state.setUserManipulating(manipulating, now: Date()), proxy: proxy)
                 })
                 .onAppear {
@@ -144,9 +152,21 @@ struct ChatThreadView: View {
                 }
                 .onDisappear {
                     autoScroll.cancelDelayedScroll()
+                    jumpTask?.cancel()
+                    _ = autoScroll.state.endJump(now: Date())
+                    highlightedMessageId = nil
+                    messageIdToOpen = nil
+                }
+                .onChange(of: appSession.messageToOpen, initial: true) { _, location in
+                    guard let location, location.chatId == chatId else { return }
+                    appSession.messageToOpen = nil
+                    messageIdToOpen = location.messageId
+                    openRequestedMessage(proxy)
                 }
                 .onChange(of: messages) { oldValue, newValue in
-                    rowsChanged(ChatAutoScroll.changedIds(old: oldValue, new: newValue), proxy: proxy)
+                    if !openRequestedMessage(proxy) {
+                        rowsChanged(ChatAutoScroll.changedIds(old: oldValue, new: newValue), proxy: proxy)
+                    }
                     voiceMessagesChanged(old: oldValue, new: newValue)
                 }
                 .onChange(of: messages.count) { _, _ in
@@ -643,12 +663,54 @@ struct ChatThreadView: View {
         autoScroll.scrollScheduled = true
         DispatchQueue.main.async {
             autoScroll.scrollScheduled = false
+            guard !autoScroll.state.jumpInFlight else { return }
             // The user may have grabbed the list in the meantime: hold it until they let go.
             guard autoScroll.state.beginScrollToBottom() else { return }
             withAnimation(.easeOut(duration: 0.2)) {
                 proxy.scrollTo(Self.bottomAnchorId, anchor: .bottom)
             }
         }
+    }
+
+    // MARK: Opening a search result
+
+    /// Jumps to the search result this chat was opened for, once that message is loaded.
+    @discardableResult
+    private func openRequestedMessage(_ proxy: ScrollViewProxy) -> Bool {
+        guard let id = messageIdToOpen, messages.contains(where: { $0.id == id }) else { return false }
+        messageIdToOpen = nil
+        jump(to: id, proxy: proxy)
+        return true
+    }
+
+    /// Scrolls to a message and highlights it for a moment.
+    private func jump(to id: String, proxy: ScrollViewProxy) {
+        jumpTask?.cancel()
+        autoScroll.cancelDelayedScroll()
+        autoScroll.state.beginJump(now: Date())
+        highlightedMessageId = nil
+        jumpTask = Task { @MainActor in
+            // The list only estimates the heights of rows it hasn't laid out, so the first
+            // scroll can end a bit off. Leave it if the user has taken over.
+            for delay in [0, 100, 300] {
+                try? await Task.sleep(for: .milliseconds(delay))
+                guard !Task.isCancelled else { return }
+                if autoScroll.state.jumpInFlight { scrollToMessage(id, proxy: proxy) }
+            }
+            highlightedMessageId = id
+            try? await Task.sleep(for: .milliseconds(400))
+            guard !Task.isCancelled else { return }
+            perform(autoScroll.state.endJump(now: Date()), proxy: proxy)
+            try? await Task.sleep(for: .milliseconds(1200))
+            guard !Task.isCancelled else { return }
+            highlightedMessageId = nil
+        }
+    }
+
+    private func scrollToMessage(_ id: String, proxy: ScrollViewProxy) {
+        // A message taller than the screen starts at its top.
+        let isTall = (autoScroll.rowHeights[id] ?? 0) > autoScroll.viewportHeight
+        proxy.scrollTo(id, anchor: isTall ? .top : .center)
     }
 
     // MARK: Voice messages
@@ -1044,6 +1106,21 @@ final class ChatAutoScrollTracker {
         delayedScrollTask?.cancel()
         delayedScrollTask = nil
         delayedScrollDeadline = nil
+    }
+}
+
+private struct JumpHighlight: ViewModifier {
+    let isOn: Bool
+
+    func body(content: Content) -> some View {
+        content.overlay {
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(Color.accentColor.opacity(isOn ? 0.22 : 0))
+                .padding(-4)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+                .animation(.easeInOut(duration: 0.3), value: isOn)
+        }
     }
 }
 

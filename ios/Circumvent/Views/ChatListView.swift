@@ -5,11 +5,15 @@ struct ChatListView: View {
     @State private var showNewChat = false
     @State private var showSettings = false
     @State private var path: [String] = []
+    @State private var searchText = ""
+    @State private var messageSearch = MessageSearch()
 
     var body: some View {
         NavigationStack(path: $path) {
             Group {
-                if appSession.chatList.isEmpty {
+                if isSearching {
+                    MessageSearchResultsView(search: messageSearch, text: searchText, onOpen: openResult)
+                } else if appSession.chatList.isEmpty {
                     // ContentUnavailableView isn't scrollable, so wrap it in a
                     // ScrollView to make pull to refresh work on the empty screen.
                     ScrollView {
@@ -37,6 +41,10 @@ struct ChatListView: View {
                     }
                 }
             }
+            .searchable(text: $searchText, prompt: "Search messages")
+            .onChange(of: searchText) { updateSearch() }
+            .onChange(of: appSession.chatList.map(\.id)) { updateSearch() }
+            .onChange(of: appSession.chatListLoaded) { updateSearch() }
             .navigationTitle("Chats")
             .navigationDestination(for: String.self) { chatId in
                 ChatThreadView(chatId: chatId)
@@ -81,6 +89,26 @@ struct ChatListView: View {
             .onAppear {
                 openPendingChat(appSession.pendingChatId)
             }
+        }
+        // The whole stack: an open chat doesn't count, only signing out.
+        .onDisappear { messageSearch.reset() }
+    }
+
+    private var isSearching: Bool {
+        !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    private func updateSearch() {
+        // An unloaded list isn't "no chats": search would delete what it saved for them.
+        guard let uid = appSession.auth.userId, appSession.chatListLoaded || !isSearching else { return }
+        messageSearch.search(searchText, uid: uid, chatIds: Set(appSession.chatList.map(\.id)))
+    }
+
+    /// Opens the chat at the message. The search stays, to come back to.
+    private func openResult(_ result: MessageSearchResult) {
+        appSession.messageToOpen = MessageLocation(chatId: result.chatId, messageId: result.message.id)
+        if path.last != result.chatId {
+            path.append(result.chatId)
         }
     }
 
