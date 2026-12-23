@@ -5,7 +5,7 @@ enum AppVersion {
     static var version: String { info("CFBundleShortVersionString") }
     static var build: String { info("CFBundleVersion") }
 
-    /// "0.1.0 (7)"
+    /// "1.0 (16)"
     static var display: String { "\(version) (\(build))" }
 
     private static func info(_ key: String) -> String {
@@ -13,13 +13,13 @@ enum AppVersion {
     }
 }
 
-/// One TestFlight build's entry in Settings > What's New.
+/// One build's entry in Settings > What's New.
 struct ReleaseNote: Decodable, Identifiable, Equatable {
     let build: Int
     let version: String
     /// The day the build went to TestFlight, as "yyyy-MM-dd".
     let date: String
-    /// Word for word the build's TestFlight "What to Test" text.
+    /// Short, plain notes for users. Tester steps belong only in TestFlight's "What to Test".
     let notes: String
 
     var id: Int { build }
@@ -31,7 +31,7 @@ struct ReleaseNote: Decodable, Identifiable, Equatable {
 }
 
 /// The log behind Settings > What's New, bundled as ReleaseNotes.json.
-/// Add each new build there in the same change that writes its TestFlight notes (see README).
+/// Add each new build there in the same change that bumps the build number (see README).
 enum ReleaseNotes {
     /// Every build's notes, newest first.
     static let all: [ReleaseNote] = {

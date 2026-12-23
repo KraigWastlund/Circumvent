@@ -3,90 +3,90 @@
     "build": 15,
     "version": "0.1.0",
     "date": "2026-12-23",
-    "notes": "Send GIFs: tap the GIF button beside the message box to see trending GIFs or search for one, then tap a GIF to send it. It plays right in the chat, in every thread style. GIFs come from KLIPY.\nYou can react to a GIF, and delete one you sent. GIFs can't be edited.\nEveryone needs this build to see GIFs. Older builds show the word \"GIF\".\nTo test: search for a GIF, send it, and check that it plays for you and for the other person."
+    "notes": "Send GIFs: tap the GIF button beside the message box, then pick a trending GIF or search for one. GIFs play right in the chat.\nReact to any GIF, or delete one you sent."
   },
   {
     "build": 14,
     "version": "0.1.0",
     "date": "2026-12-22",
-    "notes": "Format your messages: tap the format button beside the message box for bold, italic, underline, strikethrough, highlights, text colors, sizes, lists, and alignment. If you close it without sending, your draft stays in the message box.\nEditing a sent message has the same formatting tools.\nEveryone needs this build to see the formatting. Older builds show the plain words.\nSwipe down on a full-screen photo to close it.\nTo test: format part of a message, send it, and check it in each thread style and in dark mode. Then open a photo and swipe down."
+    "notes": "Format your messages with bold, italic, underline, strikethrough, highlights, colors, sizes, lists, and alignment. Tap the format button beside the message box.\nUse the same formatting tools when you edit a sent message.\nSwipe down on a full-screen photo to close it."
   },
   {
     "build": 13,
     "version": "0.1.0",
     "date": "2026-12-22",
-    "notes": "The new Yak Yak app icon is in this build.\nFixed: a new profile color was lost if you closed Settings without tapping Save profile, so your messages kept the old color. Closing Settings now saves your name and color.\nProfile colors look closer to the color you picked, on bars, card edges, photo frames, and bubbles over a background photo.\nTo test: pick your color again in Settings, tap Done, and check your messages in a chat."
+    "notes": "Yak Yak has a new app icon.\nClosing Settings now saves your name and profile color.\nProfile colors in chats look closer to the color you picked."
   },
   {
     "build": 12,
     "version": "0.1.0",
     "date": "2026-12-22",
-    "notes": "Set a background photo for a chat: open Chat info or Group info and tap Choose Background. Everyone in the chat sees the same photo, and anyone in the chat can change or remove it. Everyone needs this build to see it.\nMessages are now see-through over a background photo, in every thread style, and still show each sender's profile color. Chats without a background look the same as before.\nTo test: set a photo, try each thread style, and check that messages are easy to read, including in dark mode and with the keyboard open."
+    "notes": "Set a background photo for a chat: open Chat info or Group info and tap Choose Background. Everyone in the chat sees it, and anyone can change or remove it.\nMessages are see-through over a background photo and still show each sender's profile color."
   },
   {
     "build": 11,
     "version": "0.1.0",
     "date": "2026-12-22",
-    "notes": "The message box now empties after you send dictated text, even if iOS adds words late. This replaces the build 8 fix, which didn't work on every phone. To test: dictate a message, tap Send right away, and check that the box stays empty."
+    "notes": "Fixed: dictated text could stay in the message box after you sent it."
   },
   {
     "build": 10,
     "version": "0.1.0",
     "date": "2026-12-22",
-    "notes": "Edit your own text messages: press and hold one, then tap Edit. It changes for everyone and is marked Edited.\nPick any profile color with the full color picker, in Settings or when you set up your profile.\nNew thread style: Sticky Note. Each message is a paper note stuck at its own spot and angle. Choose it in Chat info or Group info. Everyone in the chat needs this build to see it.\nEvery thread style now shows each sender's profile color, on names, bars, card edges, or photo frames.\nThe chat list shows who is in each group, and group previews start with the name of the person who sent the last message. Unread chats stand out more."
+    "notes": "Edit your own text messages: press and hold one, then tap Edit. It changes for everyone and is marked Edited.\nPick any profile color with the full color picker.\nNew thread style: Sticky Note. Each message is a paper note stuck at its own spot and angle. Choose it in Chat info or Group info.\nEvery thread style now shows each sender's profile color.\nThe chat list shows who is in each group and who sent the last message. Unread chats stand out more."
   },
   {
     "build": 9,
     "version": "0.1.0",
     "date": "2026-12-22",
-    "notes": "Take a photo or video right in a chat: tap the photo button, then Take Photo or Video. Videos can be up to 60 seconds.\nFind people by name when adding someone to a group. In Group info, type at least 2 letters under Add member. Adding by phone number still works.\nSettings now has What's New, which lists the notes for every build."
+    "notes": "Take a photo or video right in a chat: tap the photo button, then Take Photo or Video. Videos can be up to 60 seconds.\nFind people by name when you add someone to a group.\nSee what changed in each update in Settings, under What's New."
   },
   {
     "build": 8,
     "version": "0.1.0",
     "date": "2026-12-22",
-    "notes": "The app is now called Yak Yak.\nWhen someone is added to a group, the chat shows it, for example \"Kraig added Logan\".\nSwipe down on the messages to close the keyboard.\nPress and hold a text message to Copy it, or choose Select Text to copy just part of it.\nThe message box now stays empty after you send dictated text.\nIn Group info, the group name now saves when you tap Done. The Save name button is gone."
+    "notes": "The app is now called Yak Yak.\nWhen someone is added to a group, the chat shows it.\nSwipe down on the messages to close the keyboard.\nPress and hold a text message to copy it, or choose Select Text to copy just part of it.\nGroup names now save when you tap Done."
   },
   {
     "build": 7,
     "version": "0.1.0",
     "date": "2026-12-22",
-    "notes": "The message box no longer cuts off long messages. It now has rounded corners that don't clip the text, grows up to 7 lines before scrolling, and the photo, mic, and send buttons line up along the bottom."
+    "notes": "The message box no longer cuts off long messages. It grows as you type."
   },
   {
     "build": 6,
     "version": "0.1.0",
     "date": "2026-12-22",
-    "notes": "Thread style is now shared: when anyone changes a chat's thread style, it changes for everyone in that chat."
+    "notes": "Thread styles are now shared: when anyone changes a chat's style, it changes for everyone in that chat."
   },
   {
     "build": 5,
     "version": "0.1.0",
     "date": "2026-12-22",
-    "notes": "Voice messages: record, send, and play with seek, auto-next, and speed.\nChat auto-scrolls to new messages, with a 20-second pause when you've scrolled up.\nDelete for everyone.\nProfile photo cropping.\nThread styles: Bubbles, Left Aligned, Compact, and Notes, with bubbles in each sender's profile color.\nSettings fixes on iPad."
+    "notes": "Send voice messages, and play them at the speed you like.\nChats scroll to new messages on their own, and pause when you scroll up.\nDelete a message for everyone.\nCrop your profile photo.\nChoose a thread style: Bubbles, Left Aligned, Compact, or Notes.\nSettings works better on iPad."
   },
   {
     "build": 4,
     "version": "0.1.0",
     "date": "2026-12-22",
-    "notes": "Profile photos.\nGroup names are optional and default to the members' names.\nPull to refresh on the chat list.\nSettings now has Share, More Apps, Support, Send Feedback, and Crash Reports.\nFixed a crash on relaunch."
+    "notes": "Add a profile photo.\nGroup names are optional. Without one, a group shows its members' names.\nPull down on the chat list to refresh it.\nShare the app, get support, and send feedback from Settings.\nFixed a crash when reopening the app."
   },
   {
     "build": 3,
     "version": "0.1.0",
     "date": "2026-12-22",
-    "notes": "The app is now called Chatterific."
+    "notes": "The app has a new name."
   },
   {
     "build": 2,
     "version": "0.1.0",
     "date": "2026-12-22",
-    "notes": "Photo and video sharing.\nTyping indicators, read receipts, tapbacks, and mute.\nFixed the profile setup loop and a loading screen that could get stuck."
+    "notes": "Share photos and videos.\nSee when someone is typing and when they've read your message.\nReact to messages, and mute chats.\nFixed problems with setting up a profile and a loading screen that could get stuck."
   },
   {
     "build": 1,
     "version": "0.1.0",
     "date": "2026-12-22",
-    "notes": "First TestFlight build. Sign in with your phone number, set up your profile, and start chats."
+    "notes": "Sign in with your phone number, set up your profile, and start chatting."
   }
 ]
