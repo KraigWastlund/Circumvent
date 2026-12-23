@@ -220,6 +220,12 @@ enum ProfileAccent {
         }
     }
 
+    /// A Notes card tinted with the color.
+    static func noteCard(_ hex: String) -> Color {
+        let color = rgb(hex)
+        return dynamic { noteBackground(tint: color, dark: $0) }
+    }
+
     /// A name on the plain thread background.
     static func onThread(_ hex: String) -> Color {
         let color = rgb(hex)
@@ -409,6 +415,20 @@ struct StyledMessageRow: View {
         MessageHelpers.previewText(for: message)
     }
 
+    private var richText: RichText {
+        MessageHelpers.richText(for: message)
+    }
+
+    /// Roughly what is behind the text, to keep the text colors people pick visible on it.
+    private var textBackground: Color {
+        if surface.isOverPhoto, style != .stickyNote { return ThreadGlass.panel(tintHex: panelTintHex) }
+        switch style {
+        case .notes: return ProfileAccent.noteCard(senderAvatar.colorHex)
+        case .stickyNote: return stickyPaper
+        default: return Color(.systemBackground)
+        }
+    }
+
     // MARK: Left Aligned
 
     private var leftAligned: some View {
@@ -434,7 +454,7 @@ struct StyledMessageRow: View {
                 if hasNonTextContent {
                     nonTextContent
                 } else {
-                    Text(bodyText)
+                    FormattedMessageText(richText: richText, background: textBackground)
                         .frame(maxWidth: contentMaxWidth, alignment: .leading)
                         .contentShape(Rectangle())
                         .onLongPressGesture(perform: onLongPress)
@@ -484,8 +504,7 @@ struct StyledMessageRow: View {
                         .lineLimit(1)
                     nonTextContent
                 } else {
-                    Text("\(Text(senderName).fontWeight(.semibold).foregroundStyle(nameColor))  \(Text(verbatim: bodyText))")
-                        .font(.footnote)
+                    compactText
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .contentShape(Rectangle())
                         .onLongPressGesture(perform: onLongPress)
@@ -505,6 +524,29 @@ struct StyledMessageRow: View {
             if surface.isOverPhoto {
                 ThreadPanelBackground(tintHex: panelTintHex, edgeWidth: Self.accentBarWidth, cornerRadius: 10)
             }
+        }
+    }
+
+    /// Name and message on one line. Lists and aligned lines go below the name.
+    @ViewBuilder
+    private var compactText: some View {
+        let richText = richText
+        let name = Text(senderName).fontWeight(.semibold).foregroundStyle(nameColor)
+        if richText.isPlain {
+            Text("\(name)  \(Text(verbatim: bodyText))")
+                .font(.footnote)
+        } else if richText.hasPlainParagraphs {
+            FormattedMessageText(
+                richText: richText, font: .footnote, prefix: Text("\(name)  "), background: textBackground
+            )
+        } else {
+            VStack(alignment: .leading, spacing: 2) {
+                name
+                    .font(.footnote)
+                    .lineLimit(1)
+                FormattedMessageText(richText: richText, font: .footnote, background: textBackground)
+            }
+            .accessibilityElement(children: .combine)
         }
     }
 
@@ -540,7 +582,7 @@ struct StyledMessageRow: View {
             if hasNonTextContent {
                 nonTextContent
             } else {
-                Text(bodyText)
+                FormattedMessageText(richText: richText, background: textBackground)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(Rectangle())
                     .onLongPressGesture(perform: onLongPress)
@@ -593,7 +635,8 @@ struct StyledMessageRow: View {
             return max(160, ImageSizing.bubbleSize(width: width, height: height).width
                 + Self.stickyPadding * 2)
         }
-        return StickyNote.textWidth(characterCount: bodyText.count) * stickyTextScale
+        let hasLargeText = richText.styles.contains { $0.size == .large }
+        return StickyNote.textWidth(characterCount: bodyText.count * (hasLargeText ? 2 : 1)) * stickyTextScale
     }
 
     private var stickyPaper: Color {
@@ -641,8 +684,7 @@ struct StyledMessageRow: View {
             if hasNonTextContent {
                 nonTextContent
             } else {
-                Text(bodyText)
-                    .font(.custom("Noteworthy-Bold", size: 17, relativeTo: .body))
+                FormattedMessageText(richText: richText, font: .handwriting, background: textBackground)
                     .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 0)

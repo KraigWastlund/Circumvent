@@ -1217,6 +1217,72 @@ describe("editing a text message", () => {
   });
 });
 
+describe("formatted text messages", () => {
+  const chatId = `${ALICE}_${BOB}`;
+  const FORMATTING = '{"h":"1","p":[],"r":[{"b":true,"n":2,"s":0}],"v":1}';
+  const message = (db, id) => doc(db, "chats", chatId, "messages", id);
+  const text = (extra = {}) => ({senderId: ALICE, type: "text", text: "Hi", ...extra});
+
+  async function seed(messages = {}) {
+    await seedFamily();
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      const db = context.firestore();
+      await setDoc(doc(db, "chats", chatId), {...dmChat(), createdAt: new Date(), updatedAt: new Date()});
+      for (const [id, data] of Object.entries(messages)) {
+        await setDoc(message(db, id), {createdAt: new Date(), ...data});
+      }
+    });
+  }
+
+  it("allows sending one, with a size limit and only on text", async () => {
+    await seed();
+    const alice = authed(ALICE, ALICE_PHONE);
+    const send = (id, data) => setDoc(message(alice, id), {createdAt: serverTimestamp(), ...data});
+    await assertSucceeds(send("ok", text({formatting: FORMATTING})));
+    await assertSucceeds(send("max", text({formatting: "a".repeat(20000)})));
+    await assertFails(send("long", text({formatting: "a".repeat(20001)})));
+    await assertFails(send("empty", text({formatting: ""})));
+    await assertFails(send("map", text({formatting: {bold: true}})));
+    await assertFails(send("img", {
+      senderId: ALICE, type: "image", mediaPath: `chats/${chatId}/media/${ALICE}/img.jpg`, formatting: FORMATTING,
+    }));
+  });
+
+  it("lets only the sender change it, as a marked edit", async () => {
+    await seed({m1: text({formatting: FORMATTING}), m2: text()});
+    const alice = authed(ALICE, ALICE_PHONE);
+    const bob = authed(BOB, BOB_PHONE);
+    const editedAt = serverTimestamp();
+    await assertSucceeds(updateDoc(message(alice, "m1"), {text: "Hello", formatting: FORMATTING + " ", editedAt}));
+    await assertSucceeds(updateDoc(message(alice, "m1"), {text: "Hello", formatting: deleteField(), editedAt}));
+    await assertSucceeds(updateDoc(message(alice, "m2"), {formatting: FORMATTING, editedAt}));
+    // App versions from before formatting change only the text.
+    await assertSucceeds(updateDoc(message(alice, "m2"), {text: "Old app", editedAt}));
+    await assertFails(updateDoc(message(alice, "m2"), {formatting: "{}"}));
+    await assertFails(updateDoc(message(alice, "m2"), {formatting: "a".repeat(20001), editedAt}));
+    await assertFails(updateDoc(message(bob, "m2"), {formatting: "{}", editedAt}));
+  });
+
+  it("keeps reactions, read receipts and deleting working", async () => {
+    const formatted = text({formatting: FORMATTING, reactions: {[BOB]: "heart"}, editedAt: new Date()});
+    await seed({m1: formatted, m2: formatted, m3: formatted});
+    const bob = authed(BOB, BOB_PHONE);
+    await assertSucceeds(updateDoc(message(bob, "m1"), {[`reactions.${BOB}`]: "laugh"}));
+    await assertSucceeds(updateDoc(message(bob, "m1"), {[`readBy.${BOB}`]: serverTimestamp()}));
+    await assertFails(updateDoc(message(bob, "m1"), {[`reactions.${BOB}`]: "heart", formatting: "{}"}));
+
+    const alice = authed(ALICE, ALICE_PHONE);
+    const remove = {
+      text: deleteField(), reactions: deleteField(), readBy: deleteField(), editedAt: deleteField(),
+      deleted: true, deletedAt: serverTimestamp(), deletedBy: ALICE,
+    };
+    await assertSucceeds(updateDoc(message(alice, "m1"), {...remove, formatting: deleteField()}));
+    // App versions from before formatting leave it behind.
+    await assertSucceeds(updateDoc(message(alice, "m2"), remove));
+    await assertFails(updateDoc(message(alice, "m3"), {...remove, formatting: "{}"}));
+  });
+});
+
 describe("shared thread style", () => {
   const dmId = `${ALICE}_${BOB}`;
   const groupId = "group1";

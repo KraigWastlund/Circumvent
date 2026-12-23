@@ -137,6 +137,7 @@ enum FirestoreMapper {
             senderId: senderId,
             type: type,
             text: data["text"] as? String,
+            formatting: type == .text ? MessageFormatting(wire: data["formatting"]) : nil,
             mediaPath: data["mediaPath"] as? String,
             thumbnailPath: data["thumbnailPath"] as? String,
             contentType: data["contentType"] as? String,

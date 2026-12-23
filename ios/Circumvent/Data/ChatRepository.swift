@@ -170,27 +170,31 @@ final class ChatRepository {
 
     /// Sends a GIF: a text message that says "GIF", with the GIF attached. See `GifMessage`.
     func sendGif(_ gif: GifAttachment, chatId: String, senderId: String) async throws {
-        try await sendText(chatId: chatId, senderId: senderId, text: GifMessage.fallbackText, gif: gif)
+        try await sendText(chatId: chatId, senderId: senderId, text: RichText(GifMessage.fallbackText), gif: gif)
     }
 
-    func sendText(chatId: String, senderId: String, text: String) async throws {
+    func sendText(chatId: String, senderId: String, text: RichText) async throws {
         try await sendText(chatId: chatId, senderId: senderId, text: text, gif: nil)
     }
 
-    private func sendText(chatId: String, senderId: String, text: String, gif: GifAttachment?) async throws {
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    private func sendText(chatId: String, senderId: String, text: RichText, gif: GifAttachment?) async throws {
+        let message = text.trimmed()
+        let trimmed = message.text
         guard !trimmed.isEmpty else { return }
         let chatRef = db.collection("chats").document(chatId)
         let messageRef = chatRef.collection("messages").document()
         let preview = String(trimmed.prefix(280))
-        let batch = db.batch()
         var fields: [String: Any] = [
             "senderId": senderId,
             "type": MessageType.text.rawValue,
             "text": trimmed,
             "createdAt": FieldValue.serverTimestamp()
         ]
+        if let formatting = MessageFormatting(message)?.wireString {
+            fields["formatting"] = formatting
+        }
         if let gif { fields[GifMessage.field] = GifMessage.fields(for: gif) }
+        let batch = db.batch()
         batch.setData(fields, forDocument: messageRef)
         var chatFields: [String: Any] = [
             "lastMessageText": preview,
@@ -304,17 +308,23 @@ final class ChatRepository {
         }
     }
 
-    /// Replaces the text of the sender's own message and stamps `editedAt`; when it was the
+    /// Replaces the text and formatting of the sender's own message and stamps `editedAt`; when it was the
     /// chat's latest message, the same batch replaces the chat-list preview. Every member's
     /// snapshot listener picks up the change. No push is sent (pushes are for new messages).
-    func editText(_ message: Message, uid: String, newText: String, chatPreview: String?) async throws {
+    func editText(_ message: Message, uid: String, newText: RichText, chatPreview: String?) async throws {
         guard MessageEditing.canEdit(message, currentUid: uid) else { return }
         let chatRef = db.collection("chats").document(message.chatId)
-        let batch = db.batch()
-        batch.updateData([
-            "text": newText,
+        var fields: [String: Any] = [
+            "text": newText.text,
             "editedAt": FieldValue.serverTimestamp()
-        ], forDocument: chatRef.collection("messages").document(message.id))
+        ]
+        if let formatting = MessageFormatting(newText)?.wireString {
+            fields["formatting"] = formatting
+        } else if message.formatting != nil {
+            fields["formatting"] = FieldValue.delete()
+        }
+        let batch = db.batch()
+        batch.updateData(fields, forDocument: chatRef.collection("messages").document(message.id))
         if let chatPreview {
             batch.updateData([
                 "lastMessageText": chatPreview,

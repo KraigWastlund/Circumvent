@@ -13,6 +13,11 @@ struct ChatThreadView: View {
     @State private var chat: Chat?
     @State private var messages: [Message] = []
     @State private var draft = ""
+    /// Formatting of the draft after the advanced composer was closed without sending. The
+    /// message box shows and edits only the words.
+    @State private var formattedDraft: RichText?
+    /// Draft open in the advanced composer.
+    @State private var advancedDraft: AdvancedDraft?
     /// Empties the message box on send, also when dictation is still running.
     @State private var composer = ComposerController()
     @State private var errorMessage: String?
@@ -218,7 +223,10 @@ struct ChatThreadView: View {
                     onEdit: MessageEditing.canEdit(reactionTarget, currentUid: appSession.auth.userId)
                         ? {
                             self.reactionTarget = nil
-                            editDraft = MessageEditDraft(message: reactionTarget, text: copyableText ?? "")
+                            editDraft = MessageEditDraft(
+                                message: reactionTarget,
+                                text: MessageHelpers.richText(for: reactionTarget)
+                            )
                         }
                         : nil,
                     onDelete: MessageDeletion.canDelete(reactionTarget, currentUid: appSession.auth.userId)
@@ -236,6 +244,14 @@ struct ChatThreadView: View {
         }
         .sheet(item: $editDraft) { draft in
             MessageEditView(draft: draft) { saveEdit(of: draft.message, newText: $0) }
+        }
+        .sheet(item: $advancedDraft) { advanced in
+            AdvancedComposerView(
+                draft: advanced.text,
+                onChange: { publishTyping($0.text) },
+                onSend: sendAdvanced,
+                onClose: keepDraft
+            )
         }
         .confirmationDialog(
             "Delete for everyone?",
@@ -342,6 +358,14 @@ struct ChatThreadView: View {
                             onError: { errorMessage = $0 }
                         )
                         GifButton(onPicked: sendGif)
+                        Button(action: openAdvancedComposer) {
+                            Image(systemName: formattedDraft == nil ? "textformat" : "bold.italic.underline")
+                                .font(.system(size: 20))
+                                .frame(width: 32, height: 36)
+                                .contentShape(Rectangle())
+                        }
+                        .accessibilityLabel("Format message")
+                        .accessibilityValue(formattedDraft == nil ? "" : "Draft has formatting")
                         ComposerTextField(text: $draft, controller: composer)
                             .onChange(of: draft) { _, value in
                                 handleDraftChange(value)
@@ -842,6 +866,14 @@ struct ChatThreadView: View {
     }
 
     private func handleDraftChange(_ value: String) {
+        if var formatted = formattedDraft, formatted.text != value {
+            formatted.sync(to: value)
+            formattedDraft = formatted.isPlain ? nil : formatted
+        }
+        publishTyping(value)
+    }
+
+    private func publishTyping(_ value: String) {
         let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.isEmpty {
             clearTyping()
@@ -884,9 +916,9 @@ struct ChatThreadView: View {
         }
     }
 
-    private func saveEdit(of message: Message, newText: String) {
+    private func saveEdit(of message: Message, newText: RichText) {
         guard let uid = appSession.auth.userId else { return }
-        let preview = MessageEditing.chatPreviewAfterEditing(message, newText: newText, messages: messages)
+        let preview = MessageEditing.chatPreviewAfterEditing(message, newText: newText.text, messages: messages)
         errorMessage = nil
         Task {
             do {
@@ -896,7 +928,7 @@ struct ChatThreadView: View {
                 // Reopen with what was typed, unless the message is gone or something else is open.
                 if let current = messages.first(where: { $0.id == message.id }),
                    MessageEditing.canEdit(current, currentUid: uid),
-                   editDraft == nil, selectTextTarget == nil, reactionTarget == nil,
+                   editDraft == nil, advancedDraft == nil, selectTextTarget == nil, reactionTarget == nil,
                    deleteTarget == nil, viewerTarget == nil, !showInfo {
                     editDraft = MessageEditDraft(message: current, text: newText, errorText: failure)
                 } else {
@@ -936,18 +968,57 @@ struct ChatThreadView: View {
         guard let uid = appSession.auth.userId else { return }
         // Ending dictation can still add its last words, so the box itself has the final text.
         let text = composer.takeText() ?? draft
+        var message = formattedDraft ?? RichText()
+        message.sync(to: text)
+        formattedDraft = nil
         draft = ""
-        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        sendText(message, uid: uid)
+    }
+
+    /// Opens the advanced composer with what is in the message box.
+    private func openAdvancedComposer() {
+        // Before reading the text: ending dictation can still add its last words.
+        _ = KeyboardDictation.endIfActive()
+        var text = formattedDraft ?? RichText()
+        text.sync(to: composer.currentText() ?? draft)
+        advancedDraft = AdvancedDraft(text: text)
+    }
+
+    /// The advanced composer was closed without sending.
+    private func keepDraft(_ text: RichText) {
+        formattedDraft = text.isPlain ? nil : text
+        draft = text.text
+    }
+
+    private func sendAdvanced(_ message: RichText) {
+        guard let uid = appSession.auth.userId else {
+            keepDraft(message)
+            return
+        }
+        _ = composer.takeText()
+        formattedDraft = nil
+        draft = ""
+        sendText(message, uid: uid)
+    }
+
+    private func sendText(_ message: RichText, uid: String) {
+        guard !message.isBlank else { return }
         lastTypingPublish = nil
         Task {
             do {
-                try await repository.sendText(chatId: chatId, senderId: uid, text: text)
+                try await repository.sendText(chatId: chatId, senderId: uid, text: message)
             } catch {
-                draft = text
+                keepDraft(message)
                 errorMessage = error.localizedDescription
             }
         }
     }
+}
+
+/// What the advanced composer opens with.
+private struct AdvancedDraft: Identifiable {
+    let id = UUID()
+    let text: RichText
 }
 
 /// Mutable scroll bookkeeping for `ChatThreadView`. Not observable on purpose:
@@ -1118,6 +1189,7 @@ struct MessageBubbleView: View {
     }
 
     var body: some View {
+        let richText = MessageHelpers.richText(for: message)
         HStack(alignment: .bottom, spacing: 6) {
             if isOutgoing { Spacer(minLength: 48) }
             if let senderAvatar, !isOutgoing {
@@ -1162,7 +1234,7 @@ struct MessageBubbleView: View {
                     .overlay { bubbleEdge(look.edge, lineWidth: 1.5) }
                 } else {
                     let look = look
-                    Text(MessageHelpers.previewText(for: message))
+                    FormattedMessageText(richText: richText, background: look.solid)
                         .padding(.horizontal, 12)
                         .padding(.vertical, 8)
                         .foregroundStyle(look.text)
@@ -1195,6 +1267,8 @@ struct MessageBubbleView: View {
                     .modifier(PhotoChip())
                 }
             }
+            // Centered text is as wide as it may be: it gets the space before the spacer does.
+            .layoutPriority(!message.isDeleted && richText.needsFullWidth ? 1 : 0)
             if !isOutgoing { Spacer(minLength: 48) }
         }
     }
