@@ -3,8 +3,8 @@ import Foundation
 /// Editing your own text message: who may edit what, and what an edit changes. Pure logic
 /// (no Firebase / SwiftUI) so it can be unit tested.
 ///
-/// Mirrors `firebase/firestore.rules`: only the sender may edit, only the text of a live
-/// text message, and every edit stamps `editedAt` so everyone sees it marked as edited.
+/// Mirrors `firebase/firestore.rules`: only the sender may edit, only the text (and its
+/// formatting) of a live text message, and every edit stamps `editedAt` so everyone sees it marked as edited.
 enum MessageEditing {
     static let editedLabel = "Edited"
     /// Same limit as `isValidMessage` in the rules.
@@ -19,12 +19,21 @@ enum MessageEditing {
         text.trimmingCharacters(in: .whitespacesAndNewlines).utf16.count > maxLength
     }
 
+    /// Why `entered` can't be sent or saved, or nil when it fits.
+    static func limitText(for entered: RichText) -> String? {
+        if isTooLong(entered.text) { return "Messages can be up to \(maxLength) characters." }
+        if MessageFormatting(entered.trimmed())?.isTooLong == true {
+            return "This message has too much formatting. Remove some of it."
+        }
+        return nil
+    }
+
     /// The text to save, or nil when there is nothing to save: blank, too long, or the
-    /// same as what the message already says.
-    static func textToSave(_ entered: String, for message: Message) -> String? {
-        let trimmed = entered.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, !isTooLong(trimmed),
-              trimmed != MessageHelpers.copyableText(for: message) else { return nil }
+    /// same words and formatting the message already has.
+    static func textToSave(_ entered: RichText, for message: Message) -> RichText? {
+        let trimmed = entered.trimmed()
+        guard trimmed.length > 0, limitText(for: trimmed) == nil,
+              trimmed != MessageHelpers.richText(for: message) else { return nil }
         return trimmed
     }
 
@@ -36,10 +45,10 @@ enum MessageEditing {
     }
 }
 
-/// An edit in progress: the message and the text the sheet starts with.
+/// An edit in progress: the message and the formatted text the sheet starts with.
 struct MessageEditDraft: Identifiable, Equatable {
     var message: Message
-    var text: String
+    var text: RichText
     /// Why the previous attempt to save this text failed.
     var errorText: String?
 

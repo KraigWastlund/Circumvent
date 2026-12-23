@@ -168,19 +168,24 @@ final class ChatRepository {
         )
     }
 
-    func sendText(chatId: String, senderId: String, text: String) async throws {
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    func sendText(chatId: String, senderId: String, text: RichText) async throws {
+        let message = text.trimmed()
+        let trimmed = message.text
         guard !trimmed.isEmpty else { return }
         let chatRef = db.collection("chats").document(chatId)
         let messageRef = chatRef.collection("messages").document()
         let preview = String(trimmed.prefix(280))
-        let batch = db.batch()
-        batch.setData([
+        var fields: [String: Any] = [
             "senderId": senderId,
             "type": MessageType.text.rawValue,
             "text": trimmed,
             "createdAt": FieldValue.serverTimestamp()
-        ], forDocument: messageRef)
+        ]
+        if let formatting = MessageFormatting(message)?.wireString {
+            fields["formatting"] = formatting
+        }
+        let batch = db.batch()
+        batch.setData(fields, forDocument: messageRef)
         batch.updateData([
             "lastMessageText": preview,
             "lastMessageSenderId": senderId,
@@ -291,17 +296,23 @@ final class ChatRepository {
         }
     }
 
-    /// Replaces the text of the sender's own message and stamps `editedAt`; when it was the
+    /// Replaces the text and formatting of the sender's own message and stamps `editedAt`; when it was the
     /// chat's latest message, the same batch replaces the chat-list preview. Every member's
     /// snapshot listener picks up the change. No push is sent (pushes are for new messages).
-    func editText(_ message: Message, uid: String, newText: String, chatPreview: String?) async throws {
+    func editText(_ message: Message, uid: String, newText: RichText, chatPreview: String?) async throws {
         guard MessageEditing.canEdit(message, currentUid: uid) else { return }
         let chatRef = db.collection("chats").document(message.chatId)
-        let batch = db.batch()
-        batch.updateData([
-            "text": newText,
+        var fields: [String: Any] = [
+            "text": newText.text,
             "editedAt": FieldValue.serverTimestamp()
-        ], forDocument: chatRef.collection("messages").document(message.id))
+        ]
+        if let formatting = MessageFormatting(newText)?.wireString {
+            fields["formatting"] = formatting
+        } else if message.formatting != nil {
+            fields["formatting"] = FieldValue.delete()
+        }
+        let batch = db.batch()
+        batch.updateData(fields, forDocument: chatRef.collection("messages").document(message.id))
         if let chatPreview {
             batch.updateData([
                 "lastMessageText": chatPreview,

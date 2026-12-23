@@ -31,11 +31,12 @@ final class MessageEditingTests: XCTestCase {
 
     func testTextToSaveTrimsAndSkipsBlankUnchangedOrTooLong() {
         let original = message(text: "Hello")
-        XCTAssertEqual(MessageEditing.textToSave("  Hello there\n", for: original), "Hello there")
-        XCTAssertNil(MessageEditing.textToSave(" \n ", for: original))
-        XCTAssertNil(MessageEditing.textToSave("Hello ", for: original))
-        XCTAssertNotNil(MessageEditing.textToSave(String(repeating: "a", count: 4000), for: original))
-        XCTAssertNil(MessageEditing.textToSave(String(repeating: "a", count: 4001), for: original))
+        func save(_ text: String) -> String? { MessageEditing.textToSave(RichText(text), for: original)?.text }
+        XCTAssertEqual(save("  Hello there\n"), "Hello there")
+        XCTAssertNil(save(" \n "))
+        XCTAssertNil(save("Hello "))
+        XCTAssertNotNil(save(String(repeating: "a", count: 4000)))
+        XCTAssertNil(save(String(repeating: "a", count: 4001)))
     }
 
     func testChatPreviewChangesOnlyForLatestMessage() {
@@ -66,5 +67,6 @@ final class MessageEditingTests: XCTestCase {
 
     func testDeletingClearsTheEditedMark() {
         XCTAssertTrue(MessageDeletion.clearedFields.contains("editedAt"))
+        XCTAssertTrue(MessageDeletion.clearedFields.contains("formatting"))
     }
 }

@@ -47,6 +47,11 @@ struct ComposerTextField: View {
 final class ComposerController {
     fileprivate(set) weak var inputView: ComposerInputView?
 
+    /// The text as it is now. Nil when no box is on screen.
+    func currentText() -> String? {
+        inputView?.currentText()
+    }
+
     /// The final text, leaving the box empty. Nil when no box is on screen.
     func takeText() -> String? {
         inputView?.takeText()
@@ -118,6 +123,11 @@ final class ComposerInputView: UIView, UITextViewDelegate, NSTextStorageDelegate
         sawDictation = false
         knownText = text
         setText(text)
+    }
+
+    func currentText() -> String {
+        syncFromTextView()
+        return textView.text ?? ""
     }
 
     /// Returns the final text and leaves the box empty, with the keyboard still up.
