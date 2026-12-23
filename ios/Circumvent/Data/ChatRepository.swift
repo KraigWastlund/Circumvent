@@ -696,3 +696,29 @@ extension ChatRepository: MessageSearchSource {
         }
     }
 }
+
+// MARK: - On This Day
+
+extension ChatRepository: OnThisDaySource {
+    /// Reads all of that day's messages, not only photos: a filter on `type` as well would
+    /// need a composite index, and a day is few messages.
+    func listenToMessages(
+        in window: OnThisDay.Window,
+        onChange: @escaping (Result<(messages: [Message], isFromCache: Bool), Error>) -> Void
+    ) -> () -> Void {
+        // Metadata changes too: they tell when the server has confirmed the local copy.
+        let listener = db.collection("chats").document(window.chatId).collection("messages")
+            .whereField("createdAt", isGreaterThanOrEqualTo: Timestamp(date: window.day.start))
+            .whereField("createdAt", isLessThan: Timestamp(date: window.day.end))
+            .addSnapshotListener(includeMetadataChanges: true) { snapshot, error in
+                guard let snapshot else {
+                    onChange(.failure(error ?? ChatRepositoryError.chatMissing))
+                    return
+                }
+                onChange(.success((
+                    self.messages(in: snapshot, chatId: window.chatId), snapshot.metadata.isFromCache
+                )))
+            }
+        return { listener.remove() }
+    }
+}

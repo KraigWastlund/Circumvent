@@ -89,6 +89,10 @@ The gift button on the chat list shows all of them; Chat info shows one chat's. 
 
 The app stores when the next reminder is due in `remindAt`. The `sendEventReminders` function runs every five minutes (Cloud Scheduler), pushes the due ones, and moves birthdays on to next year. People who muted the chat get no reminder. Whole days are reminded about at 9 AM in the time zone of whoever added them. The date rules are in both `FamilyEvent.swift` and `functions/src/events.ts`, with the same test cases.
 
+## On This Day (iOS)
+
+The chat list shows photos sent in the user's chats on today's date in earlier years, and nothing when there are none. For each chat and earlier year since the chat was created, `OnThisDayPhotos` listens to that one day's messages (a `createdAt` range, so no composite index is needed). Only photos the server has confirmed are shown, so a photo deleted while the phone was offline never comes back. Photos from blocked people are left out.
+
 ## Privacy manifest (iOS)
 
 `ios/Circumvent/PrivacyInfo.xcprivacy` declares the data Yak Yak collects and the Apple "required reason" APIs its own code uses (UserDefaults, `CA92.1`). Update it when a feature sends a new kind of data off the phone or uses another of those APIs, and keep the App Store privacy answers the same. Firebase and KraigKit ship their own manifests.
