@@ -14,7 +14,7 @@ enum MessageDeletion {
     /// `senderId`, `type`, `createdAt`, which the tombstone keeps.
     static let clearedFields: [String] = [
         "text", "formatting", "editedAt", "mediaPath", "thumbnailPath", "contentType",
-        "width", "height", "durationSeconds", "sizeBytes", "waveform", "gif",
+        "width", "height", "durationSeconds", "sizeBytes", "waveform", "gif", "replyTo",
         "reactions", "tapbacks", "readBy"
     ]
 

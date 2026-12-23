@@ -92,7 +92,7 @@ final class MessageMenuPlacementTests: XCTestCase {
     @MainActor
     func testMenuFitsAtEveryTextSizeAndHeight() {
         let overlay = TapbackPickerOverlay(
-            current: .heart, onPick: { _ in }, onCopy: {}, onSelectText: {}, onEdit: {}, onDelete: {}, onDismiss: {}
+            current: .heart, onPick: { _ in }, onMore: {}, onReply: {}, onCopy: {}, onSelectText: {}, onEdit: {}, onDelete: {}, onDismiss: {}
         )
         for container in [CGSize(width: 320, height: 200), CGSize(width: 375, height: 300), CGSize(width: 402, height: 700)] {
             let limit = MessageMenuPlacement.maxMenuSize(in: container)

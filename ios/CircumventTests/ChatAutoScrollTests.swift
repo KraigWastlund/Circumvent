@@ -264,6 +264,38 @@ final class ChatAutoScrollTests: XCTestCase {
         XCTAssertTrue(ChatAutoScroll.hasChangesBelowFold(changedIds: ["a"], orderedIds: ["a"], rowBelowFold: [:]))
         XCTAssertFalse(ChatAutoScroll.hasChangesBelowFold(changedIds: [], orderedIds: ["a"], rowBelowFold: [:]))
     }
+
+    // MARK: - Jumping to a quoted message
+
+    func testJumpFromTheBottomIsNotPulledBackWhenRowsAreMeasured() {
+        var state = makeAtBottom()
+        state.beginJump(now: at(0))
+        XCTAssertEqual(state.geometryChanged(contentHeight: 2200, viewportHeight: viewport, distanceFromBottom: 40, now: at(0.1)), .none)
+        XCTAssertEqual(state.geometryChanged(contentHeight: 2500, viewportHeight: viewport, distanceFromBottom: 900, now: at(0.2)), .none)
+        XCTAssertEqual(state.endJump(now: at(1)), .none)
+        XCTAssertFalse(state.isAtBottom)
+        XCTAssertFalse(state.hasPendingScroll)
+        // A new message leaves the reader at the quoted one for the grace period.
+        XCTAssertEqual(state.newInformationBelowFold(now: at(5)), .scrollAt(at(20)))
+    }
+
+    func testJumpThatEndsAtTheBottomKeepsFollowingNewMessages() {
+        var state = makeAtBottom()
+        state.beginJump(now: at(0))
+        XCTAssertEqual(state.newInformationBelowFold(now: at(0.5)), .scrollAt(at(20)))
+        XCTAssertEqual(state.endJump(now: at(1)), .scrollNow)
+        XCTAssertTrue(state.isAtBottom)
+    }
+
+    func testTouchingTheListEndsTheJump() {
+        var state = makeAtBottom()
+        state.beginJump(now: at(0))
+        _ = state.geometryChanged(contentHeight: 2000, viewportHeight: viewport, distanceFromBottom: 500, now: at(0.1))
+        _ = state.setUserManipulating(true, now: at(0.2))
+        XCTAssertFalse(state.jumpInFlight)
+        XCTAssertFalse(state.isAtBottom)
+        XCTAssertEqual(state.endJump(now: at(1)), .none)
+    }
 }
 
 private extension ChatAutoScroll {

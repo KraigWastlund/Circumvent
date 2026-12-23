@@ -20,6 +20,8 @@ struct Message: Identifiable, Codable, Equatable, Hashable, Sendable {
     var waveform: [Float]?
     /// GIF messages are text messages ("GIF") that carry this; see `GifMessage`.
     var gif: GifAttachment?
+    /// ID of the message in this chat that this one replies to; see `MessageReply`.
+    var replyToId: String?
     var createdAt: Date
     /// When the sender last changed the text; nil when it was never edited.
     var editedAt: Date?
@@ -49,6 +51,7 @@ struct Message: Identifiable, Codable, Equatable, Hashable, Sendable {
         sizeBytes: Int? = nil,
         waveform: [Float]? = nil,
         gif: GifAttachment? = nil,
+        replyToId: String? = nil,
         createdAt: Date,
         editedAt: Date? = nil,
         tapbacks: [String: Tapback] = [:],
@@ -73,6 +76,7 @@ struct Message: Identifiable, Codable, Equatable, Hashable, Sendable {
         self.sizeBytes = sizeBytes
         self.waveform = waveform
         self.gif = gif
+        self.replyToId = replyToId
         self.createdAt = createdAt
         self.editedAt = editedAt
         self.tapbacks = tapbacks

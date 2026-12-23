@@ -43,6 +43,13 @@ struct ChatThreadView: View {
     @State private var editDraft: MessageEditDraft?
     /// Own message waiting for the "Delete for everyone?" confirmation.
     @State private var deleteTarget: Message?
+    /// ID of the message being replied to; goes with the next thing sent.
+    @State private var replyTargetId: String?
+    /// Message a tapped quote just jumped to.
+    @State private var highlightedMessageId: String?
+    @State private var jumpTask: Task<Void, Never>?
+    /// Originals that replies quote but that aren't in the loaded part of the chat.
+    @State private var quotedOriginals = QuotedOriginals()
     @State private var inspector: TapbackAggregate?
     @State private var reportTarget: ReportTarget?
     @State private var showCamera = false
@@ -123,7 +130,12 @@ struct ChatThreadView: View {
                             let senderChanges = ThreadGrouping.senderChangeIds(messages).subtracting(dayStarts)
                             ForEach(messages) { message in
                                 withDayDivider(dayStarts.contains(message.id) ? message.createdAt : nil) {
-                                    messageRow(for: message, startsRun: runStarts.contains(message.id))
+                                    messageRow(
+                                        for: message,
+                                        startsRun: runStarts.contains(message.id),
+                                        onOpenOriginal: { jumpToOriginal(of: message, proxy: proxy) }
+                                    )
+                                    .modifier(ReplyJumpHighlight(isOn: highlightedMessageId == message.id))
                                 }
                                 .padding(.top, senderChanges.contains(message.id) ? threadStyle.senderChangeSpacing : 0)
                                 .id(message.id)
@@ -195,6 +207,9 @@ struct ChatThreadView: View {
                 }
                 .onDisappear {
                     autoScroll.cancelDelayedScroll()
+                    jumpTask?.cancel()
+                    _ = autoScroll.state.endJump(now: Date())
+                    highlightedMessageId = nil
                 }
                 .onChange(of: messages) { oldValue, newValue in
                     if ChatAutoScroll.hasOlderRowsAdded(old: oldValue, new: newValue) { keepPlace(proxy) }
@@ -367,6 +382,7 @@ struct ChatThreadView: View {
         .onDisappear {
             chatListener?.remove()
             messagePager?.stop()
+            quotedOriginals.stop()
             // On iPad, switching chats can show the next one before this one goes away.
             if ActiveChatTracker.shared.viewingChatId == chatId {
                 ActiveChatTracker.shared.viewingChatId = nil
@@ -443,6 +459,10 @@ struct ChatThreadView: View {
                     .foregroundStyle(captionStyle)
                     .padding(.horizontal)
                     .transition(.opacity)
+            }
+
+            if let replyTargetId {
+                ReplyComposerBar(quote: replyQuote(ofId: replyTargetId)) { self.replyTargetId = nil }
             }
 
             HStack(alignment: .bottom, spacing: 8) {
@@ -528,6 +548,12 @@ struct ChatThreadView: View {
                 self.reactionTarget = nil
                 emojiReactionTarget = reactionTarget
             },
+            onReply: blockedUid == nil && MessageReply.canReply(to: reactionTarget)
+                ? {
+                    self.reactionTarget = nil
+                    startReply(to: reactionTarget)
+                }
+                : nil,
             onCopy: copyableText.map { text in
                 {
                     UIPasteboard.general.string = text
@@ -606,7 +632,11 @@ struct ChatThreadView: View {
     }
 
     @ViewBuilder
-    private func messageRow(for message: Message, startsRun: Bool) -> some View {
+    private func messageRow(
+        for message: Message,
+        startsRun: Bool,
+        onOpenOriginal: @escaping () -> Void
+    ) -> some View {
         let tombstoneText = message.isDeleted
             ? MessageDeletion.tombstoneText(for: message, names: knownNames)
             : nil
@@ -633,6 +663,8 @@ struct ChatThreadView: View {
                 names: memberNames,
                 tombstoneText: tombstoneText,
                 bubbleColorHex: bubbleColorHex(for: message),
+                replyQuote: message.replyToId.map(replyQuote(ofId:)),
+                onOpenOriginal: onOpenOriginal,
                 onLongPress: onLongPress,
                 onInspect: onInspect,
                 onOpenMedia: onOpenMedia
@@ -647,6 +679,8 @@ struct ChatThreadView: View {
                 statusText: statusText(for: message),
                 currentUid: appSession.auth.userId ?? "",
                 tombstoneText: tombstoneText,
+                replyQuote: message.replyToId.map(replyQuote(ofId:)),
+                onOpenOriginal: onOpenOriginal,
                 onLongPress: onLongPress,
                 onInspect: onInspect,
                 onOpenMedia: onOpenMedia
@@ -834,6 +868,97 @@ struct ChatThreadView: View {
         }
     }
 
+    // MARK: Replies
+
+    private func replyQuote(ofId id: String) -> ReplyQuote {
+        let original = messages.first { $0.id == id } ?? quotedOriginals.messages[id]
+        if original == nil, !quotedOriginals.missingIds.contains(id) {
+            return ReplyQuote(originalId: id, text: MessageReply.loadingLabel)
+        }
+        let profile = original.flatMap { appSession.profile(for: $0.senderId) }
+        return MessageReply.quote(
+            of: original,
+            senderName: profile?.displayName ?? "Family",
+            senderColorHex: profile?.avatarColor
+        )
+    }
+
+    private func startReply(to message: Message) {
+        // It may have been deleted while the menu was open.
+        guard messages.contains(where: { $0.id == message.id && MessageReply.canReply(to: $0) }) else { return }
+        replyTargetId = message.id
+        if !recorder.isActive { composer.focus() }
+    }
+
+    /// The message to reply to, for what is being sent now. Whatever is sent next is not a reply.
+    private func takeReplyTarget() -> String? {
+        defer { replyTargetId = nil }
+        return replyTargetId
+    }
+
+    /// Sending failed and the draft is back: so is the reply, unless another was started.
+    private func restoreReplyTarget(_ id: String?) {
+        guard replyTargetId == nil, let id,
+              messages.contains(where: { $0.id == id && MessageReply.canReply(to: $0) }) else { return }
+        replyTargetId = id
+    }
+
+    /// Scrolls to the message `reply` quotes and highlights it for a moment.
+    private func jumpToOriginal(of reply: Message, proxy: ScrollViewProxy) {
+        guard let id = reply.replyToId else { return }
+        jumpTask?.cancel()
+        _ = autoScroll.state.endJump(now: Date())
+        highlightedMessageId = nil
+        jumpTask = Task { @MainActor in
+            guard await loadMessage(id) else { return }
+            autoScroll.cancelDelayedScroll()
+            autoScroll.state.beginJump(now: Date())
+            scrollToMessage(id, proxy: proxy)
+            try? await Task.sleep(for: .milliseconds(400))
+            guard !Task.isCancelled else { return }
+            // Rows far away are only measured on the way there, so the first scroll can end a
+            // bit off. Leave it if the user has taken over.
+            if autoScroll.state.jumpInFlight { scrollToMessage(id, proxy: proxy) }
+            highlightedMessageId = id
+            try? await Task.sleep(for: .milliseconds(400))
+            guard !Task.isCancelled else { return }
+            perform(autoScroll.state.endJump(now: Date()), proxy: proxy)
+            messagePager?.insertHeldPage()
+            try? await Task.sleep(for: .seconds(1))
+            guard !Task.isCancelled else { return }
+            highlightedMessageId = nil
+        }
+    }
+
+    /// Loads older pages until the message is in the thread. False when it never gets there or
+    /// the user starts scrolling in the meantime.
+    private func loadMessage(_ id: String) async -> Bool {
+        if messages.contains(where: { $0.id == id }) { return true }
+        var loadedCount = messages.count
+        var lastProgress = Date()
+        while !messages.contains(where: { $0.id == id }) {
+            guard hasOlderMessages, Date().timeIntervalSince(lastProgress) < 10 else { return false }
+            messagePager?.loadOlder()
+            try? await Task.sleep(for: .milliseconds(100))
+            guard !Task.isCancelled, !autoScroll.state.isUserManipulating else { return false }
+            if messages.count != loadedCount {
+                loadedCount = messages.count
+                lastProgress = Date()
+            }
+        }
+        // Let the new rows get into the list first.
+        try? await Task.sleep(for: .milliseconds(100))
+        return !Task.isCancelled && !autoScroll.state.isUserManipulating
+    }
+
+    private func scrollToMessage(_ id: String, proxy: ScrollViewProxy) {
+        // A message taller than the screen starts at its top.
+        let isTall = (autoScroll.rowHeights[id] ?? 0) > autoScroll.viewportHeight
+        withAnimation(.easeInOut(duration: 0.3)) {
+            proxy.scrollTo(id, anchor: isTall ? .top : .center)
+        }
+    }
+
     // MARK: Voice messages
 
     private func deletionNoun(for message: Message) -> String {
@@ -924,7 +1049,7 @@ struct ChatThreadView: View {
             return
         }
         errorMessage = nil
-        mediaOutbox.sendVoice(recording, chatId: chatId, senderId: uid)
+        mediaOutbox.sendVoice(recording, chatId: chatId, senderId: uid, replyToId: takeReplyTarget())
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
     }
 
@@ -974,8 +1099,9 @@ struct ChatThreadView: View {
     private func sendPicked(_ items: [PhotosPickerItem]) {
         guard let uid = appSession.auth.userId else { return }
         errorMessage = nil
+        // Several photos at once: the first one is the reply.
         for item in items {
-            mediaOutbox.send(item, chatId: chatId, senderId: uid)
+            mediaOutbox.send(item, chatId: chatId, senderId: uid, replyToId: takeReplyTarget())
         }
     }
 
@@ -984,17 +1110,19 @@ struct ChatThreadView: View {
         guard let uid = appSession.auth.userId else { return }
         errorMessage = photos.contains(nil) ? MediaError.unreadable.localizedDescription : nil
         for photo in photos.compactMap({ $0 }) {
-            mediaOutbox.sendPasted(photo, chatId: chatId, senderId: uid)
+            mediaOutbox.sendPasted(photo, chatId: chatId, senderId: uid, replyToId: takeReplyTarget())
         }
     }
 
     private func sendGif(_ gif: GifAttachment) {
         guard let uid = appSession.auth.userId else { return }
         errorMessage = nil
+        let replyToId = takeReplyTarget()
         Task {
             do {
-                try await repository.sendGif(gif, chatId: chatId, senderId: uid)
+                try await repository.sendGif(gif, chatId: chatId, senderId: uid, replyToId: replyToId)
             } catch {
+                restoreReplyTarget(replyToId)
                 errorMessage = ChatAccess.sendErrorText(error, what: "that GIF")
             }
         }
@@ -1006,7 +1134,7 @@ struct ChatThreadView: View {
             return
         }
         errorMessage = nil
-        mediaOutbox.sendCapture(capture, chatId: chatId, senderId: uid)
+        mediaOutbox.sendCapture(capture, chatId: chatId, senderId: uid, replyToId: takeReplyTarget())
     }
 
     private var otherMember: PublicProfile? {
@@ -1071,12 +1199,18 @@ struct ChatThreadView: View {
         }
         messagePager = pager
         let tracker = autoScroll
-        pager.start(canInsertOlder: { !tracker.state.isUserManipulating }) { messages, hasOlder in
+        pager.start(canInsertOlder: { !tracker.state.isUserManipulating && !tracker.state.jumpInFlight }) { messages, hasOlder in
             if hasOlder != hasOlderMessages { hasOlderMessages = hasOlder }
             if messages != self.messages { self.messages = messages }
             // People who left the group or deleted their account aren't in memberIds.
             let senders = Set(messages.filter { !$0.isSystem }.map(\.senderId))
             Task { await appSession.prefetchProfiles(uids: senders) }
+            quotedOriginals.watch(MessageReply.originalsNotLoaded(messages)) { [repository, chatId] id, onChange in
+                let listener = repository.listenToMessage(chatId: chatId, messageId: id, onChange: onChange)
+                return { listener.remove() }
+            } onChange: { original in
+                Task { await appSession.prefetchProfiles(uids: [original.senderId]) }
+            }
             dropTargetsDeletedRemotely(messages)
             mediaOutbox.reconcile(chatId: chatId, messageIds: messages.map(\.id))
         }
@@ -1092,6 +1226,7 @@ struct ChatThreadView: View {
         selectTextTarget = nil
         editDraft = nil
         deleteTarget = nil
+        replyTargetId = nil
         advancedDraft = nil
         reportTarget = nil
         inspector = nil
@@ -1135,7 +1270,8 @@ struct ChatThreadView: View {
     }
 
     /// A message deleted (by its sender, maybe on another device) while its reaction picker,
-    /// text selection or edit sheet, delete confirmation, or full-screen viewer is open: close them.
+    /// text selection or edit sheet, delete confirmation, or full-screen viewer is open, or while
+    /// a reply to it is being written: close them.
     private func dropTargetsDeletedRemotely(_ messages: [Message]) {
         let deletedIds = Set(messages.filter(\.isDeleted).map(\.id))
         guard !deletedIds.isEmpty else { return }
@@ -1144,6 +1280,7 @@ struct ChatThreadView: View {
         if let target = selectTextTarget, deletedIds.contains(target.id) { selectTextTarget = nil }
         if let target = editDraft, deletedIds.contains(target.id) { editDraft = nil }
         if let target = deleteTarget, deletedIds.contains(target.id) { deleteTarget = nil }
+        if let replyTargetId, deletedIds.contains(replyTargetId) { self.replyTargetId = nil }
         if let viewerTarget {
             let livePaths = Set(messages.filter { !$0.isDeleted }.compactMap(\.mediaPath))
             let path: String
@@ -1245,11 +1382,13 @@ struct ChatThreadView: View {
     private func sendText(_ message: RichText, uid: String) {
         guard !message.isBlank else { return }
         lastTypingPublish = nil
+        let replyToId = takeReplyTarget()
         Task {
             do {
-                try await repository.sendText(chatId: chatId, senderId: uid, text: message)
+                try await repository.sendText(chatId: chatId, senderId: uid, text: message, replyToId: replyToId)
             } catch {
                 keepDraft(message)
+                restoreReplyTarget(replyToId)
                 errorMessage = ChatAccess.sendErrorText(error, what: "that message")
             }
         }
@@ -1407,6 +1546,9 @@ struct MessageBubbleView: View {
     var tombstoneText: String? = nil
     /// Sender's profile color for text bubbles; nil or invalid keeps the default colors.
     var bubbleColorHex: String? = nil
+    /// The message this one replies to.
+    var replyQuote: ReplyQuote? = nil
+    var onOpenOriginal: () -> Void = {}
     var onLongPress: () -> Void = {}
     var onInspect: (TapbackAggregate) -> Void = { _ in }
     var onOpenMedia: () -> Void = {}
@@ -1473,6 +1615,9 @@ struct MessageBubbleView: View {
                         .foregroundStyle(surface.captionStyle)
                         .modifier(PhotoChip())
                         .padding(.horizontal, 4)
+                }
+                if let replyQuote {
+                    ReplyQuoteView(quote: replyQuote, onTap: onOpenOriginal, onLongPress: onLongPress)
                 }
                 if message.isDeleted {
                     DeletedMessageBubble(

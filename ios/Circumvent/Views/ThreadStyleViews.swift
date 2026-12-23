@@ -340,6 +340,9 @@ struct StyledMessageRow: View {
     var statusText: String? = nil
     var currentUid: String = ""
     var tombstoneText: String? = nil
+    /// The message this one replies to.
+    var replyQuote: ReplyQuote? = nil
+    var onOpenOriginal: () -> Void = {}
     var onLongPress: () -> Void = {}
     var onInspect: (TapbackAggregate) -> Void = { _ in }
     var onOpenMedia: () -> Void = {}
@@ -425,6 +428,13 @@ struct StyledMessageRow: View {
     }
 
     @ViewBuilder
+    private var quote: some View {
+        if let replyQuote {
+            ReplyQuoteView(quote: replyQuote, onTap: onOpenOriginal, onLongPress: onLongPress)
+        }
+    }
+
+    @ViewBuilder
     private var nonTextContent: some View {
         if message.isDeleted {
             DeletedMessageBubble(
@@ -506,6 +516,7 @@ struct StyledMessageRow: View {
                     }
                     .accessibilityElement(children: .combine)
                 }
+                quote
                 if hasNonTextContent {
                     nonTextContent
                 } else {
@@ -558,8 +569,10 @@ struct StyledMessageRow: View {
                         .font(.footnote.weight(.semibold))
                         .foregroundStyle(nameColor)
                         .lineLimit(1)
+                    quote
                     nonTextContent
                 } else {
+                    quote
                     compactText
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .contentShape(Rectangle())
@@ -636,6 +649,7 @@ struct StyledMessageRow: View {
                 }
             }
             .accessibilityElement(children: .combine)
+            quote
             if hasNonTextContent {
                 nonTextContent
             } else {
@@ -694,7 +708,9 @@ struct StyledMessageRow: View {
                 + Self.stickyPadding * 2)
         }
         let hasLargeText = richText.styles.contains { $0.size == .large }
-        return StickyNote.textWidth(characterCount: bodyText.count * (hasLargeText ? 2 : 1)) * stickyTextScale
+        let textWidth = StickyNote.textWidth(characterCount: bodyText.count * (hasLargeText ? 2 : 1))
+        // A quote needs more room than a very short reply.
+        return max(textWidth, replyQuote == nil ? 0 : 210) * stickyTextScale
     }
 
     private var stickyPaper: Color {
@@ -740,6 +756,7 @@ struct StyledMessageRow: View {
                     .background(accent.fill, in: Capsule())
                     .overlay(Capsule().strokeBorder(.black.opacity(0.12), lineWidth: 0.5))
             }
+            quote
             if hasNonTextContent {
                 nonTextContent
             } else {

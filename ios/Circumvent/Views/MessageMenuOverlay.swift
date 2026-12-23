@@ -126,6 +126,7 @@ struct TapbackPickerOverlay: View {
     let onPick: (Tapback) -> Void
     /// Opens the picker for any emoji.
     let onMore: () -> Void
+    var onReply: (() -> Void)? = nil
     /// Only for text messages.
     var onCopy: (() -> Void)? = nil
     var onSelectText: (() -> Void)? = nil
@@ -181,7 +182,7 @@ struct TapbackPickerOverlay: View {
             if canReact {
                 reactions
             }
-            if onCopy != nil || onSelectText != nil || onEdit != nil || onDelete != nil || onReport != nil {
+            if onReply != nil || onCopy != nil || onSelectText != nil || onEdit != nil || onDelete != nil || onReport != nil {
                 actions
             }
         }
@@ -203,6 +204,10 @@ struct TapbackPickerOverlay: View {
 
     private var actionRows: some View {
         VStack(alignment: .leading, spacing: 0) {
+            if let onReply {
+                actionButton("Reply", systemImage: "arrowshape.turn.up.left", action: onReply)
+                    .accessibilityHint("Quotes this message in your next one")
+            }
             if let onCopy {
                 actionButton("Copy", systemImage: "doc.on.doc", action: onCopy)
             }

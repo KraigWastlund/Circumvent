@@ -136,6 +136,24 @@ final class ChatRepository {
             }
     }
 
+    /// Listens to one message, for the quote of an original that isn't loaded with the thread.
+    /// Reports nil once the server says it doesn't exist.
+    func listenToMessage(
+        chatId: String,
+        messageId: String,
+        onChange: @escaping (Message?) -> Void
+    ) -> ListenerRegistration {
+        db.collection("chats").document(chatId).collection("messages").document(messageId)
+            .addSnapshotListener(includeMetadataChanges: true) { snapshot, _ in
+                guard let snapshot else { return }
+                if let data = snapshot.data(with: .estimate) {
+                    onChange(FirestoreMapper.message(id: messageId, chatId: chatId, data: data))
+                } else if !snapshot.metadata.isFromCache {
+                    onChange(nil)
+                }
+            }
+    }
+
     func messagesQuery(chatId: String, range: MessageRange) -> Query {
         // The ID breaks ties between messages with the same time, so a page can't skip one.
         let ordered = db.collection("chats").document(chatId).collection("messages")
@@ -234,15 +252,17 @@ final class ChatRepository {
     }
 
     /// Sends a GIF: a text message that says "GIF", with the GIF attached. See `GifMessage`.
-    func sendGif(_ gif: GifAttachment, chatId: String, senderId: String) async throws {
-        try await sendText(chatId: chatId, senderId: senderId, text: RichText(GifMessage.fallbackText), gif: gif)
+    func sendGif(_ gif: GifAttachment, chatId: String, senderId: String, replyToId: String? = nil) async throws {
+        try await sendText(chatId: chatId, senderId: senderId, text: RichText(GifMessage.fallbackText), gif: gif, replyToId: replyToId)
     }
 
-    func sendText(chatId: String, senderId: String, text: RichText) async throws {
-        try await sendText(chatId: chatId, senderId: senderId, text: text, gif: nil)
+    func sendText(chatId: String, senderId: String, text: RichText, replyToId: String? = nil) async throws {
+        try await sendText(chatId: chatId, senderId: senderId, text: text, gif: nil, replyToId: replyToId)
     }
 
-    private func sendText(chatId: String, senderId: String, text: RichText, gif: GifAttachment?) async throws {
+    private func sendText(
+        chatId: String, senderId: String, text: RichText, gif: GifAttachment?, replyToId: String?
+    ) async throws {
         let message = text.trimmed()
         let trimmed = message.text
         guard !trimmed.isEmpty else { return }
@@ -259,6 +279,7 @@ final class ChatRepository {
             fields["formatting"] = formatting
         }
         if let gif { fields[GifMessage.field] = GifMessage.fields(for: gif) }
+        if let replyToId { fields[MessageReply.field] = replyToId }
         let batch = db.batch()
         batch.setData(fields, forDocument: messageRef)
         var chatFields: [String: Any] = [
