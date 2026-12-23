@@ -39,6 +39,7 @@ struct PaywallView: View {
                 .frame(maxWidth: 520)
                 .frame(maxWidth: .infinity)
             }
+            .appScreenBackground()
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Close") { dismiss() }
@@ -89,11 +90,9 @@ struct PaywallView: View {
                         }
                     }
                     .fontWeight(.semibold)
-                    // White is hard to read on the accent color of dark mode.
-                    .foregroundStyle(Color(.systemBackground))
                     .frame(maxWidth: .infinity, minHeight: 32)
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.accentProminent)
                 .accessibilityIdentifier("subscribe")
                 Text("\(plus.displayPrice) is charged to your Apple Account every month until you cancel. Cancel any time in your App Store account settings, at least a day before it renews.")
                     .font(.footnote)
@@ -227,6 +226,7 @@ struct SimulateFreeSection: View {
                 Toggle(isOn: $store.simulatesFree) {
                     Label("Simulate Free tier", systemImage: "person.crop.circle.badge.questionmark")
                 }
+                .tint(.accentFill)
                 .accessibilityIdentifier("simulateFreeTier")
             } header: {
                 Text("Debug")
