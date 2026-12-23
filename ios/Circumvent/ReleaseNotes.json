@@ -1,5 +1,11 @@
 [
   {
+    "build": 34,
+    "version": "1.0",
+    "date": "2026-12-23",
+    "notes": "New: swipe down to close a full-screen video, the same way you close a photo. A short swipe puts the video back. Play, volume and the timeline still work as before."
+  },
+  {
     "build": 33,
     "version": "1.0",
     "date": "2026-12-23",
