@@ -23,8 +23,8 @@ export interface DeviceToken {
   token: string;
 }
 
-export interface MulticastPayload {
-  tokens: string[];
+export interface PushMessage {
+  token: string;
   notification: {title: string; body: string};
   data: {chatId: string; messageId: string; type: string};
   android: {
@@ -36,7 +36,8 @@ export interface MulticastPayload {
       aps: {
         alert: {title: string; body: string};
         sound: string;
-        badge: number;
+        /** Left out when the count is unknown, which leaves the icon's badge as it is. */
+        badge?: number;
       };
     };
   };
@@ -199,37 +200,77 @@ export function uniqueTokens(entries: DeviceToken[]): DeviceToken[] {
   return unique;
 }
 
-export function buildMulticastPayload(input: {
-  tokens: string[];
+/** Chat fields unreadChatCount needs, so the query can skip the rest. */
+export const UNREAD_FIELDS = ["lastMessageAt", "lastMessageSenderId", "lastReadAt", "mutedBy"];
+
+/** Compares Firestore Timestamps to the nanosecond; undefined when either isn't one. */
+function isLater(a: unknown, b: unknown): boolean | undefined {
+  const parts = (value: unknown): [number, number] | undefined => {
+    const {seconds, nanoseconds} = (value ?? {}) as {seconds?: unknown; nanoseconds?: unknown};
+    return typeof seconds === "number" && typeof nanoseconds === "number"
+      ? [seconds, nanoseconds]
+      : undefined;
+  };
+  const left = parts(a);
+  const right = parts(b);
+  if (!left || !right) {
+    return undefined;
+  }
+  return left[0] === right[0] ? left[1] > right[1] : left[0] > right[0];
+}
+
+/**
+ * The app icon badge: how many of a person's chats are unread, leaving out muted ones.
+ * Keep in step with ReadReceiptLogic.badgeCount in the iOS app, which sets the badge
+ * while the app is running.
+ */
+export function unreadChatCount(chats: Array<Record<string, unknown>>, uid: string): number {
+  return chats.filter((chat) => {
+    if (!chat.lastMessageAt || chat.lastMessageSenderId === uid || mutedUids(chat.mutedBy).has(uid)) {
+      return false;
+    }
+    const readAt = (chat.lastReadAt as Record<string, unknown> | null | undefined)?.[uid];
+    return isLater(chat.lastMessageAt, readAt) ?? true;
+  }).length;
+}
+
+/** One message per device, because the badge differs from person to person. */
+export function buildPushMessages(input: {
+  devices: DeviceToken[];
+  /** uid -> unread chats. */
+  badges: Map<string, number>;
   title: string;
   body: string;
   chatId: string;
   messageId: string;
   type?: unknown;
-}): MulticastPayload {
+}): PushMessage[] {
   const type = isMessageType(input.type) ? input.type : "text";
-  return {
-    tokens: input.tokens,
-    notification: {title: input.title, body: input.body},
-    data: {
-      chatId: input.chatId,
-      messageId: input.messageId,
-      type,
-    },
-    android: {
-      priority: "high",
-      notification: {channelId: "messages", sound: "default"},
-    },
-    apns: {
-      payload: {
-        aps: {
-          alert: {title: input.title, body: input.body},
-          sound: "default",
-          badge: 1,
+  return input.devices.map(({uid, token}) => {
+    const badge = input.badges.get(uid);
+    return {
+      token,
+      notification: {title: input.title, body: input.body},
+      data: {
+        chatId: input.chatId,
+        messageId: input.messageId,
+        type,
+      },
+      android: {
+        priority: "high",
+        notification: {channelId: "messages", sound: "default"},
+      },
+      apns: {
+        payload: {
+          aps: {
+            alert: {title: input.title, body: input.body},
+            sound: "default",
+            ...(badge === undefined ? {} : {badge}),
+          },
         },
       },
-    },
-  };
+    };
+  });
 }
 
 export function isStaleTokenError(code: unknown): boolean {

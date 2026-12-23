@@ -82,7 +82,9 @@ final class PushNotificationService: NSObject, UNUserNotificationCenterDelegate,
         ) {
             return []
         }
-        return [.banner, .sound, .badge]
+        // No .badge: while the app is open the chat list sets it, and the push's count may
+        // be older than what was just read.
+        return [.banner, .sound]
     }
 
     func userNotificationCenter(

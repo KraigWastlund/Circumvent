@@ -11,12 +11,14 @@ import {
   type ProfileRecord,
 } from "./members";
 import {
-  buildMulticastPayload,
+  buildPushMessages,
   groupTokensByUid,
   notificationCopy,
   staleTokensFromResponses,
   tokenEntries,
   uniqueTokens,
+  UNREAD_FIELDS,
+  unreadChatCount,
   unmutedRecipientIds,
   type ChatMessagePayload,
   type ChatPayload,
@@ -87,9 +89,34 @@ async function pruneStaleTokens(stale: DeviceToken[]): Promise<void> {
 }
 
 /**
+ * Unread chats per person, for the app icon badge. Someone whose count can't be loaded is
+ * left out, so they still get the push.
+ */
+async function unreadCounts(uids: string[]): Promise<Map<string, number>> {
+  const counts = new Map<string, number>();
+  await Promise.all(uids.map(async (uid) => {
+    try {
+      const snap = await getFirestore()
+        .collection("chats")
+        .where("memberIds", "array-contains", uid)
+        .select(...UNREAD_FIELDS)
+        .get();
+      counts.set(uid, unreadChatCount(snap.docs.map((doc) => doc.data()), uid));
+    } catch (error) {
+      logger.warn("onMessageCreated: failed to count unread chats", {
+        uid,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }));
+  return counts;
+}
+
+/**
  * Production FCM fan-out for new chat messages.
  * Loads chat members and the sender display name, skips the sender and muted
- * recipients, multicasts to registered device tokens, and prunes stale tokens.
+ * recipients, sends to registered device tokens with each person's unread chat count
+ * as the badge, and prunes stale tokens.
  */
 export const onMessageCreated = onDocumentCreated(
   "chats/{chatId}/messages/{messageId}",
@@ -147,8 +174,9 @@ export const onMessageCreated = onDocumentCreated(
       return;
     }
 
-    const payload = buildMulticastPayload({
-      tokens: devices.map((device) => device.token),
+    const messages = buildPushMessages({
+      devices,
+      badges: await unreadCounts([...new Set(devices.map((device) => device.uid))]),
       title: copy.title,
       body: copy.body,
       chatId,
@@ -156,7 +184,7 @@ export const onMessageCreated = onDocumentCreated(
       type: message.type,
     });
 
-    const response = await getMessaging().sendEachForMulticast(payload);
+    const response = await getMessaging().sendEach(messages);
     const stale = staleTokensFromResponses(devices, response.responses);
     await pruneStaleTokens(stale);
 

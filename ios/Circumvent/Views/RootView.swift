@@ -24,6 +24,7 @@ struct RootView: View {
             // app comes back to the foreground.
             if phase == .active {
                 appSession.retryChatListIfFailed()
+                appSession.updateBadge()
             }
         }
         .onChange(of: authSession.userId) { _, _ in
