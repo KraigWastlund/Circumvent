@@ -41,7 +41,7 @@ final class JoinLinkTests: XCTestCase {
     }
 
     func testDecodesTheServersAnswer() throws {
-        let decode = { try JSONDecoder().decode(JoinLinkInfo.self, from: Data($0.utf8)) }
+        let decode = { (json: String) in try JSONDecoder().decode(JoinLinkInfo.self, from: Data(json.utf8)) }
         XCTAssertEqual(
             try decode(#"{"status":"member","chatId":"c","title":"Fam"}"#),
             JoinLinkInfo(status: .member, title: "Fam", chatId: "c")

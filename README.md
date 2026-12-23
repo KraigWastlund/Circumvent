@@ -42,6 +42,7 @@ Firebase client config files are committed because this is a private repo and lo
 - 1:1 chats use deterministic IDs (`{smallerUid}_{largerUid}`) so both people share one thread.
 - Group chats support a name, member list, invite by name or phone number, rename, and leave.
 - Nobody is put in a group without agreeing. Groups are created by the `createGroup` function with only the creator in them; `inviteToGroup` writes `chats/{chatId}/invites/{uid}`, the invited person sees Join and Decline on their chat list, and `respondToGroupInvite` adds them when they accept. The rules don't let any client create a group or add a member.
+- A group can have one join link and QR code, off until a member creates it in Group info (`setJoinLink`). Opening it shows only the group's name; `requestToJoin` saves `chats/{chatId}/joinRequests/{uid}` and notifies the members, and the person joins when any member approves (`answerJoinRequest`). Turning the link off kills that code for good. The link is `https://circumvent-ktw.web.app/join#CODE`, a static page (`firebase/public/join.html`, Firebase Hosting) with a button that opens `yakyak://join/CODE`. It isn't a universal link, so the page always opens first.
 - Phone numbers are private: chats no longer store them and the apps never show another person's. `memberPhones` is a leftover from builds up to 15, cleared by `firebase/scripts/clear-member-phones.mjs`.
 - Text messages write to `chats/{chatId}/messages/{messageId}` and update last-message metadata. Firestore offline persistence is enabled on both clients.
 
@@ -175,6 +176,9 @@ npx -y firebase-tools@latest --project demo-circumvent \
 # Group invite functions and the phone number cleanup script
 npx -y firebase-tools@latest --project demo-circumvent emulators:exec --only firestore "npm run test:group-invites"
 
+# Join link functions
+npx -y firebase-tools@latest --project demo-circumvent emulators:exec --only firestore "npm run test:join-links"
+
 # Birthday and event reminders
 npx -y firebase-tools@latest --project demo-circumvent emulators:exec --only firestore "npm run test:event-reminders"
 
@@ -186,14 +190,14 @@ Deploy rules, indexes, and functions only after reviewing them:
 
 ```bash
 cd firebase
-npx -y firebase-tools@latest deploy --only firestore,storage,functions
+npx -y firebase-tools@latest deploy --only firestore,storage,functions,hosting
 ```
 
 Enable the Phone sign-in provider in Firebase Authentication, and add Auth test phone numbers before using live SMS.
 
 ## Deleting an account
 
-Settings > Delete Account calls the `deleteMyAccount` Cloud Function, which deletes the profile, public card, phone lookup, push tokens, profile photo, private birthdays and events, and sign-in account, and takes the person out of their groups. Every step can be repeated, so the app offers to try again after a failure. `deletedAccounts/{uid}` stays behind (uid and time only) so a device that is still signed in can't recreate the profile. Signing up again with the same number makes a new account. In 1:1 chats the uid stays and the phone number becomes "Deleted account". Messages and photos already sent, and birthdays and events shared with a chat, are kept.
+Settings > Delete Account calls the `deleteMyAccount` Cloud Function, which deletes the profile, public card, phone lookup, push tokens, profile photo, requests to join groups, private birthdays and events, and sign-in account, and takes the person out of their groups. Every step can be repeated, so the app offers to try again after a failure. `deletedAccounts/{uid}` stays behind (uid and time only) so a device that is still signed in can't recreate the profile. Signing up again with the same number makes a new account. In 1:1 chats the uid stays and the phone number becomes "Deleted account". Messages and photos already sent, and birthdays and events shared with a chat, are kept.
 
 ## Security rules
 
