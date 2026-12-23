@@ -366,7 +366,7 @@ struct ChatThreadView: View {
                         }
                         .accessibilityLabel("Format message")
                         .accessibilityValue(formattedDraft == nil ? "" : "Draft has formatting")
-                        ComposerTextField(text: $draft, controller: composer)
+                        ComposerTextField(text: $draft, controller: composer, onPastePhotos: sendPasted)
                             .onChange(of: draft) { _, value in
                                 handleDraftChange(value)
                             }
@@ -793,6 +793,15 @@ struct ChatThreadView: View {
         errorMessage = nil
         for item in items {
             mediaOutbox.send(item, chatId: chatId, senderId: uid)
+        }
+    }
+
+    /// Photos pasted into the message box go out like picked ones.
+    private func sendPasted(_ photos: [Data?]) {
+        guard let uid = appSession.auth.userId else { return }
+        errorMessage = photos.contains(nil) ? MediaError.unreadable.localizedDescription : nil
+        for photo in photos.compactMap({ $0 }) {
+            mediaOutbox.sendPasted(photo, chatId: chatId, senderId: uid)
         }
     }
 

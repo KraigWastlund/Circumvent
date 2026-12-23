@@ -21,12 +21,13 @@ final class MediaOutbox {
     private enum Source {
         case picker(PhotosPickerItem)
         case camera(CameraCapture)
+        case pasted(Data)
     }
 
     private struct Job {
         let chatId: String
         let senderId: String
-        /// nil for voice, which starts with its payload, and once a capture is prepared.
+        /// nil for voice, which starts with its payload, and once a capture or pasted photo is prepared.
         var source: Source?
         var payload: Payload?
     }
@@ -61,6 +62,15 @@ final class MediaOutbox {
         }
         state.enqueue(PendingMedia(id: id, chatId: chatId, kind: capture.kind, createdAt: Date()))
         jobs[id] = Job(chatId: chatId, senderId: senderId, source: .camera(capture), payload: nil)
+        run(id)
+    }
+
+    /// Sends a photo pasted into the message box.
+    func sendPasted(_ photo: Data, chatId: String, senderId: String) {
+        let id = chats.newMessageId(chatId: chatId)
+        guard MediaPaths.isValidObjectId(id) else { return }
+        state.enqueue(PendingMedia(id: id, chatId: chatId, kind: .image, createdAt: Date()))
+        jobs[id] = Job(chatId: chatId, senderId: senderId, source: .pasted(photo), payload: nil)
         run(id)
     }
 
@@ -135,6 +145,7 @@ final class MediaOutbox {
                     capture.removeFile()
                     job.source = nil
                 }
+                if case .pasted? = job.source { job.source = nil }
                 jobs[id] = job
             }
             guard let payload = job.payload else { throw MediaError.unreadable }
@@ -169,6 +180,10 @@ final class MediaOutbox {
         case .camera(.video(let url))?:
             return .video(try await Task.detached(priority: .userInitiated) {
                 try await VideoProcessor.prepareUpload(from: url)
+            }.value)
+        case .pasted(let data)?:
+            return .image(try await Task.detached(priority: .userInitiated) {
+                try ImageProcessor.prepareUpload(from: data)
             }.value)
         case nil:
             throw MediaError.unreadable
