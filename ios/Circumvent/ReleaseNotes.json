@@ -1,5 +1,11 @@
 [
   {
+    "build": 37,
+    "version": "1.0",
+    "date": "2026-12-23",
+    "notes": "New: when you come back to a chat and the messages you missed start above the top of the screen, tap the Last read button to jump to where you left off. An Unread line shows where the new messages start."
+  },
+  {
     "build": 36,
     "version": "1.0",
     "date": "2026-12-23",
