@@ -89,6 +89,22 @@ enum ThreadGrouping {
     }
 }
 
+enum ThreadDays {
+    /// Ids of rows that get a date line above them: the first row, and every row from a later
+    /// day than all rows before it. A photo that failed to send yesterday and still sits below
+    /// today's messages gets none, so the lines never go back in time.
+    static func startIds(_ rows: [(id: String, date: Date)], calendar: Calendar = .current) -> Set<String> {
+        var starts = Set<String>()
+        var nextDay: Date?
+        for row in rows {
+            if let nextDay, row.date < nextDay { continue }
+            starts.insert(row.id)
+            nextDay = calendar.dateInterval(of: .day, for: row.date)?.end
+        }
+        return starts
+    }
+}
+
 /// Text bubble fill from a person's profile color, with black or white text
 /// picked by contrast. The fill is a fixed color, so this holds in light and dark mode.
 struct ProfileBubbleColors: Equatable {
@@ -270,6 +286,22 @@ struct SystemMessageRow: View {
             .frame(maxWidth: .infinity)
             .padding(.horizontal, 24)
             .padding(.vertical, 6)
+    }
+}
+
+/// Centered date line above the first message of a day. Looks the same in every thread style.
+struct DayDividerRow: View {
+    let title: String
+    @Environment(\.threadSurface) private var surface
+
+    var body: some View {
+        Text(title)
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(surface.captionStyle(.secondary))
+            .modifier(PhotoChip())
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 6)
+            .accessibilityAddTraits(.isHeader)
     }
 }
 

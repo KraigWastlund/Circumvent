@@ -87,22 +87,29 @@ struct ChatThreadView: View {
                             let runStarts = threadStyle == .leftAligned
                                 ? ThreadGrouping.runStartIds(messages)
                                 : []
+                            let dayStarts = ThreadDays.startIds(
+                                messages.map { ($0.id, $0.createdAt) } + pendingMedia.map { ($0.id, $0.createdAt) }
+                            )
                             ForEach(messages) { message in
-                                messageRow(for: message, startsRun: runStarts.contains(message.id))
-                                    .id(message.id)
-                                    .modifier(ChatRowFoldTracking { fold in
-                                        rowGeometryChanged(id: message.id, fold: fold, proxy: proxy)
-                                    } onDisappear: {
-                                        autoScroll.forgetRow(message.id)
-                                    })
+                                withDayDivider(dayStarts.contains(message.id) ? message.createdAt : nil) {
+                                    messageRow(for: message, startsRun: runStarts.contains(message.id))
+                                }
+                                .id(message.id)
+                                .modifier(ChatRowFoldTracking { fold in
+                                    rowGeometryChanged(id: message.id, fold: fold, proxy: proxy)
+                                } onDisappear: {
+                                    autoScroll.forgetRow(message.id)
+                                })
                             }
                             ForEach(pendingMedia) { item in
-                                PendingMediaBubble(
-                                    item: item,
-                                    onRetry: { mediaOutbox.retry(item.id) },
-                                    onDiscard: { mediaOutbox.discard(item.id) },
-                                    leadingInset: pendingMediaLeadingInset
-                                )
+                                withDayDivider(dayStarts.contains(item.id) ? item.createdAt : nil) {
+                                    PendingMediaBubble(
+                                        item: item,
+                                        onRetry: { mediaOutbox.retry(item.id) },
+                                        onDiscard: { mediaOutbox.discard(item.id) },
+                                        leadingInset: pendingMediaLeadingInset
+                                    )
+                                }
                                 .id(item.id)
                                 .modifier(ChatRowFoldTracking { fold in
                                     rowGeometryChanged(id: item.id, fold: fold, proxy: proxy)
@@ -439,6 +446,18 @@ struct ChatThreadView: View {
             }
             try? await Task.sleep(for: .seconds(delay))
             delay = min(delay * 2, 60)
+        }
+    }
+
+    /// A row, with its day's date line above it when `day` is set. They are one row to the
+    /// list, so scrolling to a message and auto-scroll see them together.
+    private func withDayDivider<Row: View>(_ day: Date?, @ViewBuilder row: () -> Row) -> some View {
+        VStack(alignment: .leading, spacing: threadStyle.rowSpacing) {
+            if let day {
+                // `typingNow` ticks while the chat is open, so "Today" turns over at midnight.
+                DayDividerRow(title: RelativeTimestamp.dayTitle(for: day, now: typingNow))
+            }
+            row()
         }
     }
 
