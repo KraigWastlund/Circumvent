@@ -282,7 +282,7 @@ struct PendingMediaBubble: View {
 struct MediaViewer: View {
     let target: MediaViewerTarget
     @Environment(\.dismiss) private var dismiss
-    /// How far a swipe down has pulled the photo away from its resting place.
+    /// How far a swipe down has pulled the photo or video away from its resting place.
     @State private var swipeOffset: CGSize = .zero
     @State private var exporter = MediaExporter()
     @Environment(\.openURL) private var openURL
@@ -302,7 +302,11 @@ struct MediaViewer: View {
                     onSwipeAway: closeWithoutAnimation
                 )
             case .video(let path):
-                StorageVideoPlayer(path: path)
+                StorageVideoPlayer(
+                    path: path,
+                    swipeOffset: $swipeOffset,
+                    onSwipeAway: closeWithoutAnimation
+                )
             }
             controls
                 .opacity(chromeOpacity)
@@ -367,7 +371,7 @@ struct MediaViewer: View {
         .padding(8)
     }
 
-    /// The photo has already left the screen, so skip the cover's own slide-down.
+    /// The photo or video has already left the screen, so skip the cover's own slide-down.
     private func closeWithoutAnimation() {
         var transaction = Transaction()
         transaction.disablesAnimations = true
@@ -415,7 +419,7 @@ private struct ShareSheet: UIViewControllerRepresentable {
     func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
 }
 
-/// Decides when a drag on a full-screen photo closes the viewer.
+/// Decides when a drag on a full-screen photo or video closes the viewer.
 enum PhotoSwipeDismiss {
     static let dismissDistance: CGFloat = 120
     static let flickDistance: CGFloat = 20
@@ -434,6 +438,13 @@ enum PhotoSwipeDismiss {
         guard velocity.height > cancelVelocity else { return false }
         if translation.height >= dismissDistance { return true }
         return translation.height >= flickDistance && velocity.height >= flickVelocity
+    }
+
+    /// The player keeps its timeline along the bottom edge; drags that start there are for scrubbing.
+    static let timelineHeight: CGFloat = 90
+
+    static func isOnTimeline(y: CGFloat, playerHeight: CGFloat, bottomInset: CGFloat) -> Bool {
+        y > playerHeight - bottomInset - timelineHeight
     }
 
     static func backgroundOpacity(for offset: CGSize) -> Double {
@@ -616,26 +627,41 @@ struct ZoomableStorageImage: View {
 
 struct StorageVideoPlayer: View {
     let path: String
+    @Binding var swipeOffset: CGSize
+    /// Called once a swipe down has carried the video off screen.
+    let onSwipeAway: () -> Void
+
     @State private var player: AVPlayer?
     @State private var failed = false
+    @State private var isLeaving = false
+    @State private var containerHeight: CGFloat = 0
     private let repository = MediaRepository()
 
     var body: some View {
-        Group {
-            if let player {
-                VideoPlayer(player: player)
-                    .ignoresSafeArea()
-            } else if failed {
-                Label("Couldn't load video", systemImage: "exclamationmark.triangle")
-                    .foregroundStyle(.white)
-            } else {
-                ProgressView().tint(.white)
+        ZStack {
+            // Present while loading too, so a swipe closes the viewer at any point.
+            SwipeablePlayer(player: player, onSwipe: handleSwipe)
+                .ignoresSafeArea()
+            if player == nil {
+                Group {
+                    if failed {
+                        Label("Couldn't load video", systemImage: "exclamationmark.triangle")
+                            .foregroundStyle(.white)
+                    } else {
+                        ProgressView().tint(.white)
+                    }
+                }
+                .allowsHitTesting(false)
             }
         }
+        .offset(swipeOffset)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { containerHeight = $0 }
         .task(id: path) {
             do {
                 let url = try await repository.downloadURL(path: path)
+                // Closed while loading: don't start sound with nothing on screen.
+                guard !Task.isCancelled, !isLeaving else { return }
                 try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
                 let player = AVPlayer(url: url)
                 self.player = player
@@ -647,5 +673,140 @@ struct StorageVideoPlayer: View {
         .onDisappear {
             player?.pause()
         }
+    }
+
+    private func handleSwipe(_ swipe: SwipeablePlayer.Swipe) {
+        guard !isLeaving else { return }
+        switch swipe {
+        case .moved(let translation):
+            swipeOffset = CGSize(width: translation.width, height: max(translation.height, 0))
+        case .ended(let translation, let velocity):
+            if PhotoSwipeDismiss.shouldDismiss(translation: translation, velocity: velocity) {
+                leave()
+            } else {
+                springBack()
+            }
+        case .cancelled:
+            springBack()
+        }
+    }
+
+    private func springBack() {
+        withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) { swipeOffset = .zero }
+    }
+
+    /// Carries the video off the bottom of the screen, then closes the viewer.
+    private func leave() {
+        isLeaving = true
+        player?.pause()
+        withAnimation(.easeOut(duration: 0.2)) {
+            swipeOffset.height = max(containerHeight * 1.2, PhotoSwipeDismiss.fadeDistance)
+        } completion: {
+            onSwipeAway()
+        }
+    }
+}
+
+/// The system video player with a swipe down that leaves its own controls alone.
+/// SwiftUI's `VideoPlayer` offers no way to tell a swipe from a drag on the timeline.
+private struct SwipeablePlayer: UIViewControllerRepresentable {
+    enum Swipe {
+        case moved(CGSize)
+        case ended(translation: CGSize, velocity: CGSize)
+        case cancelled
+    }
+
+    let player: AVPlayer?
+    let onSwipe: (Swipe) -> Void
+
+    func makeUIViewController(context: Context) -> SwipeablePlayerController {
+        SwipeablePlayerController()
+    }
+
+    func updateUIViewController(_ controller: SwipeablePlayerController, context: Context) {
+        controller.onSwipe = onSwipe
+        controller.show(player)
+    }
+}
+
+private final class SwipeablePlayerController: UIViewController, UIGestureRecognizerDelegate {
+    var onSwipe: ((SwipeablePlayer.Swipe) -> Void)?
+    private let playerController = AVPlayerViewController()
+
+    func show(_ player: AVPlayer?) {
+        guard playerController.player !== player else { return }
+        playerController.player = player
+        playerController.showsPlaybackControls = player != nil
+    }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = .clear
+        playerController.showsPlaybackControls = playerController.player != nil
+        playerController.allowsPictureInPicturePlayback = false
+        addChild(playerController)
+        // Clear, so the viewer's own black background is what fades during a swipe.
+        playerController.view.backgroundColor = .clear
+        playerController.view.frame = view.bounds
+        playerController.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        view.addSubview(playerController.view)
+        playerController.didMove(toParent: self)
+
+        let pan = UIPanGestureRecognizer(target: self, action: #selector(panned))
+        pan.maximumNumberOfTouches = 1
+        pan.delegate = self
+        view.addGestureRecognizer(pan)
+    }
+
+    @objc private func panned(_ pan: UIPanGestureRecognizer) {
+        // Measured in the window because this view moves with the finger.
+        let translation = pan.translation(in: view.window)
+        let velocity = pan.velocity(in: view.window)
+        let moved = CGSize(width: translation.x, height: translation.y)
+        switch pan.state {
+        case .began, .changed:
+            onSwipe?(.moved(moved))
+        case .ended:
+            onSwipe?(.ended(translation: moved, velocity: CGSize(width: velocity.x, height: velocity.y)))
+        case .cancelled, .failed:
+            onSwipe?(.cancelled)
+        default:
+            break
+        }
+    }
+
+    func gestureRecognizer(_ recognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        guard playerController.player != nil else { return true }
+        if PhotoSwipeDismiss.isOnTimeline(
+            y: touch.location(in: view).y,
+            playerHeight: view.bounds.height,
+            bottomInset: view.safeAreaInsets.bottom
+        ) { return false }
+        // Volume and other player controls keep their own drags. A control that covers
+        // most of the screen is only a tap catcher, so it doesn't count.
+        var touched = touch.view
+        while let current = touched, current !== view {
+            if current is UIControl, current.bounds.height < view.bounds.height / 2 { return false }
+            touched = current.superview
+        }
+        return true
+    }
+
+    func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
+        guard let pan = recognizer as? UIPanGestureRecognizer else { return true }
+        var direction = pan.translation(in: view.window)
+        if direction == .zero { direction = pan.velocity(in: view.window) }
+        return PhotoSwipeDismiss.shouldBegin(
+            translation: CGSize(width: direction.x, height: direction.y),
+            scale: 1
+        )
+    }
+
+    /// The player's own recognizers must not block the swipe, but a pinch and a swipe don't mix.
+    func gestureRecognizer(
+        _ recognizer: UIGestureRecognizer,
+        shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer
+    ) -> Bool {
+        !(other is UIPinchGestureRecognizer)
     }
 }
