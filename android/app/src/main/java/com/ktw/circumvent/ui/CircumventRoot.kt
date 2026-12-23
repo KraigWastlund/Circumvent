@@ -71,6 +71,7 @@ private fun SignedInNav(appViewModel: AppViewModel) {
             NewChatScreen(
                 uid = uid,
                 phone = phone,
+                displayName = session.profile?.displayName,
                 onBack = { navController.popBackStack() },
                 onCreated = { chatId ->
                     navController.popBackStack()
