@@ -11,6 +11,7 @@ import com.ktw.circumvent.model.PhoneLookup
 import com.ktw.circumvent.model.PublicProfile
 import com.ktw.circumvent.model.ReadReceipt
 import com.ktw.circumvent.model.Tapback
+import com.ktw.circumvent.model.ThreadStyle
 import com.ktw.circumvent.model.UserProfile
 import com.ktw.circumvent.util.DirectoryPerson
 import com.ktw.circumvent.util.GifMessage
@@ -86,6 +87,7 @@ object FirestoreMapper {
             typingAtEpochMs = typingAt,
             lastReadAtEpochMs = epochMap(data["lastReadAt"]),
             mutedBy = boolMap(data["mutedBy"]),
+            threadStyle = ThreadStyle.fromWire(data["threadStyle"] as? String),
         )
     }
 

@@ -14,6 +14,7 @@ import com.ktw.circumvent.model.GroupInvite
 import com.ktw.circumvent.model.Message
 import com.ktw.circumvent.model.MessageType
 import com.ktw.circumvent.model.PhoneLookup
+import com.ktw.circumvent.model.ThreadStyle
 import com.ktw.circumvent.util.ChatIdentity
 import com.ktw.circumvent.util.DirectoryPerson
 import com.ktw.circumvent.util.GifMessage
@@ -260,6 +261,14 @@ class ChatRepository(
         db.collection("chats").document(chatId).update(
             mapOf("mutedBy.$uid" to muted),
         ).await()
+    }
+
+    /**
+     * Sets the thread style for everyone in the chat. Leaves `updatedAt` alone (the rules require
+     * it) so a style change doesn't move the chat up everyone's list.
+     */
+    suspend fun setThreadStyle(chatId: String, style: ThreadStyle) {
+        db.collection("chats").document(chatId).update(mapOf("threadStyle" to style.wireValue)).await()
     }
 
     suspend fun setReaction(chatId: String, messageId: String, uid: String, tapback: com.ktw.circumvent.model.Tapback?) {

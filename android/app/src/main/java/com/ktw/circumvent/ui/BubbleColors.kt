@@ -3,7 +3,13 @@ package com.ktw.circumvent.ui
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import com.ktw.circumvent.util.RgbColor
+
+fun RgbColor.toColor() = Color(red, green, blue)
+
+/** Ignores transparency. */
+fun Color.toRgb(): RgbColor = toArgb().let { RgbColor((it shr 16) and 0xFF, (it shr 8) and 0xFF, it and 0xFF) }
 
 data class BubbleColors(val fill: Color, val text: Color)
 
@@ -14,7 +20,7 @@ data class BubbleColors(val fill: Color, val text: Color)
 fun profileBubbleColors(hex: String?): BubbleColors? {
     val rgb = hex?.let(RgbColor::parse) ?: return null
     return BubbleColors(
-        fill = Color(rgb.red, rgb.green, rgb.blue),
+        fill = rgb.toColor(),
         text = if (rgb.prefersDarkText) Color.Black else Color.White,
     )
 }

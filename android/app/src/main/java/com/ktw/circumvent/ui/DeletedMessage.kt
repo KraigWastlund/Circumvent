@@ -3,7 +3,6 @@ package com.ktw.circumvent.ui
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -29,36 +28,31 @@ import com.ktw.circumvent.model.MessageType
 
 /** What is left of a message deleted for everyone. It has no menu, reactions or status. */
 @Composable
-internal fun DeletedMessageBubble(text: String, timeText: String, outgoing: Boolean) {
+internal fun DeletedMessageBubble(text: String, timeText: String, alignment: Alignment.Horizontal = Alignment.Start) {
     val color = MaterialTheme.colorScheme.onSurfaceVariant
     val border = MaterialTheme.colorScheme.outlineVariant
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = if (outgoing) Arrangement.End else Arrangement.Start) {
-        Column(
-            Modifier.semantics(mergeDescendants = true) {},
-            horizontalAlignment = if (outgoing) Alignment.End else Alignment.Start,
+    Column(Modifier.semantics(mergeDescendants = true) {}, horizontalAlignment = alignment) {
+        Row(
+            Modifier
+                .widthIn(max = 280.dp)
+                .drawBehind {
+                    drawRoundRect(
+                        border,
+                        cornerRadius = CornerRadius(18.dp.toPx()),
+                        style = Stroke(
+                            1.dp.toPx(),
+                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx())),
+                        ),
+                    )
+                }
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Row(
-                Modifier
-                    .widthIn(max = 280.dp)
-                    .drawBehind {
-                        drawRoundRect(
-                            border,
-                            cornerRadius = CornerRadius(18.dp.toPx()),
-                            style = Stroke(
-                                1.dp.toPx(),
-                                pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx())),
-                            ),
-                        )
-                    }
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(Icons.Filled.Delete, contentDescription = null, tint = color, modifier = Modifier.size(16.dp))
-                Text(text, color = color, fontStyle = FontStyle.Italic, style = MaterialTheme.typography.bodyMedium)
-            }
-            Text(timeText, color = color, style = MaterialTheme.typography.labelSmall)
+            Icon(Icons.Filled.Delete, contentDescription = null, tint = color, modifier = Modifier.size(16.dp))
+            Text(text, color = color, fontStyle = FontStyle.Italic, style = MaterialTheme.typography.bodyMedium)
         }
+        Text(timeText, color = color, style = MaterialTheme.typography.labelSmall)
     }
 }
 

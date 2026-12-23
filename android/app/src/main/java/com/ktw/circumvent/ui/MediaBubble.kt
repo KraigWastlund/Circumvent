@@ -7,9 +7,11 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -69,7 +71,9 @@ fun MediaBubble(
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
-            .size(size.width.dp, size.height.dp)
+            // Smaller, in the same shape, where a thread style leaves less room.
+            .widthIn(max = size.width.dp)
+            .aspectRatio(size.width.toFloat() / size.height)
             .clip(RoundedCornerShape(18.dp))
             .background(MaterialTheme.colorScheme.surfaceVariant)
             .combinedClickable(

@@ -16,6 +16,8 @@ data class Chat(
     val typingAtEpochMs: Map<String, Long> = emptyMap(),
     val lastReadAtEpochMs: Map<String, Long> = emptyMap(),
     val mutedBy: Map<String, Boolean> = emptyMap(),
+    /** The style everyone in the chat sees; null when nobody picked one this version knows. */
+    val threadStyle: ThreadStyle? = null,
 ) {
     fun isMember(userId: String): Boolean = memberIds.contains(userId)
 

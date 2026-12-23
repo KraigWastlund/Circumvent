@@ -3,14 +3,10 @@ package com.ktw.circumvent.ui
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -25,8 +21,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -42,17 +36,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
@@ -76,24 +68,25 @@ import com.ktw.circumvent.model.Chat
 import com.ktw.circumvent.model.Message
 import com.ktw.circumvent.model.MessageHelpers
 import com.ktw.circumvent.model.Tapback
+import com.ktw.circumvent.model.ThreadStyle
 import com.ktw.circumvent.push.ActiveChatTracker
 import com.ktw.circumvent.util.ChatIdentity
 import com.ktw.circumvent.util.MediaLimits
 import com.ktw.circumvent.util.MediaViewerTarget
-import com.ktw.circumvent.util.PendingMedia
 import com.ktw.circumvent.util.MessageDeletion
 import com.ktw.circumvent.util.MessageEditing
-import com.ktw.circumvent.util.MessageLinks
+import com.ktw.circumvent.util.PendingMedia
 import com.ktw.circumvent.util.ReadReceiptLogic
 import com.ktw.circumvent.util.RelativeTimestamp
 import com.ktw.circumvent.util.TapbackAggregate
 import com.ktw.circumvent.util.TapbackLogic
 import com.ktw.circumvent.util.ThreadDays
+import com.ktw.circumvent.util.ThreadGrouping
 import com.ktw.circumvent.util.TypingPresence
 import com.ktw.circumvent.util.waitingIn
 import java.time.ZoneId
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ChatThreadScreen(
     chatId: String,
@@ -159,6 +152,12 @@ fun ChatThreadScreen(
     val myName = session.uid?.let(session::profileFor)?.displayName
     val zone = ZoneId.systemDefault()
     val dayStarts = remember(state.messages, zone) { ThreadDays.startIds(state.messages, zone) }
+    val runStarts = remember(state.messages, zone) { ThreadGrouping.runStartIds(state.messages, zone) }
+    // A date line already separates people, so rows below one get no extra space.
+    val senderChanges = remember(state.messages, dayStarts) {
+        ThreadGrouping.senderChangeIds(state.messages) - dayStarts
+    }
+    val style = state.chat?.threadStyle ?: ThreadStyle.DEFAULT
 
     DisposableEffect(chatId) {
         ActiveChatTracker.viewingChatId = chatId
@@ -173,7 +172,7 @@ fun ChatThreadScreen(
         state.messages,
         session.uid.orEmpty(),
         playNew = voice?.isLiveMode == true && !recorder.isActive && viewerTarget == null &&
-            state.info == null && viewModel.gifPicker == null,
+            state.info == null && state.editDrafts.isEmpty() && viewModel.gifPicker == null,
         isRecording = recorder.phase == VoiceRecorder.Phase.Recording,
     )
 
@@ -216,6 +215,7 @@ fun ChatThreadScreen(
             onInvite = viewModel::inviteByPhone,
             onLeave = viewModel::leave,
             onMuteChanged = viewModel::setMuted,
+            onThreadStyleChanged = viewModel::setThreadStyle,
             onBack = { viewModel.closeInfo(session.publicProfiles) },
         )
         return
@@ -287,71 +287,114 @@ fun ChatThreadScreen(
                     .weight(1f)
                     .fillMaxWidth()
                     .padding(horizontal = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(style.rowSpacing.dp),
             ) {
                 items(state.messages, key = { it.id }) { message ->
-                    if (message.isDeleted) {
+                    val outgoing = message.senderId == session.uid
+                    val profile = session.profileFor(message.senderId)
+                    val statusText = state.chat?.let { chat ->
+                        ReadReceiptLogic.statusText(message, state.messages, chat, session.uid.orEmpty(), names)
+                    }
+                    val tombstone = if (message.isDeleted) {
                         // Whoever deleted it may have left the group since.
                         val deleter = message.deletedBy ?: message.senderId
                         val name = if (deleter == session.uid) myName else session.profileFor(deleter)?.displayName
-                        DeletedMessageBubble(
-                            text = MessageDeletion.tombstoneText(message, listOfNotNull(name).associateBy { deleter }),
-                            timeText = MessageDeletion.tombstoneTimeText(message, state.nowEpochMs),
-                            outgoing = message.senderId == session.uid,
+                        Tombstone(
+                            MessageDeletion.tombstoneText(message, listOfNotNull(name).associateBy { deleter }),
+                            MessageDeletion.tombstoneTimeText(message, state.nowEpochMs),
                         )
-                        return@items
+                    } else {
+                        null
                     }
-                    val chat = state.chat
-                    Column {
+                    val onLongPress = {
+                        if (!state.accessLost) {
+                            menuTarget = null
+                            reactionTarget = message
+                        }
+                    }
+                    val onOpenMedia = {
+                        VoicePlayer.shared.pause()
+                        recorder.interrupt()
+                        viewedMessageId = message.id
+                    }
+                    Column(
+                        Modifier.padding(top = if (message.id in senderChanges) style.senderChangeSpacing.dp else 0.dp),
+                        verticalArrangement = Arrangement.spacedBy(style.rowSpacing.dp),
+                    ) {
                         if (message.id in dayStarts) {
                             // `nowEpochMs` keeps ticking, so "Today" turns over at midnight.
                             DayDivider(RelativeTimestamp.dayTitle(message.createdAtEpochMs, state.nowEpochMs, zone))
                         }
-                        MessageBubble(
-                            message = message,
-                            outgoing = message.senderId == session.uid,
-                            senderName = session.profileFor(message.senderId)?.displayName ?: "Family",
-                            showSender = chat?.isGroup == true && message.senderId != session.uid,
-                            senderColorHex = session.profileFor(message.senderId)?.avatarColor,
-                            senderPhotoURL = session.profileFor(message.senderId)?.photoURL,
-                            statusText = if (chat != null) {
-                                ReadReceiptLogic.statusText(
-                                    message,
-                                    state.messages,
-                                    chat,
-                                    session.uid.orEmpty(),
-                                    names,
+                        if (message.type.isSystem) {
+                            SystemMessageRow(MessageHelpers.previewText(message))
+                        } else if (style != ThreadStyle.BUBBLES) {
+                            StyledMessageRow(
+                                style = style,
+                                message = message,
+                                sender = MessageSender(
+                                    name = profile?.displayName ?: "Family",
+                                    colorHex = profile?.avatarColor ?: AvatarPalette.colors.first(),
+                                    photoURL = profile?.photoURL,
+                                ),
+                                startsRun = message.id in runStarts,
+                                timeText = RelativeTimestamp.messageStamp(message.createdAtEpochMs, state.nowEpochMs, zone),
+                                statusText = statusText,
+                                currentUid = session.uid.orEmpty(),
+                                tombstone = tombstone,
+                                menuOpen = menuMessage?.id == message.id,
+                                onLongPress = onLongPress,
+                                onMenuTarget = { menuTarget = it },
+                                onOpenMedia = onOpenMedia,
+                                onInspect = { inspector = it },
+                            )
+                        } else if (tombstone != null) {
+                            Box(
+                                Modifier.fillMaxWidth(),
+                                contentAlignment = if (outgoing) Alignment.CenterEnd else Alignment.CenterStart,
+                            ) {
+                                DeletedMessageBubble(
+                                    tombstone.text,
+                                    tombstone.timeText,
+                                    if (outgoing) Alignment.End else Alignment.Start,
                                 )
-                            } else {
-                                null
-                            },
-                            currentUid = session.uid.orEmpty(),
-                            menuOpen = menuMessage?.id == message.id,
-                            onLongPress = {
-                                if (!state.accessLost) {
-                                    menuTarget = null
-                                    reactionTarget = message
-                                }
-                            },
-                            onMenuTarget = { menuTarget = it },
-                            onOpenMedia = {
-                                VoicePlayer.shared.pause()
-                                recorder.interrupt()
-                                viewedMessageId = message.id
-                            },
-                            onInspect = { inspector = it },
-                        )
+                            }
+                        } else {
+                            MessageBubble(
+                                message = message,
+                                outgoing = outgoing,
+                                senderName = profile?.displayName ?: "Family",
+                                showSender = state.chat?.isGroup == true && !outgoing,
+                                senderColorHex = profile?.avatarColor,
+                                senderPhotoURL = profile?.photoURL,
+                                statusText = statusText,
+                                currentUid = session.uid.orEmpty(),
+                                menuOpen = menuMessage?.id == message.id,
+                                onLongPress = onLongPress,
+                                onMenuTarget = { menuTarget = it },
+                                onOpenMedia = onOpenMedia,
+                                onInspect = { inspector = it },
+                            )
+                        }
                     }
                 }
                 // Same key as the message it becomes, so that takes its place in the list.
                 items(pendingMedia, key = { it.id }, contentType = { "pending" }) { item ->
-                    PendingMediaBubble(
-                        item,
-                        voiceColors = profileBubbleColors(session.profileFor(item.senderId)?.avatarColor)
-                            ?: defaultBubbleColors(outgoing = true),
-                        onRetry = { MediaOutbox.shared.retry(item.id) },
-                        onDiscard = { MediaOutbox.shared.discard(item.id) },
-                    )
+                    val isFirstAfterSomeoneElse = item.id == pendingMedia.first().id &&
+                        ThreadGrouping.changesSender(state.messages.lastOrNull(), item.senderId)
+                    Box(Modifier.padding(top = if (isFirstAfterSomeoneElse) style.senderChangeSpacing.dp else 0.dp)) {
+                        PendingMediaBubble(
+                            item,
+                            voiceColors = if (style == ThreadStyle.BUBBLES) {
+                                profileBubbleColors(session.profileFor(item.senderId)?.avatarColor)
+                                    ?: defaultBubbleColors(outgoing = true)
+                            } else {
+                                plainVoiceColors()
+                            },
+                            onRetry = { MediaOutbox.shared.retry(item.id) },
+                            onDiscard = { MediaOutbox.shared.discard(item.id) },
+                            leadingInset = style.pendingMediaInset,
+                        )
+                    }
                 }
             }
             if (state.accessLost) {
@@ -407,7 +450,7 @@ fun ChatThreadScreen(
     menuMessage?.let { message ->
         MessageMenuOverlay(
             target = menuTarget,
-            outgoing = message.senderId == session.uid,
+            outgoing = style == ThreadStyle.BUBBLES && message.senderId == session.uid,
             current = message.tapbacks[session.uid.orEmpty()],
             onPick = { tapback ->
                 viewModel.toggleReaction(message, tapback)
@@ -424,6 +467,7 @@ fun ChatThreadScreen(
             },
             onEdit = if (MessageEditing.canEdit(message, session.uid)) {
                 {
+                    recorder.interrupt()
                     viewModel.startEditing(message)
                     reactionTarget = null
                 }
@@ -540,7 +584,6 @@ private fun DayDivider(title: String) {
     )
 }
 
-@OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 private fun MessageBubble(
     message: Message,
@@ -558,10 +601,6 @@ private fun MessageBubble(
     onOpenMedia: () -> Unit,
     onInspect: (TapbackAggregate) -> Unit,
 ) {
-    if (message.type.isSystem) {
-        SystemMessageRow(MessageHelpers.previewText(message))
-        return
-    }
     Row(
         Modifier.fillMaxWidth(),
         horizontalArrangement = if (outgoing) Arrangement.End else Arrangement.Start,
@@ -578,64 +617,24 @@ private fun MessageBubble(
                 Text(senderName, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             val colors = profileBubbleColors(senderColorHex) ?: defaultBubbleColors(outgoing)
-            val media = MediaViewerTarget.of(message)
-            val text = MessageHelpers.previewText(message)
-            val links = remember(text) { MessageLinks.find(text) }
-            val context = LocalContext.current
-            if (media != null || message.gif != null || message.isVoice) {
+            if (message.hasAttachment) {
                 Box(Modifier.messageMenuTarget(menuOpen, onMenuTarget)) {
-                    if (media != null) {
-                        MediaBubble(message, media, onOpen = onOpenMedia, onLongPress = onLongPress)
-                    } else if (message.gif != null) {
-                        GifBubble(message.gif, onLongPress = onLongPress)
-                    } else {
-                        VoiceMessageBubble(message, currentUid, colors, onLongPress = onLongPress)
-                    }
+                    MessageAttachment(message, currentUid, colors, onOpenMedia, onLongPress)
                 }
-            } else Text(
-                text = remember(text, colors.text, context) {
-                    linkedText(text, links, colors.text) { openMessageLink(context, it) }
-                },
-                color = colors.text,
-                modifier = Modifier
-                    .messageMenuTarget(menuOpen, onMenuTarget)
-                    .widthIn(max = 280.dp)
-                    .background(colors.fill, RoundedCornerShape(18.dp))
-                    .then(
-                        if (links.isEmpty()) {
-                            Modifier.combinedClickable(onClick = {}, onLongClick = onLongPress)
-                        } else {
-                            Modifier.onLongPressOverLinks(onLongPress)
-                        },
-                    )
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-            )
-            val aggregates = TapbackLogic.aggregates(message.tapbacks, currentUid)
-            if (aggregates.isNotEmpty()) {
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                    modifier = Modifier.widthIn(max = 280.dp).padding(top = 2.dp),
-                ) {
-                    aggregates.forEach { item ->
-                        Text(
-                            "${item.tapback.emoji} ${item.count}",
-                            style = MaterialTheme.typography.labelSmall,
-                            modifier = Modifier
-                                .background(
-                                    if (item.includesCurrentUser) {
-                                        MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
-                                    } else {
-                                        MaterialTheme.colorScheme.surfaceVariant
-                                    },
-                                    RoundedCornerShape(12.dp),
-                                )
-                                .combinedClickable(onClick = { onInspect(item) }, onLongClick = {})
-                                .padding(horizontal = 6.dp, vertical = 3.dp),
-                        )
-                    }
-                }
+            } else {
+                val body = rememberMessageText(MessageHelpers.previewText(message), colors.text)
+                Text(
+                    text = body.text,
+                    color = colors.text,
+                    modifier = Modifier
+                        .messageMenuTarget(menuOpen, onMenuTarget)
+                        .widthIn(max = 280.dp)
+                        .background(colors.fill, RoundedCornerShape(18.dp))
+                        .messageLongPress(body.hasLinks, onLongPress)
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                )
             }
+            ReactionCounts(message, currentUid, onInspect, Modifier.widthIn(max = 280.dp).padding(top = 2.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
                     RelativeTimestamp.messageTime(message.createdAtEpochMs),

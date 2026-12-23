@@ -18,9 +18,11 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -118,7 +120,9 @@ fun GifBubble(gif: GifAttachment, onLongPress: () -> Unit, modifier: Modifier = 
     val image = rememberGifImage(gif.url)
     Box(
         modifier = modifier
-            .size(size.width.dp, size.height.dp)
+            // Smaller, in the same shape, where a thread style leaves less room.
+            .widthIn(max = size.width.dp)
+            .aspectRatio(size.width.toFloat() / size.height)
             .clip(RoundedCornerShape(18.dp))
             .combinedClickable(
                 onClickLabel = if (image.failed) "Try again" else null,

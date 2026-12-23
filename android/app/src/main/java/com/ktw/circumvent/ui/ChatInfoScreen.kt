@@ -51,6 +51,7 @@ import com.ktw.circumvent.model.AvatarPalette
 import com.ktw.circumvent.model.Chat
 import com.ktw.circumvent.model.GroupInvite
 import com.ktw.circumvent.model.PublicProfile
+import com.ktw.circumvent.model.ThreadStyle
 import com.ktw.circumvent.model.notYetIn
 import com.ktw.circumvent.util.DirectoryPerson
 import com.ktw.circumvent.util.MemberSearch
@@ -71,6 +72,7 @@ fun ChatInfoScreen(
     onInvite: () -> Unit,
     onLeave: () -> Unit,
     onMuteChanged: (Boolean) -> Unit,
+    onThreadStyleChanged: (ThreadStyle) -> Unit,
     onBack: () -> Unit,
 ) {
     // The phone's Back button closes this screen, not the whole chat.
@@ -166,6 +168,7 @@ fun ChatInfoScreen(
                         )
                     }
                 }
+                item { ThreadStylePicker(chat.threadStyle ?: ThreadStyle.DEFAULT, onThreadStyleChanged) }
                 item { Text("Members", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(bottom = 8.dp)) }
                 items(chat.memberIds) { uid -> PersonRow(session.profileFor(uid)) }
                 if (openInvites.isNotEmpty()) {

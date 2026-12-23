@@ -21,6 +21,7 @@ import com.ktw.circumvent.model.GroupInvite
 import com.ktw.circumvent.model.Message
 import com.ktw.circumvent.model.PublicProfile
 import com.ktw.circumvent.model.Tapback
+import com.ktw.circumvent.model.ThreadStyle
 import com.ktw.circumvent.util.ChatIdentity
 import com.ktw.circumvent.util.ContactPick
 import com.ktw.circumvent.util.DirectoryPerson
@@ -259,6 +260,20 @@ class ChatThreadViewModel(
         lastTypingPublishAt = null
         viewModelScope.launch {
             runCatching { chats.setTyping(chatId, currentUid, false) }
+        }
+    }
+
+    /**
+     * The chat listener shows the new style right away, and the old one again if the server
+     * refuses it.
+     */
+    fun setThreadStyle(style: ThreadStyle) {
+        if (style == _state.value.chat?.threadStyle) return
+        updateInfo { it.copy(error = null) }
+        viewModelScope.launch {
+            runCatching { chats.setThreadStyle(chatId, style) }.onFailure {
+                _state.update { it.withInfoError("Couldn't change the thread style. Please try again.") }
+            }
         }
     }
 

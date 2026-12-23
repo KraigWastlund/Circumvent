@@ -29,15 +29,22 @@ data class RgbColor(val red: Int, val green: Int, val blue: Int) {
 
     /**
      * This color as text on [background]: mixed toward white or black in small steps until it is
-     * readable (4.5:1), so it stays close to the original.
+     * readable (4.5:1), so it stays close to the original. Bars and edges, which only have to be
+     * seen, need less [contrast].
      */
-    fun readableOn(background: RgbColor): RgbColor {
+    fun readableOn(background: RgbColor, contrast: Double = 4.5): RgbColor {
         val target = if (background.prefersDarkText) 0 else 255
         fun mix(part: Int, step: Int) = part + (target - part) * step / 20
         return (0..20).asSequence()
             .map { step -> RgbColor(mix(red, step), mix(green, step), mix(blue, step)) }
-            .firstOrNull { it.contrastWith(background) >= 4.5 }
+            .firstOrNull { it.contrastWith(background) >= contrast }
             ?: RgbColor(target, target, target)
+    }
+
+    /** [amount] is 0 for this color, 1 for [other]. */
+    fun mixedWith(other: RgbColor, amount: Double): RgbColor {
+        fun mix(from: Int, to: Int) = (from + (to - from) * amount).roundToInt()
+        return RgbColor(mix(red, other.red), mix(green, other.green), mix(blue, other.blue))
     }
 
     private fun linear(part: Int): Double {

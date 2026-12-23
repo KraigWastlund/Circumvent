@@ -32,6 +32,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.ktw.circumvent.util.ImageSizing
 import com.ktw.circumvent.util.MediaKind
@@ -39,29 +40,35 @@ import com.ktw.circumvent.util.PendingMedia
 
 /** A photo, video or voice message on its way. Laid out like the message it becomes, so nothing moves then. */
 @Composable
-fun PendingMediaBubble(item: PendingMedia, voiceColors: BubbleColors, onRetry: () -> Unit, onDiscard: () -> Unit) {
+fun PendingMediaBubble(
+    item: PendingMedia,
+    voiceColors: BubbleColors,
+    onRetry: () -> Unit,
+    onDiscard: () -> Unit,
+    /** Where the user's own messages start on the left; null where they are on the right (Bubbles). */
+    leadingInset: Dp? = null,
+) {
+    val side = if (leadingInset == null) Alignment.End else Alignment.Start
     val failure = item.phase as? PendingMedia.Phase.Failed
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-        Column(horizontalAlignment = Alignment.End) {
-            if (item.kind == MediaKind.AUDIO) PendingVoiceBubble(item, voiceColors) else PendingPicture(item)
-            Text(
-                item.statusText,
-                style = MaterialTheme.typography.labelSmall,
-                color = if (failure != null) {
-                    MaterialTheme.colorScheme.error
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                },
-                textAlign = TextAlign.End,
-                modifier = Modifier
-                    .widthIn(max = 240.dp)
-                    .semantics { if (failure != null) liveRegion = LiveRegionMode.Polite },
-            )
-            if (failure != null) {
-                Row {
-                    TextButton(onClick = onDiscard) { Text("Discard", color = MaterialTheme.colorScheme.error) }
-                    if (failure.canRetry) TextButton(onClick = onRetry) { Text("Retry") }
-                }
+    Column(Modifier.fillMaxWidth().padding(start = leadingInset ?: 0.dp), horizontalAlignment = side) {
+        if (item.kind == MediaKind.AUDIO) PendingVoiceBubble(item, voiceColors) else PendingPicture(item)
+        Text(
+            item.statusText,
+            style = MaterialTheme.typography.labelSmall,
+            color = if (failure != null) {
+                MaterialTheme.colorScheme.error
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            },
+            textAlign = if (leadingInset == null) TextAlign.End else TextAlign.Start,
+            modifier = Modifier
+                .widthIn(max = 240.dp)
+                .semantics { if (failure != null) liveRegion = LiveRegionMode.Polite },
+        )
+        if (failure != null) {
+            Row {
+                TextButton(onClick = onDiscard) { Text("Discard", color = MaterialTheme.colorScheme.error) }
+                if (failure.canRetry) TextButton(onClick = onRetry) { Text("Retry") }
             }
         }
     }

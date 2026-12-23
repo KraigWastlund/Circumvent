@@ -72,6 +72,7 @@ import com.ktw.circumvent.util.VoiceWaveform
 import kotlin.math.max
 
 private val WAVEFORM_WIDTH = 150.dp
+private val COMPACT_WAVEFORM_WIDTH = 120.dp
 
 /**
  * Connects the open chat to the voice player, and stops it when the chat closes. With [playNew], a
@@ -111,7 +112,15 @@ fun VoicePlaybackInThread(
 /** Play button, waveform to tap or drag, length, a dot until played, and the speed. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun VoiceMessageBubble(message: Message, currentUid: String, colors: BubbleColors, onLongPress: () -> Unit) {
+fun VoiceMessageBubble(
+    message: Message,
+    currentUid: String,
+    colors: BubbleColors,
+    onLongPress: () -> Unit,
+    /** Smaller, for the Compact thread style. */
+    compact: Boolean = false,
+) {
+    val waveformWidth = if (compact) COMPACT_WAVEFORM_WIDTH else WAVEFORM_WIDTH
     val player = VoicePlayer.shared
     val isCurrent = player.currentId == message.id
     // Where the finger is while dragging.
@@ -127,7 +136,7 @@ fun VoiceMessageBubble(message: Message, currentUid: String, colors: BubbleColor
             .background(colors.fill)
             .combinedClickable(onLongClickLabel = "React", onClick = {}, onLongClick = onLongPress)
             .semantics { contentDescription = "Voice message, ${MediaDuration.label(duration)}" }
-            .padding(start = 8.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
+            .padding(start = 8.dp, end = 12.dp, top = if (compact) 5.dp else 8.dp, bottom = if (compact) 5.dp else 8.dp),
     ) {
         PlayButton(message, isCurrent, colors, onLongPress)
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -136,6 +145,7 @@ fun VoiceMessageBubble(message: Message, currentUid: String, colors: BubbleColor
                 progress,
                 duration,
                 colors.text,
+                Modifier.size(waveformWidth, if (compact) 18.dp else 24.dp),
                 onScrub = { scrub = it },
                 onLongPress = onLongPress,
             )
@@ -144,7 +154,7 @@ fun VoiceMessageBubble(message: Message, currentUid: String, colors: BubbleColor
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 // Always as high as the speed button, so the chat doesn't move when that appears.
                 modifier = Modifier
-                    .width(WAVEFORM_WIDTH)
+                    .width(waveformWidth)
                     .height(with(LocalDensity.current) { 18.sp.toDp() }),
             ) {
                 Text(
@@ -233,6 +243,7 @@ private fun Waveform(
     progress: Float,
     durationSeconds: Double,
     color: Color,
+    modifier: Modifier,
     /** The place under the finger, or null when it's lifted. */
     onScrub: (Float?) -> Unit,
     onLongPress: () -> Unit,
@@ -241,8 +252,7 @@ private fun Waveform(
     val currentMessage by rememberUpdatedState(message)
     val currentOnLongPress by rememberUpdatedState(onLongPress)
     Canvas(
-        Modifier
-            .size(WAVEFORM_WIDTH, 24.dp)
+        modifier
             .pointerInput(message.id) {
                 detectTapGestures(
                     onLongPress = { currentOnLongPress() },
