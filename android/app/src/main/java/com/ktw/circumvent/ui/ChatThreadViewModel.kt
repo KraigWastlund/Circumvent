@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.ktw.circumvent.data.ChatRepository
 import com.ktw.circumvent.data.UserRepository
+import com.ktw.circumvent.data.keepListening
 import com.ktw.circumvent.model.Chat
 import com.ktw.circumvent.model.GroupInvite
 import com.ktw.circumvent.model.Message
@@ -25,6 +26,8 @@ data class ThreadState(
     val chat: Chat? = null,
     val invites: List<GroupInvite> = emptyList(),
     val messages: List<Message> = emptyList(),
+    /** The messages can't be read. They are retried, and [messages] keeps what it had. */
+    val messagesFailed: Boolean = false,
     val draft: String = "",
     val error: String? = null,
     val left: Boolean = false,
@@ -44,16 +47,19 @@ class ChatThreadViewModel(
 
     init {
         viewModelScope.launch {
-            chats.observeChat(chatId).collect { chat -> _state.update { it.copy(chat = chat) } }
+            chats.observeChat(chatId).keepListening().collect { chat -> _state.update { it.copy(chat = chat) } }
         }
         viewModelScope.launch {
-            chats.observeMessages(chatId).collect { messages ->
-                _state.update { it.copy(messages = messages) }
-                markRead()
-            }
+            chats.observeMessages(chatId)
+                .keepListening { problem -> _state.update { it.copy(messagesFailed = problem != null) } }
+                .collect { messages ->
+                    _state.update { it.copy(messages = messages) }
+                    markRead()
+                }
         }
         viewModelScope.launch {
-            chats.observeInvites(chatId).collect { invites -> _state.update { it.copy(invites = invites) } }
+            chats.observeInvites(chatId).keepListening()
+                .collect { invites -> _state.update { it.copy(invites = invites) } }
         }
         ticker = viewModelScope.launch {
             while (isActive) {
@@ -132,7 +138,10 @@ class ChatThreadViewModel(
                 _state.update { it.copy(error = "Enter a valid phone number.") }
                 return@launch
             }
-            val lookup = users.lookupPhone(e164)
+            val lookup = runCatching { users.lookupPhone(e164) }.getOrElse { error ->
+                _state.update { it.copy(error = error.message) }
+                return@launch
+            }
             if (lookup == null) {
                 val message = users.notRegisteredMessage(e164)
                 _state.update { it.copy(error = message) }

@@ -9,6 +9,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import com.ktw.circumvent.data.AvatarImages
 import com.ktw.circumvent.data.FirebaseBootstrap
 import com.ktw.circumvent.push.PushNotifications
 import com.ktw.circumvent.ui.AppViewModel
@@ -25,7 +26,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        FirebaseBootstrap.enableOfflinePersistence()
+        FirebaseBootstrap.configure()
+        AvatarImages.keepOnDisk(this)
         PushNotifications.ensureChannel(this)
         enableEdgeToEdge()
         consumeChatIntent(intent)
