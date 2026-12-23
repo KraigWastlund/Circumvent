@@ -152,7 +152,25 @@ cd android
 ./gradlew testDebugUnitTest assembleDebug
 ```
 
-Add your debug/release SHA-1 and SHA-256 fingerprints to the Firebase Android app so Play Integrity / reCAPTCHA can verify the client.
+#### Signing keys and phone sign-in
+
+Firebase only texts a sign-in code to a build whose signing key is registered for the Android app in `circumvent-ktw`. Registered now:
+
+| Key | SHA-1 | SHA-256 |
+| --- | --- | --- |
+| Debug key on Kraig's Mac (`~/.android/debug.keystore`), used by `assembleDebug` | `2D:FD:7C:47:C9:3F:9D:68:BC:A3:43:B6:26:B6:F8:85:98:A8:F0:0C` | `AD:80:BB:E9:9E:D6:AE:AC:3A:89:B1:D5:FE:0D:D8:70:94:12:30:82:3E:79:88:1F:4D:17:68:8B:77:4B:70:5F` |
+
+Every Mac makes its own debug key, so a debug build from another computer needs that key registered too. The same goes for a debug key that is deleted and made again.
+
+There is no release key yet. When one is added:
+
+1. Get its fingerprints: `keytool -list -v -keystore <release keystore> -alias <alias>`.
+2. Add both the SHA-1 and the SHA-256 in Firebase console > Project settings > Your apps > Android app > Add fingerprint, or run `firebase apps:android:sha:create 1:380693005110:android:2f53612e8e248c46d0a997 <fingerprint> --project circumvent-ktw` once for each.
+3. If the app is on Google Play with Play App Signing, Google signs what people install. Also add the SHA-1 and SHA-256 of the "App signing key certificate" shown in Play Console.
+4. Download `google-services.json` again and commit it if it changed. Adding the debug key did not change it.
+5. Add the key to the table above.
+
+To see which key signed an APK, run `apksigner verify --print-certs <apk>` (in the Android SDK's `build-tools`).
 
 ### Firebase (`firebase/`)
 
