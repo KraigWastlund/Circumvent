@@ -15,8 +15,10 @@ enum ReadReceiptLogic {
         return lastMessageAt > readAt
     }
 
-    static func unreadChatCount(chats: [Chat], currentUid: String) -> Int {
-        chats.filter { isUnread(chat: $0, currentUid: currentUid) }.count
+    /// The app icon badge: unread chats, leaving out muted ones. Keep in step with
+    /// `unreadChatCount` in firebase/functions/src/push.ts, which sets it from a push.
+    static func badgeCount(chats: [Chat], currentUid: String) -> Int {
+        chats.filter { !$0.isMuted(by: currentUid) && isUnread(chat: $0, currentUid: currentUid) }.count
     }
 
     static func readers(

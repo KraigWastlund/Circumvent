@@ -331,6 +331,9 @@ struct ChatThreadView: View {
             startListening()
             markRead()
         }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { markRead() }
+        }
         .onAppear {
             ActiveChatTracker.shared.viewingChatId = chatId
             openedAt = Date()
@@ -967,8 +970,10 @@ struct ChatThreadView: View {
         Task { try? await repository.setTyping(chatId: chatId, uid: uid, isTyping: false) }
     }
 
+    /// Only while the app is on screen: a message arriving just after the phone is locked
+    /// hasn't been read, and must stay in the badge.
     private func markRead() {
-        guard !accessLost, !hasLeft, let uid = appSession.auth.userId else { return }
+        guard scenePhase == .active, !accessLost, !hasLeft, let uid = appSession.auth.userId else { return }
         Task { try? await repository.markRead(chatId: chatId, uid: uid) }
     }
 

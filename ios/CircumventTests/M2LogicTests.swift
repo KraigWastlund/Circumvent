@@ -72,7 +72,27 @@ final class M2LogicTests: XCTestCase {
             ),
             "Read by Brenda, Logan"
         )
-        XCTAssertEqual(ReadReceiptLogic.unreadChatCount(chats: [chat], currentUid: "cara"), 1)
+        XCTAssertEqual(ReadReceiptLogic.badgeCount(chats: [chat], currentUid: "cara"), 1)
+    }
+
+    func testBadgeCountsUnreadUnmutedChats() {
+        func chat(_ id: String, readAt: TimeInterval? = nil, mutedBy: [String: Bool] = [:]) -> Chat {
+            Chat(
+                id: id,
+                memberIds: ["alice", "bob"],
+                createdBy: "alice",
+                createdAt: Date(timeIntervalSince1970: 1),
+                updatedAt: Date(timeIntervalSince1970: 50),
+                lastMessageSenderId: "bob",
+                lastMessageAt: Date(timeIntervalSince1970: 50),
+                lastReadAt: readAt.map { ["alice": Date(timeIntervalSince1970: $0)] } ?? [:],
+                mutedBy: mutedBy
+            )
+        }
+        let unread = [chat("never"), chat("old", readAt: 40), chat("mutedByBob", mutedBy: ["bob": true])]
+        let quiet = [chat("read", readAt: 60), chat("muted", mutedBy: ["alice": true])]
+        XCTAssertEqual(ReadReceiptLogic.badgeCount(chats: unread + quiet, currentUid: "alice"), 3)
+        XCTAssertEqual(ReadReceiptLogic.badgeCount(chats: quiet, currentUid: "alice"), 0)
     }
 
     func testUnsentMessagesShowSendingUntilTheServerHasThem() {

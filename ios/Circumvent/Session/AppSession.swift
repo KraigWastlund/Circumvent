@@ -283,10 +283,7 @@ final class AppSession {
             self.chatRetryAttempt = 0
             self.cancelChatRetry()
             self.finishChatRefresh()
-            let uid = self.auth.userId ?? ""
-            PushNotificationService.shared.updateBadge(
-                count: ReadReceiptLogic.unreadChatCount(chats: chats, currentUid: uid)
-            )
+            self.updateBadge()
             Task { await self.prefetchProfiles(for: chats) }
         }, onError: { [weak self] error in
             guard let self, generation == self.chatListenerGeneration else { return }
@@ -326,6 +323,15 @@ final class AppSession {
         guard chatListenerFailed, let uid = chatListenerUid, auth.userId == uid else { return }
         cancelChatRetry()
         attachChatListener(uid: uid)
+    }
+
+    /// Sets the app icon badge from the chat list. Also called when the app comes to the
+    /// foreground, because a push may have set the badge after the list last changed.
+    func updateBadge() {
+        guard chatListLoaded, let uid = auth.userId else { return }
+        PushNotificationService.shared.updateBadge(
+            count: ReadReceiptLogic.badgeCount(chats: chatList, currentUid: uid)
+        )
     }
 
     private func scheduleChatRetry(uid: String) {
