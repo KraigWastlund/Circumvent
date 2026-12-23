@@ -278,6 +278,34 @@ final class SystemMessageTests: XCTestCase {
         XCTAssertEqual(MessageHelpers.previewText(for: message), "Kraig added Logan")
     }
 
+    func testMapsListLines() throws {
+        var data: [String: Any] = [
+            "senderId": "system",
+            "type": "listChange",
+            "text": "Brenda added Milk to Groceries",
+            "listId": "l1",
+            "listTitle": "Groceries",
+            "actorId": "brenda",
+            "createdAt": Date(timeIntervalSince1970: 1_000)
+        ]
+        let message = try XCTUnwrap(FirestoreMapper.message(id: "listChange_e1", chatId: "g1", data: data))
+        XCTAssertTrue(message.isSystem)
+        XCTAssertEqual(message.list, SharedListLink(id: "l1", title: "Groceries"))
+        XCTAssertEqual(MessageHelpers.previewText(for: message), "Brenda added Milk to Groceries")
+        XCTAssertFalse(MessageDeletion.canReact(to: message))
+        XCTAssertFalse(MessageReply.canReply(to: message))
+        XCTAssertFalse(MessagePins.canPin(message))
+
+        // "Kraig deleted the list Groceries" has nothing to open.
+        data["listId"] = nil
+        XCTAssertNil(try XCTUnwrap(FirestoreMapper.message(id: "e2", chatId: "g1", data: data)).list)
+
+        // Nobody can make their own message look like one.
+        data["listId"] = "l1"
+        data["type"] = "text"
+        XCTAssertNil(try XCTUnwrap(FirestoreMapper.message(id: "e3", chatId: "g1", data: data)).list)
+    }
+
     func testUnknownTypesAreStillSkipped() {
         // What builds before this one do with memberAdded.
         XCTAssertNil(FirestoreMapper.message(id: "x", chatId: "g1", data: [

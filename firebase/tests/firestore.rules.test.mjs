@@ -2233,6 +2233,14 @@ describe("system messages (member added)", () => {
     addedIds: [CARA],
     actorId: ALICE,
   };
+  const listLine = {
+    senderId: "system",
+    type: "listChange",
+    text: "Alice added Milk to Groceries",
+    listId: "groceries",
+    listTitle: "Groceries",
+    actorId: ALICE,
+  };
 
   beforeEach(async () => {
     await testEnv.withSecurityRulesDisabled(async (context) => {
@@ -2243,6 +2251,8 @@ describe("system messages (member added)", () => {
         updatedAt: new Date(),
       });
       await setDoc(doc(db, "chats", groupId, "messages", "sys1"), {...systemMessage, createdAt: new Date()});
+      await setDoc(doc(db, "chats", groupId, "messages", "list1"), {...listLine, createdAt: new Date()});
+      await setDoc(doc(db, "sharedListLines", `${groupId}_groceries`), {lines: {}});
     });
   });
 
@@ -2259,6 +2269,9 @@ describe("system messages (member added)", () => {
       {...base, senderId: BOB},
       {...base, senderId: "system"},
       {...systemMessage, createdAt: serverTimestamp()},
+      {...listLine, createdAt: serverTimestamp()},
+      {...listLine, senderId: ALICE, createdAt: serverTimestamp()},
+      {...listLine, senderId: ALICE, type: "text", createdAt: serverTimestamp()},
       {...base, senderId: "system", type: "text"},
       {...base, senderId: ALICE, type: "text", actorId: BOB},
     ]) {
@@ -2280,6 +2293,19 @@ describe("system messages (member added)", () => {
       deletedBy: ALICE,
     }));
     await assertFails(deleteDoc(ref));
+  });
+
+  it("denies changing a list line, and the record of whose line is whose", async () => {
+    const alice = authed(ALICE, ALICE_PHONE);
+    const ref = doc(alice, "chats", groupId, "messages", "list1");
+    await assertSucceeds(getDoc(ref));
+    await assertFails(updateDoc(ref, {[`reactions.${ALICE}`]: "heart"}));
+    await assertFails(updateDoc(ref, {text: "Bob added Milk to Groceries"}));
+    await assertFails(deleteDoc(ref));
+    await assertFails(setDoc(doc(alice, "chats", groupId, "pins", "list1"), {pinnedBy: ALICE, pinnedAt: serverTimestamp()}));
+    const lines = doc(alice, "sharedListLines", `${groupId}_groceries`);
+    await assertFails(getDoc(lines));
+    await assertFails(setDoc(lines, {lines: {}}));
   });
 });
 

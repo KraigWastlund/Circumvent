@@ -18,6 +18,9 @@ enum MessageHelpers {
         case .memberAdded:
             let trimmed = message.text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             return trimmed.isEmpty ? "Someone was added" : trimmed
+        case .listChange:
+            let trimmed = message.text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            return trimmed.isEmpty ? "A list was updated" : trimmed
         }
     }
 
