@@ -143,6 +143,7 @@ fun ChatThreadScreen(
             LazyColumn(
                 state = listState,
                 modifier = Modifier
+                    .swipeDownClosesKeyboard()
                     .weight(1f)
                     .fillMaxWidth()
                     .padding(horizontal = 12.dp),
