@@ -97,14 +97,15 @@ struct PhotoChip: ViewModifier {
 }
 
 /// The bar behind the message box, down to the bottom of the screen and behind the keyboard.
-/// Over a background image it is see-through like the chat list on iPad. The material follows
-/// light and dark mode and turns solid with Reduce Transparency. Without an image there is no bar.
+/// Over a background image it is a light tint that the photo shows through sharply. Not a material:
+/// even the thinnest one blurs away a photo's detail in a strip this short, which looks solid.
+/// Everything on the bar has its own more solid backing. Without an image there is no bar.
 struct ComposerBarBackground: View {
     @Environment(\.threadSurface) private var surface
 
     var body: some View {
         if surface.isOverPhoto {
-            Rectangle().fill(.ultraThinMaterial).ignoresSafeArea(edges: .bottom)
+            Color.appBackground.opacity(ThreadGlass.barOpacity).ignoresSafeArea(edges: .bottom)
         }
     }
 }

@@ -110,6 +110,40 @@ final class ChatBackgroundTests: XCTestCase {
         }
     }
 
+    /// A bar that blurs the photo or covers most of it looks solid (#143).
+    @MainActor
+    func testPhotoDetailShowsThroughTheBarBehindTheMessageBox() throws {
+        XCTAssertLessThan(ThreadGlass.barOpacity, ThreadGlass.composerOpacity)
+        let size = CGSize(width: 100, height: 60)
+        // White on the left, black on the right.
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let photo = UIGraphicsImageRenderer(size: size, format: format).image { context in
+            UIColor.white.setFill()
+            context.fill(CGRect(origin: .zero, size: size))
+            UIColor.black.setFill()
+            context.fill(CGRect(x: 50, y: 0, width: 50, height: 60))
+        }
+        for scheme in [ColorScheme.light, .dark] {
+            let bar = Color.clear
+                .background { ComposerBarBackground() }
+                .modifier(ChatBackgroundLayer(isSet: true, image: photo))
+                .frame(width: size.width, height: size.height)
+                .environment(\.colorScheme, scheme)
+            let image = try XCTUnwrap(ImageRenderer(content: bar).cgImage)
+            var pixels = [UInt8](repeating: 0, count: 100 * 60 * 4)
+            let context = try XCTUnwrap(CGContext(
+                data: &pixels, width: 100, height: 60, bitsPerComponent: 8, bytesPerRow: 400,
+                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            ))
+            context.draw(image, in: CGRect(origin: .zero, size: size))
+            // Close to the edge between the two, where a blur would mix them.
+            let row = 30 * 400
+            let difference = Int(pixels[row + 45 * 4]) - Int(pixels[row + 55 * 4])
+            XCTAssertGreaterThan(difference, 128, "\(scheme)")
+        }
+    }
+
     func testPresetBubblesStayDistinctAndInvalidColorsHaveNone() throws {
         let fills = try AvatarPalette.colors.map { hex in
             let color = try XCTUnwrap(ProfileBubbleColors.rgb(hex))
