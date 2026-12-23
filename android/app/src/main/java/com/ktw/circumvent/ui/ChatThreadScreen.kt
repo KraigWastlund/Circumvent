@@ -51,6 +51,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -80,6 +81,7 @@ import com.ktw.circumvent.util.MediaViewerTarget
 import com.ktw.circumvent.util.PendingMedia
 import com.ktw.circumvent.util.MessageDeletion
 import com.ktw.circumvent.util.MessageEditing
+import com.ktw.circumvent.util.MessageLinks
 import com.ktw.circumvent.util.ReadReceiptLogic
 import com.ktw.circumvent.util.RelativeTimestamp
 import com.ktw.circumvent.util.TapbackAggregate
@@ -549,6 +551,9 @@ private fun MessageBubble(
             }
             val colors = profileBubbleColors(senderColorHex) ?: defaultBubbleColors(outgoing)
             val media = MediaViewerTarget.of(message)
+            val text = MessageHelpers.previewText(message)
+            val links = remember(text) { MessageLinks.find(text) }
+            val context = LocalContext.current
             if (media != null || message.gif != null || message.isVoice) {
                 Box(Modifier.messageMenuTarget(menuOpen, onMenuTarget)) {
                     if (media != null) {
@@ -560,13 +565,21 @@ private fun MessageBubble(
                     }
                 }
             } else Text(
-                text = MessageHelpers.previewText(message),
+                text = remember(text, colors.text, context) {
+                    linkedText(text, links, colors.text) { openMessageLink(context, it) }
+                },
                 color = colors.text,
                 modifier = Modifier
                     .messageMenuTarget(menuOpen, onMenuTarget)
                     .widthIn(max = 280.dp)
                     .background(colors.fill, RoundedCornerShape(18.dp))
-                    .combinedClickable(onClick = {}, onLongClick = onLongPress)
+                    .then(
+                        if (links.isEmpty()) {
+                            Modifier.combinedClickable(onClick = {}, onLongClick = onLongPress)
+                        } else {
+                            Modifier.onLongPressOverLinks(onLongPress)
+                        },
+                    )
                     .padding(horizontal = 12.dp, vertical = 8.dp),
             )
             val aggregates = TapbackLogic.aggregates(message.tapbacks, currentUid)
