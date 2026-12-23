@@ -93,9 +93,9 @@ fun ChatInfoScreen(
             }
             item { Text("Members", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(bottom = 8.dp)) }
             items(chat.memberIds) { uid ->
-                val profile = session.publicProfiles[uid]
+                val profile = session.profileFor(uid)
                 Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    AvatarCircle(profile?.displayName ?: "Member", profile?.avatarColor ?: AvatarPalette.colors.first(), 36)
+                    AvatarCircle(profile?.displayName ?: "Member", profile?.avatarColor ?: AvatarPalette.colors.first(), 36, profile?.photoURL)
                     Text(profile?.displayName ?: "Family member", modifier = Modifier.padding(start = 12.dp))
                 }
             }
