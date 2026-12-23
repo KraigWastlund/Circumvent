@@ -418,7 +418,7 @@ struct ChatThreadView: View {
             return StyledMessageRow.leftAlignedAvatarSize + StyledMessageRow.leftAlignedGutter
                 + StyledMessageRow.leftAlignedBarInset
         case .compact: return 26
-        case .notes: return 4
+        case .notes, .stickyNote: return 4
         }
     }
 
