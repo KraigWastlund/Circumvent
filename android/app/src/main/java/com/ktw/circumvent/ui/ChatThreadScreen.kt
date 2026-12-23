@@ -17,8 +17,8 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -43,6 +43,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -75,7 +76,8 @@ fun ChatThreadScreen(
     viewModel: ChatThreadViewModel = viewModel(factory = ChatThreadViewModel.factory(chatId, session.uid.orEmpty())),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    val listState = rememberLazyListState()
+    val listState = rememberSaveable(chatId, saver = LazyListState.Saver) { LazyListState() }
+    val autoScroll = remember(listState) { ChatAutoScrollController(listState, state.messages) }
     var showInfo by remember { mutableStateOf(false) }
     var reactionTarget by remember { mutableStateOf<Message?>(null) }
     var emojiReactionTarget by remember { mutableStateOf<Message?>(null) }
@@ -93,9 +95,6 @@ fun ChatThreadScreen(
     }
 
     LaunchedEffect(state.messages.size) {
-        if (state.messages.isNotEmpty()) {
-            listState.animateScrollToItem(state.messages.lastIndex)
-        }
         viewModel.markRead()
     }
     LaunchedEffect(state.left) {
@@ -115,6 +114,15 @@ fun ChatThreadScreen(
         )
         return
     }
+
+    ChatAutoScrollEffects(
+        controller = autoScroll,
+        messages = state.messages,
+        chat = state.chat,
+        currentUid = session.uid.orEmpty(),
+        names = names,
+        menuOpen = reactionTarget != null,
+    )
 
     Box(Modifier.fillMaxSize()) {
     Scaffold(
@@ -145,10 +153,14 @@ fun ChatThreadScreen(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
+                    .then(autoScroll.touchModifier)
                     .padding(horizontal = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                // Newest first from the bottom up, so the chat opens at the newest message and the
+                // keyboard doesn't cover it. A chat that doesn't fill the screen starts at the top.
+                reverseLayout = true,
+                verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.Top),
             ) {
-                items(state.messages, key = { it.id }) { message ->
+                items(state.messages.asReversed(), key = { it.id }) { message ->
                     val chat = state.chat
                     MessageBubble(
                         message = message,
