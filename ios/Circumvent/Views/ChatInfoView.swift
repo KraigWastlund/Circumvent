@@ -17,6 +17,7 @@ struct ChatInfoView: View {
     /// so the error has to be shown by whoever presented it.
     var onSaveFailedAfterClose: (String) -> Void = { _ in }
     @State private var title: String = ""
+    @State private var hasLoadedTitle = false
     @State private var phoneInput = ""
     @State private var errorMessage: String?
     @State private var isWorking = false
@@ -63,6 +64,14 @@ struct ChatInfoView: View {
                         if let nameError {
                             Text(nameError).foregroundStyle(.red)
                         }
+                    }
+                }
+
+                Section {
+                    NavigationLink {
+                        ChatAlbumView(chatId: chat.id)
+                    } label: {
+                        Label("Photos & Videos", systemImage: "photo.on.rectangle.angled")
                     }
                 }
 
@@ -219,7 +228,11 @@ struct ChatInfoView: View {
                 setBackground(item)
             }
             .onAppear {
-                title = chat.title ?? ""
+                // Also runs when coming back from the album; keep a name being typed.
+                if !hasLoadedTitle {
+                    title = chat.title ?? ""
+                    hasLoadedTitle = true
+                }
                 localThreadStyle = ThreadStyleStore.load(chatId: chat.id, uid: appSession.auth.userId)
                 Task { await appSession.prefetchProfiles(for: [chat]) }
                 startListening()

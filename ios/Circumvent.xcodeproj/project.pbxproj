@@ -92,6 +92,7 @@
 		7C1A000000000000000000B4 /* PushNotificationService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A00000000000000000154 /* PushNotificationService.swift */; };
 		7C1A000000000000000000B5 /* M2LogicTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A00000000000000000155 /* M2LogicTests.swift */; };
 		7C1A000000000000000000C0 /* MediaRules.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A00000000000000000160 /* MediaRules.swift */; };
+		7D1E00000000000000650001 /* ChatAlbum.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1E00000000000000650002 /* ChatAlbum.swift */; };
 		7C1A000000000000000000C1 /* MediaOutboxState.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A00000000000000000161 /* MediaOutboxState.swift */; };
 		7C1A00000000000000000200 /* VoiceMessageLogic.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A00000000000000000201 /* VoiceMessageLogic.swift */; };
 		7C1A000000000000000AA001 /* ChatAutoScroll.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A000000000000000AA002 /* ChatAutoScroll.swift */; };
@@ -129,6 +130,7 @@
 		7C1A00000000000000000204 /* VoicePlayer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A00000000000000000205 /* VoicePlayer.swift */; };
 		7C1A00000000000000000202 /* VoiceRecorder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A00000000000000000203 /* VoiceRecorder.swift */; };
 		7C1A000000000000000000C5 /* MediaMessageViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A00000000000000000165 /* MediaMessageViews.swift */; };
+		7D1E00000000000000650003 /* ChatAlbumView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1E00000000000000650004 /* ChatAlbumView.swift */; };
 		7D1E00000000000000100003 /* CameraCaptureViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1E00000000000000100004 /* CameraCaptureViews.swift */; };
 		7D2000000000000020000005 /* ChatBackgroundViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D2000000000000020000006 /* ChatBackgroundViews.swift */; };
 		7D1E00000000000000090001 /* MessageTextSelectionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1E00000000000000090002 /* MessageTextSelectionView.swift */; };
@@ -142,6 +144,7 @@
 		7C1A00000000000000000206 /* VoiceMessageViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A00000000000000000207 /* VoiceMessageViews.swift */; };
 		7C1A000000000000000000C6 /* M3MediaTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A00000000000000000166 /* M3MediaTests.swift */; };
 		7D1E00000000000000490003 /* MediaExporterTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1E00000000000000490004 /* MediaExporterTests.swift */; };
+		7D1E00000000000000650005 /* ChatAlbumTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1E00000000000000650006 /* ChatAlbumTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -231,6 +234,7 @@
 		7C1A00000000000000000155 /* M2LogicTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = M2LogicTests.swift; sourceTree = "<group>"; };
 		7C1A00000000000000000156 /* Circumvent.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Circumvent.entitlements; sourceTree = "<group>"; };
 		7C1A00000000000000000160 /* MediaRules.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaRules.swift; sourceTree = "<group>"; };
+		7D1E00000000000000650002 /* ChatAlbum.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatAlbum.swift; sourceTree = "<group>"; };
 		7C1A00000000000000000161 /* MediaOutboxState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaOutboxState.swift; sourceTree = "<group>"; };
 		7C1A00000000000000000201 /* VoiceMessageLogic.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceMessageLogic.swift; sourceTree = "<group>"; };
 		7C1A000000000000000AA002 /* ChatAutoScroll.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatAutoScroll.swift; sourceTree = "<group>"; };
@@ -268,6 +272,7 @@
 		7C1A00000000000000000205 /* VoicePlayer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoicePlayer.swift; sourceTree = "<group>"; };
 		7C1A00000000000000000203 /* VoiceRecorder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceRecorder.swift; sourceTree = "<group>"; };
 		7C1A00000000000000000165 /* MediaMessageViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaMessageViews.swift; sourceTree = "<group>"; };
+		7D1E00000000000000650004 /* ChatAlbumView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatAlbumView.swift; sourceTree = "<group>"; };
 		7D1E00000000000000100004 /* CameraCaptureViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraCaptureViews.swift; sourceTree = "<group>"; };
 		7D2000000000000020000006 /* ChatBackgroundViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatBackgroundViews.swift; sourceTree = "<group>"; };
 		7D1E00000000000000090002 /* MessageTextSelectionView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessageTextSelectionView.swift; sourceTree = "<group>"; };
@@ -281,6 +286,7 @@
 		7C1A00000000000000000207 /* VoiceMessageViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceMessageViews.swift; sourceTree = "<group>"; };
 		7C1A00000000000000000166 /* M3MediaTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = M3MediaTests.swift; sourceTree = "<group>"; };
 		7D1E00000000000000490004 /* MediaExporterTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaExporterTests.swift; sourceTree = "<group>"; };
+		7D1E00000000000000650006 /* ChatAlbumTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatAlbumTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -365,6 +371,7 @@
 				7C1A00000000000000000155 /* M2LogicTests.swift */,
 				7C1A00000000000000000166 /* M3MediaTests.swift */,
 				7D1E00000000000000490004 /* MediaExporterTests.swift */,
+				7D1E00000000000000650006 /* ChatAlbumTests.swift */,
 				7C1A000000000000000AA004 /* ChatAutoScrollTests.swift */,
 				7C1A000000000000004200A4 /* MessagePagerTests.swift */,
 				7C45000000000000000AA004 /* MessageMenuPlacementTests.swift */,
@@ -424,6 +431,7 @@
 				7D1E00000000000000260004 /* WhatsNewView.swift */,
 				7D1E0000000000000059F002 /* AccountDeletionView.swift */,
 				7C1A00000000000000000165 /* MediaMessageViews.swift */,
+				7D1E00000000000000650004 /* ChatAlbumView.swift */,
 				7D1E00000000000000100004 /* CameraCaptureViews.swift */,
 				7D2000000000000020000006 /* ChatBackgroundViews.swift */,
 				7D1E00000000000000090002 /* MessageTextSelectionView.swift */,
@@ -508,6 +516,7 @@
 				7C1A00000000000000000152 /* TapbackLogic.swift */,
 				7C1A00000000000000000153 /* NotificationRouting.swift */,
 				7C1A00000000000000000160 /* MediaRules.swift */,
+				7D1E00000000000000650002 /* ChatAlbum.swift */,
 				7C1A00000000000000000161 /* MediaOutboxState.swift */,
 				7C1A00000000000000000201 /* VoiceMessageLogic.swift */,
 				7C1A000000000000000AA002 /* ChatAutoScroll.swift */,
@@ -745,6 +754,7 @@
 				7C1A000000000000000000B3 /* NotificationRouting.swift in Sources */,
 				7C1A000000000000000000B4 /* PushNotificationService.swift in Sources */,
 				7C1A000000000000000000C0 /* MediaRules.swift in Sources */,
+				7D1E00000000000000650001 /* ChatAlbum.swift in Sources */,
 				7C1A000000000000000000C1 /* MediaOutboxState.swift in Sources */,
 				7C1A00000000000000000200 /* VoiceMessageLogic.swift in Sources */,
 				7C1A000000000000000AA001 /* ChatAutoScroll.swift in Sources */,
@@ -769,6 +779,7 @@
 				7C1A00000000000000000204 /* VoicePlayer.swift in Sources */,
 				7C1A00000000000000000202 /* VoiceRecorder.swift in Sources */,
 				7C1A000000000000000000C5 /* MediaMessageViews.swift in Sources */,
+				7D1E00000000000000650003 /* ChatAlbumView.swift in Sources */,
 				7D1E00000000000000100003 /* CameraCaptureViews.swift in Sources */,
 				7D2000000000000020000005 /* ChatBackgroundViews.swift in Sources */,
 				7D1E00000000000000090001 /* MessageTextSelectionView.swift in Sources */,
@@ -799,6 +810,7 @@
 				7C1A000000000000000000B5 /* M2LogicTests.swift in Sources */,
 				7C1A000000000000000000C6 /* M3MediaTests.swift in Sources */,
 				7D1E00000000000000490003 /* MediaExporterTests.swift in Sources */,
+				7D1E00000000000000650005 /* ChatAlbumTests.swift in Sources */,
 				7C1A000000000000000AA003 /* ChatAutoScrollTests.swift in Sources */,
 				7C1A000000000000004200A3 /* MessagePagerTests.swift in Sources */,
 				7C45000000000000000AA003 /* MessageMenuPlacementTests.swift in Sources */,
