@@ -418,6 +418,16 @@ final class ChatRepository {
         }
     }
 
+    /// Whether the server has this message right now, even while this device still waits to hear
+    /// that its write went through. A count is worked out on the server; reading the message
+    /// itself would give back the local copy. False when it can't be found out.
+    func serverHasMessage(chatId: String, messageId: String) async -> Bool {
+        let query = db.collection("chats").document(chatId).collection("messages")
+            .whereField(FieldPath.documentID(), isEqualTo: messageId)
+        guard let result = try? await query.count.getAggregation(source: .server) else { return false }
+        return result.count.intValue > 0
+    }
+
     /// Pre-allocates a message ID so Storage objects and the message share one key.
     func newMessageId(chatId: String) -> String {
         db.collection("chats").document(chatId).collection("messages").document().documentID

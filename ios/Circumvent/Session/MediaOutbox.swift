@@ -42,6 +42,13 @@ final class MediaOutbox {
         state.items(for: chatId, excluding: messages)
     }
 
+    /// Changes when the server is found to have a sent message; see `confirmingDelivered`.
+    var deliveredIds: Set<String> { state.deliveredIds }
+
+    func confirmingDelivered(_ messages: [Message]) -> [Message] {
+        state.confirmingDelivered(messages)
+    }
+
     static func kind(of item: PhotosPickerItem) -> MediaKind {
         item.supportedContentTypes.contains { $0.conforms(to: .movie) } ? .video : .image
     }
@@ -158,7 +165,10 @@ final class MediaOutbox {
             draft.replyToId = job.replyToId
             guard jobs[id] != nil else { return }
             state.setPhase(.sending, for: id)
+            let deliveryCheck = Task { await checkDelivery(of: id, chatId: job.chatId) }
+            defer { deliveryCheck.cancel() }
             try await chats.sendMedia(draft)
+            state.markDelivered(id: id)
             finish(id)
             state.remove(id: id)
         } catch {
@@ -168,6 +178,19 @@ final class MediaOutbox {
                 item.phase = .failed(message)
                 if case .tooLarge? = error as? MediaError { item.canRetry = false }
                 if case .empty? = error as? MediaError { item.canRetry = false }
+            }
+        }
+    }
+
+    /// The server can have the message, and the other person too, well before this device hears
+    /// that its write went through. Asks the server until then, less and less often.
+    private func checkDelivery(of id: String, chatId: String) async {
+        for delay in [2, 3, 5, 10, 20, 40] {
+            try? await Task.sleep(for: .seconds(delay))
+            guard !Task.isCancelled else { return }
+            if await chats.serverHasMessage(chatId: chatId, messageId: id) {
+                state.markDelivered(id: id)
+                return
             }
         }
     }

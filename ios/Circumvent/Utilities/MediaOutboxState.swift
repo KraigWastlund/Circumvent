@@ -53,6 +53,8 @@ struct PendingMedia: Identifiable, Equatable {
 /// so a failed or offline send never silently disappears.
 struct MediaOutboxState: Equatable {
     private(set) var items: [PendingMedia] = []
+    /// Sent messages the server is known to have, maybe before the thread's listener says so.
+    private(set) var deliveredIds: Set<String> = []
 
     func items(for chatId: String) -> [PendingMedia] {
         items.filter { $0.chatId == chatId }.sorted { $0.createdAt < $1.createdAt }
@@ -86,6 +88,22 @@ struct MediaOutboxState: Equatable {
 
     mutating func remove(id: String) {
         items.removeAll { $0.id == id }
+    }
+
+    mutating func markDelivered(id: String) {
+        deliveredIds.insert(id)
+    }
+
+    /// `messages` without "Sending…" on the ones the server is known to have. Firestore keeps
+    /// reporting a message as unsent until its listener catches up, which can take long.
+    func confirmingDelivered(_ messages: [Message]) -> [Message] {
+        guard messages.contains(where: { $0.isSending && deliveredIds.contains($0.id) }) else { return messages }
+        return messages.map { message in
+            guard message.isSending, deliveredIds.contains(message.id) else { return message }
+            var message = message
+            message.isSending = false
+            return message
+        }
     }
 
     /// Drops pending items whose message has appeared in the chat's listener

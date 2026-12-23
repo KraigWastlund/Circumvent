@@ -251,6 +251,10 @@ struct ChatThreadView: View {
                     rowsChanged(ChatAutoScroll.changedIds(old: oldValue, new: newValue), proxy: proxy)
                     voiceMessagesChanged(old: oldValue, new: newValue)
                 }
+                .onChange(of: mediaOutbox.deliveredIds) { _, _ in
+                    let confirmed = mediaOutbox.confirmingDelivered(messages)
+                    if confirmed != messages { messages = confirmed }
+                }
                 // Not when older messages load.
                 .onChange(of: messages.last?.id) { _, _ in
                     markRead()
@@ -1466,7 +1470,8 @@ struct ChatThreadView: View {
         }
         messagePager = pager
         let tracker = autoScroll
-        pager.start(canInsertOlder: { !tracker.state.isUserManipulating && !tracker.state.jumpInFlight }) { messages, hasOlder in
+        pager.start(canInsertOlder: { !tracker.state.isUserManipulating && !tracker.state.jumpInFlight }) { loaded, hasOlder in
+            let messages = mediaOutbox.confirmingDelivered(loaded)
             if hasOlder != hasOlderMessages { hasOlderMessages = hasOlder }
             if messages != self.messages { self.messages = messages }
             // People who left the group or deleted their account aren't in memberIds.
