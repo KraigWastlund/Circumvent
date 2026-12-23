@@ -115,8 +115,12 @@ private fun SignedInNav(appViewModel: AppViewModel) {
                 onPhotoRemoved = appViewModel::removeProfilePhoto,
                 onPhotoError = appViewModel::showError,
                 onSignOut = { appViewModel.signOut(context) },
+                onWhatsNew = { navController.navigate("whatsNew") { launchSingleTop = true } },
                 onBack = { navController.popBackStack() },
             )
+        }
+        composable("whatsNew") {
+            WhatsNewScreen(onBack = { navController.popBackStack() })
         }
         composable(
             route = "thread/{chatId}",

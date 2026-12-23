@@ -184,6 +184,17 @@ When you bump the build number, add an entry for the new build at the top of tha
 
 Write `notes` for users: what they can do now, in a few short lines. Leave out "To test" steps and any mention of builds, older versions, or TestFlight. The build's TestFlight "What to Test" is a separate text: it covers the same changes and can add tester steps. `ReleaseNotesTests` fails if the current build has no entry or if an entry contains tester wording.
 
+## Release notes (Android)
+
+Settings > What's New on Android has its own list, in `android/app/src/main/java/com/ktw/circumvent/util/ReleaseNotes.kt`. It covers only Android builds, and Android build numbers are separate from the iPhone's.
+
+For each build Kraig installs, in one commit:
+
+1. Raise `versionCode` in `android/app/build.gradle.kts` by 1. Change `versionName` only for a new version.
+2. Add a `ReleaseNote` at the top of the list with that build number, the version and the date. Leave older entries alone.
+
+Write `notes` the same way as for the iPhone: what users can do now, in a few short lines, without tester steps or build numbers. `ReleaseNotesTest` fails if the current build has no entry or if an entry contains tester wording.
+
 ## Local build and test
 
 ### iOS (`ios/`)

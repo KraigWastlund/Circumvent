@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.PrivacyTip
 import androidx.compose.material.icons.outlined.WarningAmber
@@ -59,6 +60,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -132,6 +134,7 @@ fun SettingsScreen(
     onPhotoRemoved: () -> Unit,
     onPhotoError: (String) -> Unit,
     onSignOut: () -> Unit,
+    onWhatsNew: () -> Unit,
     onBack: () -> Unit,
 ) {
     // Null until touched, so leaving never puts back something changed on another device.
@@ -211,6 +214,7 @@ fun SettingsScreen(
                 }
             }
             VoiceSettingsSection()
+            SettingsRow("What's New", Icons.Outlined.AutoAwesome, onClick = onWhatsNew)
             SettingsSection("Share") {
                 ShareAppRow()
                 MoreAppsRow()
@@ -222,6 +226,13 @@ fun SettingsScreen(
             }
             SettingsSection("Diagnostics") { CrashReportsRow() }
             SettingsSection("Account") { SignOutRow(session.isSigningOut, onSignOut) }
+            Text(
+                "Yak Yak $APP_VERSION",
+                modifier = Modifier.fillMaxWidth(),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
         }
     }
 }
