@@ -8,7 +8,7 @@ Circumvent v1 is a private family messaging app with native clients and a Fireba
 
 v1 covers Phone SMS Auth, Firestore, Storage, FCM/APNs, Crashlytics, text/image/basic video messages, typing indicators, read receipts, and tapbacks (any emoji).
 
-This repository includes the M0 scaffold, **M1** (phone auth, profiles, 1:1/group chats, and real-time text messaging), and **M2** (typing indicators, read receipts, tapbacks, mute, and push notifications), and **M3 on iOS** (photo and basic video sharing; Android media is paused). Builds and tests run locally. There is no GitHub Actions CI.
+This repository includes the M0 scaffold, **M1** (phone auth, profiles, 1:1/group chats, and real-time text messaging), and **M2** (typing indicators, read receipts, tapbacks, mute, and push notifications), and **M3 on iOS** (photo and basic video sharing, also on Android). Builds and tests run locally. There is no GitHub Actions CI.
 
 ## Directory layout
 
@@ -86,11 +86,12 @@ node firebase/scripts/message-encryption.mjs disable --project circumvent-ktw   
 - Lists live in `chats/{chatId}/lists/{listId}` and their items in the `items` subcollection. Items show who checked them off. Changes made offline are sent later, except deleting a list, which needs a connection.
 - List changes don't send push notifications or move the chat up the chat list. In a 1:1 chat where someone is blocked, lists are read-only.
 
-## GIFs (iOS)
+## GIFs
 
 - GIF in the composer's + menu opens a picker with trending GIFs and search, from [KLIPY](https://docs.klipy.com). It needs a KLIPY app key in `KlipyAPIKey` in `ios/Circumvent/Info.plist`; while that is empty the menu item is hidden. Received GIFs play either way.
 - A GIF is a `text` message that says "GIF" plus a `gif` map (`url`, `width`, `height`, `title`). App versions without GIF support show "GIF". GIF messages can be reacted to and deleted, not edited.
 - KLIPY's rules: the search placeholder must be "Search KLIPY", results stay in the order returned, and GIFs load straight from KLIPY's URLs, never from a stored copy. No user id is sent. Searches use the strictest content filter.
+- Android works the same and uses the same key: `android/app/build.gradle.kts` reads it from the iPhone's `Info.plist`. GIF files are only kept in memory (`GifFiles`).
 
 ## Polls (iOS)
 
@@ -107,6 +108,7 @@ node firebase/scripts/message-encryption.mjs disable --project circumvent-ktw   
 - Message documents add `mediaPath`, `thumbnailPath`, `contentType`, `width`, `height`, `durationSeconds` (video), and `sizeBytes`. The chat's `lastMessageText` becomes `Photo` or `Video`, and push notifications read "Sent a photo" / "Sent a video" (unchanged function text).
 - While sending, an outgoing bubble shows the local preview with Preparing / Uploading NN% / Sending… If something fails (offline, permission, timeout after about 60 seconds without network), the bubble stays with the reason, **Retry**, and **Discard**. Leaving the thread does not cancel a send. Pending sends live in memory only and are cleared on sign-out or app termination.
 - In the thread, photos render inline as thumbnails sized to their aspect ratio. Tap a photo to open a full-screen viewer (pinch to zoom, drag, double-tap to toggle zoom). Videos show the poster frame, a play button, and the duration. Tap one to play it full screen with AVKit. Long-press any media bubble for tapbacks, as with text.
+- **Android** sends from its + menu (Photo Library, Take Photo, Take Video) with the same limits, Storage layout, fields and messages (`MediaOutbox`, `MediaProcessor`). Videos are converted with Media3 Transformer. Photos and videos (up to 60 seconds) are taken with the phone's own camera app, so Yak Yak has no camera permission: adding `CAMERA` to the manifest would make it required for this. They are kept in the cache (`CameraFiles`) until sent or discarded. Pictures pasted into the message box or inserted from the keyboard are copied there and sent as photos (`ComposerPaste.kt`), unless there is text to paste too.
 
 ## Birthdays and events (iOS)
 

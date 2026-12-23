@@ -1,6 +1,7 @@
 package com.ktw.circumvent.data
 
 import com.google.firebase.Timestamp
+import com.google.firebase.firestore.DocumentSnapshot
 import com.ktw.circumvent.model.AvatarPalette
 import com.ktw.circumvent.model.Chat
 import com.ktw.circumvent.model.GroupInvite
@@ -10,7 +11,18 @@ import com.ktw.circumvent.model.PhoneLookup
 import com.ktw.circumvent.model.PublicProfile
 import com.ktw.circumvent.model.ReadReceipt
 import com.ktw.circumvent.model.Tapback
+import com.ktw.circumvent.model.ThreadStyle
 import com.ktw.circumvent.model.UserProfile
+import com.ktw.circumvent.util.DirectoryPerson
+import com.ktw.circumvent.util.GifMessage
+
+/**
+ * The document's fields, with this device's time standing in for server timestamps that aren't
+ * confirmed yet. Plain `data` has null there, which would make the mapper drop the document
+ * while a change is being saved.
+ */
+val DocumentSnapshot.estimatedData: Map<String, Any?>?
+    get() = getData(DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
 
 object FirestoreMapper {
     fun epochMs(value: Any?): Long? = when (value) {
@@ -75,6 +87,7 @@ object FirestoreMapper {
             typingAtEpochMs = typingAt,
             lastReadAtEpochMs = epochMap(data["lastReadAt"]),
             mutedBy = boolMap(data["mutedBy"]),
+            threadStyle = ThreadStyle.fromWire(data["threadStyle"] as? String),
         )
     }
 
@@ -90,10 +103,34 @@ object FirestoreMapper {
         )
     }
 
-    fun message(id: String, chatId: String, data: Map<String, *>): Message? {
+    /**
+     * Whether a message was written on this device and the server doesn't have it yet.
+     * [rawData] must be read without estimated timestamps: `createdAt` is then null until the
+     * server sets it. Unlike `hasPendingWrites`, this stays false for a delivered message that
+     * only has a reaction waiting to be saved.
+     */
+    fun isAwaitingServer(rawData: Map<String, *>): Boolean =
+        rawData.containsKey("createdAt") && rawData["createdAt"] == null
+
+    fun message(id: String, chatId: String, data: Map<String, *>, isSending: Boolean = false): Message? {
         val senderId = data["senderId"] as? String ?: return null
-        val type = MessageType.fromWire(data["type"] as? String ?: return null) ?: return null
+        val wireType = data["type"] as? String ?: return null
         val createdAt = epochMs(data["createdAt"]) ?: return null
+        if (data["deleted"] == true) {
+            // Nothing of the content, even if some was left behind. All kinds look the same once
+            // deleted, so also those this app doesn't show yet, such as voice messages.
+            return Message(
+                id = id,
+                chatId = chatId,
+                senderId = senderId,
+                type = MessageType.fromWire(wireType) ?: MessageType.TEXT,
+                createdAtEpochMs = createdAt,
+                isDeleted = true,
+                deletedAtEpochMs = epochMs(data["deletedAt"]),
+                deletedBy = data["deletedBy"] as? String,
+            )
+        }
+        val type = MessageType.fromWire(wireType) ?: return null
         val tapbacks = tapbackMap(data["reactions"] ?: data["tapbacks"])
         val readReceipts = epochMap(data["readBy"]).map { ReadReceipt(it.key, it.value) }
             .sortedBy { it.userId }
@@ -103,10 +140,23 @@ object FirestoreMapper {
             senderId = senderId,
             type = type,
             text = data["text"] as? String,
+            formatting = (data["formatting"] as? String).takeIf { type == MessageType.TEXT },
+            isGifOrPoll = "gif" in data || "poll" in data,
+            // The time itself is null until the server confirms the edit.
+            isEdited = "editedAt" in data,
             mediaPath = data["mediaPath"] as? String,
+            thumbnailPath = data["thumbnailPath"] as? String,
+            width = (data["width"] as? Number)?.toInt(),
+            height = (data["height"] as? Number)?.toInt(),
+            durationSeconds = (data["durationSeconds"] as? Number)?.toDouble(),
+            sizeBytes = (data["sizeBytes"] as? Number)?.toLong(),
+            contentType = data["contentType"] as? String,
+            waveform = data["waveform"] as? String,
+            gif = if (type == MessageType.TEXT && data["deleted"] != true) GifMessage.decode(data[GifMessage.FIELD]) else null,
             createdAtEpochMs = createdAt,
             tapbacks = tapbacks,
             readReceipts = readReceipts,
+            isSending = isSending,
         )
     }
 
@@ -133,9 +183,22 @@ object FirestoreMapper {
             uid = data["uid"] as? String ?: id,
             displayName = displayName,
             avatarColor = data["avatarColor"] as? String ?: AvatarPalette.colors.first(),
+            photoURL = data["photoURL"] as? String,
             updatedAtEpochMs = epochMs(data["updatedAt"]) ?: 0L,
         )
     }
+
+    /** The people in a `searchUsersByName` response. */
+    fun directoryPeople(response: Any?): List<DirectoryPerson> =
+        ((response as? Map<*, *>)?.get("results") as? List<*>).orEmpty().mapNotNull { item ->
+            val person = item as? Map<*, *> ?: return@mapNotNull null
+            DirectoryPerson(
+                uid = person["uid"] as? String ?: return@mapNotNull null,
+                displayName = person["displayName"] as? String ?: return@mapNotNull null,
+                avatarColor = person["avatarColor"] as? String ?: AvatarPalette.colors.first(),
+                photoURL = person["photoURL"] as? String,
+            )
+        }
 
     fun phoneLookup(e164: String, data: Map<String, *>): PhoneLookup? {
         val uid = data["uid"] as? String ?: return null

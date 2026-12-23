@@ -2,15 +2,25 @@ package com.ktw.circumvent.data
 
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.MetadataChanges
+import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.Query
 import com.google.firebase.functions.FirebaseFunctions
+import com.google.firebase.storage.FirebaseStorage
 import com.ktw.circumvent.model.Chat
+import com.ktw.circumvent.model.GifAttachment
 import com.ktw.circumvent.model.GroupInvite
 import com.ktw.circumvent.model.Message
 import com.ktw.circumvent.model.MessageType
 import com.ktw.circumvent.model.PhoneLookup
+import com.ktw.circumvent.model.ThreadStyle
 import com.ktw.circumvent.util.ChatIdentity
+import com.ktw.circumvent.util.DirectoryPerson
+import com.ktw.circumvent.util.GifMessage
+import com.ktw.circumvent.util.MediaMessageDraft
+import com.ktw.circumvent.util.FormattedText
+import com.ktw.circumvent.util.MessageDeletion
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
@@ -20,56 +30,84 @@ class ChatRepository(
     private val db: FirebaseFirestore = FirebaseFirestore.getInstance(),
     private val functions: FirebaseFunctions = FirebaseFunctions.getInstance(),
 ) {
-    fun observeChats(uid: String): Flow<List<Chat>> = callbackFlow {
-        val registration: ListenerRegistration = db.collection("chats")
+    // Metadata changes are included in these listeners because they tell when the server has
+    // confirmed the local copy. An error ends the flow; see `keepListening`.
+
+    fun observeChats(uid: String): Flow<Reading<List<Chat>>> = callbackFlow {
+        val registration = db.collection("chats")
             .whereArrayContains("memberIds", uid)
             .orderBy("updatedAt", Query.Direction.DESCENDING)
-            .addSnapshotListener { snapshot, _ ->
-                val chats = snapshot?.documents.orEmpty().mapNotNull { document ->
-                    document.data?.let { FirestoreMapper.chat(document.id, it) }
+            .addSnapshotListener(MetadataChanges.INCLUDE) { snapshot, error ->
+                if (snapshot == null) {
+                    close(error ?: IllegalStateException("Chats are unavailable."))
+                    return@addSnapshotListener
                 }
-                trySend(ChatIdentity.sortedChats(chats))
+                val chats = snapshot.documents.mapNotNull { document ->
+                    document.estimatedData?.let { FirestoreMapper.chat(document.id, it) }
+                }
+                trySend(listReading(ChatIdentity.sortedChats(chats), snapshot.metadata.isFromCache))
             }
         awaitClose { registration.remove() }
     }
 
-    fun observeChat(chatId: String): Flow<Chat?> = callbackFlow {
+    /** Null once the server says the chat is gone. */
+    fun observeChat(chatId: String): Flow<Reading<Chat?>> = callbackFlow {
         val registration = db.collection("chats").document(chatId)
-            .addSnapshotListener { snapshot, _ ->
-                val data = snapshot?.data
-                trySend(if (snapshot?.exists() == true && data != null) FirestoreMapper.chat(chatId, data) else null)
+            .addSnapshotListener(MetadataChanges.INCLUDE) { snapshot, error ->
+                if (snapshot == null) {
+                    close(error ?: IllegalStateException("The chat is unavailable."))
+                    return@addSnapshotListener
+                }
+                val data = snapshot.estimatedData
+                val chat = data?.let { FirestoreMapper.chat(chatId, it) }
+                trySend(documentReading(chat, exists = data != null, fromCache = snapshot.metadata.isFromCache))
             }
         awaitClose { registration.remove() }
     }
 
-    fun observeMessages(chatId: String): Flow<List<Message>> = callbackFlow {
+    fun observeMessages(chatId: String): Flow<Reading<List<Message>>> = callbackFlow {
         val registration = db.collection("chats").document(chatId).collection("messages")
             .orderBy("createdAt", Query.Direction.ASCENDING)
-            .addSnapshotListener { snapshot, _ ->
-                val messages = snapshot?.documents.orEmpty().mapNotNull { document ->
-                    document.data?.let { FirestoreMapper.message(document.id, chatId, it) }
+            .addSnapshotListener(MetadataChanges.INCLUDE) { snapshot, error ->
+                if (snapshot == null) {
+                    close(error ?: IllegalStateException("Messages are unavailable."))
+                    return@addSnapshotListener
                 }
-                trySend(messages)
+                val messages = snapshot.documents.mapNotNull { document ->
+                    document.estimatedData?.let { data ->
+                        FirestoreMapper.message(
+                            id = document.id,
+                            chatId = chatId,
+                            data = data,
+                            // `data` leaves an unconfirmed server timestamp null.
+                            isSending = document.metadata.hasPendingWrites() &&
+                                FirestoreMapper.isAwaitingServer(document.data.orEmpty()),
+                        )
+                    }
+                }
+                trySend(listReading(messages, snapshot.metadata.isFromCache))
             }
         awaitClose { registration.remove() }
     }
 
     /** Groups [uid] is invited to and hasn't answered yet, newest first. */
-    fun observeMyInvites(uid: String): Flow<List<GroupInvite>> =
+    fun observeMyInvites(uid: String): Flow<Reading<List<GroupInvite>>> =
         observeInvites(db.collectionGroup("invites").whereEqualTo("uid", uid))
 
     /** People invited to a group who haven't answered yet. Members only. */
-    fun observeInvites(chatId: String): Flow<List<GroupInvite>> =
+    fun observeInvites(chatId: String): Flow<Reading<List<GroupInvite>>> =
         observeInvites(db.collection("chats").document(chatId).collection("invites"))
 
-    private fun observeInvites(query: Query): Flow<List<GroupInvite>> = callbackFlow {
-        val registration = query.addSnapshotListener { snapshot, _ ->
-            if (snapshot == null) return@addSnapshotListener
-            trySend(
-                snapshot.documents
-                    .mapNotNull { document -> document.data?.let(FirestoreMapper::groupInvite) }
-                    .sortedByDescending { it.createdAtEpochMs },
-            )
+    private fun observeInvites(query: Query): Flow<Reading<List<GroupInvite>>> = callbackFlow {
+        val registration = query.addSnapshotListener(MetadataChanges.INCLUDE) { snapshot, error ->
+            if (snapshot == null) {
+                close(error ?: IllegalStateException("Invites are unavailable."))
+                return@addSnapshotListener
+            }
+            val invites = snapshot.documents
+                .mapNotNull { document -> document.estimatedData?.let(FirestoreMapper::groupInvite) }
+                .sortedByDescending { it.createdAtEpochMs }
+            trySend(listReading(invites, snapshot.metadata.isFromCache))
         }
         awaitClose { registration.remove() }
     }
@@ -80,6 +118,7 @@ class ChatRepository(
      */
     suspend fun openOrCreateChat(
         currentUid: String,
+        currentDisplayName: String?,
         recipients: List<PhoneLookup>,
         groupTitle: String?,
     ): Chat {
@@ -97,42 +136,32 @@ class ChatRepository(
             val memberIds = ChatIdentity.sortedMemberIds(listOf(currentUid) + unique.map { it.uid })
             val chatId = ChatIdentity.dmKey(memberIds[0], memberIds[1])
             val ref = db.collection("chats").document(chatId)
-            val existing = ref.get().await()
-            existing.data?.let { data ->
-                FirestoreMapper.chat(chatId, data)?.let { return it }
-            }
-            try {
-                ref.set(
-                    mapOf(
-                        "memberIds" to memberIds,
-                        "isGroup" to false,
-                        "dmKey" to chatId,
-                        "createdBy" to currentUid,
-                        "createdAt" to FieldValue.serverTimestamp(),
-                        "updatedAt" to FieldValue.serverTimestamp(),
-                    ),
-                ).await()
-            } catch (error: Exception) {
-                val raced = ref.get().await()
-                raced.data?.let { data ->
-                    FirestoreMapper.chat(chatId, data)?.let { return it }
-                }
-                throw error
-            }
-            val created = ref.get().await()
-            return created.data?.let { FirestoreMapper.chat(chatId, it) }
-                ?: Chat(
-                    id = chatId,
-                    memberIds = memberIds,
-                    isGroup = false,
-                    dmKey = chatId,
-                    createdBy = currentUid,
-                    createdAtEpochMs = System.currentTimeMillis(),
-                    updatedAtEpochMs = System.currentTimeMillis(),
-                )
+            return openOrCreate(
+                read = { ref.get().await().estimatedData?.let { FirestoreMapper.chat(chatId, it) } },
+                create = {
+                    ref.set(
+                        mapOf(
+                            "memberIds" to memberIds,
+                            "isGroup" to false,
+                            "dmKey" to chatId,
+                            "createdBy" to currentUid,
+                            "createdAt" to FieldValue.serverTimestamp(),
+                            "updatedAt" to FieldValue.serverTimestamp(),
+                        ),
+                    ).await()
+                },
+            ) ?: Chat(
+                id = chatId,
+                memberIds = memberIds,
+                isGroup = false,
+                dmKey = chatId,
+                createdBy = currentUid,
+                createdAtEpochMs = System.currentTimeMillis(),
+                updatedAtEpochMs = System.currentTimeMillis(),
+            )
         }
 
-        val title = trimmedTitle.ifEmpty { ChatIdentity.defaultGroupTitle(unique.map { it.displayName }) }.take(80)
+        val title = ChatIdentity.resolvedGroupTitle(groupTitle, listOf(currentDisplayName) + unique.map { it.displayName })
         val response = functions.getHttpsCallable("createGroup")
             .call(mapOf("title" to title, "uids" to unique.map { it.uid }))
             .await()
@@ -150,7 +179,18 @@ class ChatRepository(
         )
     }
 
-    suspend fun sendText(chatId: String, senderId: String, text: String) {
+    /** Sends a GIF: a text message that says "GIF", with the GIF attached. See [GifMessage]. */
+    suspend fun sendGif(chatId: String, senderId: String, gif: GifAttachment) = sendText(
+        chatId,
+        senderId,
+        GifMessage.FALLBACK_TEXT,
+        attachment = mapOf(GifMessage.FIELD to GifMessage.fields(gif)),
+    )
+
+    suspend fun sendText(chatId: String, senderId: String, text: String) =
+        sendText(chatId, senderId, text, attachment = emptyMap())
+
+    private suspend fun sendText(chatId: String, senderId: String, text: String, attachment: Map<String, Any>) {
         val trimmed = text.trim()
         if (trimmed.isEmpty()) return
         val chatRef = db.collection("chats").document(chatId)
@@ -163,7 +203,7 @@ class ChatRepository(
                 "type" to MessageType.TEXT.wireValue,
                 "text" to trimmed,
                 "createdAt" to FieldValue.serverTimestamp(),
-            ),
+            ) + attachment,
         )
         batch.update(
             chatRef,
@@ -173,6 +213,30 @@ class ChatRepository(
                 "lastMessageAt" to FieldValue.serverTimestamp(),
                 "updatedAt" to FieldValue.serverTimestamp(),
                 "typingAt.$senderId" to FieldValue.delete(),
+            ),
+        )
+        batch.commit().await()
+    }
+
+    /** Reserved before uploading, so a message and its files share one id. */
+    fun newMessageId(chatId: String): String =
+        db.collection("chats").document(chatId).collection("messages").document().id
+
+    /** Writes a photo or video message once its files are uploaded. */
+    suspend fun sendMedia(draft: MediaMessageDraft) {
+        val chatRef = db.collection("chats").document(draft.chatId)
+        val batch = db.batch()
+        batch.set(
+            chatRef.collection("messages").document(draft.objectId),
+            draft.messageFields() + ("createdAt" to FieldValue.serverTimestamp()),
+        )
+        batch.update(
+            chatRef,
+            mapOf(
+                "lastMessageText" to draft.kind.previewText,
+                "lastMessageSenderId" to draft.senderId,
+                "lastMessageAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp(),
             ),
         )
         batch.commit().await()
@@ -199,6 +263,14 @@ class ChatRepository(
         ).await()
     }
 
+    /**
+     * Sets the thread style for everyone in the chat. Leaves `updatedAt` alone (the rules require
+     * it) so a style change doesn't move the chat up everyone's list.
+     */
+    suspend fun setThreadStyle(chatId: String, style: ThreadStyle) {
+        db.collection("chats").document(chatId).update(mapOf("threadStyle" to style.wireValue)).await()
+    }
+
     suspend fun setReaction(chatId: String, messageId: String, uid: String, tapback: com.ktw.circumvent.model.Tapback?) {
         val messageRef = db.collection("chats").document(chatId).collection("messages").document(messageId)
         val update = if (tapback == null) {
@@ -209,15 +281,94 @@ class ChatRepository(
         messageRef.update(update).await()
     }
 
+    /**
+     * Replaces the text of the user's own message and marks it edited; when it was the chat's
+     * latest message, the same batch replaces the chat list preview. No push is sent.
+     *
+     * @param chatPreview Null leaves the chat list preview as it is.
+     */
+    suspend fun editText(message: Message, newText: FormattedText, chatPreview: String?) {
+        val chatRef = db.collection("chats").document(message.chatId)
+        val batch = db.batch()
+        batch.update(
+            chatRef.collection("messages").document(message.id),
+            mapOf(
+                "text" to newText.text,
+                "formatting" to (newText.toWire() ?: FieldValue.delete()),
+                "editedAt" to FieldValue.serverTimestamp(),
+            ),
+        )
+        if (chatPreview != null) {
+            batch.update(
+                chatRef,
+                mapOf(
+                    "lastMessageText" to chatPreview,
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                ),
+            )
+        }
+        batch.commit().await()
+    }
+
+    /**
+     * Deletes [message] for everyone: one batch clears its content, marks it deleted, removes its
+     * pin and, when it was the chat's latest message, replaces the chat list preview. Then removes
+     * its files, which can fail unnoticed: Storage rules refuse to show a deleted message's files.
+     *
+     * @param chatPreview Null leaves the chat list preview as it is.
+     */
+    suspend fun deleteForEveryone(message: Message, uid: String, chatPreview: String?) {
+        if (!MessageDeletion.canDelete(message, uid)) return
+        val chatRef = db.collection("chats").document(message.chatId)
+        val fields = MessageDeletion.clearedFields.associateWith<String, Any> { FieldValue.delete() } + mapOf(
+            "deleted" to true,
+            "deletedAt" to FieldValue.serverTimestamp(),
+            "deletedBy" to uid,
+        )
+        suspend fun commit(preview: String?) {
+            val batch = db.batch()
+            batch.update(chatRef.collection("messages").document(message.id), fields)
+            // Always: someone may have pinned it a moment ago. No pin is fine too.
+            batch.delete(chatRef.collection("pins").document(message.id))
+            if (preview != null) {
+                batch.update(
+                    chatRef,
+                    mapOf(
+                        "lastMessageText" to preview,
+                        "updatedAt" to FieldValue.serverTimestamp(),
+                    ),
+                )
+            }
+            batch.commit().await()
+        }
+        try {
+            commit(chatPreview)
+        } catch (error: FirebaseFirestoreException) {
+            if (chatPreview == null || error.code != FirebaseFirestoreException.Code.PERMISSION_DENIED) throw error
+            // In a 1:1 chat where someone is blocked, the rules allow only this fixed preview.
+            commit(MessageDeletion.DELETED_LABEL)
+        }
+        MessageDeletion.storagePathsToDelete(message).forEach { path ->
+            runCatching { FirebaseStorage.getInstance().getReference(path).delete().await() }
+        }
+    }
+
+    /** [title] comes from [ChatIdentity.resolvedGroupTitle], so it is never blank or too long. */
     suspend fun renameGroup(chatId: String, title: String) {
-        val trimmed = title.trim()
-        if (trimmed.isEmpty()) return
         db.collection("chats").document(chatId).update(
             mapOf(
-                "title" to trimmed.take(80),
+                "title" to title,
                 "updatedAt" to FieldValue.serverTimestamp(),
             ),
         ).await()
+    }
+
+    /** People on Yak Yak whose name matches, without their phone numbers. */
+    suspend fun searchPeople(query: String): List<DirectoryPerson> {
+        val response = functions.getHttpsCallable("searchUsersByName")
+            .call(mapOf("query" to query))
+            .await()
+        return FirestoreMapper.directoryPeople(response.getData())
     }
 
     /** Invites someone to a group. They become a member only if they accept. */
@@ -234,15 +385,24 @@ class ChatRepository(
             .await()
     }
 
+    /**
+     * A transaction, so it only succeeds once the server has it. Offline it fails instead of
+     * waiting forever, and nothing on this phone looks like you left until you have.
+     */
     suspend fun leaveGroup(chat: Chat, uid: String) {
         if (!chat.isGroup) return
-        db.collection("chats").document(chat.id).update(
-            mapOf(
-                "memberIds" to FieldValue.arrayRemove(uid),
-                // Phone numbers stored by older app versions.
-                "memberPhones.$uid" to FieldValue.delete(),
-                "updatedAt" to FieldValue.serverTimestamp(),
-            ),
-        ).await()
+        val ref = db.collection("chats").document(chat.id)
+        db.runTransaction { transaction ->
+            transaction.update(
+                ref,
+                mapOf(
+                    "memberIds" to FieldValue.arrayRemove(uid),
+                    // Phone numbers stored by older app versions.
+                    "memberPhones.$uid" to FieldValue.delete(),
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                ),
+            )
+            null
+        }.await()
     }
 }
