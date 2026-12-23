@@ -4,6 +4,9 @@ enum class MessageType {
     TEXT,
     IMAGE,
     VIDEO,
+
+    /** A voice message. */
+    AUDIO,
     ;
 
     val wireValue: String

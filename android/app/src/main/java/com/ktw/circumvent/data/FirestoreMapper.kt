@@ -130,6 +130,7 @@ object FirestoreMapper {
             durationSeconds = (data["durationSeconds"] as? Number)?.toDouble(),
             sizeBytes = (data["sizeBytes"] as? Number)?.toLong(),
             contentType = data["contentType"] as? String,
+            waveform = data["waveform"] as? String,
             gif = if (type == MessageType.TEXT && data["deleted"] != true) GifMessage.decode(data[GifMessage.FIELD]) else null,
             createdAtEpochMs = createdAt,
             tapbacks = tapbacks,

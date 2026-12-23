@@ -66,6 +66,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.ktw.circumvent.data.KlipyClient
 import com.ktw.circumvent.data.MediaOutbox
+import com.ktw.circumvent.data.VoicePlayer
 import com.ktw.circumvent.model.AvatarPalette
 import com.ktw.circumvent.model.Chat
 import com.ktw.circumvent.model.Message
@@ -140,6 +141,8 @@ fun ChatThreadScreen(
             viewModel.clearTyping()
         }
     }
+
+    VoicePlaybackInThread(chatId, state.messages, session.uid.orEmpty())
 
     // A sending photo that becomes a message leaves this the same, so the chat stays where it is.
     val rowCount = state.messages.size + pendingMedia.size
@@ -242,7 +245,10 @@ fun ChatThreadScreen(
                         },
                         currentUid = session.uid.orEmpty(),
                         onLongPress = { if (!state.accessLost) reactionTarget = message },
-                        onOpenMedia = { viewedMessageId = message.id },
+                        onOpenMedia = {
+                            VoicePlayer.shared.pause()
+                            viewedMessageId = message.id
+                        },
                         onInspect = { inspector = it },
                     )
                 }
@@ -459,6 +465,8 @@ private fun MessageBubble(
                 MediaBubble(message, media, onOpen = onOpenMedia, onLongPress = onLongPress)
             } else if (message.gif != null) {
                 GifBubble(message.gif, onLongPress = onLongPress)
+            } else if (message.isVoice) {
+                VoiceMessageBubble(message, currentUid, colors, onLongPress = onLongPress)
             } else Text(
                 text = MessageHelpers.previewText(message),
                 color = colors.text,
