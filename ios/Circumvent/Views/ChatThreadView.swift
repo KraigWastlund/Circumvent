@@ -33,6 +33,8 @@ struct ChatThreadView: View {
     @State private var autoScroll = ChatAutoScrollTracker()
     /// Style this device saved before styles were shared; shown until a shared one is set.
     @State private var localThreadStyle: ThreadStyle?
+    /// The chat's background image, once loaded.
+    @State private var backgroundImage: UIImage?
     /// Voice recording for this thread's composer.
     @State private var recorder = VoiceRecorder()
     /// Hold-to-record: the finger is down on the mic and a recording is running.
@@ -53,11 +55,20 @@ struct ChatThreadView: View {
     private let repository = ChatRepository()
     private let typingTicker = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
-    /// The chat's shared style, live from the chat listener. The chat list's copy covers
-    /// the moment before that listener's first snapshot.
+    /// Live from the chat listener. The chat list's copy covers the moment before that
+    /// listener's first snapshot.
+    private var currentChat: Chat? {
+        chat ?? appSession.chatList.first { $0.id == chatId }
+    }
+
     private var threadStyle: ThreadStyle {
-        let current = chat ?? appSession.chatList.first { $0.id == chatId }
-        return ThreadStyle.resolved(shared: current?.threadStyle, local: localThreadStyle)
+        ThreadStyle.resolved(shared: currentChat?.threadStyle, local: localThreadStyle)
+    }
+
+    /// The chat's shared background. Messages use their see-through look as soon as this is
+    /// set, so rows don't change size when the image itself arrives.
+    private var backgroundPath: String? {
+        currentChat?.backgroundPath
     }
 
     var body: some View {
@@ -144,87 +155,11 @@ struct ChatThreadView: View {
                 }
             }
 
-            if let typingText {
-                Text(typingText)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 16)
-                    .padding(.bottom, 4)
-            }
-
-            if let errorMessage {
-                Text(errorMessage)
-                    .font(.footnote)
-                    .foregroundStyle(.red)
-                    .padding(.horizontal)
-            }
-
-            if let voiceHint {
-                Text(voiceHint)
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal)
-                    .transition(.opacity)
-            }
-
-            HStack(alignment: .bottom, spacing: 8) {
-                ZStack(alignment: .bottom) {
-                    // Kept in place (just hidden) while recording so the keyboard and
-                    // layout don't jump under a held mic.
-                    HStack(alignment: .bottom, spacing: 8) {
-                        AttachmentButton(
-                            showCamera: $showCamera,
-                            onPicked: sendPicked,
-                            onCaptured: sendCaptured,
-                            onError: { errorMessage = $0 }
-                        )
-                        ComposerTextField(text: $draft)
-                            .onChange(of: draft) { _, value in
-                                handleDraftChange(value)
-                            }
-                    }
-                    .opacity(recorder.isActive ? 0 : 1)
-                    .allowsHitTesting(!recorder.isActive)
-                    .accessibilityHidden(recorder.isActive)
-                    if recorder.isActive {
-                        VoiceRecordingBar(
-                            recorder: recorder,
-                            isHolding: holdActive,
-                            slideOffset: holdOffset,
-                            slideThreshold: Self.slideToCancelDistance,
-                            onCancel: cancelRecording,
-                            onResume: { recorder.resume() }
-                        )
-                    }
-                }
-                if !recorder.isActive || holdActive {
-                    VoiceMicButton(
-                        mode: recordingMode,
-                        isHolding: holdActive,
-                        onTap: { startRecording(hold: false) },
-                        onHoldBegan: { startRecording(hold: true) },
-                        onHoldChanged: holdChanged,
-                        onHoldEnded: holdEnded,
-                        onHoldInterrupted: holdInterrupted
-                    )
-                }
-                Button(action: recorder.isActive ? sendRecording : send) {
-                    Image(systemName: "arrow.up.circle.fill")
-                        .font(.system(size: 30))
-                        // Same height as the photo and mic icons, so all three line up
-                        // with the last line of a tall field.
-                        .frame(height: 36)
-                }
-                .disabled(recorder.isActive
-                          ? holdActive
-                          : draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                .accessibilityLabel(recorder.isActive ? "Send voice message" : "Send")
-            }
-            .padding(10)
-            // The message list gives up space first, so a long draft gets its full height.
-            .layoutPriority(1)
+            bottomBar
+                .layoutPriority(1)
         }
+        .modifier(ChatBackgroundLayer(isSet: backgroundPath != nil, image: backgroundImage))
+        .task(id: backgroundPath) { await loadBackground() }
         .navigationTitle(chat.map { appSession.title(for: $0) } ?? "Chat")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -253,7 +188,7 @@ struct ChatThreadView: View {
                 ChatInfoView(
                     chat: chat,
                     sharedThreadStyle: chat.threadStyle,
-                    onSaveNameFailedAfterClose: { errorMessage = $0 }
+                    onSaveFailedAfterClose: { errorMessage = $0 }
                 )
             }
         }
@@ -357,8 +292,118 @@ struct ChatThreadView: View {
         }
     }
 
+    /// Typing and error lines and the composer. Over a background image they get a bar behind them.
+    private var bottomBar: some View {
+        VStack(spacing: 0) {
+            if let typingText {
+                Text(typingText)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 4)
+            }
+
+            if let errorMessage {
+                Text(errorMessage)
+                    .font(.footnote)
+                    .foregroundStyle(.red)
+                    .padding(.horizontal)
+            }
+
+            if let voiceHint {
+                Text(voiceHint)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal)
+                    .transition(.opacity)
+            }
+
+            HStack(alignment: .bottom, spacing: 8) {
+                ZStack(alignment: .bottom) {
+                    // Kept in place (just hidden) while recording so the keyboard and
+                    // layout don't jump under a held mic.
+                    HStack(alignment: .bottom, spacing: 8) {
+                        AttachmentButton(
+                            showCamera: $showCamera,
+                            onPicked: sendPicked,
+                            onCaptured: sendCaptured,
+                            onError: { errorMessage = $0 }
+                        )
+                        ComposerTextField(text: $draft)
+                            .onChange(of: draft) { _, value in
+                                handleDraftChange(value)
+                            }
+                    }
+                    .opacity(recorder.isActive ? 0 : 1)
+                    .allowsHitTesting(!recorder.isActive)
+                    .accessibilityHidden(recorder.isActive)
+                    if recorder.isActive {
+                        VoiceRecordingBar(
+                            recorder: recorder,
+                            isHolding: holdActive,
+                            slideOffset: holdOffset,
+                            slideThreshold: Self.slideToCancelDistance,
+                            onCancel: cancelRecording,
+                            onResume: { recorder.resume() }
+                        )
+                    }
+                }
+                if !recorder.isActive || holdActive {
+                    VoiceMicButton(
+                        mode: recordingMode,
+                        isHolding: holdActive,
+                        onTap: { startRecording(hold: false) },
+                        onHoldBegan: { startRecording(hold: true) },
+                        onHoldChanged: holdChanged,
+                        onHoldEnded: holdEnded,
+                        onHoldInterrupted: holdInterrupted
+                    )
+                }
+                Button(action: recorder.isActive ? sendRecording : send) {
+                    Image(systemName: "arrow.up.circle.fill")
+                        .font(.system(size: 30))
+                        // Same height as the photo and mic icons, so all three line up
+                        // with the last line of a tall field.
+                        .frame(height: 36)
+                }
+                .disabled(recorder.isActive
+                          ? holdActive
+                          : draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .accessibilityLabel(recorder.isActive ? "Send voice message" : "Send")
+            }
+            .padding(10)
+            // The message list gives up space first, so a long draft gets its full height.
+            .layoutPriority(1)
+        }
+        .background {
+            if backgroundPath != nil {
+                Rectangle().fill(.bar).ignoresSafeArea(edges: .bottom)
+            }
+        }
+    }
+
     private func loadLocalThreadStyle() {
         localThreadStyle = ThreadStyleStore.load(chatId: chatId, uid: appSession.auth.userId)
+    }
+
+    /// Shows the current background, trying again until it downloads. A replaced one stays up
+    /// until then.
+    private func loadBackground() async {
+        guard let path = backgroundPath else {
+            backgroundImage = nil
+            if chat != nil { ChatBackgroundStore.shared.removeFiles(chatId: chatId) }
+            return
+        }
+        var delay = 5
+        while !Task.isCancelled {
+            if let image = await ChatBackgroundStore.shared.image(for: path, chatId: chatId) {
+                if !Task.isCancelled { backgroundImage = image }
+                return
+            }
+            try? await Task.sleep(for: .seconds(delay))
+            delay = min(delay * 2, 60)
+        }
     }
 
     @ViewBuilder
@@ -417,7 +462,7 @@ struct ChatThreadView: View {
         case .leftAligned:
             return StyledMessageRow.leftAlignedAvatarSize + StyledMessageRow.leftAlignedGutter
                 + StyledMessageRow.leftAlignedBarInset
-        case .compact: return 26
+        case .compact: return 26 + (backgroundPath == nil ? 0 : StyledMessageRow.compactPanelInset)
         case .notes, .stickyNote: return 4
         }
     }
@@ -1037,9 +1082,42 @@ struct MessageBubbleView: View {
     var onLongPress: () -> Void = {}
     var onInspect: (TapbackAggregate) -> Void = { _ in }
     var onOpenMedia: () -> Void = {}
+    @Environment(\.threadSurface) private var surface
+
+    /// Bubble colors: solid normally, see-through with an edge in the exact profile color
+    /// over a background image.
+    private struct Look {
+        var fill: Color
+        var solid: Color
+        var text: Color
+        var edge: Color? = nil
+    }
+
+    private var look: Look {
+        if surface.isOverPhoto {
+            guard let glass = ThreadGlass.bubble(hex: bubbleColorHex) else {
+                return Look(fill: ThreadGlass.panel(), solid: Color(.systemBackground), text: .primary)
+            }
+            return Look(fill: glass.fill, solid: glass.solid, text: glass.text, edge: bubbleColorHex.flatMap(Color.init(hex:)))
+        }
+        if let colors = ProfileBubbleColors(hex: bubbleColorHex) {
+            return Look(fill: colors.background, solid: colors.background, text: colors.foreground)
+        }
+        let fill = isOutgoing ? Color.accentColor : Color(.secondarySystemBackground)
+        return Look(fill: fill, solid: fill, text: isOutgoing ? .white : .primary)
+    }
+
+    @ViewBuilder
+    private func bubbleEdge(_ color: Color?, lineWidth: CGFloat) -> some View {
+        if let color {
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .strokeBorder(color, lineWidth: lineWidth)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+    }
 
     var body: some View {
-        let profileColors = ProfileBubbleColors(hex: bubbleColorHex)
         HStack(alignment: .bottom, spacing: 6) {
             if isOutgoing { Spacer(minLength: 48) }
             if let senderAvatar, !isOutgoing {
@@ -1056,7 +1134,8 @@ struct MessageBubbleView: View {
                 if showSenderName {
                     Text(senderName)
                         .font(.caption2)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(surface.captionStyle(.secondary))
+                        .modifier(PhotoChip())
                         .padding(.horizontal, 4)
                 }
                 if message.isDeleted {
@@ -1068,27 +1147,29 @@ struct MessageBubbleView: View {
                     MediaBubbleContent(message: message, onOpen: onOpenMedia, onLongPress: onLongPress)
                         .overlay {
                             // Photos have no fill, so a frame carries the sender's color.
-                            if let bubbleColorHex {
-                                RoundedRectangle(cornerRadius: 18, style: .continuous)
-                                    .strokeBorder(ProfileAccent.onThread(bubbleColorHex), lineWidth: 3)
-                                    .allowsHitTesting(false)
-                                    .accessibilityHidden(true)
-                            }
+                            bubbleEdge(bubbleColorHex.map {
+                                surface.isOverPhoto ? AvatarPalette.color(from: $0) : ProfileAccent.onThread($0)
+                            }, lineWidth: 3)
                         }
                 } else if message.isVoice {
+                    let look = look
                     VoiceMessageBubble(
                         message: message,
                         currentUid: currentUid,
-                        background: profileColors?.background ?? (isOutgoing ? Color.accentColor : Color(.secondarySystemBackground)),
-                        foreground: profileColors?.foreground ?? (isOutgoing ? .white : .primary),
+                        background: look.solid,
+                        fill: surface.isOverPhoto ? look.fill : nil,
+                        foreground: look.text,
                         onLongPress: onLongPress
                     )
+                    .overlay { bubbleEdge(look.edge, lineWidth: 1.5) }
                 } else {
+                    let look = look
                     Text(MessageHelpers.previewText(for: message))
                         .padding(.horizontal, 12)
                         .padding(.vertical, 8)
-                        .foregroundStyle(profileColors?.foreground ?? (isOutgoing ? .white : .primary))
-                        .background(profileColors?.background ?? (isOutgoing ? Color.accentColor : Color(.secondarySystemBackground)), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                        .foregroundStyle(look.text)
+                        .background(look.fill, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                        .overlay { bubbleEdge(look.edge, lineWidth: 1.5) }
                         .onLongPressGesture(perform: onLongPress)
                 }
                 let aggregates = message.isDeleted
@@ -1101,13 +1182,14 @@ struct MessageBubbleView: View {
                     HStack(spacing: 6) {
                         Text(RelativeTimestamp.messageTime(from: message.createdAt))
                             .font(.caption2)
-                            .foregroundStyle(.tertiary)
+                            .foregroundStyle(surface.captionStyle(.tertiary))
                         if let statusText {
                             Text(statusText)
                                 .font(.caption2)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(surface.captionStyle(.secondary))
                         }
                     }
+                    .modifier(PhotoChip())
                 }
             }
             if !isOutgoing { Spacer(minLength: 48) }
@@ -1125,6 +1207,7 @@ struct MessageSenderAvatar: Equatable {
 struct DeletedMessageBubble: View {
     let text: String
     let timeText: String
+    @Environment(\.threadSurface) private var surface
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
@@ -1135,16 +1218,21 @@ struct DeletedMessageBubble: View {
                     .italic()
             }
             .font(.subheadline)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(surface.captionStyle(.secondary))
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
+            .background {
+                // Inside a panel it already has a backing.
+                if surface == .photo { ThreadPanelBackground(cornerRadius: 18) }
+            }
             .overlay(
                 RoundedRectangle(cornerRadius: 18, style: .continuous)
                     .strokeBorder(Color(.separator), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
             )
             Text(timeText)
                 .font(.caption2)
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(surface.captionStyle(.tertiary))
+                .modifier(PhotoChip())
                 .padding(.horizontal, 4)
         }
         .accessibilityElement(children: .combine)

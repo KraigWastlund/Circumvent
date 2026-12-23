@@ -52,6 +52,9 @@ rules_version = '2';
 //   - threadStyle: string (optional, 'bubbles' | 'leftAligned' | 'compact' | 'notes' | 'stickyNote');
 //       shared by the whole chat. Any member may set it, only on its own (no other field,
 //       updatedAt untouched), never on create, and it can't be removed once set.
+//   - backgroundPath: string (optional, `chats/{chatId}/background/{objectId}.jpg`); Storage
+//       path of the background image, shared by the whole chat. Any member may set, replace
+//       or remove it, only on its own (updatedAt untouched), never on create.
 //
 // Subcollection: chats/{chatId}/messages
 // Document ID: auto-id
@@ -252,7 +255,7 @@ service cloud.firestore {
           'memberIds', 'memberPhones', 'isGroup', 'dmKey', 'title',
           'createdBy', 'createdAt', 'updatedAt',
           'lastMessageText', 'lastMessageSenderId', 'lastMessageAt',
-          'typingAt', 'lastReadAt', 'mutedBy', 'threadStyle'
+          'typingAt', 'lastReadAt', 'mutedBy', 'threadStyle', 'backgroundPath'
         ])
         && data.keys().hasAll([
           'memberIds', 'memberPhones', 'isGroup', 'createdBy', 'createdAt', 'updatedAt'
@@ -354,6 +357,18 @@ service cloud.firestore {
       return 'threadStyle' in request.resource.data
         && isValidThreadStyle(request.resource.data.threadStyle)
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['threadStyle']);
+    }
+
+    // Any member may set, replace or remove the chat's shared background image, and nothing
+    // else in the same write. The image must be in this chat's own Storage folder.
+    // Like threadStyle, this is the only write that can touch the field.
+    function isBackgroundUpdate(chatId) {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(['backgroundPath'])
+        && (!('backgroundPath' in request.resource.data) || (
+          request.resource.data.backgroundPath is string
+          && request.resource.data.backgroundPath.matches(
+            '^chats/' + chatId + '/background/[A-Za-z0-9_-]{1,128}[.]jpg$')
+        ));
     }
 
     function isAddMemberUpdate() {
@@ -580,6 +595,7 @@ service cloud.firestore {
       allow create: if isAuthenticated()
         && isValidChat(request.resource.data, chatId, 2)
         && !('threadStyle' in request.resource.data)
+        && !('backgroundPath' in request.resource.data)
         && request.auth.uid in request.resource.data.memberIds
         && request.resource.data.createdBy == request.auth.uid
         && request.resource.data.createdAt == request.time
@@ -592,6 +608,7 @@ service cloud.firestore {
             && (isChatMetadataUpdate() || isAddMemberUpdate() || isLeaveGroupUpdate()))
           || isPresenceUpdate()
           || isThreadStyleUpdate()
+          || isBackgroundUpdate(chatId)
         );
       allow delete: if false;
 

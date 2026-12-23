@@ -1147,6 +1147,92 @@ describe("shared thread style", () => {
   });
 });
 
+describe("shared chat background", () => {
+  const dmId = `${ALICE}_${BOB}`;
+  const groupId = "group1";
+  const pathFor = (chatId, id = "bg-1") => `chats/${chatId}/background/${id}.jpg`;
+
+  async function seedChats(extra = {}) {
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      const db = context.firestore();
+      const dates = {createdAt: new Date(), updatedAt: new Date()};
+      await setDoc(doc(db, "chats", dmId), {...dmChat(), ...dates, ...extra});
+      await setDoc(doc(db, "chats", groupId), {...groupChat(), ...dates, ...extra});
+    });
+  }
+
+  it("lets any member set, replace and remove it", async () => {
+    await seedChats({threadStyle: "notes"});
+    const alice = authed(ALICE, ALICE_PHONE);
+    const bob = authed(BOB, BOB_PHONE);
+    for (const chatId of [dmId, groupId]) {
+      await assertSucceeds(updateDoc(doc(alice, "chats", chatId), {backgroundPath: pathFor(chatId)}));
+      await assertSucceeds(updateDoc(doc(bob, "chats", chatId), {backgroundPath: pathFor(chatId, "bg-2")}));
+      await assertSucceeds(updateDoc(doc(alice, "chats", chatId), {backgroundPath: deleteField()}));
+    }
+  });
+
+  it("denies paths outside this chat's background folder", async () => {
+    await seedChats();
+    const alice = authed(ALICE, ALICE_PHONE);
+    for (const backgroundPath of [
+      "", 1, null, true, ["x"], "https://example.com/a.jpg",
+      pathFor(groupId),
+      `chats/${dmId}/media/${ALICE}/m1.jpg`,
+      `chats/${dmId}/background/a.png`,
+      `chats/${dmId}/background/a/b.jpg`,
+      `chats/${dmId}/background/../b.jpg`,
+      `chats/${dmId}/background/.jpg`,
+      `${pathFor(dmId)}x`,
+    ]) {
+      await assertFails(updateDoc(doc(alice, "chats", dmId), {backgroundPath}));
+    }
+  });
+
+  it("denies non-members, signed-out users, and extra fields", async () => {
+    await seedChats();
+    const backgroundPath = pathFor(dmId);
+    await assertFails(updateDoc(doc(authed(CARA, CARA_PHONE), "chats", dmId), {backgroundPath}));
+    await assertFails(updateDoc(doc(testEnv.unauthenticatedContext().firestore(), "chats", dmId), {backgroundPath}));
+    const alice = authed(ALICE, ALICE_PHONE);
+    for (const other of [{updatedAt: serverTimestamp()}, {threadStyle: "notes"}, {createdBy: BOB}, {extra: 1}]) {
+      await assertFails(updateDoc(doc(alice, "chats", dmId), {backgroundPath, ...other}));
+    }
+  });
+
+  it("denies creating a chat with a background already set", async () => {
+    const alice = authed(ALICE, ALICE_PHONE);
+    await assertFails(setDoc(doc(alice, "chats", dmId), {...dmChat(), backgroundPath: pathFor(dmId)}));
+  });
+
+  it("works in a full 16-member group, and the other updates keep working", async () => {
+    const ids = [ALICE, ...Array.from({length: 15}, (_, i) => `member${i}`)];
+    const mapOf = (value) => Object.fromEntries(ids.map((id) => [id, value]));
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      await setDoc(doc(context.firestore(), "chats", groupId), {
+        ...groupChat(),
+        createdAt: new Date(),
+        updatedAt: new Date(),
+        memberIds: ids,
+        memberPhones: mapOf(ALICE_PHONE),
+        lastMessageText: "Hi",
+        lastMessageSenderId: ALICE,
+        lastMessageAt: new Date(),
+        typingAt: mapOf(new Date()),
+        lastReadAt: mapOf(new Date()),
+        mutedBy: mapOf(false),
+        threadStyle: "notes",
+      });
+    });
+    const group = doc(authed(ALICE, ALICE_PHONE), "chats", groupId);
+    await assertSucceeds(updateDoc(group, {backgroundPath: pathFor(groupId)}));
+    await assertSucceeds(updateDoc(group, {threadStyle: "compact"}));
+    await assertSucceeds(updateDoc(group, {[`typingAt.${ALICE}`]: serverTimestamp()}));
+    await assertSucceeds(updateDoc(group, {title: "Renamed", updatedAt: serverTimestamp()}));
+    await assertSucceeds(updateDoc(group, {backgroundPath: deleteField()}));
+  });
+});
+
 describe("system messages (member added)", () => {
   const groupId = "group1";
   const systemMessage = {

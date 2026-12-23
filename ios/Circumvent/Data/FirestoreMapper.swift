@@ -97,7 +97,8 @@ enum FirestoreMapper {
             typingAt: typingAt,
             lastReadAt: dateMap(data["lastReadAt"]),
             mutedBy: boolMap(data["mutedBy"]),
-            threadStyle: (data["threadStyle"] as? String).flatMap(ThreadStyle.init(rawValue:))
+            threadStyle: (data["threadStyle"] as? String).flatMap(ThreadStyle.init(rawValue:)),
+            backgroundPath: ChatBackgroundPaths.validated(data["backgroundPath"], chatId: id)
         )
     }
 
