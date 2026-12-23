@@ -19,12 +19,10 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -48,7 +46,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.emoji2.emojipicker.EmojiPickerView
@@ -78,6 +75,11 @@ fun ChatThreadScreen(
     val listState = rememberLazyListState()
     var showInfo by remember { mutableStateOf(false) }
     var reactionTarget by remember { mutableStateOf<Message?>(null) }
+    // Where the message with the open menu is on screen, kept up to date while the list moves.
+    var menuTarget by remember { mutableStateOf<MessageMenuTarget?>(null) }
+    // The current version of that message; the menu closes if it goes away.
+    val menuMessage = reactionTarget?.let { target -> state.messages.firstOrNull { it.id == target.id } }
+    var selectableText by remember { mutableStateOf<String?>(null) }
     var emojiReactionTarget by remember { mutableStateOf<Message?>(null) }
     var inspector by remember { mutableStateOf<TapbackAggregate?>(null) }
     val names = state.chat?.memberIds.orEmpty().associateWith { uid ->
@@ -116,8 +118,14 @@ fun ChatThreadScreen(
         return
     }
 
-    Box(Modifier.fillMaxSize()) {
+    Box(
+        Modifier
+            .fillMaxSize()
+            // With the keyboard up, Back would otherwise only close the keyboard.
+            .closesMenuOnBack(enabled = menuMessage != null) { reactionTarget = null },
+    ) {
     Scaffold(
+        modifier = Modifier.behindMessageMenu(menuOpen = menuMessage != null),
         topBar = {
             TopAppBar(
                 title = { Text(state.chat?.let(titleFor) ?: "Chat") },
@@ -167,7 +175,12 @@ fun ChatThreadScreen(
                             null
                         },
                         currentUid = session.uid.orEmpty(),
-                        onLongPress = { reactionTarget = message },
+                        menuOpen = menuMessage?.id == message.id,
+                        onLongPress = {
+                            menuTarget = null
+                            reactionTarget = message
+                        },
+                        onMenuTarget = { menuTarget = it },
                         onInspect = { inspector = it },
                     )
                 }
@@ -210,56 +223,30 @@ fun ChatThreadScreen(
         }
     }
 
-    reactionTarget?.let { message ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.18f))
-                .combinedClickable(onClick = { reactionTarget = null }, onLongClick = {}),
-            contentAlignment = Alignment.Center,
-        ) {
-            val current = message.tapbacks[session.uid.orEmpty()]
-            val choices = TapbackLogic.menuChoices(current)
-            // Two rows, so all of them fit on a narrow phone.
-            val perRow = (choices.size + 2) / 2
-            Column(
-                modifier = Modifier
-                    .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(28.dp))
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-            ) {
-                val rows = choices.chunked(perRow)
-                rows.forEachIndexed { index, row ->
-                    Row {
-                        row.forEach { tapback ->
-                            IconButton(
-                                onClick = {
-                                    viewModel.toggleReaction(message, tapback)
-                                    reactionTarget = null
-                                },
-                                modifier = Modifier.background(
-                                    if (tapback == current) {
-                                        MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
-                                    } else {
-                                        Color.Transparent
-                                    },
-                                    CircleShape,
-                                ),
-                            ) {
-                                Text(tapback.emoji, fontSize = 28.sp)
-                            }
-                        }
-                        if (index == rows.lastIndex) {
-                            IconButton(onClick = {
-                                emojiReactionTarget = message
-                                reactionTarget = null
-                            }) {
-                                Icon(Icons.Default.Add, contentDescription = "More reactions")
-                            }
-                        }
-                    }
-                }
-            }
-        }
+    menuMessage?.let { message ->
+        MessageMenuOverlay(
+            target = menuTarget,
+            outgoing = message.senderId == session.uid,
+            current = message.tapbacks[session.uid.orEmpty()],
+            onPick = { tapback ->
+                viewModel.toggleReaction(message, tapback)
+                reactionTarget = null
+            },
+            onMore = {
+                emojiReactionTarget = message
+                reactionTarget = null
+            },
+            copyableText = MessageHelpers.copyableText(message),
+            onSelectText = { text ->
+                selectableText = text
+                reactionTarget = null
+            },
+            onDismiss = { reactionTarget = null },
+        )
+    }
+
+    selectableText?.let { text ->
+        SelectMessageTextDialog(text, onDismiss = { selectableText = null })
     }
 
     emojiReactionTarget?.let { message ->
@@ -301,7 +288,9 @@ private fun MessageBubble(
     showSender: Boolean,
     statusText: String?,
     currentUid: String,
+    menuOpen: Boolean,
     onLongPress: () -> Unit,
+    onMenuTarget: (MessageMenuTarget) -> Unit,
     onInspect: (TapbackAggregate) -> Unit,
 ) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = if (outgoing) Arrangement.End else Arrangement.Start) {
@@ -313,6 +302,7 @@ private fun MessageBubble(
                 text = MessageHelpers.previewText(message),
                 color = if (outgoing) Color.White else MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier
+                    .messageMenuTarget(menuOpen, onMenuTarget)
                     .widthIn(max = 280.dp)
                     .background(
                         if (outgoing) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,

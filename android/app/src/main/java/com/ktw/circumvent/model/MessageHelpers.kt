@@ -11,6 +11,13 @@ object MessageHelpers {
             MessageType.VIDEO -> "Video"
         }
 
+    /**
+     * Text that Copy and Select Text work on, exactly as the bubble shows it; null for anything
+     * that isn't a text message with content.
+     */
+    fun copyableText(message: Message): String? =
+        message.text?.trim()?.takeIf { message.type == MessageType.TEXT && it.isNotEmpty() }
+
     fun applyingTapback(message: Message, tapback: Tapback, userId: String): Message =
         message.copy(tapbacks = message.tapbacks + (userId to tapback))
 
