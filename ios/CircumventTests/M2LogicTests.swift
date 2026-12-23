@@ -216,10 +216,10 @@ final class ComposerInputViewTests: XCTestCase {
         }
     }
 
-    func testPlaceholderSaysMessage() {
+    func testPlaceholderSaysYak() {
         let (box, _) = makeBox()
-        XCTAssertEqual(box.subviews.compactMap { ($0 as? UILabel)?.text }, ["Message"])
-        XCTAssertEqual(box.textView.accessibilityLabel, "Message")
+        XCTAssertEqual(box.subviews.compactMap { ($0 as? UILabel)?.text }, ["Yak"])
+        XCTAssertEqual(box.textView.accessibilityLabel, "Yak")
     }
 
     func testPastedPhotosAreHandedOverInOrder() throws {
