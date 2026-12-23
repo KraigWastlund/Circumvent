@@ -4,7 +4,7 @@ import {FieldValue, getFirestore, Timestamp, type DocumentReference} from "fireb
 import {getMessaging} from "firebase-admin/messaging";
 import {getStorage} from "firebase-admin/storage";
 import {logger} from "firebase-functions";
-import {onDocumentCreated, onDocumentUpdatedWithAuthContext} from "firebase-functions/firestore";
+import {onDocumentCreated, onDocumentUpdatedWithAuthContext, onDocumentWritten} from "firebase-functions/firestore";
 import {onCall} from "firebase-functions/https";
 import {onSchedule} from "firebase-functions/scheduler";
 import {
@@ -53,6 +53,13 @@ import {
   reportNotifyUids,
   type ReportDocument,
 } from "./moderation";
+import {
+  affectsCopies,
+  removedMemberIds,
+  sharedChatIds,
+  stopSharingWithChat,
+  syncProfileEvent,
+} from "./profileEvents";
 import {
   buildPushMessages,
   groupTokensByUid,
@@ -278,6 +285,8 @@ export const onMessageCreated = onDocumentCreated(
  * Runs on every chat update (typing and read markers too), so it returns early without
  * reading anything unless memberIds grew. It never writes the chat document: the list
  * preview, unread state and badge stay about real messages.
+ *
+ * It also stops sharing the profile birthdays and events of people who left the chat.
  */
 export const onChatMemberAdded = onDocumentUpdatedWithAuthContext(
   "chats/{chatId}",
@@ -285,6 +294,16 @@ export const onChatMemberAdded = onDocumentUpdatedWithAuthContext(
     const after = event.data?.after;
     const chat = after?.data();
     const before = event.data?.before.data();
+    for (const uid of removedMemberIds(before, chat)) {
+      try {
+        await stopSharingWithChat(getFirestore(), uid, event.params.chatId);
+      } catch (error) {
+        logger.error("onChatMemberAdded: profile events are still shared", {
+          chatId: event.params.chatId,
+          error: error instanceof Error ? error.message : String(error),
+        });
+      }
+    }
     let addition = memberAddition(before, chat, event.authId);
     if (!after || !chat || !addition) {
       return;
@@ -680,17 +699,14 @@ export const reportUser = onCall(async (request) => {
 /** Most reminders sent in one run. The rest go out in the next one, five minutes later. */
 const REMINDERS_PER_RUN = 200;
 
-/** Everyone to remind: the chat's members who haven't muted it, or the person whose event it is. */
-async function reminderRecipients(owner: {chatId: string} | {uid: string}): Promise<string[]> {
-  if ("uid" in owner) {
-    return [owner.uid];
-  }
+/** Members of a chat to remind: those who haven't muted it. Nobody if `ownerUid` isn't in it. */
+async function chatReminderRecipients(chatId: string, ownerUid?: string): Promise<string[]> {
   const db = getFirestore();
-  const chat = (await db.collection("chats").doc(owner.chatId).get()).data();
-  if (!chat) {
+  const chat = (await db.collection("chats").doc(chatId).get()).data();
+  const memberIds = stringList(chat?.memberIds);
+  if (!chat || (ownerUid && !memberIds.includes(ownerUid))) {
     return [];
   }
-  const memberIds = stringList(chat.memberIds);
   if (chat.isGroup !== true) {
     // Like messages, nothing from a 1:1 chat where one person blocked the other.
     for (const uid of memberIds) {
@@ -704,10 +720,35 @@ async function reminderRecipients(owner: {chatId: string} | {uid: string}): Prom
   return memberIds.filter((uid) => !muted.has(uid));
 }
 
+/**
+ * Everyone to remind, once each, with the chat their reminder opens. `sharedWith` are the
+ * chats a profile entry is shared with; its owner is always reminded, like of a private one.
+ */
+async function reminderRecipients(
+  owner: {chatId: string} | {uid: string},
+  sharedWith: string[],
+): Promise<Map<string, string | undefined>> {
+  if ("chatId" in owner) {
+    return new Map((await chatReminderRecipients(owner.chatId)).map((uid) => [uid, owner.chatId]));
+  }
+  const recipients = new Map<string, string | undefined>([[owner.uid, undefined]]);
+  for (const chatId of sharedWith) {
+    for (const uid of await chatReminderRecipients(chatId, owner.uid)) {
+      if (!recipients.has(uid)) {
+        recipients.set(uid, chatId);
+      }
+    }
+  }
+  return recipients;
+}
+
+/** The most messages FCM takes in one call. */
+const MAX_MESSAGES_PER_SEND = 500;
+
 async function sendReminder(ref: DocumentReference, now: Date): Promise<void> {
   const db = getFirestore();
   // Moves remindAt on before sending, so an overlapping or repeated run can't send it twice.
-  const copy = await db.runTransaction(async (tx) => {
+  const reminder = await db.runTransaction(async (tx) => {
     const data = (await tx.get(ref)).data();
     if (!(data?.remindAt instanceof Timestamp) || data.remindAt.toDate() > now) {
       return undefined; // Deleted, changed or already sent since the query.
@@ -715,30 +756,51 @@ async function sendReminder(ref: DocumentReference, now: Date): Promise<void> {
     const event = parseEvent(data);
     const next = event && nextReminder(event, now);
     tx.update(ref, {remindAt: next ? Timestamp.fromDate(next) : FieldValue.delete()});
-    return event && reminderCopy(event, data.remindAt.toDate(), now);
+    const copy = event && reminderCopy(event, data.remindAt.toDate(), now);
+    return copy && {copy, sharedWith: sharedChatIds(data)};
   });
   const owner = eventOwner(ref.path);
-  if (!copy || !owner) {
+  if (!reminder || !owner) {
     return;
   }
-  const uids = await reminderRecipients(owner);
-  if (uids.length === 0) {
+  const recipients = await reminderRecipients(owner, reminder.sharedWith);
+  if (recipients.size === 0) {
     return;
   }
-  const users = await db.getAll(...uids.map((uid) => db.collection("users").doc(uid)));
+  const users = await db.getAll(...[...recipients.keys()].map((uid) => db.collection("users").doc(uid)));
   const devices = uniqueTokens(users.flatMap((user) => tokenEntries(user.id, user.get("fcmTokens"))));
-  if (devices.length === 0) {
-    return;
+  let successCount = 0;
+  let failureCount = 0;
+  for (let start = 0; start < devices.length; start += MAX_MESSAGES_PER_SEND) {
+    const batch = devices.slice(start, start + MAX_MESSAGES_PER_SEND);
+    const messages = batch.flatMap((device) => (
+      buildReminderMessages([device], reminder.copy, recipients.get(device.uid))
+    ));
+    const response = await getMessaging().sendEach(messages);
+    await pruneStaleTokens(staleTokensFromResponses(batch, response.responses));
+    successCount += response.successCount;
+    failureCount += response.failureCount;
   }
-  const messages = buildReminderMessages(devices, copy, "chatId" in owner ? owner.chatId : undefined);
-  const response = await getMessaging().sendEach(messages);
-  await pruneStaleTokens(staleTokensFromResponses(devices, response.responses));
-  logger.info("sendEventReminders: sent", {
-    eventId: ref.id,
-    successCount: response.successCount,
-    failureCount: response.failureCount,
-  });
+  if (devices.length > 0) {
+    logger.info("sendEventReminders: sent", {eventId: ref.id, successCount, failureCount});
+  }
 }
+
+/**
+ * Keeps the copies of a profile birthday or event in step with the original, in the chats its
+ * owner shares it with. See profileEvents.ts. Tried again when it fails, so an entry can't
+ * stay visible in a chat it's no longer shared with.
+ */
+export const onProfileEventWritten = onDocumentWritten(
+  {document: "users/{uid}/events/{eventId}", retry: true},
+  async (event) => {
+    const before = event.data?.before.data();
+    if (!affectsCopies(before, event.data?.after.data())) {
+      return;
+    }
+    await syncProfileEvent(getFirestore(), event.params.uid, event.params.eventId, sharedChatIds(before));
+  },
+);
 
 /** Pushes the reminders for birthdays and events that are due. See events.ts. */
 export const sendEventReminders = onSchedule(

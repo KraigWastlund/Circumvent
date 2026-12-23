@@ -67,6 +67,7 @@
 		7C1A00000000000007510002 /* JoinLinkViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A00000000000007500002 /* JoinLinkViews.swift */; };
 		7D6600000000000000660004 /* MessageSearchViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D6600000000000000660104 /* MessageSearchViews.swift */; };
 		7D7000000000000000700004 /* EventViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D7000000000000000700104 /* EventViews.swift */; };
+		7D1420000000000000014204 /* ProfileEventViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1420000000000000014214 /* ProfileEventViews.swift */; };
 		7D1370000000000001370001 /* TestBuild.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1370000000000001371001 /* TestBuild.swift */; };
 		7D1370000000000001370002 /* PlusStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1370000000000001371002 /* PlusStore.swift */; };
 		7D1370000000000001370003 /* PlusViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1370000000000001371003 /* PlusViews.swift */; };
@@ -346,6 +347,7 @@
 		7C1A00000000000007500002 /* JoinLinkViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JoinLinkViews.swift; sourceTree = "<group>"; };
 		7D6600000000000000660104 /* MessageSearchViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessageSearchViews.swift; sourceTree = "<group>"; };
 		7D7000000000000000700104 /* EventViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EventViews.swift; sourceTree = "<group>"; };
+		7D1420000000000000014214 /* ProfileEventViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProfileEventViews.swift; sourceTree = "<group>"; };
 		7D1370000000000001371001 /* TestBuild.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TestBuild.swift; sourceTree = "<group>"; };
 		7D1370000000000001371002 /* PlusStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlusStore.swift; sourceTree = "<group>"; };
 		7D1370000000000001371003 /* PlusViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlusViews.swift; sourceTree = "<group>"; };
@@ -644,6 +646,7 @@
 				7C1A00000000000007500002 /* JoinLinkViews.swift */,
 				7D6600000000000000660104 /* MessageSearchViews.swift */,
 				7D7000000000000000700104 /* EventViews.swift */,
+				7D1420000000000000014214 /* ProfileEventViews.swift */,
 				7D1370000000000001371003 /* PlusViews.swift */,
 				7D1300000000000001301006 /* AlertSoundViews.swift */,
 				7D1E00000000000060610005 /* ModerationViews.swift */,
@@ -1077,6 +1080,7 @@
 				7C1A00000000000007510002 /* JoinLinkViews.swift in Sources */,
 				7D6600000000000000660004 /* MessageSearchViews.swift in Sources */,
 				7D7000000000000000700004 /* EventViews.swift in Sources */,
+				7D1420000000000000014204 /* ProfileEventViews.swift in Sources */,
 				7D1370000000000001370001 /* TestBuild.swift in Sources */,
 				7D1370000000000001370002 /* PlusStore.swift in Sources */,
 				7D1370000000000001370003 /* PlusViews.swift in Sources */,

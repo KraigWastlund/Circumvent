@@ -2,7 +2,9 @@ import Foundation
 import FirebaseFirestore
 
 /// Birthdays and events: `chats/{chatId}/events` for shared ones, `users/{uid}/events` for
-/// private ones. The sendEventReminders Cloud Function sends the reminder due at `remindAt`.
+/// private ones and those on that person's profile, which the onProfileEventWritten Cloud
+/// Function copies to the chats in `sharedWith`. The sendEventReminders Cloud Function sends the
+/// reminder due at `remindAt`.
 final class EventRepository {
     private var db: Firestore { Firestore.firestore() }
 
@@ -49,6 +51,16 @@ final class EventRepository {
         try await collection(chatId: event.chatId, uid: uid).document(event.id).delete()
     }
 
+    /// Keeps a birthday on `uid`'s profile under their current name.
+    func renameProfileBirthday(uid: String, to name: String) async throws {
+        let mine = try await collection(chatId: nil, uid: uid).getDocuments()
+        for document in mine.documents {
+            guard let event = FamilyEvent(id: document.documentID, chatId: nil, data: document.data()),
+                  event.isOwnProfileEntry, event.kind == .birthday, event.title != name else { continue }
+            try await document.reference.updateData(["title": name, "updatedAt": FieldValue.serverTimestamp()])
+        }
+    }
+
     private func newFields(_ event: FamilyEvent) -> [String: Any] {
         var fields = Self.fields(event)
         fields["createdBy"] = event.createdBy
@@ -66,6 +78,7 @@ final class EventRepository {
             "updatedAt": FieldValue.serverTimestamp(),
         ]
         fields["time"] = event.timeField
+        fields["sharedWith"] = event.sharedWith
         fields["remindAt"] = event.nextReminder(after: Date()).map { Timestamp(date: $0) }
         return fields
     }

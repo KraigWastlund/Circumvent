@@ -88,6 +88,8 @@ Firebase client config files are committed because this is a private repo and lo
 
 The gift button on the chat list shows all of them; Chat info shows one chat's. Each one is either private (`users/{uid}/events`) or shared with one chat (`chats/{chatId}/events`), where any member can change or delete it. New ones start as "Only me" unless added from Chat info. Birthdays have no year.
 
+People can also add their own birthday and events in Settings > My Birthday & Events. These profile entries are in `users/{uid}/events` too, with a `sharedWith` list of the chats their owner turned on, one by one; it starts empty. The `onProfileEventWritten` function keeps a copy in each of those chats (`profileOwner` is set, and the rules let nobody change or delete it), so members never read the original or learn which other chats it's in. Only the owner can change an entry. Leaving a chat stops sharing with it. The copies have no `remindAt`: `sendEventReminders` sends one reminder per person for the original, however many of the chats they're in.
+
 The app stores when the next reminder is due in `remindAt`. The `sendEventReminders` function runs every five minutes (Cloud Scheduler), pushes the due ones, and moves birthdays on to next year. People who muted the chat get no reminder. Whole days are reminded about at 9 AM in the time zone of whoever added them. The date rules are in both `FamilyEvent.swift` and `functions/src/events.ts`, with the same test cases.
 
 ## Alert sounds (iOS)
@@ -222,6 +224,9 @@ npx -y firebase-tools@latest --project demo-circumvent emulators:exec --only fir
 # Birthday and event reminders
 npx -y firebase-tools@latest --project demo-circumvent emulators:exec --only firestore "npm run test:event-reminders"
 
+# Birthdays and events on profiles
+npx -y firebase-tools@latest --project demo-circumvent emulators:exec --only firestore "npm run test:profile-events"
+
 # Start local emulators
 npx -y firebase-tools@latest emulators:start
 ```
@@ -237,7 +242,7 @@ Enable the Phone sign-in provider in Firebase Authentication, and add Auth test 
 
 ## Deleting an account
 
-Settings > Delete Account calls the `deleteMyAccount` Cloud Function, which deletes the profile, public card, phone lookup, push tokens, profile photo, alert sounds, complimentary Plus unlock, requests to join groups, private birthdays and events, and sign-in account, and takes the person out of their groups. Every step can be repeated, so the app offers to try again after a failure. `deletedAccounts/{uid}` stays behind (uid and time only) so a device that is still signed in can't recreate the profile. Signing up again with the same number makes a new account. In 1:1 chats the uid stays and the phone number becomes "Deleted account". Messages and photos already sent, and birthdays and events shared with a chat, are kept.
+Settings > Delete Account calls the `deleteMyAccount` Cloud Function, which deletes the profile, public card, phone lookup, push tokens, profile photo, alert sounds, complimentary Plus unlock, requests to join groups, private and profile birthdays and events (with their copies in chats), and sign-in account, and takes the person out of their groups. Every step can be repeated, so the app offers to try again after a failure. `deletedAccounts/{uid}` stays behind (uid and time only) so a device that is still signed in can't recreate the profile. Signing up again with the same number makes a new account. In 1:1 chats the uid stays and the phone number becomes "Deleted account". Messages and photos already sent, and birthdays and events added to a chat by hand, are kept.
 
 ## Security rules
 

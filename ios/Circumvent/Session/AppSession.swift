@@ -205,6 +205,11 @@ final class AppSession {
             if let photoError {
                 profileError = photoError
             }
+            let name = displayName.trimmingCharacters(in: .whitespacesAndNewlines)
+            if let existing, existing.displayName != name {
+                // Not worth an error: saving the birthday again also corrects the name.
+                try? await EventRepository().renameProfileBirthday(uid: uid, to: name)
+            }
         } catch {
             bannerError = error.localizedDescription
             if let initialPhotoURL {
