@@ -119,6 +119,7 @@
 		7D7200000000000000720001 /* OnThisDay.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D7200000000000000720002 /* OnThisDay.swift */; };
 		7C1A000000000000000000C1 /* MediaOutboxState.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A00000000000000000161 /* MediaOutboxState.swift */; };
 		7C1A00000000000000000200 /* VoiceMessageLogic.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A00000000000000000201 /* VoiceMessageLogic.swift */; };
+		7D1390000000000001390001 /* AppAppearance.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1390000000000001391001 /* AppAppearance.swift */; };
 		7C1A000000000000000AA001 /* ChatAutoScroll.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A000000000000000AA002 /* ChatAutoScroll.swift */; };
 		7C1A000000000000004200A1 /* MessagePager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A000000000000004200A2 /* MessagePager.swift */; };
 		7C1A000000000000000AA003 /* ChatAutoScrollTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A000000000000000AA004 /* ChatAutoScrollTests.swift */; };
@@ -144,6 +145,7 @@
 		7D6600000000000000660005 /* MessageSearchTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D6600000000000000660105 /* MessageSearchTests.swift */; };
 		7D7000000000000000700005 /* FamilyEventTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D7000000000000000700105 /* FamilyEventTests.swift */; };
 		7D1370000000000001370004 /* PlusStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1370000000000001371004 /* PlusStoreTests.swift */; };
+		7D1390000000000001390002 /* AppAppearanceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1390000000000001391002 /* AppAppearanceTests.swift */; };
 		7D1300000000000001300007 /* AlertSoundTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1300000000000001301007 /* AlertSoundTests.swift */; };
 		7D640000000000000000B003 /* MessageReplyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D640000000000000000B004 /* MessageReplyTests.swift */; };
 		7D670000000000000000B003 /* PollMessageTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D670000000000000000B004 /* PollMessageTests.swift */; };
@@ -373,6 +375,7 @@
 		7D7200000000000000720002 /* OnThisDay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnThisDay.swift; sourceTree = "<group>"; };
 		7C1A00000000000000000161 /* MediaOutboxState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaOutboxState.swift; sourceTree = "<group>"; };
 		7C1A00000000000000000201 /* VoiceMessageLogic.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceMessageLogic.swift; sourceTree = "<group>"; };
+		7D1390000000000001391001 /* AppAppearance.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppAppearance.swift; sourceTree = "<group>"; };
 		7C1A000000000000000AA002 /* ChatAutoScroll.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatAutoScroll.swift; sourceTree = "<group>"; };
 		7C1A000000000000004200A2 /* MessagePager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessagePager.swift; sourceTree = "<group>"; };
 		7C1A000000000000000AA004 /* ChatAutoScrollTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatAutoScrollTests.swift; sourceTree = "<group>"; };
@@ -398,6 +401,7 @@
 		7D6600000000000000660105 /* MessageSearchTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessageSearchTests.swift; sourceTree = "<group>"; };
 		7D7000000000000000700105 /* FamilyEventTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FamilyEventTests.swift; sourceTree = "<group>"; };
 		7D1370000000000001371004 /* PlusStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlusStoreTests.swift; sourceTree = "<group>"; };
+		7D1390000000000001391002 /* AppAppearanceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppAppearanceTests.swift; sourceTree = "<group>"; };
 		7D1300000000000001301007 /* AlertSoundTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AlertSoundTests.swift; sourceTree = "<group>"; };
 		7D640000000000000000B004 /* MessageReplyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessageReplyTests.swift; sourceTree = "<group>"; };
 		7D670000000000000000B004 /* PollMessageTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PollMessageTests.swift; sourceTree = "<group>"; };
@@ -580,6 +584,7 @@
 				7D6600000000000000660105 /* MessageSearchTests.swift */,
 				7D7000000000000000700105 /* FamilyEventTests.swift */,
 				7D1370000000000001371004 /* PlusStoreTests.swift */,
+				7D1390000000000001391002 /* AppAppearanceTests.swift */,
 				7D1300000000000001301007 /* AlertSoundTests.swift */,
 				7D640000000000000000B004 /* MessageReplyTests.swift */,
 				7D670000000000000000B004 /* PollMessageTests.swift */,
@@ -770,6 +775,7 @@
 				7D7200000000000000720002 /* OnThisDay.swift */,
 				7C1A00000000000000000161 /* MediaOutboxState.swift */,
 				7C1A00000000000000000201 /* VoiceMessageLogic.swift */,
+				7D1390000000000001391001 /* AppAppearance.swift */,
 				7C1A000000000000000AA002 /* ChatAutoScroll.swift */,
 				7C1A000000000000004200A2 /* MessagePager.swift */,
 				7D1E000000000000000DD002 /* MessageDeletion.swift */,
@@ -1093,6 +1099,7 @@
 				7D7200000000000000720001 /* OnThisDay.swift in Sources */,
 				7C1A000000000000000000C1 /* MediaOutboxState.swift in Sources */,
 				7C1A00000000000000000200 /* VoiceMessageLogic.swift in Sources */,
+				7D1390000000000001390001 /* AppAppearance.swift in Sources */,
 				7C1A000000000000000AA001 /* ChatAutoScroll.swift in Sources */,
 				7C1A000000000000004200A1 /* MessagePager.swift in Sources */,
 				7C45000000000000000AA001 /* MessageMenuOverlay.swift in Sources */,
@@ -1185,6 +1192,7 @@
 				7D6600000000000000660005 /* MessageSearchTests.swift in Sources */,
 				7D7000000000000000700005 /* FamilyEventTests.swift in Sources */,
 				7D1370000000000001370004 /* PlusStoreTests.swift in Sources */,
+				7D1390000000000001390002 /* AppAppearanceTests.swift in Sources */,
 				7D1300000000000001300007 /* AlertSoundTests.swift in Sources */,
 				7D640000000000000000B003 /* MessageReplyTests.swift in Sources */,
 				7D670000000000000000B003 /* PollMessageTests.swift in Sources */,

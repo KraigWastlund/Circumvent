@@ -20,6 +20,8 @@ struct SettingsView: View {
     @State private var showPaywall = false
     /// Device-only voice message setting.
     @LiveModeStorage private var liveMode
+    /// Device-only light or dark setting. Applied in `CircumventApp`.
+    @AppStorage(AppAppearance.storageKey) private var appearance = AppAppearance.system
 
     var body: some View {
         NavigationStack {
@@ -84,6 +86,17 @@ struct SettingsView: View {
                 Section {
                     Button("Delete Account", role: .destructive) { confirmsDeletion = true }
                         .accessibilityIdentifier("deleteAccount")
+                }
+
+                Section {
+                    Picker(selection: $appearance) {
+                        ForEach(AppAppearance.allCases) { choice in
+                            Text(choice.title).tag(choice)
+                        }
+                    } label: {
+                        Label("Appearance", systemImage: "circle.lefthalf.filled")
+                    }
+                    .accessibilityIdentifier("appearance")
                 }
 
                 Section {
