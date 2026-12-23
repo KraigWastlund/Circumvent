@@ -4,28 +4,131 @@ struct ChatListView: View {
     @Environment(AppSession.self) private var appSession
     @State private var showNewChat = false
     @State private var showSettings = false
+    /// Open chat on iPhone.
     @State private var path: [String] = []
+    /// Open chat on iPad.
+    @State private var selectedChatId: String?
+    @State private var columnVisibility: NavigationSplitViewVisibility = .all
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+
+    /// By device, not window width: resizing an iPad window must not swap the layout's root,
+    /// which would drop the open chat's draft, and a large iPhone in landscape keeps the
+    /// one-column layout. The split view collapses to one column by itself.
+    private let usesSplitView = UIDevice.current.userInterfaceIdiom == .pad
 
     var body: some View {
+        Group {
+            if usesSplitView {
+                splitLayout
+            } else {
+                stackLayout
+            }
+        }
+        .sheet(isPresented: $showNewChat) {
+            NewChatView { chat in
+                showNewChat = false
+                open(chat.id)
+            }
+        }
+        .sheet(isPresented: $showSettings) {
+            SettingsView()
+        }
+        .alert("Profile", isPresented: Binding(
+            get: { appSession.profileError != nil && !showSettings },
+            set: { if !$0 { appSession.profileError = nil } }
+        )) {
+            Button("OK", role: .cancel) { appSession.profileError = nil }
+        } message: {
+            Text(appSession.profileError ?? "")
+        }
+        .onChange(of: appSession.pendingChatId) { _, chatId in
+            openPendingChat(chatId)
+        }
+        .onAppear {
+            openPendingChat(appSession.pendingChatId)
+        }
+    }
+
+    private var stackLayout: some View {
         NavigationStack(path: $path) {
-            Group {
-                if appSession.chatList.isEmpty {
-                    // ContentUnavailableView isn't scrollable, so wrap it in a
-                    // ScrollView to make pull to refresh work on the empty screen.
-                    ScrollView {
-                        emptyState
-                            .containerRelativeFrame([.horizontal, .vertical])
-                    }
-                    .scrollBounceBehavior(.always)
-                    .refreshable {
-                        await refreshKeepingSpinnerVisible()
-                    }
-                } else {
-                    List(appSession.chatList) { chat in
-                        NavigationLink(value: chat.id) {
-                            ChatRowView(chat: chat)
-                        }
-                    }
+            listColumn {
+                List(appSession.chatList) { chat in
+                    chatLink(chat)
+                }
+            }
+            .navigationDestination(for: String.self) { chatId in
+                ChatThreadView(chatId: chatId)
+            }
+        }
+    }
+
+    private var splitLayout: some View {
+        NavigationSplitView(
+            columnVisibility: $columnVisibility,
+            preferredCompactColumn: compactColumn
+        ) {
+            listColumn {
+                List(appSession.chatList, selection: $selectedChatId) { chat in
+                    chatLink(chat)
+                }
+            }
+            .navigationSplitViewColumnWidth(min: 280, ideal: 340, max: 420)
+        } detail: {
+            if let selectedChatId {
+                ChatThreadView(chatId: selectedChatId)
+                    // Each chat gets its own draft, listeners, and scroll position.
+                    .id(selectedChatId)
+            } else {
+                ContentUnavailableView(
+                    "No chat selected",
+                    systemImage: "bubble.left.and.bubble.right",
+                    description: Text("Choose a chat from the list.")
+                )
+            }
+        }
+        // Side by side in portrait too, instead of the list sliding over the chat.
+        .navigationSplitViewStyle(.balanced)
+        .onChange(of: appSession.chatList.map(\.id)) { old, new in
+            selectedChatId = ChatSplitNavigation.selection(selectedChatId, afterListChangedFrom: old, to: new)
+        }
+    }
+
+    /// The column a narrow iPad window shows: the open chat, or the list when none is open.
+    private var compactColumn: Binding<NavigationSplitViewColumn> {
+        Binding(
+            get: { selectedChatId == nil ? .sidebar : .detail },
+            set: { column in
+                guard column == .sidebar else { return }
+                selectedChatId = ChatSplitNavigation.selection(
+                    afterShowingList: selectedChatId,
+                    isNarrow: horizontalSizeClass == .compact
+                )
+            }
+        )
+    }
+
+    private func chatLink(_ chat: Chat) -> some View {
+        NavigationLink(value: chat.id) {
+            ChatRowView(chat: chat)
+        }
+    }
+
+    /// The chat list screen around `list`: empty state, error banner, title, and buttons.
+    private func listColumn(@ViewBuilder list: () -> some View) -> some View {
+        Group {
+            if appSession.chatList.isEmpty {
+                // ContentUnavailableView isn't scrollable, so wrap it in a
+                // ScrollView to make pull to refresh work on the empty screen.
+                ScrollView {
+                    emptyState
+                        .containerRelativeFrame([.horizontal, .vertical])
+                }
+                .scrollBounceBehavior(.always)
+                .refreshable {
+                    await refreshKeepingSpinnerVisible()
+                }
+            } else {
+                list()
                     .listStyle(.plain)
                     .refreshable {
                         await refreshKeepingSpinnerVisible()
@@ -35,51 +138,24 @@ struct ChatListView: View {
                             chatListErrorBanner
                         }
                     }
+            }
+        }
+        .navigationTitle("Chats")
+        .toolbar {
+            ToolbarItem(placement: .topBarLeading) {
+                Button {
+                    showSettings = true
+                } label: {
+                    Image(systemName: "gearshape")
                 }
+                .accessibilityLabel("Settings")
             }
-            .navigationTitle("Chats")
-            .navigationDestination(for: String.self) { chatId in
-                ChatThreadView(chatId: chatId)
-            }
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button {
-                        showSettings = true
-                    } label: {
-                        Image(systemName: "gearshape")
-                    }
-                    .accessibilityLabel("Settings")
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    showNewChat = true
+                } label: {
+                    Image(systemName: "square.and.pencil")
                 }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        showNewChat = true
-                    } label: {
-                        Image(systemName: "square.and.pencil")
-                    }
-                }
-            }
-            .sheet(isPresented: $showNewChat) {
-                NewChatView { chat in
-                    showNewChat = false
-                    path.append(chat.id)
-                }
-            }
-            .sheet(isPresented: $showSettings) {
-                SettingsView()
-            }
-            .alert("Profile", isPresented: Binding(
-                get: { appSession.profileError != nil && !showSettings },
-                set: { if !$0 { appSession.profileError = nil } }
-            )) {
-                Button("OK", role: .cancel) { appSession.profileError = nil }
-            } message: {
-                Text(appSession.profileError ?? "")
-            }
-            .onChange(of: appSession.pendingChatId) { _, chatId in
-                openPendingChat(chatId)
-            }
-            .onAppear {
-                openPendingChat(appSession.pendingChatId)
             }
         }
     }
@@ -139,10 +215,16 @@ struct ChatListView: View {
 
     private func openPendingChat(_ chatId: String?) {
         guard let chatId, !chatId.isEmpty else { return }
-        if path.last != chatId {
+        open(chatId)
+        _ = appSession.consumePendingChatId()
+    }
+
+    private func open(_ chatId: String) {
+        if usesSplitView {
+            selectedChatId = chatId
+        } else if path.last != chatId {
             path.append(chatId)
         }
-        _ = appSession.consumePendingChatId()
     }
 }
 

@@ -307,7 +307,10 @@ struct ChatThreadView: View {
         .onDisappear {
             chatListener?.remove()
             messageListener?.remove()
-            ActiveChatTracker.shared.viewingChatId = nil
+            // On iPad, switching chats can show the next one before this one goes away.
+            if ActiveChatTracker.shared.viewingChatId == chatId {
+                ActiveChatTracker.shared.viewingChatId = nil
+            }
             clearTyping()
             // Leaving the chat discards an unsent recording and stops its playback.
             holdActive = false
