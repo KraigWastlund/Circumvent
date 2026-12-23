@@ -17,6 +17,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.NotificationsOff
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -26,6 +27,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -49,6 +51,7 @@ fun ChatListScreen(
     onAnswerInvite: (GroupInvite, Boolean) -> Unit,
     onNewChat: () -> Unit,
     onSettings: () -> Unit,
+    onRefresh: () -> Unit,
 ) {
     Scaffold(
         topBar = {
@@ -67,52 +70,87 @@ fun ChatListScreen(
             )
         },
     ) { innerPadding ->
-        if (session.chats.isEmpty() && session.invites.isEmpty()) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding)
-                    .padding(24.dp),
-                verticalArrangement = Arrangement.Center,
-                horizontalAlignment = Alignment.CenterHorizontally,
+        Column(Modifier.fillMaxSize().padding(innerPadding)) {
+            val status = session.chatListStatus
+            if (status == ChatListStatus.LIST && session.chatsError != null) RefreshFailedBanner()
+            PullToRefreshBox(
+                isRefreshing = session.isRefreshing,
+                onRefresh = onRefresh,
+                modifier = Modifier.fillMaxSize(),
             ) {
-                Text("No chats yet", style = MaterialTheme.typography.titleLarge)
-                Text(
-                    "Start a conversation with a family member's phone number.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 8.dp),
-                )
-            }
-        } else {
-            LazyColumn(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding),
-            ) {
-                items(session.invites, key = { "invite-${it.chatId}" }) { invite ->
-                    InviteRow(
-                        invite = invite,
-                        enabled = session.answeringInvite == null,
-                        onAnswer = { accept -> onAnswerInvite(invite, accept) },
-                    )
-                }
-                session.inviteError?.let { error ->
-                    item {
-                        Text(error, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 16.dp))
+                // Also a list without chats, because only something that scrolls can be pulled down.
+                LazyColumn(Modifier.fillMaxSize()) {
+                    if (status != ChatListStatus.LIST) {
+                        item {
+                            Box(Modifier.fillParentMaxSize(), contentAlignment = Alignment.Center) {
+                                NoChats(status, session.chatsError, onRefresh)
+                            }
+                        }
                     }
-                }
-                items(session.chats, key = { it.id }) { chat ->
-                    ChatRow(
-                        chat = chat,
-                        title = titleFor(chat),
-                        colorHex = avatarColor(chat, session),
-                        currentUid = session.uid.orEmpty(),
-                        onClick = { onOpenChat(chat.id) },
-                    )
+                    items(session.invites, key = { "invite-${it.chatId}" }) { invite ->
+                        InviteRow(
+                            invite = invite,
+                            enabled = session.answeringInvite == null,
+                            onAnswer = { accept -> onAnswerInvite(invite, accept) },
+                        )
+                    }
+                    if (status == ChatListStatus.LIST) {
+                        session.inviteError?.let { error ->
+                            item {
+                                Text(error, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 16.dp))
+                            }
+                        }
+                    }
+                    items(session.chats, key = { it.id }) { chat ->
+                        ChatRow(
+                            chat = chat,
+                            title = titleFor(chat),
+                            colorHex = avatarColor(chat, session),
+                            currentUid = session.uid.orEmpty(),
+                            onClick = { onOpenChat(chat.id) },
+                        )
+                    }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun NoChats(status: ChatListStatus, error: String?, onRetry: () -> Unit) {
+    when (status) {
+        ChatListStatus.LOADING -> LoadingMessage("Loading chats…")
+        ChatListStatus.FAILED -> LoadFailedMessage(
+            title = "Couldn't load chats",
+            detail = "Pull down to try again. The app will also keep retrying on its own.\n\n${error.orEmpty()}",
+            onRetry = onRetry,
+        )
+        else -> CenteredMessage("No chats yet", "Start a conversation with a family member's phone number.")
+    }
+}
+
+/** Shown above chats that may be out of date. */
+@Composable
+private fun RefreshFailedBanner() {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            Icons.Filled.Warning,
+            contentDescription = null,
+            modifier = Modifier.size(16.dp),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Text(
+            "Couldn't refresh chats. Retrying…",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(start = 8.dp),
+        )
     }
 }
 
