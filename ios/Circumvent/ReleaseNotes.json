@@ -1,5 +1,11 @@
 [
   {
+    "build": 13,
+    "version": "0.1.0",
+    "date": "2026-12-22",
+    "notes": "The new Yak Yak app icon is in this build.\nFixed: a new profile color was lost if you closed Settings without tapping Save profile, so your messages kept the old color. Closing Settings now saves your name and color.\nProfile colors look closer to the color you picked, on bars, card edges, photo frames, and bubbles over a background photo.\nTo test: pick your color again in Settings, tap Done, and check your messages in a chat."
+  },
+  {
     "build": 12,
     "version": "0.1.0",
     "date": "2026-12-22",
