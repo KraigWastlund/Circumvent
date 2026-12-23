@@ -1,5 +1,11 @@
 [
   {
+    "build": 19,
+    "version": "1.0",
+    "date": "2026-12-23",
+    "notes": "Reply from a notification: press and hold a message notification, tap Reply, type your answer and send it without opening Yak Yak.\nIf a reply can't be sent, Yak Yak tells you and keeps the text. Open the chat to find it in the message box."
+  },
+  {
     "build": 18,
     "version": "1.0",
     "date": "2026-12-23",
