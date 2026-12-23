@@ -481,6 +481,7 @@ struct StyledMessageRow: View {
                         .accessibilityHidden(true)
                 }
             }
+            .messageMenuTarget(id: message.id)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(.top, startsRun ? 8 : 0)
@@ -525,6 +526,7 @@ struct StyledMessageRow: View {
                 ThreadPanelBackground(tintHex: panelTintHex, edgeWidth: Self.accentBarWidth, cornerRadius: 10)
             }
         }
+        .messageMenuTarget(id: message.id)
     }
 
     /// Name and message on one line. Lists and aligned lines go below the name.
@@ -594,6 +596,7 @@ struct StyledMessageRow: View {
         .padding(.leading, 5)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background { noteCard }
+        .messageMenuTarget(id: message.id)
         .rotationEffect(.degrees(tilt))
         .padding(.horizontal, 4)
     }
@@ -660,6 +663,7 @@ struct StyledMessageRow: View {
         let isPaperSized = message.isDeleted || !hasNonTextContent
         return StickyNoteLayout(note: note, noteWidth: width, minHeight: isPaperSized ? min(width, 200) * 0.75 : 0) {
             stickyPaperNote
+                .messageMenuTarget(id: message.id)
                 .visualEffect { content, geometry in
                     content.rotationEffect(.degrees(note.angle(for: geometry.size)))
                 }

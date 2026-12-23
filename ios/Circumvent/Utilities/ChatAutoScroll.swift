@@ -36,6 +36,8 @@ struct ChatAutoScroll: Equatable {
     }
 
     private(set) var isUserManipulating = false
+    /// A message's long-press menu is open. The list stays still so the menu keeps its place.
+    private(set) var isMenuOpen = false
     /// New information arrived that has not been scrolled to yet (held while touching, or waiting
     /// for the 20 s grace).
     private(set) var hasPendingScroll = false
@@ -102,15 +104,22 @@ struct ChatAutoScroll: Equatable {
         return evaluatePending(now: now)
     }
 
+    /// Call when a message's long-press menu opens or closes. Scrolls wait until it closes.
+    mutating func setMenuOpen(_ open: Bool, now: Date) -> Action {
+        guard open != isMenuOpen else { return .none }
+        isMenuOpen = open
+        return evaluatePending(now: now)
+    }
+
     /// Call when a `.scrollAt` moment has come (timers may fire late or be stale; that is fine).
     mutating func delayElapsed(now: Date) -> Action {
         evaluatePending(now: now)
     }
 
     /// Call right before actually scrolling to the bottom. Returns false (and keeps the scroll
-    /// pending) when the user grabbed the list in the meantime.
+    /// pending) when the user grabbed the list or opened a message's menu in the meantime.
     mutating func beginScrollToBottom() -> Bool {
-        guard !isUserManipulating else {
+        guard !isUserManipulating, !isMenuOpen else {
             hasPendingScroll = true
             return false
         }
@@ -128,7 +137,7 @@ struct ChatAutoScroll: Equatable {
     }
 
     private mutating func evaluatePending(now: Date) -> Action {
-        guard hasPendingScroll, !isUserManipulating else { return .none }
+        guard hasPendingScroll, !isUserManipulating, !isMenuOpen else { return .none }
         if isAtBottom { return .scrollNow }
         if let end = graceEnd(now: now) { return .scrollAt(end) }
         return .scrollNow

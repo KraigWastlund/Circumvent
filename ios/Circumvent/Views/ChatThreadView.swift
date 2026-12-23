@@ -126,6 +126,11 @@ struct ChatThreadView: View {
                     }
                 }
                 .coordinateSpace(name: Self.scrollSpace)
+                .environment(\.messageMenuTargetId, reactionTarget?.id)
+                .messageMenuViewport()
+                .onChange(of: reactionTarget != nil) { _, isOpen in
+                    perform(autoScroll.state.setMenuOpen(isOpen, now: Date()), proxy: proxy)
+                }
                 // Like Messages: the keyboard follows the finger down and closes.
                 .scrollDismissesKeyboard(.interactively)
                 .modifier(InitialBottomScrollAnchor())
@@ -199,44 +204,14 @@ struct ChatThreadView: View {
                 )
             }
         }
-        .overlay {
+        .overlayPreferenceValue(MessageMenuAnchorKey.self) { anchors in
             if let reactionTarget {
-                let copyableText = MessageHelpers.copyableText(for: reactionTarget)
-                TapbackPickerOverlay(
-                    current: reactionTarget.tapbacks[appSession.auth.userId ?? ""],
-                    onPick: { tapback in
-                        applyReaction(tapback, to: reactionTarget)
-                        self.reactionTarget = nil
-                    },
-                    onCopy: copyableText.map { text in
-                        {
-                            UIPasteboard.general.string = text
-                            self.reactionTarget = nil
-                        }
-                    },
-                    onSelectText: copyableText.map { _ in
-                        {
-                            self.reactionTarget = nil
-                            selectTextTarget = reactionTarget
-                        }
-                    },
-                    onEdit: MessageEditing.canEdit(reactionTarget, currentUid: appSession.auth.userId)
-                        ? {
-                            self.reactionTarget = nil
-                            editDraft = MessageEditDraft(
-                                message: reactionTarget,
-                                text: MessageHelpers.richText(for: reactionTarget)
-                            )
-                        }
-                        : nil,
-                    onDelete: MessageDeletion.canDelete(reactionTarget, currentUid: appSession.auth.userId)
-                        ? {
-                            self.reactionTarget = nil
-                            deleteTarget = reactionTarget
-                        }
-                        : nil,
-                    onDismiss: { self.reactionTarget = nil }
-                )
+                GeometryReader { geometry in
+                    messageMenu(for: reactionTarget, messageFrame: MessageMenuPlacement.visiblePart(
+                        of: anchors.message.map { geometry[$0] },
+                        in: anchors.viewport.map { geometry[$0] }
+                    ))
+                }
             }
         }
         .sheet(item: $selectTextTarget) { message in
@@ -417,6 +392,48 @@ struct ChatThreadView: View {
                 Rectangle().fill(.bar).ignoresSafeArea(edges: .bottom)
             }
         }
+    }
+
+    /// Reactions and actions for the long-pressed message.
+    private func messageMenu(for reactionTarget: Message, messageFrame: CGRect?) -> some View {
+        let copyableText = MessageHelpers.copyableText(for: reactionTarget)
+        return TapbackPickerOverlay(
+            messageFrame: messageFrame,
+            alignsTrailing: threadStyle == .bubbles && reactionTarget.senderId == appSession.auth.userId,
+            current: reactionTarget.tapbacks[appSession.auth.userId ?? ""],
+            onPick: { tapback in
+                applyReaction(tapback, to: reactionTarget)
+                self.reactionTarget = nil
+            },
+            onCopy: copyableText.map { text in
+                {
+                    UIPasteboard.general.string = text
+                    self.reactionTarget = nil
+                }
+            },
+            onSelectText: copyableText.map { _ in
+                {
+                    self.reactionTarget = nil
+                    selectTextTarget = reactionTarget
+                }
+            },
+            onEdit: MessageEditing.canEdit(reactionTarget, currentUid: appSession.auth.userId)
+                ? {
+                    self.reactionTarget = nil
+                    editDraft = MessageEditDraft(
+                        message: reactionTarget,
+                        text: MessageHelpers.richText(for: reactionTarget)
+                    )
+                }
+                : nil,
+            onDelete: MessageDeletion.canDelete(reactionTarget, currentUid: appSession.auth.userId)
+                ? {
+                    self.reactionTarget = nil
+                    deleteTarget = reactionTarget
+                }
+                : nil,
+            onDismiss: { self.reactionTarget = nil }
+        )
     }
 
     private func loadLocalThreadStyle() {
@@ -1218,9 +1235,11 @@ struct MessageBubbleView: View {
                 } else if message.isMedia {
                     MediaBubbleContent(message: message, onOpen: onOpenMedia, onLongPress: onLongPress)
                         .overlay { mediaFrame }
+                        .messageMenuTarget(id: message.id)
                 } else if message.isGif, let gif = message.gif {
                     GifBubbleContent(gif: gif, onLongPress: onLongPress)
                         .overlay { mediaFrame }
+                        .messageMenuTarget(id: message.id)
                 } else if message.isVoice {
                     let look = look
                     VoiceMessageBubble(
@@ -1232,12 +1251,14 @@ struct MessageBubbleView: View {
                         onLongPress: onLongPress
                     )
                     .overlay { bubbleEdge(look.edge, lineWidth: 1.5) }
+                    .messageMenuTarget(id: message.id)
                 } else {
                     let look = look
                     FormattedMessageText(richText: richText, background: look.solid)
                         .padding(.horizontal, 12)
                         .padding(.vertical, 8)
                         .foregroundStyle(look.text)
+                        .messageMenuTarget(id: message.id)
                         .background(look.fill, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                         .overlay { bubbleEdge(look.edge, lineWidth: 1.5) }
                         .onLongPressGesture(perform: onLongPress)
@@ -1313,78 +1334,5 @@ struct DeletedMessageBubble: View {
                 .padding(.horizontal, 4)
         }
         .accessibilityElement(children: .combine)
-    }
-}
-
-struct TapbackPickerOverlay: View {
-    let current: Tapback?
-    let onPick: (Tapback) -> Void
-    /// Only for text messages.
-    var onCopy: (() -> Void)? = nil
-    var onSelectText: (() -> Void)? = nil
-    /// Only for the current user's own text messages.
-    var onEdit: (() -> Void)? = nil
-    /// Only for the current user's own messages: shows a destructive Delete under the reactions.
-    var onDelete: (() -> Void)? = nil
-    let onDismiss: () -> Void
-
-    var body: some View {
-        ZStack {
-            Color.black.opacity(0.18)
-                .ignoresSafeArea()
-                .onTapGesture(perform: onDismiss)
-            VStack(spacing: 12) {
-                HStack(spacing: 18) {
-                    ForEach(Tapback.allCases, id: \.self) { tapback in
-                        Button {
-                            onPick(tapback)
-                        } label: {
-                            Text(tapback.emoji)
-                                .font(.system(size: 30))
-                                .padding(8)
-                                .background(current == tapback ? Color.accentColor.opacity(0.2) : Color.clear, in: Circle())
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-                .padding(.horizontal, 18)
-                .padding(.vertical, 10)
-                .background(.ultraThinMaterial, in: Capsule())
-                .shadow(radius: 12)
-                if let onCopy {
-                    actionButton("Copy", systemImage: "doc.on.doc", action: onCopy)
-                }
-                if let onSelectText {
-                    actionButton("Select Text", systemImage: "text.cursor", action: onSelectText)
-                        .accessibilityHint("Opens the message so you can copy part of it")
-                }
-                if let onEdit {
-                    actionButton("Edit", systemImage: "pencil", action: onEdit)
-                        .accessibilityHint("Changes this message for everyone")
-                }
-                if let onDelete {
-                    actionButton("Delete", systemImage: "trash", role: .destructive, action: onDelete)
-                        .accessibilityHint("Deletes this message for everyone")
-                }
-            }
-        }
-    }
-
-    private func actionButton(
-        _ title: String,
-        systemImage: String,
-        role: ButtonRole? = nil,
-        action: @escaping () -> Void
-    ) -> some View {
-        Button(role: role, action: action) {
-            Label(title, systemImage: systemImage)
-                .font(.body.weight(.semibold))
-                .foregroundStyle(role == .destructive ? Color.red : Color.primary)
-                .padding(.horizontal, 22)
-                .padding(.vertical, 12)
-                .background(.ultraThinMaterial, in: Capsule())
-        }
-        .buttonStyle(.plain)
-        .shadow(radius: 12)
     }
 }
