@@ -26,6 +26,7 @@ struct AttachmentButton: View {
     var body: some View {
         AttachmentMenu(
             hasFormatting: hasFormatting,
+            isFormatLocked: !PlusStore.shared.hasPlus,
             onLibrary: { showLibrary = true },
             onCamera: openCamera,
             onGif: { showGifPicker = true },
@@ -114,6 +115,8 @@ struct AttachmentButton: View {
 /// this is only updated when something it shows changes, not with every update of the thread.
 private struct AttachmentMenu: View, Equatable {
     let hasFormatting: Bool
+    /// Formatting needs Yak Yak Plus.
+    let isFormatLocked: Bool
     // Not compared, so these can be from an earlier update: they must only use state and objects.
     let onLibrary: () -> Void
     let onCamera: () -> Void
@@ -123,7 +126,7 @@ private struct AttachmentMenu: View, Equatable {
     let onFormat: () -> Void
 
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.hasFormatting == rhs.hasFormatting
+        lhs.hasFormatting == rhs.hasFormatting && lhs.isFormatLocked == rhs.isFormatLocked
     }
 
     private var cameraAvailable: Bool {
@@ -155,7 +158,7 @@ private struct AttachmentMenu: View, Equatable {
             Button(action: onFormat) {
                 Label(
                     hasFormatting ? "Edit Formatting" : "Format Text",
-                    systemImage: hasFormatting ? "bold.italic.underline" : "textformat"
+                    systemImage: isFormatLocked ? "lock.fill" : hasFormatting ? "bold.italic.underline" : "textformat"
                 )
             }
         } label: {

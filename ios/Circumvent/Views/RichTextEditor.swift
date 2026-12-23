@@ -418,11 +418,13 @@ private final class ListMarkersView: UIView {
     }
 }
 
-/// The text view with the formatting buttons under it.
+/// The text view with the formatting buttons under it, or without Yak Yak Plus a button that
+/// opens the paywall. Formatting the text already has is kept.
 struct RichTextEditor: View {
     let controller: RichTextEditorController
     /// Suggested while an @ is being typed.
     var mentionCandidates: [MentionCandidate] = []
+    @State private var showPaywall = false
 
     var body: some View {
         let suggestions = MessageMentions.suggestions(for: controller.mentionQuery, people: mentionCandidates)
@@ -432,8 +434,20 @@ struct RichTextEditor: View {
                 MentionSuggestionsView(people: suggestions) { controller.insertMention($0.name) }
             }
             Divider()
-            RichTextToolbar(controller: controller)
+            if PlusStore.shared.hasPlus {
+                RichTextToolbar(controller: controller)
+            } else {
+                Button { showPaywall = true } label: {
+                    HStack {
+                        Label("Format Text", systemImage: "textformat")
+                        PlusLock()
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+            }
         }
+        .sheet(isPresented: $showPaywall) { PaywallView() }
     }
 }
 

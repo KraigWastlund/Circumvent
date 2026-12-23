@@ -32,6 +32,7 @@ struct ChatInfoView: View {
     @State private var invitesListener: ListenerRegistration?
     @State private var inviteStatus: String?
     @State private var showBackgroundLibrary = false
+    @State private var showPaywall = false
     /// Code of the group's join link; nil while it is off.
     @State private var joinCode: String?
     @State private var joinLinkListener: ListenerRegistration?
@@ -130,14 +131,17 @@ struct ChatInfoView: View {
                 ThreadStylePickerSection(selection: Binding(
                     get: { ThreadStyle.resolved(shared: sharedThreadStyle, local: localThreadStyle) },
                     set: { setThreadStyle($0) }
-                ))
+                ), isLocked: !PlusStore.shared.hasPlus, onLocked: { showPaywall = true })
 
                 ChatBackgroundSection(
                     chatId: chat.id,
                     backgroundPath: chat.backgroundPath,
                     isSaving: isSavingBackground,
                     errorMessage: backgroundError,
-                    onChoose: { showBackgroundLibrary = true },
+                    isLocked: !PlusStore.shared.hasPlus,
+                    onChoose: {
+                        if PlusStore.shared.hasPlus { showBackgroundLibrary = true } else { showPaywall = true }
+                    },
                     onRemove: { saveBackground { try await chats.removeBackground(chatId: chat.id) } }
                 )
 
@@ -259,6 +263,7 @@ struct ChatInfoView: View {
                 Text("They can't message you one-on-one or invite you to a group. You'll still see each other in groups you share. They aren't told.")
             }
             .sheet(item: $reportTarget) { ReportView(target: $0) }
+            .sheet(isPresented: $showPaywall) { PaywallView() }
             .photosPicker(isPresented: $showBackgroundLibrary, selection: $backgroundItem, matching: .images)
             .onChange(of: backgroundItem) { _, item in
                 guard let item else { return }

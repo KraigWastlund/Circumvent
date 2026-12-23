@@ -2732,3 +2732,19 @@ describe("alert sounds", () => {
     await assertFails(setDoc(settings(alice), {defaultSound: "chime.wav", ...now}));
   });
 });
+
+describe("complimentary Yak Yak Plus", () => {
+  it("lets people read only their own unlock, and nobody write one", async () => {
+    const alice = authed(ALICE, ALICE_PHONE);
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      await setDoc(doc(context.firestore(), "complimentaryPlus", BOB), {active: true});
+    });
+    await assertSucceeds(getDoc(doc(alice, "complimentaryPlus", ALICE)));
+    await assertSucceeds(getDoc(doc(authed(BOB, BOB_PHONE), "complimentaryPlus", BOB)));
+    await assertFails(getDoc(doc(alice, "complimentaryPlus", BOB)));
+    await assertFails(getDocs(collection(alice, "complimentaryPlus")));
+    await assertFails(setDoc(doc(alice, "complimentaryPlus", ALICE), {active: true}));
+    await assertFails(setDoc(doc(authed(BOB, BOB_PHONE), "complimentaryPlus", BOB), {active: false}));
+    await assertFails(deleteDoc(doc(authed(BOB, BOB_PHONE), "complimentaryPlus", BOB)));
+  });
+});

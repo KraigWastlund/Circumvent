@@ -239,6 +239,12 @@ rules_version = '2';
 //   - updatedAt: timestamp (required)
 //   Private to that person. onMessageCreated reads it to pick the sound of their pushes.
 //
+// Collection: complimentaryPlus
+// Document ID: Firebase Auth uid
+// Fields: active (true unlocks Yak Yak Plus for free), grantedAt
+//   Written only by scripts/complimentary-plus.mjs or by hand in the Firebase console. Not in
+//   users/{uid}, which that person can write.
+//
 // Collection: reports
 //   Written only by the reportUser Cloud Function. No client access.
 //
@@ -1135,6 +1141,11 @@ service cloud.firestore {
         && isValidAlertSoundSettings(request.resource.data)
         && !isDeletedAccount(uid);
       allow list, delete: if false;
+    }
+
+    match /complimentaryPlus/{uid} {
+      allow get: if isOwner(uid);
+      allow list, write: if false;
     }
 
     match /blocks/{uid} {

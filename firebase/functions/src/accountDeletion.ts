@@ -66,6 +66,7 @@ export async function deleteIdentity(db: Firestore, uid: string): Promise<void> 
   batch.delete(db.collection("publicProfiles").doc(uid));
   batch.delete(db.collection("users").doc(uid)); // Holds the push tokens.
   batch.delete(db.collection("alertSoundSettings").doc(uid));
+  batch.delete(db.collection("complimentaryPlus").doc(uid));
   batch.delete(db.collection("searchRateLimits").doc(uid));
   batch.delete(db.collection("reportRateLimits").doc(uid));
   batch.delete(db.collection("inviteRateLimits").doc(uid));

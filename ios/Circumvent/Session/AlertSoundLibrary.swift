@@ -23,6 +23,8 @@ final class AlertSoundLibrary {
     private var hasSettings = false
     @ObservationIgnored private var isCatalogFromServer = false
     @ObservationIgnored private var isSettingsFromServer = false
+    /// Alert sounds are part of Yak Yak Plus.
+    @ObservationIgnored private var plus = PlusStatus.checking
     @ObservationIgnored private var uid: String?
     @ObservationIgnored private var listeners: [ListenerRegistration] = []
     @ObservationIgnored private var syncTask: Task<Void, Never>?
@@ -54,6 +56,14 @@ final class AlertSoundLibrary {
         } else {
             sync()
         }
+    }
+
+    /// Without Plus the files leave the phone, so iOS plays its own sound instead. The choices and
+    /// the sounds people made stay on the server and come back with Plus.
+    func setPlus(_ status: PlusStatus) {
+        guard status != plus else { return }
+        plus = status
+        sync()
     }
 
     /// Sounds people made stay private: they leave the phone when their maker signs out.
@@ -223,16 +233,17 @@ final class AlertSoundLibrary {
     /// Runs one at a time, and again if something changed meanwhile. What fails is tried again
     /// after the next change, or when the app comes to the foreground.
     private func sync() {
-        guard isLoaded, let uid else { return }
+        guard isLoaded, plus != .checking, let uid else { return }
         guard syncTask == nil else {
             needsSync = true
             return
         }
         needsSync = false
-        let sounds = sounds
+        let hasPlus = plus == .active
+        let sounds = hasPlus ? sounds : []
         let present = Self.filesOnPhone()
         // Not from a cached copy, which could be missing sounds.
-        if isCatalogFromServer, isSettingsFromServer {
+        if !hasPlus || (isCatalogFromServer && isSettingsFromServer) {
             for fileName in AlertSoundFiles.toDelete(sounds, present: present) {
                 try? FileManager.default.removeItem(at: Self.fileURL(fileName))
             }
@@ -242,6 +253,8 @@ final class AlertSoundLibrary {
         syncTask = Task { [weak self] in
             for sound in missing {
                 guard !Task.isCancelled else { return }
+                // Plus ended meanwhile.
+                guard self?.plus == .active else { break }
                 try? await self?.download(sound, uid: uid)
             }
             guard !Task.isCancelled, let self else { return }

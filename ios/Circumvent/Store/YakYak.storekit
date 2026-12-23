@@ -1,0 +1,77 @@
+{
+  "identifier": "A1370000",
+  "nonRenewingSubscriptions": [],
+  "products": [
+    {
+      "displayPrice": "0.99",
+      "familyShareable": false,
+      "internalID": "A1370001",
+      "localizations": [
+        {
+          "description": "A small thank-you. Unlocks nothing.",
+          "displayName": "Small Tip",
+          "locale": "en_US"
+        }
+      ],
+      "productID": "com.ktw.circumvent.tip.small",
+      "referenceName": "Small Tip",
+      "type": "Consumable"
+    },
+    {
+      "displayPrice": "4.99",
+      "familyShareable": false,
+      "internalID": "A1370002",
+      "localizations": [
+        {
+          "description": "A big thank-you. Unlocks nothing.",
+          "displayName": "Big Tip",
+          "locale": "en_US"
+        }
+      ],
+      "productID": "com.ktw.circumvent.tip.big",
+      "referenceName": "Big Tip",
+      "type": "Consumable"
+    }
+  ],
+  "settings": {
+    "_developerTeamID": "USSGBV55CM",
+    "_failTransactionsEnabled": false,
+    "_locale": "en_US",
+    "_storefront": "USA",
+    "_storeKitErrors": []
+  },
+  "subscriptionGroups": [
+    {
+      "id": "A1370003",
+      "localizations": [],
+      "name": "Yak Yak Plus",
+      "subscriptions": [
+        {
+          "adHocOffers": [],
+          "codeOffers": [],
+          "displayPrice": "0.99",
+          "familyShareable": false,
+          "groupNumber": 1,
+          "internalID": "A1370004",
+          "introductoryOffer": null,
+          "localizations": [
+            {
+              "description": "Alert sounds, backgrounds, themes, formatting.",
+              "displayName": "Yak Yak Plus",
+              "locale": "en_US"
+            }
+          ],
+          "productID": "com.ktw.circumvent.plus.monthly",
+          "recurringSubscriptionPeriod": "P1M",
+          "referenceName": "Yak Yak Plus Monthly",
+          "subscriptionGroupID": "A1370003",
+          "type": "RecurringSubscription"
+        }
+      ]
+    }
+  ],
+  "version": {
+    "major": 3,
+    "minor": 0
+  }
+}
