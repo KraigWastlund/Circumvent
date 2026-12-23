@@ -107,15 +107,21 @@ struct ProfileBubbleColors: Equatable {
         )
     }
 
-    /// WCAG relative luminance; black text when it contrasts better than white.
-    static func prefersDarkText(_ rgb: (r: Double, g: Double, b: Double)) -> Bool {
+    /// WCAG relative luminance, 0 (black) to 1 (white).
+    static func luminance(_ rgb: (r: Double, g: Double, b: Double)) -> Double {
         func linear(_ c: Double) -> Double {
             c <= 0.03928 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4)
         }
-        let luminance = 0.2126 * linear(rgb.r) + 0.7152 * linear(rgb.g) + 0.0722 * linear(rgb.b)
-        let contrastWithWhite = 1.05 / (luminance + 0.05)
-        let contrastWithBlack = (luminance + 0.05) / 0.05
-        return contrastWithBlack > contrastWithWhite
+        return 0.2126 * linear(rgb.r) + 0.7152 * linear(rgb.g) + 0.0722 * linear(rgb.b)
+    }
+
+    static func contrastWithWhite(_ rgb: (r: Double, g: Double, b: Double)) -> Double {
+        1.05 / (luminance(rgb) + 0.05)
+    }
+
+    /// Black text when it contrasts better than white.
+    static func prefersDarkText(_ rgb: (r: Double, g: Double, b: Double)) -> Bool {
+        (luminance(rgb) + 0.05) / 0.05 > contrastWithWhite(rgb)
     }
 }
 
@@ -139,6 +145,71 @@ struct TapbackSummaryRow: View {
                 .buttonStyle(.plain)
             }
         }
+    }
+}
+
+/// A sender's profile color as an accent on the thread or a Notes card: their name, a bar,
+/// a card edge. Any `#RRGGBB` works; a color too close to what is behind it is mixed toward
+/// black (light mode) or white (dark mode) just until it reads clearly.
+enum ProfileAccent {
+    typealias RGB = (r: Double, g: Double, b: Double)
+
+    /// WCAG AA for normal text.
+    static let minContrast = 4.5
+    static let noteTintOpacity = 0.22
+
+    /// `systemBackground` and `secondarySystemBackground`.
+    static func threadBackground(dark: Bool) -> RGB {
+        dark ? (0, 0, 0) : (1, 1, 1)
+    }
+
+    static func noteBackground(tint: RGB, dark: Bool) -> RGB {
+        let gray: Double = (dark ? 28 : 242) / 255
+        let blue: Double = (dark ? 30 : 247) / 255
+        return mix((gray, gray, blue), tint, noteTintOpacity)
+    }
+
+    static func contrast(_ a: RGB, _ b: RGB) -> Double {
+        let la = ProfileBubbleColors.luminance(a)
+        let lb = ProfileBubbleColors.luminance(b)
+        return (max(la, lb) + 0.05) / (min(la, lb) + 0.05)
+    }
+
+    static func readable(_ color: RGB, on background: RGB, dark: Bool) -> RGB {
+        let target: RGB = dark ? (1, 1, 1) : (0, 0, 0)
+        for step in 0..<20 {
+            let candidate = mix(color, target, Double(step) / 20)
+            if contrast(candidate, background) >= minContrast { return candidate }
+        }
+        return target
+    }
+
+    /// Accent on the plain thread background.
+    static func onThread(_ hex: String) -> Color {
+        let color = rgb(hex)
+        return dynamic { readable(color, on: threadBackground(dark: $0), dark: $0) }
+    }
+
+    /// Accent on a Notes card tinted with the same color.
+    static func onNote(_ hex: String) -> Color {
+        let color = rgb(hex)
+        return dynamic { readable(color, on: noteBackground(tint: color, dark: $0), dark: $0) }
+    }
+
+    /// Same fallback as the avatar circle when the stored color is invalid.
+    private static func rgb(_ hex: String) -> RGB {
+        ProfileBubbleColors.rgb(hex) ?? (0.18, 0.38, 0.31)
+    }
+
+    private static func mix(_ a: RGB, _ b: RGB, _ amount: Double) -> RGB {
+        (a.r + (b.r - a.r) * amount, a.g + (b.g - a.g) * amount, a.b + (b.b - a.b) * amount)
+    }
+
+    private static func dynamic(_ color: @escaping (_ dark: Bool) -> RGB) -> Color {
+        Color(uiColor: UIColor { traits in
+            let value = color(traits.userInterfaceStyle == .dark)
+            return UIColor(red: value.r, green: value.g, blue: value.b, alpha: 1)
+        })
     }
 }
 
@@ -176,6 +247,9 @@ struct StyledMessageRow: View {
 
     static let leftAlignedAvatarSize: CGFloat = 36
     static let leftAlignedGutter: CGFloat = 8
+    static let accentBarWidth: CGFloat = 3
+    /// From the avatar column to the text: the sender's color bar and the space after it.
+    static let leftAlignedBarInset: CGFloat = 10
 
     var body: some View {
         switch style {
@@ -193,6 +267,14 @@ struct StyledMessageRow: View {
 
     private var timeText: String {
         RelativeTimestamp.messageTime(from: message.createdAt)
+    }
+
+    /// The sender's name in their profile color. Deleted messages stay neutral.
+    private var nameColor: Color {
+        if message.isDeleted { return .primary }
+        return style == .notes
+            ? ProfileAccent.onNote(senderAvatar.colorHex)
+            : ProfileAccent.onThread(senderAvatar.colorHex)
     }
 
     private var avatar: some View {
@@ -273,6 +355,7 @@ struct StyledMessageRow: View {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         Text(senderName)
                             .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(nameColor)
                             .lineLimit(1)
                         Text(timeText)
                             .font(.caption2)
@@ -292,6 +375,16 @@ struct StyledMessageRow: View {
                 reactionsAndStatus
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.leading, Self.leftAlignedBarInset)
+            .overlay(alignment: .leading) {
+                // On every message, since only the first of a run shows the name.
+                if !message.isDeleted {
+                    Capsule()
+                        .fill(ProfileAccent.onThread(senderAvatar.colorHex))
+                        .frame(width: Self.accentBarWidth)
+                        .accessibilityHidden(true)
+                }
+            }
         }
         .padding(.top, startsRun ? 8 : 0)
     }
@@ -305,10 +398,11 @@ struct StyledMessageRow: View {
                 if hasNonTextContent {
                     Text(senderName)
                         .font(.footnote.weight(.semibold))
+                        .foregroundStyle(nameColor)
                         .lineLimit(1)
                     nonTextContent
                 } else {
-                    Text("\(Text(senderName).fontWeight(.semibold))  \(Text(verbatim: bodyText))")
+                    Text("\(Text(senderName).fontWeight(.semibold).foregroundStyle(nameColor))  \(Text(verbatim: bodyText))")
                         .font(.footnote)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .contentShape(Rectangle())
@@ -335,7 +429,7 @@ struct StyledMessageRow: View {
     }
 
     private var noteTint: Color {
-        message.isDeleted ? .clear : AvatarPalette.color(from: senderAvatar.colorHex).opacity(0.22)
+        message.isDeleted ? .clear : AvatarPalette.color(from: senderAvatar.colorHex).opacity(ProfileAccent.noteTintOpacity)
     }
 
     private var notes: some View {
@@ -344,6 +438,7 @@ struct StyledMessageRow: View {
                 avatar
                 Text(senderName)
                     .font(.footnote.weight(.semibold))
+                    .foregroundStyle(nameColor)
                     .lineLimit(1)
                 Spacer(minLength: 8)
                 if !message.isDeleted {
@@ -364,12 +459,20 @@ struct StyledMessageRow: View {
             reactionsAndStatus
         }
         .padding(12)
+        .padding(.leading, 5)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background {
             let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
             ZStack {
                 shape.fill(Color(.secondarySystemBackground))
                 shape.fill(noteTint)
+                if !message.isDeleted {
+                    Rectangle()
+                        .fill(ProfileAccent.onNote(senderAvatar.colorHex))
+                        .frame(width: 5)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .clipShape(shape)
+                }
             }
             .shadow(color: .black.opacity(message.isDeleted ? 0 : 0.12), radius: 3, x: 0, y: 2)
         }
