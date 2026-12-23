@@ -13,6 +13,7 @@ import com.ktw.circumvent.model.ReadReceipt
 import com.ktw.circumvent.model.Tapback
 import com.ktw.circumvent.model.UserProfile
 import com.ktw.circumvent.util.DirectoryPerson
+import com.ktw.circumvent.util.GifMessage
 
 /**
  * The document's fields, with this device's time standing in for server timestamps that aren't
@@ -129,6 +130,7 @@ object FirestoreMapper {
             durationSeconds = (data["durationSeconds"] as? Number)?.toDouble(),
             sizeBytes = (data["sizeBytes"] as? Number)?.toLong(),
             contentType = data["contentType"] as? String,
+            gif = if (type == MessageType.TEXT && data["deleted"] != true) GifMessage.decode(data[GifMessage.FIELD]) else null,
             createdAtEpochMs = createdAt,
             tapbacks = tapbacks,
             readReceipts = readReceipts,

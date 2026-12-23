@@ -6,12 +6,14 @@ import com.google.firebase.firestore.MetadataChanges
 import com.google.firebase.firestore.Query
 import com.google.firebase.functions.FirebaseFunctions
 import com.ktw.circumvent.model.Chat
+import com.ktw.circumvent.model.GifAttachment
 import com.ktw.circumvent.model.GroupInvite
 import com.ktw.circumvent.model.Message
 import com.ktw.circumvent.model.MessageType
 import com.ktw.circumvent.model.PhoneLookup
 import com.ktw.circumvent.util.ChatIdentity
 import com.ktw.circumvent.util.DirectoryPerson
+import com.ktw.circumvent.util.GifMessage
 import com.ktw.circumvent.util.MediaMessageDraft
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
@@ -171,7 +173,18 @@ class ChatRepository(
         )
     }
 
-    suspend fun sendText(chatId: String, senderId: String, text: String) {
+    /** Sends a GIF: a text message that says "GIF", with the GIF attached. See [GifMessage]. */
+    suspend fun sendGif(chatId: String, senderId: String, gif: GifAttachment) = sendText(
+        chatId,
+        senderId,
+        GifMessage.FALLBACK_TEXT,
+        attachment = mapOf(GifMessage.FIELD to GifMessage.fields(gif)),
+    )
+
+    suspend fun sendText(chatId: String, senderId: String, text: String) =
+        sendText(chatId, senderId, text, attachment = emptyMap())
+
+    private suspend fun sendText(chatId: String, senderId: String, text: String, attachment: Map<String, Any>) {
         val trimmed = text.trim()
         if (trimmed.isEmpty()) return
         val chatRef = db.collection("chats").document(chatId)
@@ -184,7 +197,7 @@ class ChatRepository(
                 "type" to MessageType.TEXT.wireValue,
                 "text" to trimmed,
                 "createdAt" to FieldValue.serverTimestamp(),
-            ),
+            ) + attachment,
         )
         batch.update(
             chatRef,

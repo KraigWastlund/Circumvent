@@ -13,6 +13,8 @@ data class Message(
     val durationSeconds: Double? = null,
     val sizeBytes: Long? = null,
     val contentType: String? = null,
+    /** A GIF from KLIPY. The type is then [MessageType.TEXT] and the text only stands in for it. */
+    val gif: GifAttachment? = null,
     val createdAtEpochMs: Long,
     val tapbacks: Map<String, Tapback> = emptyMap(),
     val readReceipts: List<ReadReceipt> = emptyList(),

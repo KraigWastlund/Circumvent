@@ -64,6 +64,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.emoji2.emojipicker.EmojiPickerView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.ktw.circumvent.data.KlipyClient
 import com.ktw.circumvent.data.MediaOutbox
 import com.ktw.circumvent.model.AvatarPalette
 import com.ktw.circumvent.model.Chat
@@ -158,6 +159,7 @@ fun ChatThreadScreen(
         if (state.accessLost) {
             reactionTarget = null
             emojiReactionTarget = null
+            viewModel.closeGifs()
         }
     }
 
@@ -290,6 +292,7 @@ fun ChatThreadScreen(
                         },
                         onTakePhoto = camera?.takePhoto,
                         onTakeVideo = camera?.takeVideo,
+                        onGif = if (KlipyClient.shared != null) viewModel::openGifs else null,
                     ),
                     availableHeight = { threadHeight },
                     onDraftChanged = viewModel::onDraftChanged,
@@ -380,6 +383,10 @@ fun ChatThreadScreen(
         )
     }
 
+    viewModel.gifPicker?.let { picker ->
+        GifPickerSheet(picker, onPicked = viewModel::sendGif, onClose = viewModel::closeGifs)
+    }
+
     viewerTarget?.let { target ->
         MediaViewer(target, onClose = { viewedMessageId = null })
     }
@@ -450,6 +457,8 @@ private fun MessageBubble(
             val media = MediaViewerTarget.of(message)
             if (media != null) {
                 MediaBubble(message, media, onOpen = onOpenMedia, onLongPress = onLongPress)
+            } else if (message.gif != null) {
+                GifBubble(message.gif, onLongPress = onLongPress)
             } else Text(
                 text = MessageHelpers.previewText(message),
                 color = colors.text,

@@ -1,11 +1,15 @@
 package com.ktw.circumvent.ui
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.google.firebase.functions.FirebaseFunctionsException
 import com.ktw.circumvent.data.ChatAccess
 import com.ktw.circumvent.data.ChatRepository
+import com.ktw.circumvent.data.KlipyClient
 import com.ktw.circumvent.data.ServerErrors
 import com.ktw.circumvent.data.UserRepository
 import com.ktw.circumvent.data.isPermissionDenied
@@ -18,6 +22,7 @@ import com.ktw.circumvent.model.Tapback
 import com.ktw.circumvent.util.ChatIdentity
 import com.ktw.circumvent.util.ContactPick
 import com.ktw.circumvent.util.DirectoryPerson
+import com.ktw.circumvent.util.GifResult
 import com.ktw.circumvent.util.MemberSearch
 import com.ktw.circumvent.util.MemberSearchState
 import com.ktw.circumvent.util.NewChatPeople
@@ -61,6 +66,10 @@ class ChatThreadViewModel(
     private val _state = MutableStateFlow(ThreadState())
     val state: StateFlow<ThreadState> = _state.asStateFlow()
     val draft = ComposerDraft()
+
+    /** The GIF picker, while it is open. */
+    var gifPicker by mutableStateOf<GifPicker?>(null)
+        private set
     private var lastTypingPublishAt: Long? = null
     private var ticker: Job? = null
     private var searchJob: Job? = null
@@ -128,6 +137,30 @@ class ChatThreadViewModel(
                 .onFailure { error ->
                     draft.putBack(text)
                     _state.update { it.copy(error = ChatAccess.errorText("send that message", error)) }
+                }
+        }
+    }
+
+    fun openGifs() {
+        if (gifPicker == null) gifPicker = KlipyClient.shared?.let { GifPicker(it, viewModelScope) }
+    }
+
+    fun closeGifs() {
+        gifPicker?.close()
+        gifPicker = null
+    }
+
+    /** Sends a GIF from the picker and closes it. The draft stays in the message box. */
+    fun sendGif(gif: GifResult) {
+        // Already closed by a first tap.
+        val picker = gifPicker ?: return
+        closeGifs()
+        picker.reportShare(gif)
+        _state.update { it.copy(error = null) }
+        viewModelScope.launch {
+            runCatching { chats.sendGif(chatId, currentUid, gif.full) }
+                .onFailure { error ->
+                    _state.update { it.copy(error = ChatAccess.errorText("send that GIF", error)) }
                 }
         }
     }

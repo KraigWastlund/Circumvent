@@ -6,6 +6,13 @@ plugins {
     alias(libs.plugins.firebase.crashlytics)
 }
 
+// Both apps use the KLIPY key in the iPhone app's Info.plist. Without one there is no GIF in the + menu.
+val klipyApiKey: String = providers
+    .fileContents(rootProject.layout.projectDirectory.file("../ios/Circumvent/Info.plist"))
+    .asText
+    .map { Regex("<key>KlipyAPIKey</key>\\s*<string>([^<]*)</string>").find(it)?.groupValues?.get(1)?.trim().orEmpty() }
+    .getOrElse("")
+
 android {
     namespace = "com.ktw.circumvent"
     compileSdk = 35
@@ -16,6 +23,7 @@ android {
         targetSdk = 35
         versionCode = 1
         versionName = "0.1.0"
+        buildConfigField("String", "KLIPY_API_KEY", "\"$klipyApiKey\"")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -36,6 +44,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 }
 
@@ -78,5 +87,7 @@ dependencies {
     implementation(libs.firebase.crashlytics)
 
     testImplementation(libs.junit)
+    // Android's own org.json only works on a phone.
+    testImplementation(libs.json)
     testImplementation(libs.kotlinx.coroutines.test)
 }

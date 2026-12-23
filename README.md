@@ -62,11 +62,12 @@ Firebase client config files are committed because this is a private repo and lo
 - Lists live in `chats/{chatId}/lists/{listId}` and their items in the `items` subcollection. Items show who checked them off. Changes made offline are sent later, except deleting a list, which needs a connection.
 - List changes don't send push notifications or move the chat up the chat list. In a 1:1 chat where someone is blocked, lists are read-only.
 
-## GIFs (iOS)
+## GIFs
 
 - GIF in the composer's + menu opens a picker with trending GIFs and search, from [KLIPY](https://docs.klipy.com). It needs a KLIPY app key in `KlipyAPIKey` in `ios/Circumvent/Info.plist`; while that is empty the menu item is hidden. Received GIFs play either way.
 - A GIF is a `text` message that says "GIF" plus a `gif` map (`url`, `width`, `height`, `title`). App versions without GIF support show "GIF". GIF messages can be reacted to and deleted, not edited.
 - KLIPY's rules: the search placeholder must be "Search KLIPY", results stay in the order returned, and GIFs load straight from KLIPY's URLs, never from a stored copy. No user id is sent. Searches use the strictest content filter.
+- Android works the same and uses the same key: `android/app/build.gradle.kts` reads it from the iPhone's `Info.plist`. GIF files are only kept in memory (`GifFiles`).
 
 ## Polls (iOS)
 
