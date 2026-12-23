@@ -1,4 +1,3 @@
-import LinkPresentation
 import SwiftUI
 import XCTest
 @testable import Circumvent
@@ -62,6 +61,13 @@ final class LinkPreviewTests: XCTestCase {
         XCTAssertNil(LinkPreview(.init(url: link, imageData: Data("not a picture".utf8))))
         XCTAssertNotNil(LinkPreview(.init(url: link, imageData: picture())))
         XCTAssertEqual(LinkPreview(.init(title: " A page ", url: link))?.content.title, "A page")
+        XCTAssertEqual(LinkPreview(.init(title: "A", url: URL(string: "https://www.example.com/")!))?.siteName, "example.com")
+    }
+
+    func testVeryTallAndWidePicturesAreCropped() {
+        XCTAssertEqual(LinkPreviewCard.pictureRatio(CGSize(width: 100, height: 400)), 1)
+        XCTAssertEqual(LinkPreviewCard.pictureRatio(CGSize(width: 1000, height: 100)), 3)
+        XCTAssertEqual(LinkPreviewCard.pictureRatio(CGSize(width: 300, height: 200)), 1.5)
     }
 
     func testLoadsOnceAndIsKeptOnDisk() async {

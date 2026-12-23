@@ -1,4 +1,3 @@
-import LinkPresentation
 import SwiftUI
 
 extension View {
@@ -29,6 +28,8 @@ private struct LinkPreviewModifier: ViewModifier {
     }
 }
 
+/// Drawn here rather than with Apple's `LPLinkView`, which can stay on its loading spinner
+/// although it was given the title and picture.
 struct LinkPreviewCard: View {
     static let maxWidth: CGFloat = 280
 
@@ -38,43 +39,61 @@ struct LinkPreviewCard: View {
     @Environment(\.openURL) private var openURL
 
     var body: some View {
-        LinkCardView(preview: preview)
-            .contentShape(Rectangle())
-            .onTapGesture { openURL(url) }
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel([preview.content.title, preview.content.url.host()].compactMap { $0 }.joined(separator: ", "))
-            .accessibilityAddTraits(.isLink)
-            .accessibilityAction { openURL(url) }
+        let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+        VStack(alignment: .leading, spacing: 0) {
+            if let image = preview.image, !preview.content.imageIsIcon {
+                Color.clear
+                    .aspectRatio(Self.pictureRatio(image.size), contentMode: .fit)
+                    .overlay {
+                        Image(uiImage: image)
+                            .resizable()
+                            .scaledToFill()
+                    }
+                    .clipped()
+            }
+            HStack(spacing: 10) {
+                if let image = preview.image, preview.content.imageIsIcon {
+                    Image(uiImage: image)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: 32, height: 32)
+                        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    if let title = preview.content.title {
+                        Text(verbatim: title)
+                            .font(.subheadline.weight(.semibold))
+                            .lineLimit(2)
+                    }
+                    Text(verbatim: preview.siteName)
+                        .font(.caption)
+                        .foregroundStyle(Color.smallPrint)
+                        .lineLimit(1)
+                }
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+        }
+        .frame(maxWidth: Self.maxWidth, alignment: .leading)
+        // Its own colors, whatever the bubble around it looks like.
+        .foregroundStyle(Color(.label))
+        .background(Color(.tertiarySystemFill))
+        .background(Color(.systemBackground))
+        .clipShape(shape)
+        .overlay { shape.strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.5) }
+        .contentShape(shape)
+        .onTapGesture { openURL(url) }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel([preview.content.title, preview.siteName].compactMap { $0 }.joined(separator: ", "))
+        .accessibilityAddTraits(.isLink)
+        .accessibilityAction { openURL(url) }
     }
-}
 
-/// Apple's link card, for looks only: its own touches would get in the way of the message menu.
-private struct LinkCardView: UIViewRepresentable {
-    let preview: LinkPreview
-
-    final class Coordinator {
-        var shown: LinkPreview?
-    }
-
-    func makeCoordinator() -> Coordinator { Coordinator() }
-
-    func makeUIView(context: Context) -> LPLinkView {
-        context.coordinator.shown = preview
-        let view = LPLinkView(metadata: preview.metadata)
-        view.isUserInteractionEnabled = false
-        return view
-    }
-
-    func updateUIView(_ view: LPLinkView, context: Context) {
-        guard context.coordinator.shown !== preview else { return }
-        context.coordinator.shown = preview
-        view.metadata = preview.metadata
-    }
-
-    func sizeThatFits(_ proposal: ProposedViewSize, uiView: LPLinkView, context: Context) -> CGSize? {
-        let width = min(proposal.width ?? LinkPreviewCard.maxWidth, LinkPreviewCard.maxWidth)
-        guard width > 0 else { return .zero }
-        let size = uiView.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude))
-        return CGSize(width: min(size.width, width), height: size.height)
+    /// Very tall or wide pictures are cropped.
+    static func pictureRatio(_ size: CGSize) -> CGFloat {
+        guard size.width > 0, size.height > 0 else { return 1.9 }
+        return min(max(size.width / size.height, 1), 3)
     }
 }

@@ -32,17 +32,10 @@ final class LinkPreview: Sendable {
         self.image = image
     }
 
-    /// Only a title, site and picture, so the card never plays a page's video.
-    var metadata: LPLinkMetadata {
-        let metadata = LPLinkMetadata()
-        metadata.originalURL = content.url
-        metadata.url = content.url
-        metadata.title = content.title
-        if let image {
-            let provider = NSItemProvider(object: image)
-            if content.imageIsIcon { metadata.iconProvider = provider } else { metadata.imageProvider = provider }
-        }
-        return metadata
+    /// "facebook.com" for www.facebook.com.
+    var siteName: String {
+        let host = content.url.host() ?? ""
+        return host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
     }
 }
 
