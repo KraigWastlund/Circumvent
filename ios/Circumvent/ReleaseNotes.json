@@ -1,5 +1,11 @@
 [
   {
+    "build": 32,
+    "version": "1.0",
+    "date": "2026-12-23",
+    "notes": "When you choose a chat background, you can now move and zoom the photo and see how it will look on different iPhone and iPad screens before you set it. Everyone in the chat needs this update to see it the way you placed it."
+  },
+  {
     "build": 31,
     "version": "1.0",
     "date": "2026-12-23",
