@@ -2,6 +2,9 @@ import Foundation
 
 enum NotificationRouting {
     static let chatIdKey = "chatId"
+    /// Set on message pushes by firebase/functions/src/push.ts; adds the Reply action.
+    static let messageCategory = "message"
+    static let replyAction = "reply"
 
     static func chatId(from userInfo: [AnyHashable: Any]) -> String? {
         if let chatId = userInfo[chatIdKey] as? String, !chatId.isEmpty {

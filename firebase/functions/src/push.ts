@@ -41,6 +41,7 @@ export interface PushMessage {
       aps: {
         alert: {title: string; body: string};
         sound: string;
+        category: string;
         /** Left out when the count is unknown, which leaves the icon's badge as it is. */
         badge?: number;
       };
@@ -57,6 +58,9 @@ const TAPBACK_EMOJI: Record<string, string> = {
 /** Exactly one emoji. Keep the same as isValidTapbackValue in firestore.rules. */
 const SINGLE_EMOJI =
   /^([0-9#*]\u{FE0F}?\u{20E3}|[\u{1F1E6}-\u{1F1FF}]{2}|[\u{A9}\u{AE}\u{203C}-\u{2BFF}\u{3030}\u{303D}\u{3297}\u{3299}\u{1F000}-\u{1F1E5}\u{1F200}-\u{1FAFF}][\u{FE0F}\u{1F3FB}-\u{1F3FF}]{0,2}[\u{E0020}-\u{E007F}]*(\u{200D}[\u{A9}\u{AE}\u{203C}-\u{2BFF}\u{3030}\u{303D}\u{3297}\u{3299}\u{1F000}-\u{1F1E5}\u{1F200}-\u{1FAFF}][\u{FE0F}\u{1F3FB}-\u{1F3FF}]{0,2}[\u{E0020}-\u{E007F}]*)*)$/u;
+
+/** Gives the notification its Reply action. Same as NotificationRouting.messageCategory in the iOS app. */
+const MESSAGE_CATEGORY = "message";
 
 const STALE_TOKEN_CODES = new Set([
   "messaging/registration-token-not-registered",
@@ -322,6 +326,7 @@ export function buildPushMessages(input: {
           aps: {
             alert: {title: input.title, body: input.body},
             sound: "default",
+            category: MESSAGE_CATEGORY,
             ...(badge === undefined ? {} : {badge}),
           },
         },

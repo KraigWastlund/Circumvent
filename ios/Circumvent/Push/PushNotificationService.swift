@@ -32,6 +32,22 @@ final class PushNotificationService: NSObject, UNUserNotificationCenterDelegate,
 
     func configure() {
         UNUserNotificationCenter.current().delegate = self
+        UNUserNotificationCenter.current().setNotificationCategories([
+            UNNotificationCategory(
+                identifier: NotificationRouting.messageCategory,
+                actions: [
+                    // Unlocking first, so nobody else can answer from the lock screen.
+                    UNTextInputNotificationAction(
+                        identifier: NotificationRouting.replyAction,
+                        title: "Reply",
+                        options: [.authenticationRequired],
+                        textInputButtonTitle: "Send",
+                        textInputPlaceholder: "Yak"
+                    )
+                ],
+                intentIdentifiers: []
+            )
+        ])
         Messaging.messaging().delegate = self
     }
 
@@ -98,10 +114,38 @@ final class PushNotificationService: NSObject, UNUserNotificationCenterDelegate,
         _ center: UNUserNotificationCenter,
         didReceive response: UNNotificationResponse
     ) async {
-        if let chatId = NotificationRouting.chatId(from: response.notification.request.content.userInfo) {
+        let chatId = NotificationRouting.chatId(from: response.notification.request.content.userInfo)
+        if let reply = response as? UNTextInputNotificationResponse,
+           reply.actionIdentifier == NotificationRouting.replyAction {
+            await sendReply(reply.userText, chatId: chatId)
+        } else if let chatId {
             await MainActor.run {
                 onOpenChat?(chatId)
             }
         }
+    }
+
+    /// Keeps the app running in the background until the reply is sent or the person was told.
+    @MainActor
+    private func sendReply(_ text: String, chatId: String?) async {
+        let task = BackgroundTask(name: "Notification reply")
+        await NotificationReplySender.shared.send(text, chatId: chatId, uid: Auth.auth().currentUser?.uid)
+        task.end()
+    }
+}
+
+/// Background time from iOS, given back by `end` or when it runs out.
+@MainActor
+private final class BackgroundTask {
+    private var id = UIBackgroundTaskIdentifier.invalid
+
+    init(name: String) {
+        id = UIApplication.shared.beginBackgroundTask(withName: name) { [weak self] in self?.end() }
+    }
+
+    func end() {
+        guard id != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(id)
+        id = .invalid
     }
 }

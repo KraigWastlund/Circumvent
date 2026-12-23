@@ -154,6 +154,8 @@ describe("FCM fan-out payload", () => {
     assert.equal(payload.data.chatId, "alice_bob");
     assert.equal(payload.android.notification.channelId, "messages");
     assert.equal(payload.apns.payload.aps.sound, "default");
+    // The iOS app adds the Reply action to this category.
+    assert.equal(payload.apns.payload.aps.category, "message");
     assert.equal(payload.apns.payload.aps.badge, 3);
     assert.equal(messages[1].apns.payload.aps.badge, 0);
     // Count unknown: no badge key, so the icon keeps the number it has.

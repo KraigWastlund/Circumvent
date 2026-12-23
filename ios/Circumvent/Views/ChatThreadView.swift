@@ -30,6 +30,8 @@ struct ChatThreadView: View {
     /// Empties the message box on send, also when dictation is still running.
     @State private var composer = ComposerController()
     @State private var errorMessage: String?
+    /// Notification replies that weren't sent and are now in the message box.
+    @State private var restoredReplyIds: Set<String> = []
     @State private var showInfo = false
     @State private var chatListener: ListenerRegistration?
     @State private var messagePager: MessagePager?
@@ -85,6 +87,8 @@ struct ChatThreadView: View {
     /// Hold to record, and auto-play new voice messages while this chat is open.
     @LiveModeStorage private var liveMode
 
+    private static let failedReplyText =
+        "Your reply from the notification wasn't sent. It's in the message box so you can try again."
     private static let bottomAnchorId = "chat-thread-bottom"
     private static let scrollSpace = "chat-thread-scroll"
     /// Hold-to-record: drag the mic this far left to cancel.
@@ -594,6 +598,13 @@ struct ChatThreadView: View {
             if backgroundPath != nil {
                 Rectangle().fill(.bar).ignoresSafeArea(edges: .bottom)
             }
+        }
+        .onAppear(perform: restoreFailedReplies)
+        .onReceive(NotificationCenter.default.publisher(for: .notificationReplyFailed)) { _ in
+            restoreFailedReplies()
+        }
+        .onChange(of: advancedDraft == nil) { _, isClosed in
+            if isClosed { restoreFailedReplies() }
         }
     }
 
@@ -1453,7 +1464,26 @@ struct ChatThreadView: View {
             formatted.sync(to: value)
             formattedDraft = formatted.isPlain ? nil : formatted
         }
+        if value.isEmpty, !restoredReplyIds.isEmpty {
+            // Sent or deleted. Until then they stay saved, in case the chat is closed.
+            NotificationReplySender.shared.forget(ids: restoredReplyIds)
+            restoredReplyIds = []
+            if errorMessage == Self.failedReplyText { errorMessage = nil }
+        }
         publishTyping(value)
+    }
+
+    /// Puts replies typed into a notification that couldn't be sent in the message box.
+    private func restoreFailedReplies() {
+        // The advanced composer replaces the message box's text when it closes.
+        guard advancedDraft == nil, let uid = appSession.auth.userId else { return }
+        let replies = NotificationReplySender.shared.failedReplies(chatId: chatId, uid: uid)
+            .filter { !restoredReplyIds.contains($0.id) }
+        guard !replies.isEmpty else { return }
+        restoredReplyIds.formUnion(replies.map(\.id))
+        let current = composer.currentText() ?? draft
+        draft = ([current].filter { !$0.isEmpty } + replies.map(\.text)).joined(separator: "\n")
+        errorMessage = Self.failedReplyText
     }
 
     private func publishTyping(_ value: String) {

@@ -130,6 +130,7 @@ final class AppSession {
             // we already have, but stop showing the loading screen indefinitely.
             self.profileLoaded = true
         })
+        Task { await NotificationReplySender.shared.reconcile(uid: uid) }
         blocksListener = moderation.listenToBlockedUids(uid: uid) { [weak self] uids in
             guard let self else { return }
             self.blockedUids = uids

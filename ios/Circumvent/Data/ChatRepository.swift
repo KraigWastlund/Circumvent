@@ -66,6 +66,12 @@ final class ChatRepository {
             }
     }
 
+    func fetchChats(uid: String) async throws -> [Chat] {
+        try await db.collection("chats").whereField("memberIds", arrayContains: uid)
+            .getDocuments(source: .server).documents
+            .compactMap { FirestoreMapper.chat(id: $0.documentID, data: $0.data(with: .estimate)) }
+    }
+
     func listenToChat(chatId: String, uid: String, onChange: @escaping (ChatAccess) -> Void) -> ListenerRegistration {
         db.collection("chats").document(chatId).addSnapshotListener { snapshot, error in
             let chat = snapshot.flatMap { snapshot in
@@ -325,11 +331,14 @@ final class ChatRepository {
     }
 
     /// - Parameter mentions: uid -> name for the members mentioned in `text`; see `MessageMentions`.
+    /// - Parameter messageId: One from `newMessageId`, for callers that need to find the message again.
     func sendText(
-        chatId: String, senderId: String, text: RichText, replyToId: String? = nil, mentions: [String: String] = [:]
+        chatId: String, senderId: String, text: RichText, replyToId: String? = nil, mentions: [String: String] = [:],
+        messageId: String? = nil
     ) async throws {
         try await sendText(
-            chatId: chatId, senderId: senderId, text: text, attachment: nil, replyToId: replyToId, mentions: mentions
+            chatId: chatId, senderId: senderId, text: text, attachment: nil, replyToId: replyToId, mentions: mentions,
+            messageId: messageId
         )
     }
 
@@ -338,13 +347,14 @@ final class ChatRepository {
     ///   - preview: Chat-list text, when it isn't the message's own text.
     private func sendText(
         chatId: String, senderId: String, text: RichText, attachment: [String: Any]?,
-        preview: String? = nil, replyToId: String?, mentions: [String: String] = [:]
+        preview: String? = nil, replyToId: String?, mentions: [String: String] = [:],
+        messageId: String? = nil
     ) async throws {
         let message = text.trimmed()
         let trimmed = message.text
         guard !trimmed.isEmpty else { return }
         let chatRef = db.collection("chats").document(chatId)
-        let messageRef = chatRef.collection("messages").document()
+        let messageRef = chatRef.collection("messages").document(messageId ?? newMessageId(chatId: chatId))
         let preview = String((preview ?? trimmed).prefix(280))
         var fields: [String: Any] = [
             "senderId": senderId,
@@ -370,6 +380,18 @@ final class ChatRepository {
         if attachment == nil { chatFields["typingAt.\(senderId)"] = FieldValue.delete() }
         batch.updateData(chatFields, forDocument: chatRef)
         try await commitMessage(batch)
+    }
+
+    /// Whether the server has a message this device sent earlier, once everything waiting to be
+    /// sent has gone out or been refused. Nil when that can't be found out.
+    func wasMessageSent(chatId: String, messageId: String) async -> Bool? {
+        do {
+            try await db.waitForPendingWrites()
+            return try await db.collection("chats").document(chatId).collection("messages").document(messageId)
+                .getDocument(source: .server).exists
+        } catch {
+            return error.isFirestorePermissionDenied ? false : nil
+        }
     }
 
     /// Pre-allocates a message ID so Storage objects and the message share one key.
