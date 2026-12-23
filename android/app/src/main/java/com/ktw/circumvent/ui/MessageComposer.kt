@@ -118,7 +118,7 @@ fun MessageComposer(
     }
     val canSend by remember(draft) { derivedStateOf { draft.fieldState.text.isNotBlank() } }
 
-    Row(modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.Bottom) {
+    Row(modifier.composerBar().fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.Bottom) {
         val isRecording = voice?.recorder?.isActive == true
         Box(Modifier.weight(1f)) {
             // Only hidden while recording, so the keyboard stays and nothing moves under a held finger.
@@ -139,6 +139,7 @@ fun MessageComposer(
         if (voice != null && (!isRecording || voice.recorder.isHeld)) VoiceMicButton(voice)
         IconButton(
             onClick = { if (isRecording) voice.send() else onSend() },
+            modifier = Modifier.composerButtonBacking(),
             enabled = if (isRecording) !voice.recorder.isHeld else canSend,
             colors = IconButtonDefaults.iconButtonColors(contentColor = MaterialTheme.colorScheme.primary),
         ) {
@@ -183,7 +184,7 @@ private fun MessageBox(
             Box(
                 Modifier
                     // Half the one-line height. Fixed, so the corners don't cut into a tall box.
-                    .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(24.dp))
+                    .background(composerFill(), RoundedCornerShape(24.dp))
                     .padding(horizontal = 16.dp, vertical = 12.dp),
             ) {
                 // Part of the field for TalkBack, which reads it as the empty box's name.
@@ -205,7 +206,7 @@ private fun AttachmentButton(menu: ComposerMenu) {
     Box {
         IconButton(
             onClick = { isOpen = true },
-            modifier = Modifier.semantics {
+            modifier = Modifier.composerButtonBacking().semantics {
                 if (menu.hasFormatting) stateDescription = "Draft has formatting"
             },
         ) {

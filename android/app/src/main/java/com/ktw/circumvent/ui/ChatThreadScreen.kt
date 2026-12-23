@@ -44,7 +44,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
@@ -158,6 +160,7 @@ fun ChatThreadScreen(
         ThreadGrouping.senderChangeIds(state.messages) - dayStarts
     }
     val style = state.chat?.threadStyle ?: ThreadStyle.DEFAULT
+    val background = rememberChatBackground(state.chat)
 
     DisposableEffect(chatId) {
         ActiveChatTracker.viewingChatId = chatId
@@ -196,18 +199,31 @@ fun ChatThreadScreen(
             deleteTarget = null
             emojiReactionTarget = null
             viewModel.closeGifs()
+            viewModel.cancelPickedBackground()
             recorder.cancel()
         }
     }
 
     val chat = state.chat
     val info = state.info
+    val pickedBackground = viewModel.pickedBackground
+    if (info != null && chat != null && pickedBackground != null) {
+        BackgroundPositionScreen(
+            pickedBackground.image,
+            onCancel = viewModel::cancelPickedBackground,
+            onConfirm = viewModel::setPickedBackground,
+        )
+        return
+    }
+    val appContext = LocalContext.current.applicationContext
     if (info != null && chat != null) {
         ChatInfoScreen(
             chat = chat,
             session = session,
             info = info,
             invites = state.invites,
+            background = background,
+            isSavingBackground = state.isSavingBackground,
             onNameChanged = viewModel::onGroupNameChanged,
             onSearchChanged = viewModel::onSearchChanged,
             onInvitePerson = viewModel::invite,
@@ -216,6 +232,9 @@ fun ChatThreadScreen(
             onLeave = viewModel::leave,
             onMuteChanged = viewModel::setMuted,
             onThreadStyleChanged = viewModel::setThreadStyle,
+            onBackgroundPicked = { uri -> viewModel.pickBackground { PickedBackground.from(appContext, uri) } },
+            onBackgroundRemoved = viewModel::removeBackground,
+            onError = onError,
             onBack = { viewModel.closeInfo(session.publicProfiles) },
         )
         return
@@ -246,7 +265,11 @@ fun ChatThreadScreen(
             // With the keyboard up, Back would otherwise only close the keyboard.
             .closesMenuOnBack(enabled = menuMessage != null) { reactionTarget = null },
     ) {
+    // Behind everything and outside the keyboard's padding, so it never moves.
+    background?.let { ChatBackgroundPhoto(it, Modifier.fillMaxSize()) }
     Scaffold(
+        containerColor = if (background != null) Color.Transparent else MaterialTheme.colorScheme.background,
+        contentColor = MaterialTheme.colorScheme.onBackground,
         // TalkBack shouldn't reach the chat behind a full-screen photo or video.
         modifier = if (viewerTarget != null) {
             Modifier.clearAndSetSemantics {}
@@ -274,6 +297,7 @@ fun ChatThreadScreen(
             )
         },
     ) { padding ->
+        ThreadOnBackground(hasPhoto = state.chat?.backgroundPath != null) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -385,8 +409,7 @@ fun ChatThreadScreen(
                         PendingMediaBubble(
                             item,
                             voiceColors = if (style == ThreadStyle.BUBBLES) {
-                                profileBubbleColors(session.profileFor(item.senderId)?.avatarColor)
-                                    ?: defaultBubbleColors(outgoing = true)
+                                threadBubbleColors(session.profileFor(item.senderId)?.avatarColor, outgoing = true)
                             } else {
                                 plainVoiceColors()
                             },
@@ -409,7 +432,7 @@ fun ChatThreadScreen(
                         it,
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp).photoChip(),
                     )
                 }
                 if (state.messagesFailed && state.messages.isEmpty()) {
@@ -417,11 +440,15 @@ fun ChatThreadScreen(
                         "Couldn't load messages. Retrying…",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp).photoChip(),
                     )
                 }
                 state.error?.let {
-                    Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 16.dp))
+                    Text(
+                        it,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.padding(horizontal = 16.dp).photoChip(opaque = true),
+                    )
                 }
                 voice?.let { VoiceNotices(it) }
                 MessageComposer(
@@ -442,8 +469,10 @@ fun ChatThreadScreen(
                     onSend = viewModel::send,
                     onPastePictures = receivePictures,
                     voice = voice,
+                    modifier = Modifier.composerBar(),
                 )
             }
+        }
         }
     }
 
@@ -571,17 +600,16 @@ private fun ThreadTitle(chat: Chat?, session: SessionState, titleFor: (Chat) -> 
 /** Centered date line above the first message of a day. */
 @Composable
 private fun DayDivider(title: String) {
-    Text(
-        title,
-        style = MaterialTheme.typography.labelMedium,
-        fontWeight = FontWeight.SemiBold,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        textAlign = TextAlign.Center,
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 6.dp)
-            .semantics { heading() },
-    )
+    Box(Modifier.fillMaxWidth().padding(vertical = 6.dp), contentAlignment = Alignment.Center) {
+        Text(
+            title,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.photoChip().semantics { heading() },
+        )
+    }
 }
 
 @Composable
@@ -601,6 +629,7 @@ private fun MessageBubble(
     onOpenMedia: () -> Unit,
     onInspect: (TapbackAggregate) -> Unit,
 ) {
+    val isOverPhoto = LocalThreadSurface.current.isOverPhoto
     Row(
         Modifier.fillMaxWidth(),
         horizontalArrangement = if (outgoing) Arrangement.End else Arrangement.Start,
@@ -608,15 +637,23 @@ private fun MessageBubble(
     ) {
         if (showSender) {
             // Raised to line up with the bubble rather than the time below it.
-            Box(Modifier.padding(end = 6.dp, bottom = 16.dp)) {
+            Box(Modifier.padding(end = 6.dp, bottom = if (isOverPhoto) 24.dp else 16.dp)) {
                 AvatarCircle(senderName, senderColorHex ?: AvatarPalette.colors.first(), 28, senderPhotoURL)
             }
         }
-        Column(horizontalAlignment = if (outgoing) Alignment.End else Alignment.Start) {
+        Column(
+            horizontalAlignment = if (outgoing) Alignment.End else Alignment.Start,
+            verticalArrangement = Arrangement.spacedBy(if (isOverPhoto) 2.dp else 0.dp),
+        ) {
             if (showSender) {
-                Text(senderName, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    senderName,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.photoChip(),
+                )
             }
-            val colors = profileBubbleColors(senderColorHex) ?: defaultBubbleColors(outgoing)
+            val colors = threadBubbleColors(senderColorHex, outgoing)
             if (message.hasAttachment) {
                 Box(Modifier.messageMenuTarget(menuOpen, onMenuTarget)) {
                     MessageAttachment(message, currentUid, colors, onOpenMedia, onLongPress)
@@ -635,7 +672,7 @@ private fun MessageBubble(
                 )
             }
             ReactionCounts(message, currentUid, onInspect, Modifier.widthIn(max = 280.dp).padding(top = 2.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(Modifier.photoChip(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
                     RelativeTimestamp.messageTime(message.createdAtEpochMs),
                     style = MaterialTheme.typography.labelSmall,

@@ -8,6 +8,8 @@ import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.Query
 import com.google.firebase.functions.FirebaseFunctions
 import com.google.firebase.storage.FirebaseStorage
+import com.google.firebase.storage.StorageMetadata
+import com.ktw.circumvent.model.BackgroundArea
 import com.ktw.circumvent.model.Chat
 import com.ktw.circumvent.model.GifAttachment
 import com.ktw.circumvent.model.GroupInvite
@@ -15,16 +17,20 @@ import com.ktw.circumvent.model.Message
 import com.ktw.circumvent.model.MessageType
 import com.ktw.circumvent.model.PhoneLookup
 import com.ktw.circumvent.model.ThreadStyle
+import com.ktw.circumvent.util.ChatBackgroundPaths
 import com.ktw.circumvent.util.ChatIdentity
 import com.ktw.circumvent.util.DirectoryPerson
 import com.ktw.circumvent.util.GifMessage
+import com.ktw.circumvent.util.MediaException
 import com.ktw.circumvent.util.MediaMessageDraft
 import com.ktw.circumvent.util.FormattedText
 import com.ktw.circumvent.util.MessageDeletion
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withTimeout
 
 class ChatRepository(
     private val db: FirebaseFirestore = FirebaseFirestore.getInstance(),
@@ -271,6 +277,57 @@ class ChatRepository(
         db.collection("chats").document(chatId).update(mapOf("threadStyle" to style.wireValue)).await()
     }
 
+    /**
+     * Uploads [jpeg] and makes it the background for everyone in the chat, with [area] in view on
+     * every screen (null for the center).
+     */
+    suspend fun setBackground(chatId: String, jpeg: ByteArray, area: BackgroundArea?) {
+        val path = ChatBackgroundPaths.newPath(chatId)
+        val upload = FirebaseStorage.getInstance().getReference(path)
+            .putBytes(jpeg, StorageMetadata.Builder().setContentType("image/jpeg").build())
+        try {
+            // Without a connection Firebase would keep trying for 10 minutes.
+            withTimeout(BACKGROUND_UPLOAD_MS) { upload.await() }
+        } catch (error: TimeoutCancellationException) {
+            upload.cancel()
+            throw MediaException("Upload timed out. Check your connection and try again.", cause = error)
+        }
+        // Before the chat points at it, so this phone doesn't download it again.
+        ChatBackgroundStore.shared.store(jpeg, path, chatId)
+        try {
+            replaceBackground(chatId, path, area)
+        } catch (error: Exception) {
+            deleteFile(path)
+            throw error
+        }
+    }
+
+    suspend fun removeBackground(chatId: String) = replaceBackground(chatId, path = null, area = null)
+
+    /**
+     * Changes the background and deletes the photo it replaced. A transaction, so when two people
+     * change it at once each deletes a different old photo and none is left behind. Like the thread
+     * style it leaves `updatedAt` alone, as the rules require.
+     */
+    private suspend fun replaceBackground(chatId: String, path: String?, area: BackgroundArea?) {
+        val ref = db.collection("chats").document(chatId)
+        val fields = mapOf(
+            "backgroundPath" to (path ?: FieldValue.delete()),
+            "backgroundArea" to (if (path != null && area != null) area.wire(path) else FieldValue.delete()),
+        )
+        val previous = db.runTransaction { transaction ->
+            val before = transaction.get(ref).get("backgroundPath")
+            transaction.update(ref, fields)
+            before
+        }.await()
+        ChatBackgroundPaths.validated(previous, chatId)?.takeIf { it != path }?.let { deleteFile(it) }
+    }
+
+    /** If this fails, only an unused file is left behind. */
+    private suspend fun deleteFile(path: String) {
+        runCatching { FirebaseStorage.getInstance().getReference(path).delete().await() }
+    }
+
     suspend fun setReaction(chatId: String, messageId: String, uid: String, tapback: com.ktw.circumvent.model.Tapback?) {
         val messageRef = db.collection("chats").document(chatId).collection("messages").document(messageId)
         val update = if (tapback == null) {
@@ -349,7 +406,7 @@ class ChatRepository(
             commit(MessageDeletion.DELETED_LABEL)
         }
         MessageDeletion.storagePathsToDelete(message).forEach { path ->
-            runCatching { FirebaseStorage.getInstance().getReference(path).delete().await() }
+            deleteFile(path)
         }
     }
 
@@ -404,5 +461,9 @@ class ChatRepository(
             )
             null
         }.await()
+    }
+
+    private companion object {
+        const val BACKGROUND_UPLOAD_MS = 120_000L
     }
 }

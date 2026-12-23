@@ -1,5 +1,6 @@
 package com.ktw.circumvent.ui
 
+import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -65,6 +66,8 @@ fun ChatInfoScreen(
     session: SessionState,
     info: ChatInfoState,
     invites: List<GroupInvite>,
+    background: ShownBackground?,
+    isSavingBackground: Boolean,
     onNameChanged: (String) -> Unit,
     onSearchChanged: (String) -> Unit,
     onInvitePerson: (DirectoryPerson) -> Unit,
@@ -73,6 +76,9 @@ fun ChatInfoScreen(
     onLeave: () -> Unit,
     onMuteChanged: (Boolean) -> Unit,
     onThreadStyleChanged: (ThreadStyle) -> Unit,
+    onBackgroundPicked: (Uri) -> Unit,
+    onBackgroundRemoved: () -> Unit,
+    onError: (String) -> Unit,
     onBack: () -> Unit,
 ) {
     // The phone's Back button closes this screen, not the whole chat.
@@ -169,6 +175,16 @@ fun ChatInfoScreen(
                     }
                 }
                 item { ThreadStylePicker(chat.threadStyle ?: ThreadStyle.DEFAULT, onThreadStyleChanged) }
+                item {
+                    ChatBackgroundSection(
+                        hasBackground = chat.backgroundPath != null,
+                        background = background,
+                        isSaving = isSavingBackground,
+                        onPicked = onBackgroundPicked,
+                        onRemove = onBackgroundRemoved,
+                        onError = onError,
+                    )
+                }
                 item { Text("Members", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(bottom = 8.dp)) }
                 items(chat.memberIds) { uid -> PersonRow(session.profileFor(uid)) }
                 if (openInvites.isNotEmpty()) {

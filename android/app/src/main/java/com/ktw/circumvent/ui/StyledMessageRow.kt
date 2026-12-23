@@ -65,6 +65,7 @@ import com.ktw.circumvent.util.MessageEditing
 import com.ktw.circumvent.util.RgbColor
 import com.ktw.circumvent.util.StickyNote
 import com.ktw.circumvent.util.TapbackAggregate
+import com.ktw.circumvent.util.ThreadGlass
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -152,11 +153,14 @@ internal fun StyledMessageRow(
         menuTarget = Modifier.messageMenuTarget(menuOpen, onMenuTarget),
         onLongPress, onOpenMedia, onInspect,
     )
-    when (style) {
-        ThreadStyle.BUBBLES, ThreadStyle.LEFT_ALIGNED -> LeftAlignedRow(row)
-        ThreadStyle.COMPACT -> CompactRow(row)
-        ThreadStyle.NOTES -> NoteRow(row)
-        ThreadStyle.STICKY_NOTE -> StickyNoteRow(row)
+    // Over a photo all of these are see-through, so what's in them needs no backing of its own.
+    CompositionLocalProvider(LocalThreadSurface provides LocalThreadSurface.current.inside) {
+        when (style) {
+            ThreadStyle.BUBBLES, ThreadStyle.LEFT_ALIGNED -> LeftAlignedRow(row)
+            ThreadStyle.COMPACT -> CompactRow(row)
+            ThreadStyle.NOTES -> NoteRow(row)
+            ThreadStyle.STICKY_NOTE -> StickyNoteRow(row)
+        }
     }
 }
 
@@ -185,10 +189,31 @@ private class StyledRow(
 private fun Avatar(row: StyledRow, size: Dp) =
     AvatarCircle(row.sender.name, row.sender.colorHex, size.value.toInt(), row.sender.photoURL)
 
-/** The sender's name in their profile color, readable on [background]. Deleted messages stay neutral. */
+/**
+ * The sender's name in their profile color, readable on [background]. Deleted messages stay neutral,
+ * and so do names over a photo, where the message's edge and tint have the color.
+ */
 @Composable
 private fun nameColor(row: StyledRow, background: RgbColor): Color =
-    if (row.isDeleted) LocalContentColor.current else row.sender.color.readableOn(background).toColor()
+    if (row.isDeleted || LocalThreadSurface.current.isOverPhoto) {
+        LocalContentColor.current
+    } else {
+        row.sender.color.readableOn(background).toColor()
+    }
+
+/** Null for deleted messages, which stay neutral. */
+private val StyledRow.tint: RgbColor? get() = sender.color.takeUnless { isDeleted }
+
+/** See-through backing for a message on the background photo, with an edge in the sender's color. */
+@Composable
+private fun Modifier.photoPanel(row: StyledRow, edge: Dp, corner: Dp): Modifier {
+    val scheme = MaterialTheme.colorScheme
+    val tint = row.tint
+    val fill = remember(scheme, tint) { scheme.panelColor(tint) }
+    return clip(RoundedCornerShape(corner))
+        .background(fill)
+        .drawBehind { if (tint != null) drawLeadingStripe(tint.toColor(), edge) }
+}
 
 @Composable
 private fun TimeText(row: StyledRow, modifier: Modifier = Modifier) = Text(
@@ -210,11 +235,15 @@ private fun NonTextContent(row: StyledRow, voiceColors: BubbleColors, compact: B
     }
 }
 
-/** The message's words, as wide as there is room, so a long press works next to short ones too. */
+/**
+ * The message's words. Normally as wide as there is room, so a long press works next to short ones
+ * too; with [hugs] only as wide as they are, to leave more of a photo to see.
+ */
 @Composable
-private fun BodyText(row: StyledRow, modifier: Modifier = Modifier) {
+private fun BodyText(row: StyledRow, modifier: Modifier = Modifier, hugs: Boolean = false) {
     val body = rememberMessageText(row.text, LocalContentColor.current)
-    Text(body.text, modifier = Modifier.fillMaxWidth().messageLongPress(body.hasLinks, row.onLongPress).then(modifier))
+    val width = if (hugs) Modifier else Modifier.fillMaxWidth()
+    Text(body.text, modifier = width.messageLongPress(body.hasLinks, row.onLongPress).then(modifier))
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -250,16 +279,23 @@ private fun LeftAlignedRow(row: StyledRow) {
     val background = MaterialTheme.colorScheme.background.toRgb()
     // On every message, since only the first of a run shows the name.
     val bar = if (row.isDeleted) null else ThreadStyleColors.edge(row.sender.color, background).toColor()
+    val isOverPhoto = LocalThreadSurface.current.isOverPhoto
+    val backing = if (isOverPhoto) {
+        Modifier
+            .photoPanel(row, AccentBar, corner = 14.dp)
+            .padding(start = LeftAlignedBarInset, end = 10.dp, top = 6.dp, bottom = 6.dp)
+    } else {
+        Modifier
+            .drawBehind { if (bar != null) drawLeadingStripe(bar, AccentBar, radius = AccentBar / 2) }
+            .padding(start = LeftAlignedBarInset)
+    }
     Row(
         Modifier.fillMaxWidth().padding(top = if (row.startsRun) 8.dp else 0.dp),
         horizontalArrangement = Arrangement.spacedBy(LeftAlignedGutter),
     ) {
         if (row.startsRun) Avatar(row, LeftAlignedAvatar) else Spacer(Modifier.width(LeftAlignedAvatar))
         Column(
-            row.menuTarget
-                .weight(1f)
-                .drawBehind { if (bar != null) drawLeadingStripe(bar, AccentBar, radius = AccentBar / 2) }
-                .padding(start = LeftAlignedBarInset),
+            row.menuTarget.weight(1f, fill = !isOverPhoto).then(backing),
             verticalArrangement = Arrangement.spacedBy(3.dp),
         ) {
             if (row.startsRun) {
@@ -288,6 +324,7 @@ private fun LeftAlignedRow(row: StyledRow) {
                         // Neither is shown on this row.
                         Modifier.semantics { contentDescription = "${row.sender.name}: ${row.text}, ${row.timeText}" }
                     },
+                    hugs = isOverPhoto,
                 )
             } else {
                 NonTextContent(row, plainVoiceColors())
@@ -303,8 +340,13 @@ private fun LeftAlignedRow(row: StyledRow) {
 private fun CompactRow(row: StyledRow) {
     val nameColor = nameColor(row, MaterialTheme.colorScheme.background.toRgb())
     val textStyle = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp, lineHeight = 18.sp)
+    val backing = if (LocalThreadSurface.current.isOverPhoto) {
+        Modifier.photoPanel(row, AccentBar, corner = 10.dp).padding(start = 8.dp + AccentBar, end = 8.dp, top = 5.dp, bottom = 5.dp)
+    } else {
+        Modifier.padding(vertical = 1.dp)
+    }
     Row(
-        row.menuTarget.fillMaxWidth().padding(vertical = 1.dp),
+        row.menuTarget.fillMaxWidth().then(backing),
         horizontalArrangement = Arrangement.spacedBy(CompactGutter),
     ) {
         Avatar(row, CompactAvatar)
@@ -356,8 +398,24 @@ private fun NoteRow(row: StyledRow) {
     val plainCard = scheme.surfaceContainer.toRgb()
     val card = if (row.isDeleted) plainCard else ThreadStyleColors.noteCard(row.sender.color, plainCard)
     val edge = if (row.isDeleted) null else ThreadStyleColors.edge(row.sender.color, card).toColor()
-    val cardScheme = remember(scheme, card) {
-        scheme.copy(onSurfaceVariant = scheme.onSurfaceVariant.toRgb().readableOn(card).toColor())
+    val isOverPhoto = LocalThreadSurface.current.isOverPhoto
+    val cardScheme = remember(scheme, card, isOverPhoto) {
+        // Over a photo the small print is already readable on every panel.
+        if (isOverPhoto) {
+            scheme
+        } else {
+            scheme.copy(onSurfaceVariant = scheme.onSurfaceVariant.toRgb().readableOn(card).toColor())
+        }
+    }
+    val backing = if (isOverPhoto) {
+        // No shadow: it would show through.
+        Modifier.photoPanel(row, NoteEdge, corner = 16.dp)
+    } else {
+        Modifier
+            .shadow(if (row.isDeleted) 0.dp else 3.dp, NoteShape, clip = false)
+            .clip(NoteShape)
+            .background(card.toColor())
+            .drawBehind { if (edge != null) drawLeadingStripe(edge, NoteEdge) }
     }
     MaterialTheme(colorScheme = cardScheme) {
         Column(
@@ -366,10 +424,7 @@ private fun NoteRow(row: StyledRow) {
                 .rotate(if (row.isDeleted) 0f else noteTilt(row.message.id))
                 .then(row.menuTarget)
                 .fillMaxWidth()
-                .shadow(if (row.isDeleted) 0.dp else 3.dp, NoteShape, clip = false)
-                .clip(NoteShape)
-                .background(card.toColor())
-                .drawBehind { if (edge != null) drawLeadingStripe(edge, NoteEdge) }
+                .then(backing)
                 .padding(start = 12.dp + NoteEdge, end = 12.dp, top = 12.dp, bottom = 12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -429,9 +484,14 @@ private fun StickyNoteRow(row: StyledRow) {
     // Text and tombstone notes are at least square-ish; photos and voice fit their content.
     val minHeight = if (row.isDeleted || row.isText) min(width, 200f) * 0.75f else 0f
     // Paper is light in dark mode too, so everything on it uses its light colors.
-    val paperScheme = remember(paper) {
-        val caption = LightColors.onSurfaceVariant.toRgb().readableOn(ThreadStyleColors.paperShade(paper))
-        LightColors.copy(onSurface = Color.Black, onSurfaceVariant = caption.toColor())
+    val isOverPhoto = LocalThreadSurface.current.isOverPhoto
+    val paperScheme = remember(paper, isOverPhoto) {
+        val caption = if (isOverPhoto) {
+            Color.Black.copy(alpha = ThreadGlass.CAPTION_OPACITY.toFloat())
+        } else {
+            LightColors.onSurfaceVariant.toRgb().readableOn(ThreadStyleColors.paperShade(paper)).toColor()
+        }
+        LightColors.copy(onSurface = Color.Black, onSurfaceVariant = caption)
     }
     MaterialTheme(colorScheme = paperScheme) {
         CompositionLocalProvider(LocalContentColor provides Color.Black) {
@@ -446,12 +506,12 @@ private fun StickyNoteRow(row: StyledRow) {
 private fun StickyPaper(row: StyledRow, paper: RgbColor, accent: BubbleColors) {
     val shape = RoundedCornerShape(3.dp)
     val body = rememberMessageText(row.text, Color.Black)
-    Column(
-        row.menuTarget
-            .drawWithContent {
-                drawContent()
-                drawTape(accent.fill)
-            }
+    val backing = if (LocalThreadSurface.current.isOverPhoto) {
+        // No shadow or shade: the first would show through, and the second make the text harder to read.
+        val glass = remember(paper) { ThreadGlass.paper(paper).toColor() }
+        Modifier.background(glass.copy(alpha = ThreadGlass.PAPER_OPACITY.toFloat()), shape)
+    } else {
+        Modifier
             .shadow(4.dp, shape, clip = false)
             .background(paper.toColor(), shape)
             .drawBehind {
@@ -463,6 +523,14 @@ private fun StickyPaper(row: StyledRow, paper: RgbColor, accent: BubbleColors) {
                     ),
                 )
             }
+    }
+    Column(
+        row.menuTarget
+            .drawWithContent {
+                drawContent()
+                drawTape(accent.fill)
+            }
+            .then(backing)
             // Photos and voice messages handle their own touches; a deleted message has no menu.
             .then(if (row.isText) Modifier.messageLongPress(body.hasLinks, row.onLongPress) else Modifier)
             .padding(StickyPadding),

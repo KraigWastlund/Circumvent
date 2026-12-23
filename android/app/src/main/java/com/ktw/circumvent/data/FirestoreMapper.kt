@@ -3,6 +3,7 @@ package com.ktw.circumvent.data
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.DocumentSnapshot
 import com.ktw.circumvent.model.AvatarPalette
+import com.ktw.circumvent.model.BackgroundArea
 import com.ktw.circumvent.model.Chat
 import com.ktw.circumvent.model.GroupInvite
 import com.ktw.circumvent.model.Message
@@ -13,6 +14,7 @@ import com.ktw.circumvent.model.ReadReceipt
 import com.ktw.circumvent.model.Tapback
 import com.ktw.circumvent.model.ThreadStyle
 import com.ktw.circumvent.model.UserProfile
+import com.ktw.circumvent.util.ChatBackgroundPaths
 import com.ktw.circumvent.util.DirectoryPerson
 import com.ktw.circumvent.util.GifMessage
 
@@ -71,6 +73,7 @@ object FirestoreMapper {
         val updatedAt = epochMs(data["updatedAt"]) ?: return null
         val typingAt = epochMap(data["typingAt"] ?: data["typing"])
         val title = data["title"] as? String
+        val backgroundPath = ChatBackgroundPaths.validated(data["backgroundPath"], id)
         return Chat(
             id = id,
             memberIds = memberIds,
@@ -88,6 +91,8 @@ object FirestoreMapper {
             lastReadAtEpochMs = epochMap(data["lastReadAt"]),
             mutedBy = boolMap(data["mutedBy"]),
             threadStyle = ThreadStyle.fromWire(data["threadStyle"] as? String),
+            backgroundPath = backgroundPath,
+            backgroundArea = BackgroundArea.fromWire(data["backgroundArea"], backgroundPath),
         )
     }
 

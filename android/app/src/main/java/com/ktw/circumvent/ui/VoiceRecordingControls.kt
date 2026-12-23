@@ -194,6 +194,7 @@ fun VoiceNotices(controls: VoiceControls) {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier
                 .padding(horizontal = 16.dp, vertical = 4.dp)
+                .photoChip()
                 .semantics { liveRegion = LiveRegionMode.Polite },
         )
     }
@@ -229,7 +230,7 @@ private fun openAppSettings(context: Context) {
 @Composable
 fun VoiceMicButton(controls: VoiceControls) {
     if (!controls.isLiveMode) {
-        IconButton(onClick = { controls.start(held = false) }) {
+        IconButton(onClick = { controls.start(held = false) }, modifier = Modifier.composerButtonBacking()) {
             Icon(
                 Icons.Filled.Mic,
                 contentDescription = "Record voice message",
@@ -247,6 +248,7 @@ fun VoiceMicButton(controls: VoiceControls) {
         contentAlignment = Alignment.Center,
         modifier = Modifier
             .size(48.dp)
+            .composerButtonBacking()
             .semantics {
                 contentDescription = "Record voice message"
                 role = Role.Button
@@ -307,7 +309,7 @@ fun VoiceRecordingBar(controls: VoiceControls, modifier: Modifier = Modifier) {
         modifier = modifier
             .fillMaxWidth()
             .heightIn(min = 48.dp)
-            .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(24.dp))
+            .background(composerFill(), RoundedCornerShape(24.dp))
             .padding(start = if (recorder.isHeld) 16.dp else 0.dp, end = if (recorder.canResume) 0.dp else 16.dp),
     ) {
         if (!recorder.isHeld) {

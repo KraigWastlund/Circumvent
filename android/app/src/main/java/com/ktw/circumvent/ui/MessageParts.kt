@@ -2,6 +2,7 @@ package com.ktw.circumvent.ui
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -76,6 +77,8 @@ internal fun ReactionCounts(
 ) {
     val aggregates = TapbackLogic.aggregates(message.tapbacks, currentUid)
     if (aggregates.isEmpty()) return
+    val isOverPhoto = LocalThreadSurface.current.isOverPhoto
+    val shape = RoundedCornerShape(12.dp)
     FlowRow(
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -87,12 +90,20 @@ internal fun ReactionCounts(
                 style = MaterialTheme.typography.labelSmall,
                 modifier = Modifier
                     .background(
-                        if (item.includesCurrentUser) {
+                        if (item.includesCurrentUser && !isOverPhoto) {
                             MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
                         } else {
                             MaterialTheme.colorScheme.surfaceVariant
                         },
-                        RoundedCornerShape(12.dp),
+                        shape,
+                    )
+                    // The tint for your own is too faint over a photo.
+                    .then(
+                        if (item.includesCurrentUser && isOverPhoto) {
+                            Modifier.border(1.5.dp, MaterialTheme.colorScheme.primary, shape)
+                        } else {
+                            Modifier
+                        },
                     )
                     .combinedClickable(onClick = { onInspect(item) }, onLongClick = {})
                     .padding(horizontal = 6.dp, vertical = 3.dp),

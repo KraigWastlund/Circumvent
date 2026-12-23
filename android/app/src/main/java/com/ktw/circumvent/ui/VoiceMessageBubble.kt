@@ -186,7 +186,7 @@ fun VoiceMessageBubble(
                         player.rate.label,
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
-                        color = colors.fill,
+                        color = colors.solid,
                         maxLines = 1,
                         modifier = Modifier
                             .clip(CircleShape)
@@ -221,7 +221,7 @@ private fun PlayButton(message: Message, isCurrent: Boolean, colors: BubbleColor
             .semantics { contentDescription = if (isPlaying) "Pause" else "Play voice message" },
     ) {
         if (isCurrent && player.isLoading) {
-            CircularProgressIndicator(Modifier.size(20.dp), color = colors.fill, strokeWidth = 2.dp)
+            CircularProgressIndicator(Modifier.size(20.dp), color = colors.solid, strokeWidth = 2.dp)
         } else {
             Icon(
                 when {
@@ -230,7 +230,7 @@ private fun PlayButton(message: Message, isCurrent: Boolean, colors: BubbleColor
                     else -> Icons.Filled.PlayArrow
                 },
                 contentDescription = null,
-                tint = colors.fill,
+                tint = colors.solid,
                 modifier = Modifier.size(24.dp),
             )
         }
@@ -331,7 +331,8 @@ fun PendingVoiceBubble(item: PendingMedia, colors: BubbleColors) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         modifier = Modifier
-            .alpha(if (isFailed) 0.6f else 0.8f)
+            // Paler text would be hard to read over a background photo.
+            .alpha(if (LocalThreadSurface.current.isOverPhoto) 1f else if (isFailed) 0.6f else 0.8f)
             .clip(RoundedCornerShape(18.dp))
             .background(colors.fill)
             .clearAndSetSemantics { contentDescription = "Voice message, $duration" }
@@ -340,15 +341,15 @@ fun PendingVoiceBubble(item: PendingMedia, colors: BubbleColors) {
         Box(Modifier.size(36.dp).background(colors.text, CircleShape), contentAlignment = Alignment.Center) {
             when (val phase = item.phase) {
                 is PendingMedia.Phase.Failed ->
-                    Icon(Icons.Filled.PriorityHigh, contentDescription = null, tint = colors.fill)
+                    Icon(Icons.Filled.PriorityHigh, contentDescription = null, tint = colors.solid)
                 is PendingMedia.Phase.Uploading -> CircularProgressIndicator(
                     progress = { phase.progress.toFloat() },
-                    color = colors.fill,
-                    trackColor = colors.fill.copy(alpha = 0.3f),
+                    color = colors.solid,
+                    trackColor = colors.solid.copy(alpha = 0.3f),
                     strokeWidth = 2.dp,
                     modifier = Modifier.size(20.dp),
                 )
-                else -> CircularProgressIndicator(Modifier.size(20.dp), color = colors.fill, strokeWidth = 2.dp)
+                else -> CircularProgressIndicator(Modifier.size(20.dp), color = colors.solid, strokeWidth = 2.dp)
             }
         }
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {

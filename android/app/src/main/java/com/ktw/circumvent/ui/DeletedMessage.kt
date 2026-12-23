@@ -1,11 +1,13 @@
 package com.ktw.circumvent.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.AlertDialog
@@ -18,6 +20,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.semantics
@@ -31,10 +34,17 @@ import com.ktw.circumvent.model.MessageType
 internal fun DeletedMessageBubble(text: String, timeText: String, alignment: Alignment.Horizontal = Alignment.Start) {
     val color = MaterialTheme.colorScheme.onSurfaceVariant
     val border = MaterialTheme.colorScheme.outlineVariant
+    // Inside a see-through message it already has a backing.
+    val backing = if (LocalThreadSurface.current == ThreadSurface.PHOTO) {
+        MaterialTheme.colorScheme.surfaceVariant
+    } else {
+        Color.Transparent
+    }
     Column(Modifier.semantics(mergeDescendants = true) {}, horizontalAlignment = alignment) {
         Row(
             Modifier
                 .widthIn(max = 280.dp)
+                .background(backing, RoundedCornerShape(18.dp))
                 .drawBehind {
                     drawRoundRect(
                         border,
@@ -52,7 +62,12 @@ internal fun DeletedMessageBubble(text: String, timeText: String, alignment: Ali
             Icon(Icons.Filled.Delete, contentDescription = null, tint = color, modifier = Modifier.size(16.dp))
             Text(text, color = color, fontStyle = FontStyle.Italic, style = MaterialTheme.typography.bodyMedium)
         }
-        Text(timeText, color = color, style = MaterialTheme.typography.labelSmall)
+        Text(
+            timeText,
+            color = color,
+            style = MaterialTheme.typography.labelSmall,
+            modifier = Modifier.photoChip(),
+        )
     }
 }
 

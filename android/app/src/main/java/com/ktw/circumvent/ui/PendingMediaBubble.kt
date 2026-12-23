@@ -52,23 +52,25 @@ fun PendingMediaBubble(
     val failure = item.phase as? PendingMedia.Phase.Failed
     Column(Modifier.fillMaxWidth().padding(start = leadingInset ?: 0.dp), horizontalAlignment = side) {
         if (item.kind == MediaKind.AUDIO) PendingVoiceBubble(item, voiceColors) else PendingPicture(item)
-        Text(
-            item.statusText,
-            style = MaterialTheme.typography.labelSmall,
-            color = if (failure != null) {
-                MaterialTheme.colorScheme.error
-            } else {
-                MaterialTheme.colorScheme.onSurfaceVariant
-            },
-            textAlign = if (leadingInset == null) TextAlign.End else TextAlign.Start,
-            modifier = Modifier
-                .widthIn(max = 240.dp)
-                .semantics { if (failure != null) liveRegion = LiveRegionMode.Polite },
-        )
-        if (failure != null) {
-            Row {
-                TextButton(onClick = onDiscard) { Text("Discard", color = MaterialTheme.colorScheme.error) }
-                if (failure.canRetry) TextButton(onClick = onRetry) { Text("Retry") }
+        Column(Modifier.photoChip(opaque = failure != null), horizontalAlignment = side) {
+            Text(
+                item.statusText,
+                style = MaterialTheme.typography.labelSmall,
+                color = if (failure != null) {
+                    MaterialTheme.colorScheme.error
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                textAlign = if (leadingInset == null) TextAlign.End else TextAlign.Start,
+                modifier = Modifier
+                    .widthIn(max = 240.dp)
+                    .semantics { if (failure != null) liveRegion = LiveRegionMode.Polite },
+            )
+            if (failure != null) {
+                Row {
+                    TextButton(onClick = onDiscard) { Text("Discard", color = MaterialTheme.colorScheme.error) }
+                    if (failure.canRetry) TextButton(onClick = onRetry) { Text("Retry") }
+                }
             }
         }
     }

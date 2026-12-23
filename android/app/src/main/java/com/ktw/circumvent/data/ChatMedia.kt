@@ -89,7 +89,8 @@ object ChatMedia {
         storage.getReference(path).getFile(file).await()
     }
 
-    private fun decode(data: ByteArray, pixels: Int): ImageBitmap? {
+    /** Shrinks pictures much larger than [pixels] on the longest edge. */
+    internal fun decode(data: ByteArray, pixels: Int): ImageBitmap? {
         val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(data, 0, data.size, options)
         options.inSampleSize = ImageSizing.sampleSize(options.outWidth, options.outHeight, pixels)

@@ -8,6 +8,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.google.firebase.FirebaseApp
 import com.google.firebase.functions.FirebaseFunctionsException
+import com.google.firebase.storage.StorageException
 import com.ktw.circumvent.data.ChatAccess
 import com.ktw.circumvent.data.ChatRepository
 import com.ktw.circumvent.data.KlipyClient
@@ -16,6 +17,7 @@ import com.ktw.circumvent.data.UserRepository
 import com.ktw.circumvent.data.VoiceRecorder
 import com.ktw.circumvent.data.isPermissionDenied
 import com.ktw.circumvent.data.keepListening
+import com.ktw.circumvent.model.BackgroundArea
 import com.ktw.circumvent.model.Chat
 import com.ktw.circumvent.model.GroupInvite
 import com.ktw.circumvent.model.Message
@@ -26,6 +28,7 @@ import com.ktw.circumvent.util.ChatIdentity
 import com.ktw.circumvent.util.ContactPick
 import com.ktw.circumvent.util.DirectoryPerson
 import com.ktw.circumvent.util.GifResult
+import com.ktw.circumvent.util.MediaException
 import com.ktw.circumvent.util.MemberSearch
 import com.ktw.circumvent.util.MemberSearchState
 import com.ktw.circumvent.util.NewChatPeople
@@ -62,6 +65,8 @@ data class ThreadState(
     val left: Boolean = false,
     /** The server says the user is no longer in this chat, or it is gone. [chat] keeps what it had. */
     val accessLost: Boolean = false,
+    /** A background is being prepared, uploaded or removed. */
+    val isSavingBackground: Boolean = false,
     /** Group info (or Chat info), while it is open. */
     val info: ChatInfoState? = null,
     val nowEpochMs: Long = System.currentTimeMillis(),
@@ -82,6 +87,9 @@ class ChatThreadViewModel(
 
     /** The GIF picker, while it is open. */
     var gifPicker by mutableStateOf<GifPicker?>(null)
+        private set
+    /** A photo to position before it becomes the background. Nothing is uploaded until then. */
+    var pickedBackground by mutableStateOf<PickedBackground?>(null)
         private set
     private var lastTypingPublishAt: Long? = null
     private var ticker: Job? = null
@@ -274,6 +282,44 @@ class ChatThreadViewModel(
             runCatching { chats.setThreadStyle(chatId, style) }.onFailure {
                 _state.update { it.withInfoError("Couldn't change the thread style. Please try again.") }
             }
+        }
+    }
+
+    /** Opens the positioning screen with the photo that [read] gets. */
+    fun pickBackground(read: suspend () -> PickedBackground) = changeBackground {
+        val picked = read()
+        // Unless Chat info was closed meanwhile.
+        if (_state.value.info != null) pickedBackground = picked
+    }
+
+    fun cancelPickedBackground() {
+        pickedBackground = null
+    }
+
+    /** @param area Null when the photo was left centered. */
+    fun setPickedBackground(area: BackgroundArea?) {
+        val picked = pickedBackground ?: return
+        pickedBackground = null
+        changeBackground { chats.setBackground(chatId, picked.jpeg, area) }
+    }
+
+    fun removeBackground() = changeBackground { chats.removeBackground(chatId) }
+
+    private fun changeBackground(change: suspend () -> Unit) {
+        if (_state.value.isSavingBackground) return
+        _state.update { it.copy(isSavingBackground = true, info = it.info?.copy(error = null)) }
+        viewModelScope.launch {
+            // Leaving the chat meanwhile must not leave an unused photo behind.
+            withContext(NonCancellable) {
+                runCatching { change() }.onFailure { error ->
+                    val denied = error.isPermissionDenied ||
+                        (error as? StorageException)?.errorCode == StorageException.ERROR_NOT_AUTHORIZED
+                    // Firebase's own messages are too technical.
+                    val message = (error as? MediaException)?.message ?: "Check your connection and try again."
+                    _state.update { it.withInfoError(ChatAccess.errorText("change the background", denied, message)) }
+                }
+            }
+            _state.update { it.copy(isSavingBackground = false) }
         }
     }
 
