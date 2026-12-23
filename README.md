@@ -20,6 +20,7 @@ This repository includes the M0 scaffold, **M1** (phone auth, profiles, 1:1/grou
 │   └── Circumvent/           App sources, assets, GoogleService-Info.plist
 ├── android/                  Native Kotlin / Compose app + unit tests
 │   ├── app/                  application module, google-services.json
+│   ├── kraigkit/             KraigKit for Android, shared with Kraig's other apps (git submodule)
 │   └── gradle/               Version catalog + wrapper
 └── firebase/                 Rules, indexes, emulators, Cloud Functions
     ├── firestore.rules
@@ -33,6 +34,14 @@ Firebase client config files are committed because this is a private repo and lo
 
 - `ios/Circumvent/GoogleService-Info.plist`
 - `android/app/google-services.json`
+
+The Android build needs the `android/kraigkit` submodule. Run this once in every new clone or worktree, or Gradle stops with a message saying so:
+
+```bash
+git submodule update --init
+```
+
+The submodule is built with `android/kraigkit.gradle.kts` instead of its own build file, which doesn't work with this app's newer Kotlin. When moving to a newer kit, copy any dependency changes there.
 
 ## M1 behavior
 

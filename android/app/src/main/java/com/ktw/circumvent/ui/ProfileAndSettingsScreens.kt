@@ -209,7 +209,12 @@ fun SettingsScreen(
                 }
             }
             VoiceSettingsSection()
+            SettingsSection("Share") {
+                ShareAppRow()
+                MoreAppsRow()
+            }
             SettingsSection("Support") {
+                SupportRow()
                 SettingsLinkRow("Privacy Policy", Icons.Outlined.PrivacyTip, AppLinks.PRIVACY_POLICY_URL)
                 SettingsLinkRow("Terms of Use", Icons.Outlined.Description, AppLinks.TERMS_OF_USE_URL)
             }
@@ -270,20 +275,34 @@ private fun VoiceSettingsSection() {
 }
 
 @Composable
-private fun SettingsLinkRow(title: String, icon: ImageVector, url: String) {
-    val context = LocalContext.current
+fun SettingsRow(title: String, icon: ImageVector, subtitle: String? = null, onClick: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(role = Role.Button) { openWebLink(context, url) }
+            .clickable(role = Role.Button, onClick = onClick)
             .heightIn(min = 48.dp)
             .padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(title, style = MaterialTheme.typography.bodyLarge)
+        Column {
+            Text(title, style = MaterialTheme.typography.bodyLarge)
+            if (subtitle != null) {
+                Text(
+                    subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
     }
+}
+
+@Composable
+private fun SettingsLinkRow(title: String, icon: ImageVector, url: String) {
+    val context = LocalContext.current
+    SettingsRow(title, icon) { openWebLink(context, url) }
 }
 
 /** Asks before signing out. */

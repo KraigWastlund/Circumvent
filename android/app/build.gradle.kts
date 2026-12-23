@@ -55,6 +55,8 @@ kotlin {
 }
 
 dependencies {
+    implementation(project(":kraigkit"))
+
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.lifecycle.runtime.compose)
