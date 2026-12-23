@@ -1,5 +1,11 @@
 [
   {
+    "build": 16,
+    "version": "1.0",
+    "date": "2026-12-23",
+    "notes": "Reply to a message: press and hold it, then tap Reply. Tap the quote to jump back to the original.\nMore reactions, and + to pick any emoji.\nPhotos & Videos in Chat info shows everything shared in a chat.\nPaste a photo into the message box to send it. Photos, camera, GIFs and formatting are now behind one + button.\nFull-screen photos and videos have Save and Share.\nGroups now use invites: people join only if they accept, and phone numbers stay private.\nBlock or report someone, and remove people from groups you created.\nDelete your account in Settings.\nLive Mode in Settings: hold the mic to record, and new voice messages play by themselves.\nLinks and phone numbers in messages can be tapped, and chats show dates.\nOn iPad, the chat list stays beside the chat.\nText is easier to read, long chats open faster, and the app icon shows the right number of unread chats.\nFixed: photos stuck on \"Sending…\", messages marked Delivered while offline, and leaving a group by accident."
+  },
+  {
     "build": 15,
     "version": "0.1.0",
     "date": "2026-12-23",
