@@ -1,5 +1,11 @@
 [
   {
+    "build": 24,
+    "version": "1.0",
+    "date": "2026-12-23",
+    "notes": "New: Yak Yak Plus, a $0.99 monthly subscription for custom alert sounds, chat background photos, thread styles and text formatting. Messaging stays free for everyone.\nTest versions have Plus for free. To see the app without it, turn on Settings > Debug > Simulate Free tier.\nSettings now has a tip jar, Redeem Code and Restore Purchases. Tips don't unlock anything."
+  },
+  {
     "build": 23,
     "version": "1.0",
     "date": "2026-12-23",
