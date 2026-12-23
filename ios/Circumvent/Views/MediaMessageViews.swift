@@ -21,6 +21,11 @@ enum MediaViewerTarget: Identifiable, Equatable {
         }
     }
 
+    var fileExtension: String {
+        if case .image(let path, _) = self, MediaPaths.isGif(path) { return "gif" }
+        return kind.fileExtension
+    }
+
     init?(message: Message) {
         guard !message.isDeleted, let path = message.mediaPath, !path.isEmpty else { return nil }
         switch message.type {
@@ -69,6 +74,28 @@ struct StorageImageView: View {
     }
 }
 
+/// Plays a GIF from Storage over its still thumbnail, which stays if the GIF doesn't load.
+struct StorageGifView: View {
+    let path: String
+    let previewPath: String?
+
+    @State private var data: Data?
+
+    var body: some View {
+        ZStack {
+            if let data {
+                AnimatedGifView(data: data)
+            } else {
+                StorageImageView(path: previewPath)
+            }
+        }
+        .task(id: path) {
+            data = MediaImageCache.shared.cachedGif(for: path)
+            if data == nil { data = await MediaImageCache.shared.gif(for: path) }
+        }
+    }
+}
+
 /// Photo / video content inside a message bubble.
 struct MediaBubbleContent: View {
     let message: Message
@@ -77,7 +104,7 @@ struct MediaBubbleContent: View {
 
     var body: some View {
         let size = ImageSizing.bubbleSize(width: message.width, height: message.height)
-        StorageImageView(path: message.previewImagePath)
+        picture
             .frame(width: size.width, height: size.height)
             .overlay {
                 if message.type == .video {
@@ -89,9 +116,18 @@ struct MediaBubbleContent: View {
             .onTapGesture(perform: onOpen)
             .onLongPressGesture(perform: onLongPress)
             .accessibilityElement()
-            .accessibilityLabel(message.type == .video ? "Video" : "Photo")
+            .accessibilityLabel(message.type == .video ? "Video" : message.gifMediaPath != nil ? "GIF" : "Photo")
             .accessibilityAddTraits(.isButton)
             .accessibilityHint("Opens full screen. Long-press to react.")
+    }
+
+    @ViewBuilder
+    private var picture: some View {
+        if let gifPath = message.gifMediaPath {
+            StorageGifView(path: gifPath, previewPath: message.previewImagePath)
+        } else {
+            StorageImageView(path: message.previewImagePath)
+        }
     }
 }
 
@@ -418,6 +454,8 @@ struct ZoomableStorageImage: View {
     }
 
     @State private var image: UIImage?
+    /// Set when the photo is an animated GIF; plays over `image`, its first frame.
+    @State private var gif: Data?
     @State private var failed = false
     @State private var scale: CGFloat = 1
     @State private var lastScale: CGFloat = 1
@@ -436,6 +474,9 @@ struct ZoomableStorageImage: View {
                 Image(uiImage: image)
                     .resizable()
                     .scaledToFit()
+                    .overlay {
+                        if let gif { AnimatedGifView(data: gif) }
+                    }
                     .scaleEffect(scale)
                     .offset(offset)
                     .accessibilityLabel("Photo")
@@ -464,7 +505,14 @@ struct ZoomableStorageImage: View {
             if let previewPath, let preview = MediaImageCache.shared.cachedImage(for: previewPath) {
                 image = preview
             }
-            if let full = await MediaImageCache.shared.image(for: path) {
+            if MediaPaths.isGif(path) {
+                if let data = await MediaImageCache.shared.gif(for: path), let first = UIImage(data: data) {
+                    image = first
+                    gif = data
+                } else if image == nil {
+                    failed = true
+                }
+            } else if let full = await MediaImageCache.shared.image(for: path) {
                 image = full
             } else if image == nil {
                 failed = true

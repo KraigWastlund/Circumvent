@@ -107,6 +107,13 @@ struct Message: Identifiable, Codable, Equatable, Hashable, Sendable {
     /// Live photo/video. A deleted media message is a tombstone, not media.
     var isMedia: Bool { !isDeleted && (type == .image || type == .video) }
 
+    /// Storage path of a live photo message that is an animated GIF, such as one pasted from a
+    /// GIF keyboard. (GIFs from the built-in picker are `isGif` instead.)
+    var gifMediaPath: String? {
+        guard !isDeleted, type == .image, let mediaPath, MediaPaths.isGif(mediaPath) else { return nil }
+        return mediaPath
+    }
+
     /// Live voice message. A deleted one is a tombstone and cannot be played.
     var isVoice: Bool { !isDeleted && type == .audio }
 

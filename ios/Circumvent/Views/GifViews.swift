@@ -32,7 +32,7 @@ final class GifDataLoader {
 
 /// Plays a GIF, looping, while it is on screen. ImageIO decodes it frame by frame, so long
 /// GIFs don't fill memory.
-private struct AnimatedGifView: UIViewRepresentable {
+struct AnimatedGifView: UIViewRepresentable {
     let data: Data
 
     func makeUIView(context: Context) -> GifPlayerView { GifPlayerView() }
@@ -46,7 +46,7 @@ private struct AnimatedGifView: UIViewRepresentable {
     }
 }
 
-private final class GifPlayerView: UIView {
+final class GifPlayerView: UIView {
     private var data: Data?
     /// Changes whenever playback stops or restarts, which ends the animation before it.
     private var playback = 0

@@ -109,11 +109,11 @@ rules_version = '2';
 //   - formatting: string (optional, text only, max 20000 chars; JSON written by the app with
 //       the bold, colors, lists etc. of `text`, which stays the plain words)
 //   - mediaPath: string (required for image/video/audio, forbidden for text)
-//       `chats/{chatId}/media/{senderId}/{objectId}.jpg` (image), `.mp4` (video)
+//       `chats/{chatId}/media/{senderId}/{objectId}.jpg` (image; `.gif` if animated), `.mp4` (video)
 //       or `.m4a` (audio = voice message)
 //   - thumbnailPath: string (optional, image/video only)
 //       `chats/{chatId}/media/{senderId}/{objectId}.jpg` — downscaled JPEG / poster frame
-//   - contentType: string (optional; 'image/jpeg' for image, 'video/mp4' for video,
+//   - contentType: string (optional; 'image/jpeg' for image ('image/gif' for a .gif), 'video/mp4' for video,
 //       'audio/mp4' | 'audio/m4a' | 'audio/x-m4a' for audio)
 //   - width, height: int (optional, 1-20000 pixels, image/video only)
 //   - durationSeconds: number (optional, 0-3600, video/audio only)
@@ -606,7 +606,7 @@ service cloud.firestore {
     }
 
     function mediaExtension(type) {
-      return type == 'image' ? 'jpg' : (type == 'video' ? 'mp4' : 'm4a');
+      return type == 'image' ? '(jpg|gif)' : (type == 'video' ? 'mp4' : 'm4a');
     }
 
     function isValidDimension(value) {
@@ -625,6 +625,7 @@ service cloud.firestore {
           (data.type == 'image' && data.contentType == 'image/jpeg')
           || (data.type == 'video' && data.contentType == 'video/mp4')
           || (data.type == 'audio' && data.contentType in ['audio/mp4', 'audio/m4a', 'audio/x-m4a'])
+          || (data.type == 'image' && data.contentType == 'image/gif' && data.mediaPath.matches('.*[.]gif$'))
         ))
         && (!('width' in data) || (isMediaType(data) && isValidDimension(data.width)))
         && (!('height' in data) || (isMediaType(data) && isValidDimension(data.height)))
@@ -652,7 +653,7 @@ service cloud.firestore {
     }
 
     // On create, media objects must live in this chat's folder under the sender's uid,
-    // matching the Storage layout chats/{chatId}/media/{uid}/{objectId}.{jpg|mp4|m4a}.
+    // matching the Storage layout chats/{chatId}/media/{uid}/{objectId}.{jpg|gif|mp4|m4a}.
     function isOwnMediaLocation(chatId, data) {
       let prefix = '^chats/' + chatId + '/media/' + request.auth.uid + '/[A-Za-z0-9_-]{1,128}';
       return !hasMediaObject(data)
@@ -696,7 +697,7 @@ service cloud.firestore {
             && data.mediaPath is string
             && data.mediaPath.size() >= 1
             && data.mediaPath.size() <= 500
-            && data.mediaPath.matches('^chats/[^/]+/media/[^/]+/[A-Za-z0-9_-]{1,128}[.](jpg|mp4|m4a)$')
+            && data.mediaPath.matches('^chats/[^/]+/media/[^/]+/[A-Za-z0-9_-]{1,128}[.](jpg|gif|mp4|m4a)$')
             && (!('text' in data) || (
               data.text is string && data.text.size() <= 4000
             )))

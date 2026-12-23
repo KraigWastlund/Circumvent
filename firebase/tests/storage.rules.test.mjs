@@ -38,6 +38,7 @@ function bytes(size) {
 }
 
 const JPEG = {contentType: "image/jpeg"};
+const GIF = {contentType: "image/gif"};
 const MP4 = {contentType: "video/mp4"};
 const M4A = {contentType: "audio/mp4"};
 
@@ -126,6 +127,20 @@ describe("chat media uploads", () => {
     await assertSucceeds(uploadBytes(ref(cara, `chats/${GROUP}/media/${CARA}/m3.jpg`), bytes(1024), JPEG));
   });
 
+  it("lets a member upload an animated GIF, which members read until the message is deleted", async () => {
+    const alice = storageFor(ALICE);
+    const path = `chats/${DM}/media/${ALICE}/g1.gif`;
+    await assertSucceeds(uploadBytes(ref(alice, path), bytes(1024), GIF));
+    await assertFails(uploadBytes(ref(alice, `chats/${DM}/media/${ALICE}/big.gif`), bytes(15 * MB), GIF));
+    await assertFails(uploadBytes(ref(storageFor(BOB), path), bytes(1024), GIF));
+    await seedMessage(DM, "g1", ALICE, {mediaPath: path});
+    await assertSucceeds(getBytes(ref(storageFor(BOB), path)));
+    await assertFails(getBytes(ref(storageFor(CARA), path)));
+    await assertFails(uploadBytes(ref(alice, path), bytes(1024), GIF));
+    await seedMessage(DM, "g1", ALICE, {mediaPath: path, deleted: true});
+    await assertFails(getBytes(ref(storageFor(BOB), path)));
+  });
+
   it("lets the owner overwrite an object to retry an upload", async () => {
     const alice = storageFor(ALICE);
     const target = ref(alice, `chats/${DM}/media/${ALICE}/retry.jpg`);
@@ -169,7 +184,7 @@ describe("chat media uploads", () => {
     await assertFails(uploadBytes(ref(alice, `${base}/b.jpg`), bytes(100), {contentType: "image/gif"}));
     await assertFails(uploadBytes(ref(alice, `${base}/c.mp4`), bytes(100), JPEG));
     await assertFails(uploadBytes(ref(alice, `${base}/d.jpg`), bytes(100), MP4));
-    await assertFails(uploadBytes(ref(alice, `${base}/e.gif`), bytes(100), {contentType: "image/gif"}));
+    await assertFails(uploadBytes(ref(alice, `${base}/e.gif`), bytes(100), JPEG));
     await assertFails(uploadBytes(ref(alice, `${base}/f.html`), bytes(100), {contentType: "text/html"}));
     await assertFails(uploadBytes(ref(alice, `${base}/g.bin`), bytes(100), {contentType: "application/octet-stream"}));
   });

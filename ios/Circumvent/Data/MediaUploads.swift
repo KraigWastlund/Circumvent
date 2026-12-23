@@ -22,9 +22,10 @@ extension MediaRepository {
             height: Int(image.full.pixelSize.height),
             durationSeconds: nil,
             sizeBytes: image.full.data.count,
-            hasThumbnail: true
+            hasThumbnail: true,
+            isGif: image.isGif
         )
-        try await upload(data: image.full.data, to: draft.mediaPath, contentType: "image/jpeg") { progress(1, $0) }
+        try await upload(data: image.full.data, to: draft.mediaPath, contentType: draft.contentType) { progress(1, $0) }
         return draft
     }
 
