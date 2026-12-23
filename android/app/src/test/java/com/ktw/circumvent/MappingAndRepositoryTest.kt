@@ -57,6 +57,32 @@ class MappingAndRepositoryTest {
     }
 
     @Test
+    fun mediaMessageMapping() {
+        val message = FirestoreMapper.message(
+            "m1",
+            "c1",
+            mapOf(
+                "senderId" to "alice",
+                "type" to "video",
+                "createdAt" to 30L,
+                "mediaPath" to "chats/c1/media/alice/m1.mp4",
+                "thumbnailPath" to "chats/c1/media/alice/m1_thumb.jpg",
+                "width" to 720L,
+                "height" to 1280L,
+                "durationSeconds" to 12L,
+                "sizeBytes" to 4_000_000L,
+                "contentType" to "video/mp4",
+            ),
+        )
+        assertEquals("chats/c1/media/alice/m1_thumb.jpg", message?.thumbnailPath)
+        assertEquals(720, message?.width)
+        assertEquals(1280, message?.height)
+        assertEquals(12.0, message?.durationSeconds!!, 0.0)
+        assertEquals(4_000_000L, message.sizeBytes)
+        assertEquals("video/mp4", message.contentType)
+    }
+
+    @Test
     fun messageAndProfileMapping() {
         val message = FirestoreMapper.message(
             "m1",
