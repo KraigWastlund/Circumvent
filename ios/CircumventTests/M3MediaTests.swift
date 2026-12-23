@@ -245,6 +245,36 @@ final class M3MediaTests: XCTestCase {
         }
     }
 
+    func testDeliveredMediaStopsShowingSendingBeforeTheListenerCatchesUp() {
+        let chat = Chat(
+            id: "c1", memberIds: ["alice", "bob"], createdBy: "alice",
+            createdAt: Date(timeIntervalSince1970: 1), updatedAt: Date(timeIntervalSince1970: 1)
+        )
+        for type in [MessageType.audio, .video, .image] {
+            // What the listener keeps reporting until it catches up.
+            let reported = ["a", "b"].enumerated().map { index, id in
+                Message(id: id, chatId: "c1", senderId: "alice", type: type,
+                        createdAt: Date(timeIntervalSince1970: Double(10 + index)), isSending: true)
+            }
+            func statuses(_ messages: [Message]) -> [String?] {
+                messages.map {
+                    ReadReceiptLogic.statusText(for: $0, messages: messages, chat: chat, currentUid: "alice", names: [:])
+                }
+            }
+            var outbox = MediaOutboxState()
+            XCTAssertEqual(outbox.confirmingDelivered(reported), reported)
+
+            outbox.markDelivered(id: "a")
+            XCTAssertEqual(statuses(outbox.confirmingDelivered(reported)), ["Delivered", "Sending…"])
+
+            outbox.markDelivered(id: "b")
+            let confirmed = outbox.confirmingDelivered(reported)
+            XCTAssertEqual(statuses(confirmed), [nil, "Delivered"])
+            // Same rows in the same order: nothing to duplicate or scroll.
+            XCTAssertEqual(confirmed.map(\.id), reported.map(\.id))
+        }
+    }
+
     func testOutboxIgnoresDuplicatesAndUnknownIds() {
         var outbox = MediaOutboxState()
         let item = PendingMedia(id: "m1", chatId: "c1", kind: .image, createdAt: Date())
