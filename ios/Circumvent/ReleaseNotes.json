@@ -1,5 +1,11 @@
 [
   {
+    "build": 35,
+    "version": "1.0",
+    "date": "2026-12-23",
+    "notes": "Yak Yak is getting ready to store your text messages encrypted. Install this update and open it once, so you can keep reading new messages when that is switched on. Nothing looks different yet."
+  },
+  {
     "build": 34,
     "version": "1.0",
     "date": "2026-12-23",
