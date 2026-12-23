@@ -10,6 +10,8 @@ struct RootView: View {
         Group {
             if !authSession.isSignedIn {
                 AuthGateView()
+            } else if appSession.accountDeletion != .idle {
+                AccountDeletionView()
             } else if !appSession.profileLoaded {
                 ProgressView("Loading…")
             } else if appSession.needsProfileSetup {

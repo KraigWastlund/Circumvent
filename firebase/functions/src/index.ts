@@ -1,9 +1,17 @@
 import {initializeApp} from "firebase-admin/app";
+import {getAuth} from "firebase-admin/auth";
 import {FieldValue, getFirestore} from "firebase-admin/firestore";
 import {getMessaging} from "firebase-admin/messaging";
+import {getStorage} from "firebase-admin/storage";
 import {logger} from "firebase-functions";
 import {onDocumentCreated, onDocumentUpdatedWithAuthContext} from "firebase-functions/firestore";
 import {onCall} from "firebase-functions/https";
+import {
+  deleteIdentity,
+  deleteSignIn,
+  handleDeleteMyAccount,
+  leaveChats,
+} from "./accountDeletion";
 import {
   applyRateLimit,
   handleAddGroupMemberByUid,
@@ -340,5 +348,30 @@ export const addGroupMemberByUid = onCall(async (request) => {
     chatId: (request.data as {chatId?: unknown} | undefined)?.chatId,
     added: response.uid,
   });
+  return response;
+});
+
+/**
+ * Deletes the caller's own account: profile, phone lookup, push tokens, photo, group
+ * memberships and sign-in. See accountDeletion.ts for the order and what a retry does.
+ */
+export const deleteMyAccount = onCall({timeoutSeconds: 120}, async (request) => {
+  const db = getFirestore();
+  const response = await handleDeleteMyAccount(request, {
+    deleteIdentity: (uid) => deleteIdentity(db, uid),
+    deleteProfilePhotos: async (uid) => {
+      await getStorage().bucket().deleteFiles({prefix: `profilePhotos/${uid}/`});
+    },
+    leaveChats: (uid) => leaveChats(db, uid),
+    deleteSignIn: (uid) => deleteSignIn(getAuth(), uid),
+    onStepFailed: (uid, step, error) => {
+      logger.error("deleteMyAccount: step failed", {
+        uid,
+        step,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    },
+  });
+  logger.info("deleteMyAccount: done", {uid: request.auth?.uid});
   return response;
 });

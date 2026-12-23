@@ -60,6 +60,11 @@ final class PushNotificationService: NSObject, UNUserNotificationCenterDelegate,
         try? await Messaging.messaging().deleteToken()
     }
 
+    /// Stops pushes to this device after the account, and the token stored in it, is gone.
+    func deleteDeviceToken() async {
+        try? await Messaging.messaging().deleteToken()
+    }
+
     func updateBadge(count: Int) {
         UNUserNotificationCenter.current().setBadgeCount(count)
     }

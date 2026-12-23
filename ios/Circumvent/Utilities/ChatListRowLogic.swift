@@ -37,6 +37,7 @@ enum ChatListRowLogic {
               !text.hasPrefix("\(MessageDeletion.deletedLabel) by ") else { return nil }
         if senderId == currentUid { return "You" }
         if let name = fullName(senderId, profiles), let first = firstName(name) {
+            if name == AccountDeletion.deletedName { return name }
             let isShared = chat.memberIds.contains { uid in
                 guard uid != senderId, uid != currentUid,
                       let other = fullName(uid, profiles).flatMap(firstName) else { return false }

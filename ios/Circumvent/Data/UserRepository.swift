@@ -1,5 +1,6 @@
 import Foundation
 import FirebaseFirestore
+import FirebaseFunctions
 import FirebaseStorage
 
 enum UserRepositoryError: LocalizedError {
@@ -70,15 +71,20 @@ final class UserRepository {
     }
 
     /// Live public card so name/color/photo changes show up without a relaunch.
-    /// Errors and missing/undecodable documents are ignored (keep the last value).
+    /// Errors and undecodable documents are ignored (keep the last value). A card the server
+    /// says is gone means the account was deleted.
     func listenToPublicProfile(
         uid: String,
         onChange: @escaping (PublicProfile) -> Void
     ) -> ListenerRegistration {
         db.collection("publicProfiles").document(uid).addSnapshotListener { snapshot, error in
-            guard error == nil,
-                  let snapshot, snapshot.exists,
-                  let data = snapshot.data(with: .estimate),
+            guard error == nil, let snapshot else { return }
+            guard snapshot.exists else {
+                // Missing from the cache only means it hasn't been loaded yet.
+                if !snapshot.metadata.isFromCache { onChange(.deletedAccount(uid: uid)) }
+                return
+            }
+            guard let data = snapshot.data(with: .estimate),
                   let profile = FirestoreMapper.publicProfile(id: uid, data: data) else { return }
             onChange(profile)
         }
@@ -151,6 +157,43 @@ final class UserRepository {
         ], forDocument: phoneRef)
 
         try await batch.commit()
+    }
+
+    // MARK: - Deleting the account
+
+    private struct DeleteAccountResponse: Decodable, Sendable {
+        let deleted: Bool
+    }
+
+    /// Deletes the signed-in person's account on the server. Safe to call again after a
+    /// failure, or when it's unknown whether an earlier call worked.
+    func deleteMyAccount() async throws {
+        var callable = Functions.functions().httpsCallable(
+            "deleteMyAccount",
+            requestAs: [String: String].self,
+            responseAs: DeleteAccountResponse.self
+        )
+        callable.timeoutInterval = 120
+        _ = try await callable.call([:])
+    }
+
+    static func deletionFailure(for error: Error) -> AccountDeletion.Failure {
+        let nsError = error as NSError
+        if nsError.domain == NSURLErrorDomain { return .connection }
+        guard nsError.domain == FunctionsErrorDomain else { return .other }
+        switch FunctionsErrorCode(rawValue: nsError.code) {
+        case .unavailable, .deadlineExceeded: return .connection
+        case .unauthenticated: return .signedOut
+        case .notFound: return .notAvailable // The function isn't deployed.
+        default: return .other
+        }
+    }
+
+    /// Whether the server already deleted this account's profile. False when that can't be
+    /// checked.
+    func isAccountDeleted(uid: String) async -> Bool {
+        let snapshot = try? await db.collection("deletedAccounts").document(uid).getDocument()
+        return snapshot?.exists == true
     }
 
     // MARK: - Profile photo

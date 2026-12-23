@@ -92,7 +92,7 @@ struct ChatInfoView: View {
                             )
                             VStack(alignment: .leading) {
                                 Text(appSession.profile(for: uid)?.displayName ?? "Family member")
-                                if let phone = chat.memberPhones[uid] {
+                                if let phone = chat.memberPhones[uid], phone != AccountDeletion.deletedName {
                                     Text(PhoneNumberNormalizer.prettyE164(phone))
                                         .font(.caption)
                                         .foregroundStyle(Color.smallPrint)
