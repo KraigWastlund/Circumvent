@@ -47,6 +47,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -54,11 +55,13 @@ import androidx.compose.ui.window.Dialog
 import androidx.emoji2.emojipicker.EmojiPickerView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.ktw.circumvent.model.AvatarPalette
 import com.ktw.circumvent.model.Chat
 import com.ktw.circumvent.model.Message
 import com.ktw.circumvent.model.MessageHelpers
 import com.ktw.circumvent.model.Tapback
 import com.ktw.circumvent.push.ActiveChatTracker
+import com.ktw.circumvent.util.ChatIdentity
 import com.ktw.circumvent.util.ReadReceiptLogic
 import com.ktw.circumvent.util.RelativeTimestamp
 import com.ktw.circumvent.util.TapbackAggregate
@@ -71,6 +74,7 @@ fun ChatThreadScreen(
     chatId: String,
     session: SessionState,
     titleFor: (Chat) -> String,
+    onShowPeople: (Set<String>) -> Unit,
     onBack: () -> Unit,
     viewModel: ChatThreadViewModel = viewModel(factory = ChatThreadViewModel.factory(chatId, session.uid.orEmpty())),
 ) {
@@ -80,9 +84,10 @@ fun ChatThreadScreen(
     var reactionTarget by remember { mutableStateOf<Message?>(null) }
     var emojiReactionTarget by remember { mutableStateOf<Message?>(null) }
     var inspector by remember { mutableStateOf<TapbackAggregate?>(null) }
-    val names = state.chat?.memberIds.orEmpty().associateWith { uid ->
-        session.publicProfiles[uid]?.displayName ?: "Family"
-    }
+    val people = remember(state.chat, state.messages) { ChatIdentity.people(state.chat, state.messages) }
+    val names = people.associateWith { uid -> session.profileFor(uid)?.displayName ?: "Family" }
+
+    LaunchedEffect(people) { onShowPeople(people) }
 
     DisposableEffect(chatId) {
         ActiveChatTracker.viewingChatId = chatId
@@ -120,7 +125,7 @@ fun ChatThreadScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(state.chat?.let(titleFor) ?: "Chat") },
+                title = { ThreadTitle(state.chat, session, titleFor) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
@@ -153,8 +158,10 @@ fun ChatThreadScreen(
                     MessageBubble(
                         message = message,
                         outgoing = message.senderId == session.uid,
-                        senderName = session.publicProfiles[message.senderId]?.displayName ?: "Family",
+                        senderName = session.profileFor(message.senderId)?.displayName ?: "Family",
                         showSender = chat?.isGroup == true && message.senderId != session.uid,
+                        senderColorHex = session.profileFor(message.senderId)?.avatarColor ?: AvatarPalette.colors.first(),
+                        senderPhotoURL = session.profileFor(message.senderId)?.photoURL,
                         statusText = if (chat != null) {
                             ReadReceiptLogic.statusText(
                                 message,
@@ -180,6 +187,14 @@ fun ChatThreadScreen(
                 Text(
                     it,
                     style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                )
+            }
+            if (state.messagesFailed && state.messages.isEmpty()) {
+                Text(
+                    "Couldn't load messages. Retrying…",
+                    style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                 )
@@ -292,6 +307,19 @@ fun ChatThreadScreen(
     }
 }
 
+/** The chat's name, with the person's photo in front in a one-to-one chat. */
+@Composable
+private fun ThreadTitle(chat: Chat?, session: SessionState, titleFor: (Chat) -> String) {
+    val title = chat?.let(titleFor) ?: "Chat"
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (chat != null && !chat.isGroup) {
+            val other = otherMember(chat, session)
+            AvatarCircle(title, other?.avatarColor ?: AvatarPalette.colors.first(), 28, other?.photoURL)
+        }
+        Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
 @OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 private fun MessageBubble(
@@ -299,12 +327,24 @@ private fun MessageBubble(
     outgoing: Boolean,
     senderName: String,
     showSender: Boolean,
+    senderColorHex: String,
+    senderPhotoURL: String?,
     statusText: String?,
     currentUid: String,
     onLongPress: () -> Unit,
     onInspect: (TapbackAggregate) -> Unit,
 ) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = if (outgoing) Arrangement.End else Arrangement.Start) {
+    Row(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = if (outgoing) Arrangement.End else Arrangement.Start,
+        verticalAlignment = Alignment.Bottom,
+    ) {
+        if (showSender) {
+            // Raised to line up with the bubble rather than the time below it.
+            Box(Modifier.padding(end = 6.dp, bottom = 16.dp)) {
+                AvatarCircle(senderName, senderColorHex, 28, senderPhotoURL)
+            }
+        }
         Column(horizontalAlignment = if (outgoing) Alignment.End else Alignment.Start) {
             if (showSender) {
                 Text(senderName, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

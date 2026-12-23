@@ -1,6 +1,7 @@
 package com.ktw.circumvent.util
 
 import com.ktw.circumvent.model.Chat
+import com.ktw.circumvent.model.Message
 import com.ktw.circumvent.model.PublicProfile
 
 object ChatIdentity {
@@ -18,6 +19,10 @@ object ChatIdentity {
 
     fun otherMemberId(chat: Chat, currentUid: String): String? =
         chat.memberIds.firstOrNull { it != currentUid }
+
+    /** Everyone a chat shows: its members, and people who left but wrote or reacted to [messages]. */
+    fun people(chat: Chat?, messages: List<Message>): Set<String> =
+        chat?.memberIds.orEmpty().toSet() + messages.flatMap { it.tapbacks.keys + it.senderId }
 
     fun displayTitle(
         chat: Chat,

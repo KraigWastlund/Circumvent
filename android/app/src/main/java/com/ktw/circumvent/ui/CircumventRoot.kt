@@ -2,11 +2,15 @@ package com.ktw.circumvent.ui
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavType
@@ -22,11 +26,22 @@ fun CircumventRoot(
 ) {
     val session by appViewModel.state.collectAsStateWithLifecycle()
 
+    LifecycleEventEffect(Lifecycle.Event.ON_START) { appViewModel.retryIfFailed() }
+
     when {
         !session.isSignedIn -> AuthGateScreen()
         !session.profileLoaded -> {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator()
+                val error = session.profileError
+                if (error != null) {
+                    LoadFailedMessage(
+                        title = "Couldn't load your profile",
+                        detail = "The app will keep retrying on its own.\n\n$error",
+                        onRetry = appViewModel::retryProfile,
+                    )
+                } else {
+                    LoadingMessage("Loading…")
+                }
             }
         }
         session.needsProfileSetup -> ProfileSetupScreen(appViewModel)
@@ -35,6 +50,13 @@ fun CircumventRoot(
                 if (session.profile != null) onRequestNotificationPermission()
             }
             SignedInNav(appViewModel)
+            session.notice?.let { notice ->
+                AlertDialog(
+                    onDismissRequest = appViewModel::dismissNotice,
+                    text = { Text(notice) },
+                    confirmButton = { TextButton(onClick = appViewModel::dismissNotice) { Text("OK") } },
+                )
+            }
         }
     }
 }
@@ -63,6 +85,7 @@ private fun SignedInNav(appViewModel: AppViewModel) {
                 },
                 onNewChat = { navController.navigate("new") },
                 onSettings = { navController.navigate("settings") },
+                onRefresh = appViewModel::refreshChats,
             )
         }
         composable("new") {
@@ -82,7 +105,10 @@ private fun SignedInNav(appViewModel: AppViewModel) {
             val context = androidx.compose.ui.platform.LocalContext.current
             SettingsScreen(
                 session = session,
-                onSave = appViewModel::saveProfile,
+                onSave = { name, color -> appViewModel.saveProfile(name, color) },
+                onPhotoPicked = appViewModel::updateProfilePhoto,
+                onPhotoRemoved = appViewModel::removeProfilePhoto,
+                onPhotoError = appViewModel::showError,
                 onSignOut = { appViewModel.signOut(context) },
                 onBack = { navController.popBackStack() },
             )
@@ -96,6 +122,7 @@ private fun SignedInNav(appViewModel: AppViewModel) {
                 chatId = chatId,
                 session = session,
                 titleFor = appViewModel::titleFor,
+                onShowPeople = appViewModel::followProfiles,
                 onBack = { navController.popBackStack() },
             )
         }
