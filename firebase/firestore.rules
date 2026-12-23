@@ -147,6 +147,26 @@ rules_version = '2';
 //   message is copied here. Deleting a message removes its pin in the same batch; app versions
 //   from before pins leave it behind, so apps never show a pin of a deleted message.
 //
+// Subcollection: chats/{chatId}/lists
+// Document ID: auto-id
+// A shared list, such as groceries. Any member may create or delete one, whoever made it.
+// Fields:
+//   - title: string (required, 1-80 chars)
+//   - createdBy: uid string (required, must equal auth uid)
+//   - createdAt: timestamp (required, server time)
+//   Never updated. The app deletes a list's items together with it.
+//
+// Subcollection: chats/{chatId}/lists/{listId}/items
+// Document ID: auto-id
+// Any member may add, check off, uncheck and remove items, whoever added them.
+// Fields:
+//   - text: string (required, immutable, 1-500 chars)
+//   - addedBy: uid string (required, immutable, must equal auth uid on create)
+//   - createdAt: timestamp (required, immutable, server time)
+//   - done: bool (required, false on create)
+//   - doneBy: uid string (only while done; who checked it off)
+//   - doneAt: timestamp (only while done; server time)
+//
 // Collection: blocks
 // Document ID: uid of the person who blocks
 // Fields: uids (list of the uids they blocked, oldest first), updatedAt
@@ -160,8 +180,8 @@ rules_version = '2';
 //
 //   Both are written only by the setUserBlocked Cloud Function, in one transaction.
 //   While either person in a 1:1 chat has blocked the other, nobody can send, edit or react
-//   there, or change the chat's preview, style, background or pins. Muting, read markers and
-//   deleting your own messages (with their pins) keep working. Someone you blocked can't invite you to a
+//   there, or change the chat's preview, style, background, pins or shared lists. Muting, read
+//   markers and deleting your own messages (with their pins) keep working. Someone you blocked can't invite you to a
 //   group (the invite functions check that). Groups you already share are not affected.
 //
 // Collection: reports
@@ -774,6 +794,33 @@ service cloud.firestore {
         && data.pinnedAt == request.time;
     }
 
+    function isValidNewSharedList(data) {
+      return data.keys().hasOnly(['title', 'createdBy', 'createdAt'])
+        && data.title is string
+        && data.title.size() >= 1
+        && data.title.size() <= 80
+        && data.createdBy == request.auth.uid
+        && data.createdAt == request.time;
+    }
+
+    function isValidNewSharedListItem(data) {
+      return data.keys().hasOnly(['text', 'addedBy', 'createdAt', 'done'])
+        && data.text is string
+        && data.text.size() >= 1
+        && data.text.size() <= 500
+        && data.addedBy == request.auth.uid
+        && data.createdAt == request.time
+        && data.done == false;
+    }
+
+    // Checking an item off always says who did it and when; unchecking clears both.
+    function isSharedListItemCheck() {
+      let after = request.resource.data;
+      return after.diff(resource.data).affectedKeys().hasOnly(['done', 'doneBy', 'doneAt'])
+        && ((after.done == true && after.doneBy == request.auth.uid && after.doneAt == request.time)
+          || (after.done == false && !('doneBy' in after) && !('doneAt' in after)));
+    }
+
     match /users/{uid} {
       allow get: if isOwner(uid);
       allow list: if false;
@@ -905,6 +952,28 @@ service cloud.firestore {
         allow delete: if isChatMember(chatId)
           && (isOpenChat(chatDoc(chatId).data)
             || messageDoc(chatId, messageId).data.senderId == request.auth.uid);
+      }
+
+      match /lists/{listId} {
+        allow read: if isChatMember(chatId);
+        allow create: if isChatMember(chatId)
+          && isValidNewSharedList(request.resource.data)
+          && isOpenChat(chatDoc(chatId).data);
+        allow update: if false;
+        allow delete: if isChatMember(chatId) && isOpenChat(chatDoc(chatId).data);
+
+        match /items/{itemId} {
+          allow read: if isChatMember(chatId);
+          // The list must still be there, so nothing is added to one someone just deleted.
+          allow create: if isChatMember(chatId)
+            && isValidNewSharedListItem(request.resource.data)
+            && existsAfter(/databases/$(database)/documents/chats/$(chatId)/lists/$(listId))
+            && isOpenChat(chatDoc(chatId).data);
+          allow update: if isChatMember(chatId)
+            && isSharedListItemCheck()
+            && isOpenChat(chatDoc(chatId).data);
+          allow delete: if isChatMember(chatId) && isOpenChat(chatDoc(chatId).data);
+        }
       }
     }
 
