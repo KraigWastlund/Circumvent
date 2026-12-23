@@ -54,6 +54,7 @@
 		7C1A00000000000000000092 /* ChatIdentity.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A00000000000000000132 /* ChatIdentity.swift */; };
 		7C1A00000000000000000093 /* AvatarPalette.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A00000000000000000133 /* AvatarPalette.swift */; };
 		7C1A00000000000000000094 /* RelativeTimestamp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A00000000000000000134 /* RelativeTimestamp.swift */; };
+		7D1E00000000000000440002 /* MessageLinks.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1E00000000000000440001 /* MessageLinks.swift */; };
 		7C1A00000000000000000095 /* FirestoreMapper.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A00000000000000000135 /* FirestoreMapper.swift */; };
 		7C1A00000000000000000096 /* FirebaseBootstrap.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A00000000000000000136 /* FirebaseBootstrap.swift */; };
 		7C1A00000000000000000097 /* UserRepository.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A00000000000000000137 /* UserRepository.swift */; };
@@ -96,6 +97,7 @@
 		7D1E0000000000000000B003 /* MessageEditingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1E0000000000000000B004 /* MessageEditingTests.swift */; };
 		7D1F000000000000000000C8 /* GifMessageTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1F000000000000000000C7 /* GifMessageTests.swift */; };
 		7D1E00000000000000300011 /* RichTextTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1E00000000000000300010 /* RichTextTests.swift */; };
+		7D1E00000000000000440004 /* MessageLinksTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1E00000000000000440003 /* MessageLinksTests.swift */; };
 		7D1E00000000000000070005 /* DictationEchoTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1E00000000000000070006 /* DictationEchoTests.swift */; };
 		7D1E00000000000000100005 /* CameraCaptureTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1E00000000000000100006 /* CameraCaptureTests.swift */; };
 		7D2000000000000020000007 /* ChatBackgroundTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D2000000000000020000008 /* ChatBackgroundTests.swift */; };
@@ -163,6 +165,7 @@
 		7C1A00000000000000000132 /* ChatIdentity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatIdentity.swift; sourceTree = "<group>"; };
 		7C1A00000000000000000133 /* AvatarPalette.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AvatarPalette.swift; sourceTree = "<group>"; };
 		7C1A00000000000000000134 /* RelativeTimestamp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RelativeTimestamp.swift; sourceTree = "<group>"; };
+		7D1E00000000000000440001 /* MessageLinks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessageLinks.swift; sourceTree = "<group>"; };
 		7C1A00000000000000000135 /* FirestoreMapper.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FirestoreMapper.swift; sourceTree = "<group>"; };
 		7C1A00000000000000000136 /* FirebaseBootstrap.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FirebaseBootstrap.swift; sourceTree = "<group>"; };
 		7C1A00000000000000000137 /* UserRepository.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UserRepository.swift; sourceTree = "<group>"; };
@@ -210,6 +213,7 @@
 		7D1E0000000000000000B004 /* MessageEditingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessageEditingTests.swift; sourceTree = "<group>"; };
 		7D1F000000000000000000C7 /* GifMessageTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GifMessageTests.swift; sourceTree = "<group>"; };
 		7D1E00000000000000300010 /* RichTextTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RichTextTests.swift; sourceTree = "<group>"; };
+		7D1E00000000000000440003 /* MessageLinksTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessageLinksTests.swift; sourceTree = "<group>"; };
 		7D1E00000000000000070006 /* DictationEchoTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DictationEchoTests.swift; sourceTree = "<group>"; };
 		7D1E00000000000000100006 /* CameraCaptureTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraCaptureTests.swift; sourceTree = "<group>"; };
 		7D2000000000000020000008 /* ChatBackgroundTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatBackgroundTests.swift; sourceTree = "<group>"; };
@@ -318,6 +322,7 @@
 				7D1E0000000000000000B004 /* MessageEditingTests.swift */,
 				7D1F000000000000000000C7 /* GifMessageTests.swift */,
 				7D1E00000000000000300010 /* RichTextTests.swift */,
+				7D1E00000000000000440003 /* MessageLinksTests.swift */,
 				7D1E00000000000000070006 /* DictationEchoTests.swift */,
 				7D1E00000000000000260006 /* ReleaseNotesTests.swift */,
 				7D1E00000000000000330002 /* FeedbackStatusTextTests.swift */,
@@ -429,6 +434,7 @@
 				7C1A00000000000000000132 /* ChatIdentity.swift */,
 				7C1A00000000000000000133 /* AvatarPalette.swift */,
 				7C1A00000000000000000134 /* RelativeTimestamp.swift */,
+				7D1E00000000000000440001 /* MessageLinks.swift */,
 				7C1A00000000000000000150 /* TypingPresence.swift */,
 				7C1A00000000000000000151 /* ReadReceiptLogic.swift */,
 				7C1A00000000000000000152 /* TapbackLogic.swift */,
@@ -635,6 +641,7 @@
 				7C1A00000000000000000092 /* ChatIdentity.swift in Sources */,
 				7C1A00000000000000000093 /* AvatarPalette.swift in Sources */,
 				7C1A00000000000000000094 /* RelativeTimestamp.swift in Sources */,
+				7D1E00000000000000440002 /* MessageLinks.swift in Sources */,
 				7C1A00000000000000000095 /* FirestoreMapper.swift in Sources */,
 				7C1A00000000000000000096 /* FirebaseBootstrap.swift in Sources */,
 				7C1A00000000000000000097 /* UserRepository.swift in Sources */,
@@ -712,6 +719,7 @@
 				7D1E0000000000000000B003 /* MessageEditingTests.swift in Sources */,
 				7D1F000000000000000000C8 /* GifMessageTests.swift in Sources */,
 				7D1E00000000000000300011 /* RichTextTests.swift in Sources */,
+				7D1E00000000000000440004 /* MessageLinksTests.swift in Sources */,
 				7D1E00000000000000070005 /* DictationEchoTests.swift in Sources */,
 				7D1E00000000000000260005 /* ReleaseNotesTests.swift in Sources */,
 				7D1E00000000000000330001 /* FeedbackStatusTextTests.swift in Sources */,

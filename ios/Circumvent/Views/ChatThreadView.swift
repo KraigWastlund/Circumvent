@@ -1391,13 +1391,13 @@ struct MessageBubbleView: View {
                     .overlay { bubbleEdge(look.edge, lineWidth: 1.5) }
                 } else {
                     let look = look
-                    FormattedMessageText(richText: richText, background: look.solid)
+                    FormattedMessageText(richText: richText, background: look.solid, textColor: look.text)
                         .padding(.horizontal, 12)
                         .padding(.vertical, 8)
                         .foregroundStyle(look.text)
                         .background(look.fill, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                         .overlay { bubbleEdge(look.edge, lineWidth: 1.5) }
-                        .onLongPressGesture(perform: onLongPress)
+                        .onMessageLongPress(text: richText.text, perform: onLongPress)
                 }
                 let aggregates = message.isDeleted
                     ? []
