@@ -3,7 +3,11 @@ package com.ktw.circumvent
 import com.ktw.circumvent.ui.ComposerDraft
 import com.ktw.circumvent.ui.ComposerMenu
 import com.ktw.circumvent.ui.composerMaxLines
+import com.ktw.circumvent.util.FormatChange
+import com.ktw.circumvent.util.FormattedText
+import com.ktw.circumvent.util.LineFormat
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -25,7 +29,7 @@ class MessageComposerTest {
     fun boxStaysEmptyWhenVoiceTypingAddsWordsAfterSend() {
         enter("Can you pick up")
         enter("Can you pick up the kids")
-        assertEquals("Can you pick up the kids", draft.take())
+        assertEquals("Can you pick up the kids", draft.take().text)
         assertEquals("", draft.text)
         now += 300
         enter("pick up the kids")
@@ -57,6 +61,45 @@ class MessageComposerTest {
         type("Ok")
         draft.putBack(unsent)
         assertEquals("See you soon\nOk", draft.text)
+    }
+
+    private fun boldWords(text: FormattedText) =
+        text.formatRuns.filter { it.format.bold }.map { text.text.substring(it.start, it.end) }
+
+    @Test
+    fun formattingStaysWithTheDraft() {
+        val formatted = FormattedText.plain("Dinner at five").changingCharacters(10, 14, FormatChange.bold(true))
+        draft.set(formatted)
+        assertEquals("Dinner at five", draft.text)
+        assertTrue(draft.hasFormatting)
+        enter("Lunch at five")
+        enter("Our lunch at five")
+        assertEquals(listOf("five"), boldWords(draft.formatted))
+        assertEquals(listOf("five"), boldWords(draft.take()))
+        assertFalse(draft.hasFormatting)
+        assertEquals("", draft.text)
+
+        draft.set(formatted)
+        enter("")
+        assertFalse(draft.hasFormatting)
+        type("Hi")
+        assertFalse(draft.hasFormatting)
+    }
+
+    @Test
+    fun formattingComesBackWithAnUnsentMessage() {
+        draft.set(FormattedText.plain("Yes").changingCharacters(0, 3, FormatChange.bold(true)))
+        val unsent = draft.take()
+        type("Ok")
+        draft.putBack(unsent)
+        assertEquals("Yes\nOk", draft.text)
+        assertEquals(listOf("Yes"), boldWords(draft.formatted))
+    }
+
+    @Test
+    fun aBulletWithoutWordsIsNoDraft() {
+        draft.set(FormattedText.plain("").changingLines(0, 0, FormatChange.list(LineFormat.ListKind.BULLET)))
+        assertFalse(draft.hasFormatting)
     }
 
     @Test

@@ -71,6 +71,32 @@ data class LineFormat(val list: ListKind = ListKind.NONE, val alignment: Alignme
     }
 }
 
+/** What one formatting button changes about characters or lines. Everything else stays as it is. */
+class FormatChange private constructor(private val field: String, private val value: Any?) {
+    /** Only what differs from plain is kept, as in the stored form. */
+    internal fun applyTo(fields: Map<String, Any>): Map<String, Any> =
+        if (value == null) fields - field else fields + (field to value)
+
+    companion object {
+        fun bold(on: Boolean) = FormatChange("b", true.takeIf { on })
+        fun italic(on: Boolean) = FormatChange("i", true.takeIf { on })
+        fun underline(on: Boolean) = FormatChange("u", true.takeIf { on })
+        fun strikethrough(on: Boolean) = FormatChange("x", true.takeIf { on })
+        fun highlight(highlight: TextFormat.Highlight?) = FormatChange("h", highlight?.wireName)
+        fun color(color: RgbColor?) = FormatChange("c", color?.hex)
+        fun size(size: TextFormat.Size) = FormatChange("z", size.takeIf { it != TextFormat.Size.NORMAL }?.wireName)
+
+        /** For lines. */
+        fun list(list: LineFormat.ListKind) = FormatChange("l", list.takeIf { it != LineFormat.ListKind.NONE }?.wireName)
+
+        /** For lines. */
+        fun alignment(alignment: LineFormat.Alignment) =
+            FormatChange("a", alignment.takeIf { it != LineFormat.Alignment.LEFT }?.wireName)
+
+        private val Enum<*>.wireName: String get() = name.lowercase(Locale.ROOT)
+    }
+}
+
 /** A stretch of one format, from [start] up to but not including [end]. */
 data class FormatRun(val start: Int, val end: Int, val format: TextFormat)
 
@@ -82,8 +108,8 @@ data class FormatRun(val start: Int, val end: Int, val format: TextFormat)
 data class FormattedLine(val start: Int, val end: Int, val format: LineFormat, val marker: String?)
 
 /**
- * A message's words with the formatting they got on an iPhone, to show them and so that editing
- * the words here keeps the formatting on the right ones. Same rules and storage as RichText.swift.
+ * A message's words with their formatting, as they are shown and edited. Never changes: every edit
+ * makes a new one. Same rules and storage as RichText.swift.
  *
  * Stored in the message's `formatting` field as JSON:
  * `{"v":1,"h":"…","r":[{"s":0,"n":5,"b":true}],"p":[{"s":0,"n":2,"l":"bullet"}]}`.
@@ -130,6 +156,12 @@ class FormattedText private constructor(
     /** No lists or alignment. */
     val hasPlainLines: Boolean get() = formattedLines.all { it.format == LineFormat.plain }
 
+    val isPlain: Boolean get() = hasPlainLines && formatRuns.all { it.format == TextFormat.plain }
+
+    /** The same words, looking the same. */
+    fun looksLike(other: FormattedText): Boolean =
+        text == other.text && formatRuns == other.formatRuns && formattedLines == other.formattedLines
+
     val hasBold: Boolean get() = formatRuns.any { it.format.bold }
     val hasLargeText: Boolean get() = formatRuns.any { it.format.size == TextFormat.Size.LARGE }
 
@@ -141,17 +173,91 @@ class FormattedText private constructor(
         if (newText == text) return this
         val start = text.commonPrefixWith(newText).length
         val shared = text.substring(start).commonSuffixWith(newText.substring(start)).length
-        val oldEnd = text.length - shared
-        val added = newText.substring(start, newText.length - shared)
-        val line = text.take(start).count { it == '\n' }
-        val removedLines = text.substring(start, oldEnd).count { it == '\n' }
+        return replace(start, text.length - shared, newText.substring(start, newText.length - shared))
+    }
+
+    /**
+     * Replaces the text from [from] to [to]. Keyboards often report a whole word for one new letter;
+     * only what really differs gets a new style.
+     *
+     * @param typed The style for text that is added without replacing any; null continues what is around it.
+     */
+    internal fun replace(from: Int, to: Int, newText: String, typed: Map<String, Any>? = null): FormattedText {
+        val old = text.substring(from, to)
+        val before = old.commonPrefixWith(newText).length
+        val after = old.substring(before).commonSuffixWith(newText.substring(before)).length
+        val start = from + before
+        val end = to - after
+        val added = newText.substring(before, newText.length - after)
+        if (start == end && added.isEmpty()) return this
+        val style = typed?.takeIf { start == end } ?: styleForNewText(start, end)
+        val line = lineIndex(start)
+        val removedLines = text.substring(start, end).count { it == '\n' }
         return FormattedText(
-            newText,
-            styles.take(start) + List(added.length) { styleForNewText(start, oldEnd) } + styles.drop(oldEnd),
+            text.replaceRange(start, end, added),
+            styles.take(start) + List(added.length) { style } + styles.drop(end),
             // New lines continue the line they were split from.
             lines.take(line + 1) + List(added.count { it == '\n' }) { lines[line] } +
                 lines.drop(line + 1 + removedLines),
         )
+    }
+
+    /** With [other] below it. */
+    fun followedBy(other: FormattedText) =
+        FormattedText(text + "\n" + other.text, styles + listOf(emptyMap()) + other.styles, lines + other.lines)
+
+    fun lineIndex(at: Int): Int = text.take(at).count { it == '\n' }
+
+    /** Lines touched by a selection. One that ends right after a line break doesn't count the next line. */
+    fun lineIndexes(from: Int, to: Int): IntRange = lineIndex(from)..lineIndex(maxOf(from, to - 1))
+
+    /** What all of the characters have in common, for the state of the formatting buttons. */
+    fun commonFormat(from: Int, to: Int): TextFormat =
+        formatRuns.filter { it.start < to && it.end > from }.map { it.format }.reduceOrNull { a, b ->
+            TextFormat(
+                bold = a.bold && b.bold,
+                italic = a.italic && b.italic,
+                underline = a.underline && b.underline,
+                strikethrough = a.strikethrough && b.strikethrough,
+                highlight = a.highlight.takeIf { it == b.highlight },
+                color = a.color.takeIf { it == b.color },
+                size = if (a.size == b.size) a.size else TextFormat.Size.NORMAL,
+            )
+        } ?: TextFormat.plain
+
+    /** The same for the lines of a selection. */
+    fun commonLineFormat(from: Int, to: Int): LineFormat {
+        val formats = formattedLines.slice(lineIndexes(from, to)).map { it.format }
+        return LineFormat(
+            list = formats.map { it.list }.distinct().singleOrNull() ?: LineFormat.ListKind.NONE,
+            alignment = formats.map { it.alignment }.distinct().singleOrNull() ?: LineFormat.Alignment.LEFT,
+        )
+    }
+
+    fun changingCharacters(from: Int, to: Int, change: FormatChange) = FormattedText(
+        text,
+        styles.mapIndexed { index, style -> if (index in from until to) change.applyTo(style) else style },
+        lines,
+    )
+
+    /** Changes every line the selection touches. */
+    fun changingLines(from: Int, to: Int, change: FormatChange): FormattedText {
+        val changed = lineIndexes(from, to)
+        return FormattedText(
+            text,
+            styles,
+            lines.mapIndexed { index, line -> if (index in changed) change.applyTo(line) else line },
+        )
+    }
+
+    /**
+     * The style typing continues with: that of the character before it on the same line, else the one
+     * after it. Null on an empty line.
+     */
+    internal fun typingStyle(at: Int): Map<String, Any>? = when {
+        at > 0 && text[at - 1] != '\n' -> styles[at - 1]
+        at < text.length && text[at] != '\n' -> styles[at]
+        else -> null
     }
 
     /** Without blank space and lines around the text, as messages are sent. */
@@ -168,7 +274,14 @@ class FormattedText private constructor(
     }
 
     /** What to save in `formatting`; null when nothing is formatted. */
-    fun toWire(): String? {
+    fun toWire(): String? =
+        // The rules refuse more. The words matter most.
+        wire().takeUnless { hasTooMuchFormatting }
+
+    /** More than can be saved, once [trimmed]. */
+    val hasTooMuchFormatting: Boolean by lazy { (wire()?.toByteArray()?.size ?: 0) > MAX_WIRE_LENGTH }
+
+    private fun wire(): String? {
         val runs = runs(styles)
         val paragraphs = runs(lines)
         if (runs.length() == 0 && paragraphs.length() == 0) return null
@@ -178,25 +291,24 @@ class FormattedText private constructor(
             .put("r", runs)
             .put("p", paragraphs)
             .toString()
-            // The rules refuse more. The words matter most.
-            .takeIf { it.toByteArray().size <= MAX_WIRE_LENGTH }
     }
 
     /**
      * That of the text it replaces, or plain if that had several styles: there is no telling
-     * which words those were for. Typing in between continues the style before it on the same
-     * line, else the one after it.
+     * which words those were for. Typing in between continues the text around it.
      */
-    private fun styleForNewText(start: Int, oldEnd: Int): Map<String, Any> = when {
-        start < oldEnd -> styles.subList(start, oldEnd).distinct().singleOrNull() ?: emptyMap()
-        start > 0 && text[start - 1] != '\n' -> styles[start - 1]
-        start < text.length && text[start] != '\n' -> styles[start]
-        else -> emptyMap()
-    }
+    private fun styleForNewText(start: Int, oldEnd: Int): Map<String, Any> =
+        if (start < oldEnd) {
+            styles.subList(start, oldEnd).distinct().singleOrNull() ?: emptyMap()
+        } else {
+            typingStyle(start) ?: emptyMap()
+        }
 
     companion object {
         /** Same limit as `isValidFormatting` in the rules. */
         private const val MAX_WIRE_LENGTH = 20_000
+
+        fun plain(text: String) = of(text, null)
 
         /** Plain when [wire] is missing, not understood, or belongs to another text. */
         fun of(text: String, wire: String?): FormattedText {

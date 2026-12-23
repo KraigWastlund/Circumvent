@@ -190,13 +190,16 @@ class ChatRepository(
         chatId,
         senderId,
         GifMessage.FALLBACK_TEXT,
-        attachment = mapOf(GifMessage.FIELD to GifMessage.fields(gif)),
+        extra = mapOf(GifMessage.FIELD to GifMessage.fields(gif)),
     )
 
-    suspend fun sendText(chatId: String, senderId: String, text: String) =
-        sendText(chatId, senderId, text, attachment = emptyMap())
+    suspend fun sendText(chatId: String, senderId: String, text: FormattedText) {
+        val trimmed = text.trimmed()
+        val formatting = trimmed.toWire()
+        sendText(chatId, senderId, trimmed.text, extra = if (formatting == null) emptyMap() else mapOf("formatting" to formatting))
+    }
 
-    private suspend fun sendText(chatId: String, senderId: String, text: String, attachment: Map<String, Any>) {
+    private suspend fun sendText(chatId: String, senderId: String, text: String, extra: Map<String, Any>) {
         val trimmed = text.trim()
         if (trimmed.isEmpty()) return
         val chatRef = db.collection("chats").document(chatId)
@@ -209,7 +212,7 @@ class ChatRepository(
                 "type" to MessageType.TEXT.wireValue,
                 "text" to trimmed,
                 "createdAt" to FieldValue.serverTimestamp(),
-            ) + attachment,
+            ) + extra,
         )
         batch.update(
             chatRef,

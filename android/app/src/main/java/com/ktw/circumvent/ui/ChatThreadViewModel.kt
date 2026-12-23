@@ -27,6 +27,7 @@ import com.ktw.circumvent.model.ThreadStyle
 import com.ktw.circumvent.util.ChatIdentity
 import com.ktw.circumvent.util.ContactPick
 import com.ktw.circumvent.util.DirectoryPerson
+import com.ktw.circumvent.util.FormattedText
 import com.ktw.circumvent.util.GifResult
 import com.ktw.circumvent.util.MediaException
 import com.ktw.circumvent.util.MemberSearch
@@ -34,7 +35,6 @@ import com.ktw.circumvent.util.MemberSearchState
 import com.ktw.circumvent.util.NewChatPeople
 import com.ktw.circumvent.util.PhoneNumberNormalizer
 import com.ktw.circumvent.util.MessageDeletion
-import com.ktw.circumvent.util.MessageEditDraft
 import com.ktw.circumvent.util.MessageEditing
 import com.ktw.circumvent.util.TapbackLogic
 import com.ktw.circumvent.util.TypingPresence
@@ -90,6 +90,9 @@ class ChatThreadViewModel(
         private set
     /** A photo to position before it becomes the background. Nothing is uploaded until then. */
     var pickedBackground by mutableStateOf<PickedBackground?>(null)
+        private set
+    /** The draft in the formatting editor, while that is open. */
+    var formatEditor by mutableStateOf<FormattedTextEditor?>(null)
         private set
     private var lastTypingPublishAt: Long? = null
     private var ticker: Job? = null
@@ -150,16 +153,42 @@ class ChatThreadViewModel(
     }
 
     fun send() {
-        if (draft.text.isBlank()) return
-        val text = draft.take()
+        val limit = MessageEditing.limitText(draft.formatted)
+        _state.update { it.copy(error = limit) }
+        if (limit == null && draft.text.isNotBlank()) send(draft.take())
+    }
+
+    private fun send(message: FormattedText) {
         lastTypingPublishAt = null
         viewModelScope.launch {
-            runCatching { chats.sendText(chatId, currentUid, text) }
+            runCatching { chats.sendText(chatId, currentUid, message) }
                 .onFailure { error ->
-                    draft.putBack(text)
+                    // The box can be behind the formatting editor, which would replace what is put in it.
+                    closeFormatEditor()
+                    draft.putBack(message)
                     _state.update { it.copy(error = ChatAccess.errorText("send that message", error)) }
                 }
         }
+    }
+
+    fun openFormatEditor() {
+        if (formatEditor == null) formatEditor = FormattedTextEditor(draft.formatted)
+    }
+
+    /** Closes the editor without sending. Its words and formatting become the draft. */
+    fun closeFormatEditor() {
+        val editor = formatEditor ?: return
+        formatEditor = null
+        draft.set(editor.text)
+    }
+
+    fun sendFormatted() {
+        val message = formatEditor?.text ?: return
+        if (message.text.isBlank() || MessageEditing.limitText(message) != null) return
+        formatEditor = null
+        draft.set(FormattedText.plain(""))
+        _state.update { it.copy(error = null) }
+        send(message)
     }
 
     fun openGifs() {
@@ -203,14 +232,6 @@ class ChatThreadViewModel(
         _state.update { it.copy(editDrafts = listOf(draft) + it.editDrafts) }
     }
 
-    /** Has to be called for every change while typing, so the formatting follows the words. */
-    fun onEditChanged(newText: String) {
-        _state.update { state ->
-            val draft = state.editDrafts.firstOrNull() ?: return@update state
-            state.copy(editDrafts = listOf(draft.withText(newText)) + state.editDrafts.drop(1))
-        }
-    }
-
     fun cancelEditing() {
         _state.update { it.copy(editDrafts = it.editDrafts.drop(1)) }
     }
@@ -220,8 +241,8 @@ class ChatThreadViewModel(
         val current = _state.value
         val draft = current.editDrafts.firstOrNull() ?: return
         val message = draft.message
-        if (!MessageEditing.canSave(draft.text.text, message)) return
-        val newText = draft.text.trimmed()
+        val newText = draft.editor.text.trimmed()
+        if (!MessageEditing.canSave(newText, message)) return
         val preview = MessageEditing.chatPreviewAfterEditing(message, newText.text, current.messages, current.chat)
         _state.update { it.copy(editDrafts = it.editDrafts.drop(1), error = null) }
         viewModelScope.launch {

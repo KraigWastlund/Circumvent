@@ -101,8 +101,9 @@ fun ProfileColorPicker(name: String, selected: String, onSelect: (String) -> Uni
 
     if (isPicking) {
         ColorDialog(
-            name = name,
-            initial = selected,
+            title = "Profile color",
+            initial = RgbColor.parse(selected) ?: RgbColor.parse(AvatarPalette.colors.first())!!,
+            preview = { AvatarCircle(name, it, 84) },
             onDismiss = { isPicking = false },
             onDone = {
                 isPicking = false
@@ -113,7 +114,7 @@ fun ProfileColorPicker(name: String, selected: String, onSelect: (String) -> Uni
 }
 
 @Composable
-private fun Swatch(hex: String) {
+internal fun Swatch(hex: String) {
     Box(
         Modifier
             .size(28.dp)
@@ -124,16 +125,16 @@ private fun Swatch(hex: String) {
     )
 }
 
+/** @param preview Shows the color picked so far, in hexadecimal. */
 @Composable
-private fun ColorDialog(
-    name: String,
-    initial: String,
+internal fun ColorDialog(
+    title: String,
+    initial: RgbColor,
+    preview: @Composable (String) -> Unit,
     onDismiss: () -> Unit,
     onDone: (String) -> Unit,
 ) {
-    val start = remember {
-        HsvColor.from(RgbColor.parse(initial) ?: RgbColor.parse(AvatarPalette.colors.first())!!)
-    }
+    val start = remember { HsvColor.from(initial) }
     // Kept as hue, saturation and brightness, because black, white and grays have no hue to
     // read back from the color itself.
     var hue by rememberSaveable { mutableFloatStateOf(start.hue) }
@@ -144,13 +145,13 @@ private fun ColorDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Profile color") },
+        title = { Text(title) },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                AvatarCircle(name, hex, 84)
+                preview(hex)
                 ColorSlider(
                     label = "Color",
                     value = hue,

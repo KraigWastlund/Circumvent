@@ -4,8 +4,8 @@ import com.ktw.circumvent.data.FirestoreMapper
 import com.ktw.circumvent.model.Chat
 import com.ktw.circumvent.model.Message
 import com.ktw.circumvent.model.MessageType
+import com.ktw.circumvent.util.FormatChange
 import com.ktw.circumvent.util.FormattedText
-import com.ktw.circumvent.util.MessageEditDraft
 import com.ktw.circumvent.util.MessageEditing
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -59,11 +59,35 @@ class MessageEditingTest {
     @Test
     fun whatCanBeSaved() {
         val message = text("m1", text = "Hello")
-        assertTrue(MessageEditing.canSave("Hello!", message))
-        assertFalse(MessageEditing.canSave(" Hello\n", message))
-        assertFalse(MessageEditing.canSave("  ", message))
-        assertTrue(MessageEditing.canSave("a".repeat(4000) + "\n", message))
-        assertFalse(MessageEditing.canSave("a".repeat(4001), message))
+        fun canSave(words: String) = MessageEditing.canSave(FormattedText.plain(words), message)
+        assertTrue(canSave("Hello!"))
+        assertFalse(canSave(" Hello\n"))
+        assertFalse(canSave("  "))
+        assertTrue(canSave("a".repeat(4000) + "\n"))
+        assertFalse(canSave("a".repeat(4001)))
+    }
+
+    @Test
+    fun changingOnlyTheFormattingCanBeSaved() {
+        val bold = wire("Hello", """{"s":0,"n":5,"b":true}""")
+        val message = text("m1", text = "Hello").copy(formatting = bold)
+        val start = MessageEditing.startingText(message)
+        assertEquals(listOf("Hello"), bold(start))
+        assertFalse(MessageEditing.isChanged(start, message))
+        val italic = start.changingCharacters(0, 5, FormatChange.italic(true))
+        assertTrue(MessageEditing.canSave(italic, message))
+        assertFalse(MessageEditing.canSave(italic.changingCharacters(0, 5, FormatChange.italic(false)), message))
+        assertTrue(MessageEditing.canSave(FormattedText.plain("Hello"), message))
+    }
+
+    @Test
+    fun tooLongOrTooMuchFormattingIsExplained() {
+        assertNull(MessageEditing.limitText(FormattedText.plain("a".repeat(4000))))
+        assertEquals("Messages can be up to 4,000 characters.", MessageEditing.limitText(FormattedText.plain("a".repeat(4001))))
+        var checkered = FormattedText.plain("a".repeat(2000))
+        for (index in 0 until 2000 step 2) checkered = checkered.changingCharacters(index, index + 1, FormatChange.bold(true))
+        assertEquals("This message has too much formatting. Remove some of it.", MessageEditing.limitText(checkered))
+        assertNull(checkered.toWire())
     }
 
     @Test
@@ -157,16 +181,5 @@ class MessageEditingTest {
         assertNull(FormattedText.of("Hi", wire("Hi").replace("\"v\":1", "\"v\":2")).toWire())
         val bad = """{"s":-1,"n":2,"b":true},{"s":1,"n":${Int.MAX_VALUE},"b":true},{"n":1,"b":true},5"""
         assertNull(FormattedText.of("Hi", wire("Hi", bad)).toWire())
-    }
-
-    @Test
-    fun draftStartsWithTheShownTextAndKeepsItsKeyWhileTyping() {
-        val message = text("m1", text = " Hi ")
-        val draft = MessageEditDraft(message, MessageEditing.startingText(message), "Couldn't save")
-        assertEquals("Hi", draft.text.text)
-        val typed = draft.withText("Hi!")
-        assertEquals("Hi!", typed.text.text)
-        assertEquals(draft.key, typed.key)
-        assertEquals("Couldn't save", typed.errorText)
     }
 }

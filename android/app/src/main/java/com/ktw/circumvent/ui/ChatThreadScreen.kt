@@ -35,6 +35,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -127,6 +128,7 @@ fun ChatThreadScreen(
         onRecorded = { MediaOutbox.shared.sendVoice(it, chatId, session.uid.orEmpty()) },
         onError = onError,
     )
+    val draftHasFormatting by remember(viewModel) { derivedStateOf { viewModel.draft.hasFormatting } }
     // What the messages and the message box share, above the keyboard.
     var threadHeight by remember { mutableIntStateOf(0) }
     var reactionTarget by remember { mutableStateOf<Message?>(null) }
@@ -175,7 +177,8 @@ fun ChatThreadScreen(
         state.messages,
         session.uid.orEmpty(),
         playNew = voice?.isLiveMode == true && !recorder.isActive && viewerTarget == null &&
-            state.info == null && state.editDrafts.isEmpty() && viewModel.gifPicker == null,
+            state.info == null && state.editDrafts.isEmpty() && viewModel.gifPicker == null &&
+            viewModel.formatEditor == null,
         isRecording = recorder.phase == VoiceRecorder.Phase.Recording,
     )
 
@@ -199,6 +202,7 @@ fun ChatThreadScreen(
             deleteTarget = null
             emojiReactionTarget = null
             viewModel.closeGifs()
+            viewModel.closeFormatEditor()
             viewModel.cancelPickedBackground()
             recorder.cancel()
         }
@@ -248,14 +252,23 @@ fun ChatThreadScreen(
         if (editIsPointless) viewModel.cancelEditing()
     }
     if (editDraft != null && !editIsPointless) {
-        key(editDraft.key) {
+        key(editDraft) {
             EditMessageScreen(
                 draft = editDraft,
-                onTextChanged = viewModel::onEditChanged,
                 onSave = viewModel::saveEdit,
                 onCancel = viewModel::cancelEditing,
             )
         }
+        return
+    }
+
+    viewModel.formatEditor?.let { editor ->
+        FormatMessageScreen(
+            editor,
+            onTextChanged = viewModel::onDraftChanged,
+            onSend = viewModel::sendFormatted,
+            onClose = viewModel::closeFormatEditor,
+        )
         return
     }
 
@@ -463,6 +476,11 @@ fun ChatThreadScreen(
                         onTakePhoto = camera?.takePhoto,
                         onTakeVideo = camera?.takeVideo,
                         onGif = if (KlipyClient.shared != null) viewModel::openGifs else null,
+                        onFormat = {
+                            recorder.interrupt()
+                            viewModel.openFormatEditor()
+                        },
+                        hasFormatting = draftHasFormatting,
                     ),
                     availableHeight = { threadHeight },
                     onDraftChanged = viewModel::onDraftChanged,

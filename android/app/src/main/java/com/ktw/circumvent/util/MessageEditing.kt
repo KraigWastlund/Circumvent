@@ -21,13 +21,21 @@ object MessageEditing {
     /** What the editor starts with: the text as the bubble shows it. */
     fun startingText(message: Message): FormattedText = MessageHelpers.formattedText(message)
 
-    fun isTooLong(text: String): Boolean = text.trim().length > MAX_LENGTH
+    /** Why [text] can't be sent or saved; null when it fits. */
+    fun limitText(text: FormattedText): String? {
+        val trimmed = text.trimmed()
+        return when {
+            trimmed.text.length > MAX_LENGTH -> "Messages can be up to %,d characters.".format(MAX_LENGTH)
+            trimmed.hasTooMuchFormatting -> "This message has too much formatting. Remove some of it."
+            else -> null
+        }
+    }
 
-    /** Whether the words differ from the message's, also when they can't be saved as they are. */
-    fun isChanged(text: String, message: Message): Boolean = text.trim() != message.text.orEmpty().trim()
+    /** Whether the words or their formatting differ from the message's, also when they can't be saved as they are. */
+    fun isChanged(text: FormattedText, message: Message): Boolean = !text.trimmed().looksLike(startingText(message))
 
-    fun canSave(text: String, message: Message): Boolean =
-        text.isNotBlank() && !isTooLong(text) && isChanged(text, message)
+    fun canSave(text: FormattedText, message: Message): Boolean =
+        text.text.isNotBlank() && limitText(text) == null && isChanged(text, message)
 
     /**
      * New chat list preview when [message] is the chat's latest one; null when the preview is
@@ -35,19 +43,4 @@ object MessageEditing {
      */
     fun chatPreviewAfterEditing(message: Message, newText: String, messages: List<Message>, chat: Chat?): String? =
         newText.take(280).takeIf { MessageDeletion.isLatestInChat(message, messages, chat) }
-}
-
-/**
- * An edit in progress.
- *
- * @property errorText Why the previous attempt to save this text failed.
- * @property key Stays the same while typing; tells apart two drafts, even of one message.
- */
-class MessageEditDraft(
-    val message: Message,
-    val text: FormattedText,
-    val errorText: String? = null,
-    val key: Any = Any(),
-) {
-    fun withText(newText: String) = MessageEditDraft(message, text.withText(newText), errorText, key)
 }
