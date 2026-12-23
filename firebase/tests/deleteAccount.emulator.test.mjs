@@ -71,7 +71,21 @@ it("deletes the caller everywhere, leaves everyone else alone, and can be repeat
   }
   await db.doc("chats/group/messages/m1").set({senderId: me, type: "text", text: "Hi"});
 
+  // On their profile and shared with the 1:1 chat, which they stay a member of.
+  await db.doc(`users/${me}/events/mine`).set({
+    kind: "birthday", title: me, date: "06-10", timeZone: "UTC", reminder: "day", createdBy: me, sharedWith: ["dm"],
+  });
+  const copy = `chats/dm/events/profile_${me}_mine`;
+  const waitFor = async (expected) => {
+    for (let tries = 0; tries < 100 && await exists(copy) !== expected; tries += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    }
+    assert.equal(await exists(copy), expected, copy);
+  };
+  await waitFor(true);
+
   assert.deepEqual((await deleteMyAccount()).data, {deleted: true});
+  await waitFor(false);
 
   for (const path of [`users/${me}`, `users/${me}/events/e1`, `publicProfiles/${me}`, `phoneNumbers/${PHONE}`,
     `alertSoundSettings/${me}`, `complimentaryPlus/${me}`]) {

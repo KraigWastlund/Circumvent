@@ -2641,6 +2641,34 @@ describe("birthdays and events", () => {
     await assertFails(setDoc(own(alice, ALICE), dinner(ALICE)));
   });
 
+  it("lets only the owner change a profile entry and who it's shared with", async () => {
+    await assertSucceeds(setDoc(own(alice, ALICE), birthday(ALICE, {sharedWith: []})));
+    await assertSucceeds(updateDoc(own(alice, ALICE), {sharedWith: [groupId], updatedAt: serverTimestamp()}));
+    await assertFails(getDoc(own(bob, ALICE)));
+    await assertFails(updateDoc(own(bob, ALICE), {sharedWith: [dmId], updatedAt: serverTimestamp()}));
+    await assertFails(updateDoc(own(alice, ALICE), {sharedWith: groupId, updatedAt: serverTimestamp()}));
+    await assertFails(updateDoc(own(alice, ALICE), {
+      sharedWith: Array.from({length: 101}, (_, i) => `c${i}`), updatedAt: serverTimestamp(),
+    }));
+  });
+
+  it("lets members see the copy of a profile entry, but nobody change, delete or forge one", async () => {
+    await testEnv.withSecurityRulesDisabled((context) => (
+      setDoc(shared(context.firestore(), "copy"), {...birthday(ALICE), profileOwner: ALICE})
+    ));
+    await assertSucceeds(getDoc(shared(bob, "copy")));
+    await assertFails(getDoc(shared(dana, "copy")));
+    for (const db of [alice, bob]) {
+      await assertFails(updateDoc(shared(db, "copy"), {title: "x", updatedAt: serverTimestamp()}));
+      await assertFails(updateDoc(shared(db, "copy"), {profileOwner: deleteField(), updatedAt: serverTimestamp()}));
+      await assertFails(deleteDoc(shared(db, "copy")));
+    }
+    await assertFails(setDoc(shared(bob, "e2"), birthday(BOB, {profileOwner: ALICE})));
+    await assertFails(setDoc(shared(bob, "e2"), birthday(BOB, {sharedWith: [groupId]})));
+    // Two people deleting the same manual one at once is fine.
+    await assertSucceeds(deleteDoc(shared(bob, "gone")));
+  });
+
   it("moves one between a chat and private in one batch", async () => {
     await assertSucceeds(setDoc(own(alice, ALICE), birthday(ALICE)));
     const batch = writeBatch(alice);

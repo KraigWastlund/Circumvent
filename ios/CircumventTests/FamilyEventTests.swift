@@ -115,4 +115,57 @@ final class FamilyEventTests: XCTestCase {
         XCTAssertTrue(NotificationRouting.isReminder(["type": "eventReminder", "chatId": "c1"]))
         XCTAssertFalse(NotificationRouting.isReminder(["type": "text", "chatId": "c1"]))
     }
+
+    private func profileEntry(sharedWith: [String]) -> FamilyEvent {
+        FamilyEvent(id: "p1", chatId: nil, data: [
+            "kind": "birthday", "title": "Alice", "date": "06-10", "timeZone": "America/Denver",
+            "reminder": "day", "createdBy": "alice", "sharedWith": sharedWith,
+        ])!
+    }
+
+    private func copy(in chatId: String) -> FamilyEvent {
+        FamilyEvent(id: "profile_alice_p1", chatId: chatId, data: [
+            "kind": "birthday", "title": "Alice", "date": "06-10", "timeZone": "America/Denver",
+            "reminder": "day", "createdBy": "alice", "profileOwner": "alice",
+        ])!
+    }
+
+    func testProfileEntriesShowOnce() {
+        let manual = event([:])!
+        // Bob is in two of the chats Alice shares with.
+        let bobs = FamilyEvent.shown([manual, copy(in: "c2"), copy(in: "c1")], inChat: nil, uid: "bob")
+        XCTAssertEqual(bobs.map(\.id), ["e1", "profile_alice_p1"])
+        XCTAssertEqual(bobs.last?.sharedWith, ["c1", "c2"])
+        XCTAssertEqual(bobs.last?.isOwnProfileEntry, false)
+
+        // Alice sees the original, which she can change, in place of the copies.
+        let original = profileEntry(sharedWith: ["c1", "c2"])
+        let all = [original, manual, copy(in: "c1"), copy(in: "c2")]
+        XCTAssertEqual(FamilyEvent.shown(all, inChat: nil, uid: "alice").map(\.id), ["p1", "e1"])
+        XCTAssertTrue(original.isOwnProfileEntry)
+    }
+
+    func testAChatShowsOnlyWhatIsSharedWithIt() {
+        let original = profileEntry(sharedWith: ["c1"])
+        let secret = FamilyEvent(id: "s", chatId: nil, data: [
+            "kind": "birthday", "title": "Secret", "date": "06-10", "reminder": "day", "createdBy": "alice",
+        ])!
+        XCTAssertTrue(secret.isPrivate)
+        XCTAssertFalse(secret.isOwnProfileEntry)
+        XCTAssertEqual(FamilyEvent.shown([original, secret], inChat: "c1", uid: "alice").map(\.id), ["p1"])
+        XCTAssertEqual(FamilyEvent.shown([original, secret], inChat: "c2", uid: "alice"), [])
+    }
+
+    func testProfileDraftStartsSharedWithNobody() {
+        var draft = FamilyEventDraft.profileEntry(.birthday, name: "Alice")
+        let new = draft.event(id: "p1", uid: "alice")
+        XCTAssertTrue(new.isOwnProfileEntry)
+        XCTAssertTrue(new.isPrivate)
+        XCTAssertEqual(new.title, "Alice")
+
+        draft.sharedWith?.formUnion(["c2", "c1"])
+        XCTAssertEqual(draft.event(id: "p1", uid: "alice").sharedWith, ["c1", "c2"])
+        XCTAssertEqual(FamilyEventDraft(profileEntry(sharedWith: ["c1"])).sharedWith, ["c1"])
+        XCTAssertNil(FamilyEventDraft(event([:])!).sharedWith)
+    }
 }

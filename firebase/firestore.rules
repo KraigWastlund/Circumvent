@@ -188,7 +188,7 @@ rules_version = '2';
 //   - doneAt: timestamp (only while done; server time)
 //
 // Subcollections: chats/{chatId}/events (birthdays and events shared with that chat)
-//                 users/{uid}/events (private to that person)
+//                 users/{uid}/events (that person's own: private, or on their profile)
 // Document ID: auto-id
 // Fields:
 //   - kind: 'birthday' | 'event' (required)
@@ -204,6 +204,12 @@ rules_version = '2';
 //   - updatedAt: timestamp (required)
 //   Any member of the chat can add, change and delete its events, so they can still be managed
 //   after whoever added them leaves. In a blocked 1:1 chat they can only be deleted.
+//   - sharedWith: list of chat ids (optional, max 100, only in users/{uid}/events). Makes it a
+//       profile entry: the person's own birthday or event, and the chats they chose to share it
+//       with. Only they can read or change it.
+//   - profileOwner: uid string (only in chats/{chatId}/events). Marks the copy of a profile
+//       entry that members of a chosen chat see. Written and deleted only by the
+//       onProfileEventWritten Cloud Function, so the app can't change or delete a copy.
 //
 // Collection: blocks
 // Document ID: uid of the person who blocks
@@ -904,7 +910,7 @@ service cloud.firestore {
     function isValidEvent(data) {
       return data.keys().hasOnly([
           'kind', 'title', 'date', 'time', 'timeZone', 'reminder', 'remindAt',
-          'createdBy', 'createdAt', 'updatedAt'
+          'createdBy', 'createdAt', 'updatedAt', 'sharedWith'
         ])
         && data.keys().hasAll([
           'kind', 'title', 'date', 'timeZone', 'reminder', 'createdBy', 'createdAt', 'updatedAt'
@@ -927,7 +933,13 @@ service cloud.firestore {
         && data.timeZone.matches('^[A-Za-z0-9_+/-]{1,64}$')
         && data.reminder in ('time' in data ? ['hour', 'day', 'week'] : ['sameDay', 'day', 'week'])
         && (!('remindAt' in data) || isValidTimestamp(data.remindAt))
+        && (!('sharedWith' in data) || (data.sharedWith is list && data.sharedWith.size() <= 100))
         && data.updatedAt == request.time;
+    }
+
+    // The copy of a profile entry, which only the onProfileEventWritten function writes.
+    function isProfileCopy() {
+      return resource != null && 'profileOwner' in resource.data;
     }
 
     function isNewEvent() {
@@ -1049,9 +1061,12 @@ service cloud.firestore {
       }
 
       match /events/{eventId} {
-        allow read, delete: if isChatMember(chatId);
-        allow create: if isChatMember(chatId) && isNewEvent() && isOpenChat(chatDoc(chatId).data);
-        allow update: if isChatMember(chatId) && isEventEdit() && isOpenChat(chatDoc(chatId).data);
+        allow read: if isChatMember(chatId);
+        allow delete: if isChatMember(chatId) && !isProfileCopy();
+        allow create: if isChatMember(chatId) && isNewEvent() && isOpenChat(chatDoc(chatId).data)
+          && !('sharedWith' in request.resource.data);
+        allow update: if isChatMember(chatId) && isEventEdit() && isOpenChat(chatDoc(chatId).data)
+          && !('sharedWith' in request.resource.data) && !isProfileCopy();
       }
 
       match /messages/{messageId} {

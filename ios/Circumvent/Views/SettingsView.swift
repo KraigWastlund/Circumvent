@@ -55,6 +55,12 @@ struct SettingsView: View {
                     if let phone = appSession.profile?.phoneNumber {
                         LabeledContent("Phone", value: PhoneNumberNormalizer.prettyE164(phone))
                     }
+                    NavigationLink {
+                        ProfileEventsView()
+                    } label: {
+                        Label("My Birthday & Events", systemImage: "gift")
+                    }
+                    .accessibilityIdentifier("profileEvents")
                 }
 
                 if let error = nameError ?? appSession.bannerError {

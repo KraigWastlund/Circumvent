@@ -5,7 +5,7 @@ import FirebaseFirestore
 /// The birthdays and events on screen, live while that screen is open.
 @Observable
 final class EventList {
-    /// Where events come from: a chat, or this person's private ones.
+    /// Where events come from: a chat, or this person's own.
     private enum Source: Hashable {
         case chat(String)
         case personal
@@ -23,6 +23,7 @@ final class EventList {
     /// A change that couldn't be saved.
     var saveError: String?
 
+    /// Everything loaded, with copies of profile entries. See `FamilyEvent.shown`.
     var events: [FamilyEvent] { eventsBySource.values.flatMap { $0 } }
 
     var isLoading: Bool {
@@ -31,9 +32,9 @@ final class EventList {
 
     var hasLoadError: Bool { !failedSources.isEmpty }
 
-    /// Listens to these chats, and to the private events if `includesPersonal`.
-    func start(uid: String, chatIds: [String], includesPersonal: Bool) {
-        let wanted = Set(chatIds.map(Source.chat) + (includesPersonal ? [.personal] : []))
+    /// Listens to these chats, and to this person's own events.
+    func start(uid: String, chatIds: [String]) {
+        let wanted = Set(chatIds.map(Source.chat) + [.personal])
         for source in Set(listeners.keys).subtracting(wanted) {
             listeners.removeValue(forKey: source)?.remove()
             eventsBySource[source] = nil

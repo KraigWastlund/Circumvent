@@ -55,3 +55,24 @@ it("reminds the right people once, and sets up the next birthday", async () => {
     assert.equal(await remindAt(path), undefined, path);
   }
 });
+
+it("reminds about a profile entry once each, only through chats its owner is in", async () => {
+  sent.length = 0;
+  const now = Date.now();
+  const tomorrow = new Date(now + 24 * 3_600_000).toISOString().slice(0, 10);
+  for (const uid of ["own", "both", "muted", "stranger"]) {
+    await db.doc(`users/${uid}`).set({fcmTokens: {d: `token-${uid}`}});
+  }
+  await db.doc("chats/p1").set({memberIds: ["own", "both", "muted"], isGroup: true, mutedBy: {muted: true, own: true}});
+  await db.doc("chats/p2").set({memberIds: ["own", "both"], isGroup: true});
+  await db.doc("chats/left").set({memberIds: ["stranger"], isGroup: true});
+  await db.doc("users/own/events/b").set({
+    kind: "birthday", title: "Olive", date: tomorrow.slice(5), timeZone: "UTC", reminder: "day",
+    sharedWith: ["p1", "p2", "left"], remindAt: new Date(now - 60_000),
+  });
+  await sendEventReminders.run({scheduleTime: new Date().toISOString()});
+  assert.deepEqual(sent.map(({token, notification, data}) => [token, notification.title, data.chatId]).sort(), [
+    ["token-both", "Olive's birthday", "p1"],
+    ["token-own", "Olive's birthday", undefined],
+  ]);
+});

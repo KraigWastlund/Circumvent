@@ -1,6 +1,9 @@
 import Foundation
 
-/// A birthday or event, shared with one chat or private.
+/// A birthday or event: private, shared with one chat, or from someone's profile.
+///
+/// A profile entry belongs to one person, who picks the chats it's shared with. They have the
+/// original; everyone else sees a copy the server puts in each of those chats.
 ///
 /// Keep the date rules in step with functions/src/events.ts, which sends the reminders.
 struct FamilyEvent: Identifiable, Equatable, Sendable {
@@ -56,8 +59,43 @@ struct FamilyEvent: Identifiable, Equatable, Sendable {
     var timeZone: TimeZone
     var reminder: Reminder
     var createdBy: String
+    /// Only for profile entries: the chats it's shared with. For someone else's, the ones this
+    /// person can see it in. Empty while its owner keeps it to themselves.
+    var sharedWith: [String]?
+    /// Whose profile this copy is from. nil for originals and everything else.
+    var profileOwner: String?
 
     static let maxTitleLength = 80
+    /// Same limit as in the Firestore rules.
+    static let maxSharedChats = 100
+
+    /// This person's own profile entry, not a copy of someone else's.
+    var isOwnProfileEntry: Bool { chatId == nil && sharedWith != nil }
+
+    var isPrivate: Bool { chatId == nil && (sharedWith ?? []).isEmpty }
+
+    /// What to list for `uid` in one chat, or everywhere without one. A profile entry comes up
+    /// once, however many chats it's in, and as the original for its owner.
+    static func shown(_ events: [FamilyEvent], inChat chatId: String?, uid: String) -> [FamilyEvent] {
+        var copies: [String: FamilyEvent] = [:]
+        var shown: [FamilyEvent] = []
+        for event in events {
+            if let eventChatId = event.chatId {
+                guard let owner = event.profileOwner else {
+                    shown.append(event)
+                    continue
+                }
+                guard owner != uid else { continue }
+                // Copies have the same id in every chat.
+                var copy = copies[event.id] ?? event
+                copy.sharedWith = ((copy.sharedWith ?? []) + [eventChatId]).sorted()
+                copies[event.id] = copy
+            } else if chatId.map({ event.sharedWith?.contains($0) == true }) ?? true {
+                shown.append(event)
+            }
+        }
+        return shown + copies.values
+    }
 
     /// When it is, for someone in `calendar`'s time zone: the start of a timed event, else the
     /// start of the day. For a birthday, the next one, today included.
@@ -168,7 +206,9 @@ extension FamilyEvent {
             time: time,
             timeZone: (data["timeZone"] as? String).flatMap(TimeZone.init(identifier:)) ?? .current,
             reminder: reminder,
-            createdBy: createdBy
+            createdBy: createdBy,
+            sharedWith: chatId == nil ? data["sharedWith"] as? [String] : nil,
+            profileOwner: chatId == nil ? nil : data["profileOwner"] as? String
         )
     }
 
@@ -211,6 +251,17 @@ struct FamilyEventDraft: Equatable {
     var reminder: FamilyEvent.Reminder = .day
     /// nil keeps it private.
     var chatId: String?
+    /// Only for this person's own profile entries: the chats they turned on.
+    var sharedWith: Set<String>?
+
+    /// A new profile entry, shared with nobody yet. `name` is the person's own.
+    static func profileEntry(_ kind: FamilyEvent.Kind, name: String) -> FamilyEventDraft {
+        var draft = FamilyEventDraft(chatId: nil)
+        draft.kind = kind
+        draft.title = kind == .birthday ? name : ""
+        draft.sharedWith = []
+        return draft
+    }
 
     init(chatId: String?, now: Date = Date(), calendar: Calendar = .gregorianCurrent) {
         self.chatId = chatId
@@ -228,6 +279,7 @@ struct FamilyEventDraft: Equatable {
         kind = event.kind
         title = event.title
         reminder = event.reminder
+        sharedWith = event.sharedWith.map(Set.init)
         if event.kind == .birthday {
             month = event.month
             day = event.day
@@ -263,7 +315,8 @@ struct FamilyEventDraft: Equatable {
             // someone in another one fixing a typo doesn't move everybody's reminder.
             timeZone: usesTime ? calendar.timeZone : original?.timeZone ?? calendar.timeZone,
             reminder: reminder.adjusted(hasTime: usesTime),
-            createdBy: original?.createdBy ?? uid
+            createdBy: original?.createdBy ?? uid,
+            sharedWith: sharedWith?.sorted()
         )
     }
 }

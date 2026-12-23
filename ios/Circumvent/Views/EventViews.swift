@@ -38,7 +38,10 @@ struct EventsView: View {
                 }
             }
             .sheet(item: $editor) { editor in
-                EventEditorView(event: editor.event, chatId: chatId) { draft in
+                EventEditorView(
+                    event: editor.event,
+                    draft: editor.event.map { FamilyEventDraft($0) } ?? FamilyEventDraft(chatId: chatId)
+                ) { draft in
                     guard let uid = appSession.auth.userId else { return }
                     list.save(draft, replacing: editor.event, uid: uid)
                 } onDelete: {
@@ -63,15 +66,16 @@ struct EventsView: View {
         guard let uid = appSession.auth.userId else { return }
         list.start(
             uid: uid,
-            chatIds: chatId.map { [$0] } ?? appSession.chatList.map(\.id),
-            includesPersonal: chatId == nil
+            chatIds: chatId.map { [$0] } ?? appSession.chatList.map(\.id)
         )
     }
 
     @ViewBuilder
     private var content: some View {
         let now = Date()
-        let (upcoming, past) = FamilyEvent.sorted(list.events, now: now)
+        let (upcoming, past) = FamilyEvent.sorted(
+            FamilyEvent.shown(list.events, inChat: chatId, uid: appSession.auth.userId ?? ""), now: now
+        )
         if upcoming.isEmpty && past.isEmpty && !list.hasLoadError {
             if list.isLoading {
                 ProgressView()
@@ -79,7 +83,7 @@ struct EventsView: View {
                 ContentUnavailableView {
                     Label("No Birthdays or Events", systemImage: "gift")
                 } description: {
-                    Text("Add one to get a reminder before it. You choose who else sees it.")
+                    Text("Add one to get a reminder before it. You choose who else sees it. Your own birthday goes in Settings, under My Birthday & Events.")
                 } actions: {
                     Button("Add") { editor = .add }
                         .buttonStyle(.bordered)
@@ -109,16 +113,28 @@ struct EventsView: View {
 
     private func rows(_ events: [FamilyEvent], now: Date) -> some View {
         ForEach(events) { event in
-            Button { editor = .edit(event) } label: {
-                EventRow(event: event, now: now, sharedWith: chatId == nil ? sharedWith(event) : nil)
+            let row = EventRow(
+                event: event,
+                now: now,
+                sharedWith: chatId == nil ? appSession.sharedWithLabel(for: event) : nil,
+                source: source(of: event)
+            )
+            if event.profileOwner == nil {
+                Button { editor = .edit(event) } label: { row }
+                    .foregroundStyle(.primary)
+            } else {
+                // Only its owner can change it.
+                row
             }
-            .foregroundStyle(.primary)
         }
     }
 
-    private func sharedWith(_ event: FamilyEvent) -> String {
-        guard let chatId = event.chatId else { return "Only you" }
-        return appSession.chatList.first { $0.id == chatId }.map(appSession.title(for:)) ?? "Chat"
+    /// Whose profile it's from.
+    private func source(of event: FamilyEvent) -> String? {
+        if event.isOwnProfileEntry { return "From your profile" }
+        return event.profileOwner
+            .flatMap { appSession.profile(for: $0)?.displayName }
+            .map { "From \($0)'s profile" }
     }
 }
 
@@ -138,10 +154,22 @@ struct EventsSheet: View {
     }
 }
 
-private struct EventRow: View {
+extension AppSession {
+    /// Who sees an event: "Only you", or the chats' names.
+    func sharedWithLabel(for event: FamilyEvent) -> String {
+        if event.isPrivate { return "Only you" }
+        return (event.sharedWith ?? event.chatId.map { [$0] } ?? [])
+            .map { id in chatList.first { $0.id == id }.map(title(for:)) ?? "Chat" }
+            .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+            .formatted(.list(type: .and))
+    }
+}
+
+struct EventRow: View {
     let event: FamilyEvent
     let now: Date
     let sharedWith: String?
+    var source: String?
 
     var body: some View {
         Label {
@@ -151,7 +179,12 @@ private struct EventRow: View {
                     .font(.subheadline)
                     .foregroundStyle(Color.smallPrint)
                 if let sharedWith {
-                    Label(sharedWith, systemImage: event.chatId == nil ? "lock" : "person.2")
+                    Label(sharedWith, systemImage: event.isPrivate ? "lock" : "person.2")
+                        .font(.footnote)
+                        .foregroundStyle(Color.smallPrint)
+                }
+                if let source {
+                    Label(source, systemImage: "person.crop.circle")
                         .font(.footnote)
                         .foregroundStyle(Color.smallPrint)
                 }
@@ -183,7 +216,7 @@ private struct EventRow: View {
 }
 
 /// Adds or changes a birthday or event.
-private struct EventEditorView: View {
+struct EventEditorView: View {
     @Environment(AppSession.self) private var appSession
     @Environment(\.dismiss) private var dismiss
     /// The one being changed.
@@ -196,37 +229,41 @@ private struct EventEditorView: View {
 
     init(
         event: FamilyEvent?,
-        chatId: String?,
+        draft: FamilyEventDraft,
         onSave: @escaping (FamilyEventDraft) -> Void,
         onDelete: @escaping () -> Void
     ) {
         self.event = event
         self.onSave = onSave
         self.onDelete = onDelete
-        _draft = State(initialValue: event.map { FamilyEventDraft($0) } ?? FamilyEventDraft(chatId: chatId))
+        _draft = State(initialValue: draft)
     }
 
     var body: some View {
         NavigationStack {
             Form {
-                Section {
-                    Picker("Type", selection: $draft.kind) {
-                        Text("Birthday").tag(FamilyEvent.Kind.birthday)
-                        Text("Event").tag(FamilyEvent.Kind.event)
-                    }
-                    .pickerStyle(.segmented)
-                    TextField(draft.kind == .birthday ? "Whose birthday?" : "Event name", text: $draft.title)
-                        .onChange(of: draft.title) { _, title in
-                            var short = title
-                            while short.utf16.count > FamilyEvent.maxTitleLength { short.removeLast() }
-                            if short != title { draft.title = short }
+                if !isOwnBirthday {
+                    Section {
+                        if !isProfileEntry {
+                            Picker("Type", selection: $draft.kind) {
+                                Text("Birthday").tag(FamilyEvent.Kind.birthday)
+                                Text("Event").tag(FamilyEvent.Kind.event)
+                            }
+                            .pickerStyle(.segmented)
                         }
+                        TextField(draft.kind == .birthday ? "Whose birthday?" : "Event name", text: $draft.title)
+                            .onChange(of: draft.title) { _, title in
+                                var short = title
+                                while short.utf16.count > FamilyEvent.maxTitleLength { short.removeLast() }
+                                if short != title { draft.title = short }
+                            }
+                    }
                 }
 
                 Section {
                     if draft.kind == .birthday { birthdayPickers } else { eventPickers }
                 } footer: {
-                    if isPast {
+                    if needsLaterDate {
                         Text("This date has passed. Pick a later one.").foregroundStyle(.red)
                     }
                 }
@@ -241,22 +278,26 @@ private struct EventEditorView: View {
                     if !isPast { Text(reminderNote).foregroundStyle(Color.smallPrint) }
                 }
 
-                Section {
-                    if canChangeSharing {
-                        Picker("Share with", selection: $draft.chatId) {
-                            Text("Only me").tag(String?.none)
-                            ForEach(shareableChats) { chat in
-                                Text(appSession.title(for: chat)).tag(String?.some(chat.id))
+                if isProfileEntry {
+                    profileSharing
+                } else {
+                    Section {
+                        if canChangeSharing {
+                            Picker("Share with", selection: $draft.chatId) {
+                                Text("Only me").tag(String?.none)
+                                ForEach(shareableChats) { chat in
+                                    Text(appSession.title(for: chat)).tag(String?.some(chat.id))
+                                }
                             }
+                        } else {
+                            LabeledContent("Shared with", value: chatTitle)
                         }
-                    } else {
-                        LabeledContent("Shared with", value: chatTitle)
+                    } footer: {
+                        Text(draft.chatId == nil
+                             ? "Only you see it and get the reminder."
+                             : "Everyone in this chat can see and change it. They get the reminder too, unless they muted the chat.")
+                            .foregroundStyle(Color.smallPrint)
                     }
-                } footer: {
-                    Text(draft.chatId == nil
-                         ? "Only you see it and get the reminder."
-                         : "Everyone in this chat can see and change it. They get the reminder too, unless they muted the chat.")
-                        .foregroundStyle(Color.smallPrint)
                 }
 
                 if event != nil {
@@ -275,13 +316,15 @@ private struct EventEditorView: View {
                             } message: {
                                 if event?.chatId != nil {
                                     Text("It's deleted for everyone in the chat.")
+                                } else if event?.isPrivate == false {
+                                    Text("It's deleted for everyone you shared it with.")
                                 }
                             }
                     }
                 }
             }
             .appScreenBackground(grouped: true)
-            .navigationTitle(event == nil ? "Add" : "Edit")
+            .navigationTitle(isOwnBirthday ? "My Birthday" : event == nil ? "Add" : "Edit")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -289,12 +332,47 @@ private struct EventEditorView: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") {
+                        if isOwnBirthday, let name = appSession.profile?.displayName { draft.title = name }
                         onSave(draft)
                         dismiss()
                     }
-                    .disabled(draft.trimmedTitle.isEmpty || isPast)
+                    .disabled(draft.trimmedTitle.isEmpty || needsLaterDate)
                 }
             }
+        }
+    }
+
+    /// This person's own, from their profile.
+    private var isProfileEntry: Bool { draft.sharedWith != nil }
+
+    /// Goes by their name, so it isn't asked for.
+    private var isOwnBirthday: Bool { isProfileEntry && draft.kind == .birthday }
+
+    /// A switch for each chat. All start off: nothing is shared until its owner says so.
+    private var profileSharing: some View {
+        Section {
+            ForEach(shareableChats) { chat in
+                let isShared = draft.sharedWith?.contains(chat.id) == true
+                Toggle(appSession.title(for: chat), isOn: Binding(
+                    get: { isShared },
+                    set: { isOn in
+                        if isOn {
+                            draft.sharedWith?.insert(chat.id)
+                        } else {
+                            draft.sharedWith?.remove(chat.id)
+                        }
+                    }
+                ))
+                .tint(.accentFill)
+                .disabled(!isShared && (draft.sharedWith?.count ?? 0) >= FamilyEvent.maxSharedChats)
+            }
+        } header: {
+            Text("Share with")
+        } footer: {
+            Text(draft.sharedWith?.isEmpty == false
+                 ? "Everyone in these chats can see it, but only you can change it. They get the reminder too, unless they muted the chat."
+                 : "Only you see it and get the reminder. Turn on a chat to share it there.")
+                .foregroundStyle(Color.smallPrint)
         }
     }
 
@@ -340,6 +418,12 @@ private struct EventEditorView: View {
 
     private var isPast: Bool { entered.isPast(now: Date()) }
 
+    /// A past event on this person's profile can keep its date, so they can still stop sharing it.
+    private var needsLaterDate: Bool {
+        let keepsDate = isProfileEntry && event?.dateField == entered.dateField
+        return isPast && !keepsDate
+    }
+
     private var reminderNote: String {
         guard let next = entered.nextReminder(after: Date()) else {
             return "It's too late for this reminder, so there won't be one."
@@ -352,10 +436,11 @@ private struct EventEditorView: View {
         event == nil || event?.createdBy == appSession.auth.userId
     }
 
-    /// Without 1:1 chats with someone this person blocked: nothing can be added there.
+    /// Without 1:1 chats with someone this person blocked: nothing can be added there. Chats
+    /// it's already shared with stay, to be turned off.
     private var shareableChats: [Chat] {
         appSession.chatList.filter { chat in
-            chat.id == draft.chatId || chat.isGroup
+            chat.id == draft.chatId || event?.sharedWith?.contains(chat.id) == true || chat.isGroup
                 || !chat.memberIds.contains(where: appSession.blockedUids.contains)
         }
     }
