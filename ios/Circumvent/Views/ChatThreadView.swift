@@ -503,13 +503,15 @@ struct ChatThreadView: View {
         .background { Rectangle().fill(.bar).ignoresSafeArea(edges: .bottom) }
     }
 
-    /// Typing and error lines and the composer. Over a background image they get a bar behind them.
+    /// Typing and error lines and the composer. Over a background image they get a
+    /// see-through bar behind them, and each keeps its own more solid backing to stay readable.
     private var bottomBar: some View {
         VStack(spacing: 0) {
             if let typingText {
                 Text(typingText)
                     .font(.caption)
                     .foregroundStyle(captionStyle)
+                    .modifier(PhotoChip())
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 16)
                     .padding(.bottom, 4)
@@ -519,6 +521,7 @@ struct ChatThreadView: View {
                 Text(errorMessage)
                     .font(.footnote)
                     .foregroundStyle(.red)
+                    .modifier(PhotoChip())
                     .padding(.horizontal)
             }
 
@@ -526,6 +529,7 @@ struct ChatThreadView: View {
                 Text(voiceHint)
                     .font(.footnote)
                     .foregroundStyle(captionStyle)
+                    .modifier(PhotoChip())
                     .padding(.horizontal)
                     .transition(.opacity)
             }
@@ -590,6 +594,7 @@ struct ChatThreadView: View {
                 Button(action: recorder.isActive ? sendRecording : send) {
                     Image(systemName: "arrow.up.circle.fill")
                         .font(.system(size: 30))
+                        .modifier(ComposerButtonBacking(diameter: 30))
                         // Same height as the + and mic icons, so all three line up
                         // with the last line of a tall field.
                         .frame(height: 36)
@@ -603,11 +608,7 @@ struct ChatThreadView: View {
             // The message list gives up space first, so a long draft gets its full height.
             .layoutPriority(1)
         }
-        .background {
-            if backgroundPath != nil {
-                Rectangle().fill(.bar).ignoresSafeArea(edges: .bottom)
-            }
-        }
+        .background { ComposerBarBackground() }
         .onAppear(perform: restoreFailedReplies)
         .onReceive(NotificationCenter.default.publisher(for: .notificationReplyFailed)) { _ in
             restoreFailedReplies()

@@ -62,6 +62,8 @@ enum ThreadGlass {
     static let bubbleOpacity = 0.9
     static let paperOpacity = 0.75
     static let panelOpacity = 0.62
+    /// The message box and the buttons next to it: more solid than the see-through bar they are on.
+    static let composerOpacity = 0.8
     /// How much `ChatBackgroundView` darkens the photo in dark mode.
     static let darkModeDimming = 0.2
     /// Small print, as an opacity of the main text color.
@@ -133,6 +135,11 @@ enum ThreadGlass {
             let color = panelRGB(tint: tint, dark: traits.userInterfaceStyle == .dark)
             return UIColor(red: color.r, green: color.g, blue: color.b, alpha: panelOpacity)
         })
+    }
+
+    /// Fill of the message box and its buttons. A background image shows through it a little.
+    static func composerFill(on surface: ThreadSurface) -> Color {
+        Color(.secondarySystemBackground).opacity(surface.isOverPhoto ? composerOpacity : 1)
     }
 
     /// Sticky note paper, which always has black writing.

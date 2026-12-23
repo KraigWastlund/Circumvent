@@ -34,6 +34,7 @@ struct AttachmentButton: View {
             onFormat: onFormat
         )
         .equatable()
+        .modifier(ComposerButtonBacking())
         .photosPicker(
             isPresented: $showLibrary,
             selection: $pickerItems,

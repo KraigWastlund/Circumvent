@@ -86,6 +86,30 @@ final class ChatBackgroundTests: XCTestCase {
         }
     }
 
+    func testMessageBoxAndItsButtonsReadOverAnyPhotoInLightAndDark() throws {
+        for dark in [false, true] {
+            let fill = try rgb(.secondarySystemBackground, dark: dark)
+            let dimming = dark ? ThreadGlass.darkModeDimming : 0
+            // Typed text and the placeholder.
+            for textOpacity in [1, Color.smallPrintOpacity] {
+                XCTAssertGreaterThanOrEqual(
+                    worstContrast(
+                        fill, opacity: ThreadGlass.composerOpacity, darkText: !dark,
+                        textOpacity: textOpacity, dimming: dimming
+                    ),
+                    ProfileAccent.minContrast, "dark: \(dark)"
+                )
+            }
+            // The +, microphone and send icons: WCAG AA for icons is 3.
+            let accent = try rgb(UIColor(named: "AccentColor"), dark: dark)
+            for color in colors {
+                let photo = ProfileAccent.mix(color, (0, 0, 0), dimming)
+                let seen = ProfileAccent.mix(photo, fill, ThreadGlass.composerOpacity)
+                XCTAssertGreaterThanOrEqual(ProfileAccent.contrast(accent, seen), 3, "\(color) dark: \(dark)")
+            }
+        }
+    }
+
     func testPresetBubblesStayDistinctAndInvalidColorsHaveNone() throws {
         let fills = try AvatarPalette.colors.map { hex in
             let color = try XCTUnwrap(ProfileBubbleColors.rgb(hex))
