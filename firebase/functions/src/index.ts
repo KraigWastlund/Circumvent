@@ -7,6 +7,7 @@ import {
   buildMulticastPayload,
   groupTokensByUid,
   notificationCopy,
+  sendFailures,
   staleTokensFromResponses,
   tokenEntries,
   uniqueTokens,
@@ -141,6 +142,11 @@ export const onMessageCreated = onDocumentCreated(
     });
 
     const response = await getMessaging().sendEachForMulticast(payload);
+    const failures = sendFailures(devices, response.responses);
+    if (failures.length > 0) {
+      // messaging/third-party-auth-error means Firebase has no valid APNs key for the iOS app.
+      logger.warn("onMessageCreated: FCM sends failed", {chatId, messageId, failures});
+    }
     const stale = staleTokensFromResponses(devices, response.responses);
     await pruneStaleTokens(stale);
 

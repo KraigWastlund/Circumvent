@@ -248,6 +248,32 @@ export function staleTokensFromResponses(
   return stale;
 }
 
+export interface SendFailure {
+  uid: string;
+  deviceId: string;
+  code: string;
+  message: string;
+}
+
+/** One loggable entry per failed send. Leaves the token out, since it can be used to push. */
+export function sendFailures(
+  entries: DeviceToken[],
+  responses: Array<{success: boolean; error?: {code?: string; message?: string} | null}>,
+): SendFailure[] {
+  return entries.flatMap(({uid, deviceId}, index) => {
+    const response = responses[index];
+    if (!response || response.success) {
+      return [];
+    }
+    return [{
+      uid,
+      deviceId,
+      code: response.error?.code ?? "unknown",
+      message: response.error?.message ?? "",
+    }];
+  });
+}
+
 export function groupTokensByUid(entries: DeviceToken[]): Record<string, DeviceToken[]> {
   const grouped: Record<string, DeviceToken[]> = {};
   for (const entry of entries) {

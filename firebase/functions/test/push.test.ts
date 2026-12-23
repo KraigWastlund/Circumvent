@@ -9,6 +9,7 @@ import {
   notificationCopy,
   notificationTitle,
   recipientIds,
+  sendFailures,
   staleTokensFromResponses,
   stringList,
   tapbackEmoji,
@@ -118,6 +119,24 @@ describe("stale token pruning", () => {
     assert.deepEqual(stale.map((entry) => entry.token), ["gone", "bad"]);
     assert.equal(isStaleTokenError("messaging/registration-token-not-registered"), true);
     assert.equal(isStaleTokenError("messaging/internal-error"), false);
+  });
+});
+
+describe("sendFailures", () => {
+  it("reports the error per failed device without the token", () => {
+    const entries = [
+      {uid: "bob", deviceId: "ios-1", token: "ok"},
+      {uid: "bob", deviceId: "ios-2", token: "secret"},
+      {uid: "cara", deviceId: "ios-3", token: "secret-2"},
+    ];
+    assert.deepEqual(sendFailures(entries, [
+      {success: true},
+      {success: false, error: {code: "messaging/third-party-auth-error", message: "Invalid APNs credential."}},
+      {success: false},
+    ]), [
+      {uid: "bob", deviceId: "ios-2", code: "messaging/third-party-auth-error", message: "Invalid APNs credential."},
+      {uid: "cara", deviceId: "ios-3", code: "unknown", message: ""},
+    ]);
   });
 });
 
