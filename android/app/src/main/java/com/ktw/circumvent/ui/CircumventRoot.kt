@@ -128,6 +128,7 @@ private fun SignedInNav(appViewModel: AppViewModel) {
                     appViewModel.removeLeftChat(chatId)
                     navController.popBackStack("chats", inclusive = false)
                 },
+                onError = appViewModel::showNotice,
                 onBack = { navController.popBackStack() },
             )
         }

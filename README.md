@@ -83,7 +83,7 @@ Firebase client config files are committed because this is a private repo and lo
 - Message documents add `mediaPath`, `thumbnailPath`, `contentType`, `width`, `height`, `durationSeconds` (video), and `sizeBytes`. The chat's `lastMessageText` becomes `Photo` or `Video`, and push notifications read "Sent a photo" / "Sent a video" (unchanged function text).
 - While sending, an outgoing bubble shows the local preview with Preparing / Uploading NN% / Sending… If something fails (offline, permission, timeout after about 60 seconds without network), the bubble stays with the reason, **Retry**, and **Discard**. Leaving the thread does not cancel a send. Pending sends live in memory only and are cleared on sign-out or app termination.
 - In the thread, photos render inline as thumbnails sized to their aspect ratio. Tap a photo to open a full-screen viewer (pinch to zoom, drag, double-tap to toggle zoom). Videos show the poster frame, a play button, and the duration. Tap one to play it full screen with AVKit. Long-press any media bubble for tapbacks, as with text.
-- **Android** sends from its + menu > Photo Library with the same limits, Storage layout, fields and messages (`MediaOutbox`, `MediaProcessor`). Videos are converted with Media3 Transformer.
+- **Android** sends from its + menu (Photo Library, Take Photo, Take Video) with the same limits, Storage layout, fields and messages (`MediaOutbox`, `MediaProcessor`). Videos are converted with Media3 Transformer. Photos and videos (up to 60 seconds) are taken with the phone's own camera app, so Yak Yak has no camera permission: adding `CAMERA` to the manifest would make it required for this. They are kept in the cache (`CameraFiles`) until sent or discarded.
 
 ## Birthdays and events (iOS)
 

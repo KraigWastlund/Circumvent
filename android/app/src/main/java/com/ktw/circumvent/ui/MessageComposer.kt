@@ -17,6 +17,7 @@ import androidx.compose.material.icons.outlined.GifBox
 import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.TextFormat
+import androidx.compose.material.icons.outlined.Videocam
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -58,7 +59,8 @@ class ComposerMenuItem(val label: String, val icon: ImageVector, val onClick: ()
 /** What the + button offers. Leave out what doesn't work (yet); with nothing left there is no button. */
 class ComposerMenu(
     private val onPhotoLibrary: (() -> Unit)? = null,
-    private val onCamera: (() -> Unit)? = null,
+    private val onTakePhoto: (() -> Unit)? = null,
+    private val onTakeVideo: (() -> Unit)? = null,
     private val onGif: (() -> Unit)? = null,
     private val onFormat: (() -> Unit)? = null,
     /** The draft has formatting, which the message box itself doesn't show. */
@@ -67,7 +69,9 @@ class ComposerMenu(
     val items: List<ComposerMenuItem>
         get() = listOfNotNull(
             onPhotoLibrary?.let { ComposerMenuItem("Photo Library", Icons.Outlined.PhotoLibrary, it) },
-            onCamera?.let { ComposerMenuItem("Take Photo or Video", Icons.Outlined.PhotoCamera, it) },
+            // Two rows: Android's camera apps take either photos or videos for another app.
+            onTakePhoto?.let { ComposerMenuItem("Take Photo", Icons.Outlined.PhotoCamera, it) },
+            onTakeVideo?.let { ComposerMenuItem("Take Video", Icons.Outlined.Videocam, it) },
             onGif?.let { ComposerMenuItem("GIF", Icons.Outlined.GifBox, it) },
             onFormat?.let {
                 ComposerMenuItem(if (hasFormatting) "Edit Formatting" else "Format Text", Icons.Outlined.TextFormat, it)

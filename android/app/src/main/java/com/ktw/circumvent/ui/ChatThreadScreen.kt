@@ -91,6 +91,7 @@ fun ChatThreadScreen(
     onShowPeople: (Set<String>) -> Unit,
     /** The user left the group. */
     onLeft: () -> Unit,
+    onError: (String) -> Unit,
     onBack: () -> Unit,
     viewModel: ChatThreadViewModel = viewModel(factory = ChatThreadViewModel.factory(chatId, session.uid.orEmpty())),
 ) {
@@ -106,6 +107,10 @@ fun ChatThreadScreen(
             MediaOutbox.shared.send(it.toString(), chatId, session.uid.orEmpty())
         }
     }
+    val camera = rememberChatCamera(
+        onTaken = { MediaOutbox.shared.send(it, chatId, session.uid.orEmpty()) },
+        onError = onError,
+    )
     // What the messages and the message box share, above the keyboard.
     var threadHeight by remember { mutableIntStateOf(0) }
     var reactionTarget by remember { mutableStateOf<Message?>(null) }
@@ -279,6 +284,8 @@ fun ChatThreadScreen(
                                 PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo),
                             )
                         },
+                        onTakePhoto = camera?.takePhoto,
+                        onTakeVideo = camera?.takeVideo,
                     ),
                     availableHeight = { threadHeight },
                     onDraftChanged = viewModel::onDraftChanged,

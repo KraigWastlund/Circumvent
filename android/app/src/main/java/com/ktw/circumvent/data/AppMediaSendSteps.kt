@@ -58,6 +58,7 @@ class AppMediaSendSteps(
     override fun close(source: String, prepared: PreparedMedia?) {
         (prepared?.content as? PreparedMedia.Content.TempFile)?.file?.delete()
         release(Uri.parse(source))
+        CameraFiles.shared(context).release(source)
     }
 
     private fun release(uri: Uri) {

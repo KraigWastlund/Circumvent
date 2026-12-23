@@ -64,8 +64,8 @@ class MessageComposerTest {
         assertTrue(ComposerMenu().items.isEmpty())
         assertEquals(listOf("Photo Library", "GIF"), ComposerMenu(onGif = {}, onPhotoLibrary = {}).items.map { it.label })
         assertEquals(
-            listOf("Photo Library", "Take Photo or Video", "GIF", "Format Text"),
-            ComposerMenu({}, {}, {}, {}).items.map { it.label },
+            listOf("Photo Library", "Take Photo", "Take Video", "GIF", "Format Text"),
+            ComposerMenu({}, {}, {}, {}, {}).items.map { it.label },
         )
         assertEquals(listOf("Edit Formatting"), ComposerMenu(onFormat = {}, hasFormatting = true).items.map { it.label })
     }

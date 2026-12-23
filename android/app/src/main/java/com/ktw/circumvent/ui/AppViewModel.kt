@@ -166,6 +166,11 @@ class AppViewModel(
         _state.update { it.copy(error = message) }
     }
 
+    /** Pops up on any screen. */
+    fun showNotice(message: String) {
+        _state.update { it.copy(notice = message) }
+    }
+
     fun dismissNotice() {
         _state.update { it.copy(notice = null) }
     }

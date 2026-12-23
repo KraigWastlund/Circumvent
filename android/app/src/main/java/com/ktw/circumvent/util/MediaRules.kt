@@ -83,6 +83,9 @@ object MediaLimits {
     /** How many can be picked at once. */
     const val MAX_PICKED = 10
 
+    /** The longest video to take in a chat. One this long is under the limit after converting. */
+    const val MAX_RECORDING_SECONDS = 60
+
     fun maxBytes(kind: MediaKind): Long = if (kind == MediaKind.IMAGE) IMAGE_MAX_BYTES else VIDEO_MAX_BYTES
 
     fun validate(sizeBytes: Long, kind: MediaKind) {

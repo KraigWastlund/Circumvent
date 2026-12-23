@@ -2,4 +2,6 @@
 <paths>
     <!-- Where the camera app puts a new profile photo. -->
     <cache-path name="profile_photos" path="profile-photos/" />
+    <!-- Where the camera app puts photos and videos taken for a chat. -->
+    <cache-path name="chat_camera" path="chat-camera/" />
 </paths>
