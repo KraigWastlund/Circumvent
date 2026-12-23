@@ -33,9 +33,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -129,6 +131,7 @@ internal fun Modifier.closesMenuOnBack(enabled: Boolean, onClose: () -> Unit): M
  *
  * @param target Null until the message's place is known, so the menu doesn't flash elsewhere.
  * @param copyableText Null hides Copy and Select Text.
+ * @param onDelete Null hides Delete: only your own messages have it.
  */
 @Composable
 internal fun MessageMenuOverlay(
@@ -139,6 +142,7 @@ internal fun MessageMenuOverlay(
     onMore: () -> Unit,
     copyableText: String?,
     onSelectText: (String) -> Unit,
+    onDelete: (() -> Unit)?,
     onDismiss: () -> Unit,
 ) {
     BackHandler(onBack = onDismiss)
@@ -176,15 +180,25 @@ internal fun MessageMenuOverlay(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Reactions(current, onPick, onMore)
-                if (copyableText != null) {
+                if (copyableText != null || onDelete != null) {
                     Surface(shape = RoundedCornerShape(18.dp), shadowElevation = 4.dp) {
                         // As wide as the longest action, so every row can be tapped all across.
                         Column(Modifier.width(IntrinsicSize.Max).padding(vertical = 4.dp)) {
-                            MenuAction("Copy", Icons.Filled.ContentCopy) {
-                                copyMessageText(context, copyableText)
-                                onDismiss()
+                            if (copyableText != null) {
+                                MenuAction("Copy", Icons.Filled.ContentCopy) {
+                                    copyMessageText(context, copyableText)
+                                    onDismiss()
+                                }
+                                MenuAction("Select Text", Icons.Filled.TextFields) { onSelectText(copyableText) }
                             }
-                            MenuAction("Select Text", Icons.Filled.TextFields) { onSelectText(copyableText) }
+                            if (onDelete != null) {
+                                MenuAction(
+                                    "Delete",
+                                    Icons.Filled.Delete,
+                                    color = MaterialTheme.colorScheme.error,
+                                    onClick = onDelete,
+                                )
+                            }
                         }
                     }
                 }
@@ -272,7 +286,12 @@ private fun Reactions(current: Tapback?, onPick: (Tapback) -> Unit, onMore: () -
 }
 
 @Composable
-private fun MenuAction(title: String, icon: ImageVector, onClick: () -> Unit) {
+private fun MenuAction(
+    title: String,
+    icon: ImageVector,
+    color: Color = LocalContentColor.current,
+    onClick: () -> Unit,
+) {
     Row(
         Modifier
             .fillMaxWidth()
@@ -282,8 +301,8 @@ private fun MenuAction(title: String, icon: ImageVector, onClick: () -> Unit) {
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(icon, contentDescription = null)
-        Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
+        Icon(icon, contentDescription = null, tint = color)
+        Text(title, color = color, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
     }
 }
 

@@ -2,15 +2,18 @@ package com.ktw.circumvent.data
 
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.Query
 import com.google.firebase.functions.FirebaseFunctions
+import com.google.firebase.storage.FirebaseStorage
 import com.ktw.circumvent.model.Chat
 import com.ktw.circumvent.model.GroupInvite
 import com.ktw.circumvent.model.Message
 import com.ktw.circumvent.model.MessageType
 import com.ktw.circumvent.model.PhoneLookup
 import com.ktw.circumvent.util.ChatIdentity
+import com.ktw.circumvent.util.MessageDeletion
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
@@ -207,6 +210,49 @@ class ChatRepository(
             mapOf("reactions.$uid" to tapback.wireValue)
         }
         messageRef.update(update).await()
+    }
+
+    /**
+     * Deletes [message] for everyone: one batch clears its content, marks it deleted, removes its
+     * pin and, when it was the chat's latest message, replaces the chat list preview. Then removes
+     * its files, which can fail unnoticed: Storage rules refuse to show a deleted message's files.
+     *
+     * @param chatPreview Null leaves the chat list preview as it is.
+     */
+    suspend fun deleteForEveryone(message: Message, uid: String, chatPreview: String?) {
+        if (!MessageDeletion.canDelete(message, uid)) return
+        val chatRef = db.collection("chats").document(message.chatId)
+        val fields = MessageDeletion.clearedFields.associateWith<String, Any> { FieldValue.delete() } + mapOf(
+            "deleted" to true,
+            "deletedAt" to FieldValue.serverTimestamp(),
+            "deletedBy" to uid,
+        )
+        suspend fun commit(preview: String?) {
+            val batch = db.batch()
+            batch.update(chatRef.collection("messages").document(message.id), fields)
+            // Always: someone may have pinned it a moment ago. No pin is fine too.
+            batch.delete(chatRef.collection("pins").document(message.id))
+            if (preview != null) {
+                batch.update(
+                    chatRef,
+                    mapOf(
+                        "lastMessageText" to preview,
+                        "updatedAt" to FieldValue.serverTimestamp(),
+                    ),
+                )
+            }
+            batch.commit().await()
+        }
+        try {
+            commit(chatPreview)
+        } catch (error: FirebaseFirestoreException) {
+            if (chatPreview == null || error.code != FirebaseFirestoreException.Code.PERMISSION_DENIED) throw error
+            // In a 1:1 chat where someone is blocked, the rules allow only this fixed preview.
+            commit(MessageDeletion.DELETED_LABEL)
+        }
+        MessageDeletion.storagePathsToDelete(message).forEach { path ->
+            runCatching { FirebaseStorage.getInstance().getReference(path).delete().await() }
+        }
     }
 
     suspend fun renameGroup(chatId: String, title: String) {

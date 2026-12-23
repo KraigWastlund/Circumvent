@@ -56,6 +56,7 @@ import com.ktw.circumvent.model.Message
 import com.ktw.circumvent.model.MessageHelpers
 import com.ktw.circumvent.model.Tapback
 import com.ktw.circumvent.push.ActiveChatTracker
+import com.ktw.circumvent.util.MessageDeletion
 import com.ktw.circumvent.util.ReadReceiptLogic
 import com.ktw.circumvent.util.RelativeTimestamp
 import com.ktw.circumvent.util.TapbackAggregate
@@ -77,14 +78,18 @@ fun ChatThreadScreen(
     var reactionTarget by remember { mutableStateOf<Message?>(null) }
     // Where the message with the open menu is on screen, kept up to date while the list moves.
     var menuTarget by remember { mutableStateOf<MessageMenuTarget?>(null) }
-    // The current version of that message; the menu closes if it goes away.
-    val menuMessage = reactionTarget?.let { target -> state.messages.firstOrNull { it.id == target.id } }
+    // The current version of that message; the menu closes if it goes away or is deleted.
+    val menuMessage = reactionTarget?.let { target ->
+        state.messages.firstOrNull { it.id == target.id && !it.isDeleted }
+    }
+    var deleteTarget by remember { mutableStateOf<Message?>(null) }
     var selectableText by remember { mutableStateOf<String?>(null) }
     var emojiReactionTarget by remember { mutableStateOf<Message?>(null) }
     var inspector by remember { mutableStateOf<TapbackAggregate?>(null) }
     val names = state.chat?.memberIds.orEmpty().associateWith { uid ->
         session.publicProfiles[uid]?.displayName ?: "Family"
     }
+    val myName = session.profile?.displayName ?: session.publicProfiles[session.uid]?.displayName
 
     DisposableEffect(chatId) {
         ActiveChatTracker.viewingChatId = chatId
@@ -157,6 +162,17 @@ fun ChatThreadScreen(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 items(state.messages, key = { it.id }) { message ->
+                    if (message.isDeleted) {
+                        // Whoever deleted it may have left the group since.
+                        val deleter = message.deletedBy ?: message.senderId
+                        val name = if (deleter == session.uid) myName else session.publicProfiles[deleter]?.displayName
+                        DeletedMessageBubble(
+                            text = MessageDeletion.tombstoneText(message, listOfNotNull(name).associateBy { deleter }),
+                            timeText = MessageDeletion.tombstoneTimeText(message, state.nowEpochMs),
+                            outgoing = message.senderId == session.uid,
+                        )
+                        return@items
+                    }
                     val chat = state.chat
                     MessageBubble(
                         message = message,
@@ -241,12 +257,31 @@ fun ChatThreadScreen(
                 selectableText = text
                 reactionTarget = null
             },
+            onDelete = if (MessageDeletion.canDelete(message, session.uid)) {
+                {
+                    deleteTarget = message
+                    reactionTarget = null
+                }
+            } else {
+                null
+            },
             onDismiss = { reactionTarget = null },
         )
     }
 
     selectableText?.let { text ->
         SelectMessageTextDialog(text, onDismiss = { selectableText = null })
+    }
+
+    deleteTarget?.let { message ->
+        DeleteForEveryoneDialog(
+            message,
+            onDelete = {
+                viewModel.deleteForEveryone(message, myName)
+                deleteTarget = null
+            },
+            onDismiss = { deleteTarget = null },
+        )
     }
 
     emojiReactionTarget?.let { message ->

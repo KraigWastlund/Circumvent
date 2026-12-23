@@ -10,9 +10,11 @@ import com.ktw.circumvent.model.GroupInvite
 import com.ktw.circumvent.model.Message
 import com.ktw.circumvent.model.PhoneLookup
 import com.ktw.circumvent.model.Tapback
+import com.ktw.circumvent.util.MessageDeletion
 import com.ktw.circumvent.util.TapbackLogic
 import com.ktw.circumvent.util.TypingPresence
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -20,6 +22,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 data class ThreadState(
     val chat: Chat? = null,
@@ -90,10 +93,28 @@ class ChatThreadViewModel(
     }
 
     fun toggleReaction(message: Message, tapped: Tapback) {
+        // It may have been deleted while the emoji picker was open.
+        if (_state.value.messages.any { it.id == message.id && it.isDeleted }) return
         val next = TapbackLogic.toggled(message.tapbacks[currentUid], tapped)
         viewModelScope.launch {
             runCatching { chats.setReaction(chatId, message.id, currentUid, next) }
                 .onFailure { error -> _state.update { it.copy(error = error.message) } }
+        }
+    }
+
+    /** @param myName Shown in the chat list if this was the latest message. */
+    fun deleteForEveryone(message: Message, myName: String?) {
+        val current = _state.value
+        // Already deleted from another device while the question was on screen.
+        if (current.messages.any { it.id == message.id && it.isDeleted }) return
+        val preview = MessageDeletion.chatPreviewAfterDeleting(message, current.messages, current.chat, myName)
+        _state.update { it.copy(error = null) }
+        viewModelScope.launch {
+            // Leaving the chat meanwhile must not keep the message's files from being removed.
+            withContext(NonCancellable) {
+                runCatching { chats.deleteForEveryone(message, currentUid, preview) }
+                    .onFailure { _state.update { it.copy(error = "Couldn't delete that message. Try again.") } }
+            }
         }
     }
 

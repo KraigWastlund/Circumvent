@@ -19,8 +19,9 @@ object ReadReceiptLogic {
     fun unreadChatCount(chats: List<Chat>, currentUid: String): Int =
         chats.count { isUnread(it, currentUid) }
 
+    /** Deleted messages have no status, so it moves to the one before. */
     fun latestOutgoing(messages: List<Message>, currentUid: String): Message? =
-        messages.lastOrNull { it.senderId == currentUid }
+        messages.lastOrNull { it.senderId == currentUid && !it.isDeleted }
 
     fun isLatestOutgoing(message: Message, messages: List<Message>, currentUid: String): Boolean =
         latestOutgoing(messages, currentUid)?.id == message.id
