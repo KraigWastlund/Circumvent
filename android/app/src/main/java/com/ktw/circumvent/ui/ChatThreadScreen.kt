@@ -39,6 +39,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -57,6 +58,7 @@ import com.ktw.circumvent.model.MessageHelpers
 import com.ktw.circumvent.model.Tapback
 import com.ktw.circumvent.push.ActiveChatTracker
 import com.ktw.circumvent.util.MessageDeletion
+import com.ktw.circumvent.util.MessageEditing
 import com.ktw.circumvent.util.ReadReceiptLogic
 import com.ktw.circumvent.util.RelativeTimestamp
 import com.ktw.circumvent.util.TapbackAggregate
@@ -120,6 +122,25 @@ fun ChatThreadScreen(
             onMuteChanged = viewModel::setMuted,
             onBack = { showInfo = false },
         )
+        return
+    }
+
+    val editDraft = state.editDrafts.firstOrNull()
+    // Deleted from another device meanwhile: there is nothing left to edit.
+    val editIsPointless = editDraft != null &&
+        state.messages.any { it.id == editDraft.message.id && it.isDeleted }
+    LaunchedEffect(editIsPointless) {
+        if (editIsPointless) viewModel.cancelEditing()
+    }
+    if (editDraft != null && !editIsPointless) {
+        key(editDraft.key) {
+            EditMessageScreen(
+                draft = editDraft,
+                onTextChanged = viewModel::onEditChanged,
+                onSave = viewModel::saveEdit,
+                onCancel = viewModel::cancelEditing,
+            )
+        }
         return
     }
 
@@ -257,6 +278,14 @@ fun ChatThreadScreen(
                 selectableText = text
                 reactionTarget = null
             },
+            onEdit = if (MessageEditing.canEdit(message, session.uid)) {
+                {
+                    viewModel.startEditing(message)
+                    reactionTarget = null
+                }
+            } else {
+                null
+            },
             onDelete = if (MessageDeletion.canDelete(message, session.uid)) {
                 {
                     deleteTarget = message
@@ -378,6 +407,13 @@ private fun MessageBubble(
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                if (message.isEdited) {
+                    Text(
+                        MessageEditing.EDITED_LABEL,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
                 statusText?.let {
                     Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }

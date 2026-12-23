@@ -118,6 +118,10 @@ object FirestoreMapper {
             senderId = senderId,
             type = type,
             text = data["text"] as? String,
+            formatting = (data["formatting"] as? String).takeIf { type == MessageType.TEXT },
+            isGifOrPoll = "gif" in data || "poll" in data,
+            // The time itself is null until the server confirms the edit.
+            isEdited = "editedAt" in data,
             mediaPath = data["mediaPath"] as? String,
             thumbnailPath = data["thumbnailPath"] as? String,
             createdAtEpochMs = createdAt,

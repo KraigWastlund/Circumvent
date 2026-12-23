@@ -6,6 +6,11 @@ data class Message(
     val senderId: String,
     val type: MessageType,
     val text: String? = null,
+    /** Bold, lists and so on from the iPhone app, as stored; see FormattedText. */
+    val formatting: String? = null,
+    /** Has the type of a text message, but its text only stands in for a GIF or poll. */
+    val isGifOrPoll: Boolean = false,
+    val isEdited: Boolean = false,
     val mediaPath: String? = null,
     val thumbnailPath: String? = null,
     val createdAtEpochMs: Long,

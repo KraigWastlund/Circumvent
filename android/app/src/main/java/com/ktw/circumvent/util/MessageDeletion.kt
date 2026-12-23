@@ -62,12 +62,17 @@ object MessageDeletion {
         chat: Chat?,
         deleterName: String?,
     ): String? {
+        if (!isLatestInChat(message, messages, chat)) return null
+        return label(deleterName).take(280)
+    }
+
+    /** Whether the chat list preview is about [message]. */
+    fun isLatestInChat(message: Message, messages: List<Message>, chat: Chat?): Boolean {
         // Lines from the server never become the preview, so one after the message doesn't count.
-        if (messages.lastOrNull { it.senderId != SYSTEM_SENDER }?.id != message.id) return null
+        if (messages.lastOrNull { it.senderId != SYSTEM_SENDER }?.id != message.id) return false
         // The latest may be of a kind this app doesn't show yet, such as a voice message.
         val lastMessageAt = chat?.lastMessageAtEpochMs
-        if (lastMessageAt != null && message.createdAtEpochMs < lastMessageAt) return null
-        return label(deleterName).take(280)
+        return lastMessageAt == null || message.createdAtEpochMs >= lastMessageAt
     }
 
     /**

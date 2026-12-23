@@ -74,5 +74,7 @@ dependencies {
     implementation(libs.firebase.crashlytics)
 
     testImplementation(libs.junit)
+    // Android has this built in; plain unit tests only get empty stubs of it.
+    testImplementation(libs.json)
     testImplementation(libs.kotlinx.coroutines.test)
 }

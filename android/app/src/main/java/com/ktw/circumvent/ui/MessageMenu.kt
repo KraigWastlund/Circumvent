@@ -34,6 +34,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
@@ -131,6 +132,7 @@ internal fun Modifier.closesMenuOnBack(enabled: Boolean, onClose: () -> Unit): M
  *
  * @param target Null until the message's place is known, so the menu doesn't flash elsewhere.
  * @param copyableText Null hides Copy and Select Text.
+ * @param onEdit Null hides Edit: only your own text messages have it.
  * @param onDelete Null hides Delete: only your own messages have it.
  */
 @Composable
@@ -142,6 +144,7 @@ internal fun MessageMenuOverlay(
     onMore: () -> Unit,
     copyableText: String?,
     onSelectText: (String) -> Unit,
+    onEdit: (() -> Unit)?,
     onDelete: (() -> Unit)?,
     onDismiss: () -> Unit,
 ) {
@@ -180,7 +183,7 @@ internal fun MessageMenuOverlay(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Reactions(current, onPick, onMore)
-                if (copyableText != null || onDelete != null) {
+                if (copyableText != null || onEdit != null || onDelete != null) {
                     Surface(shape = RoundedCornerShape(18.dp), shadowElevation = 4.dp) {
                         // As wide as the longest action, so every row can be tapped all across.
                         Column(Modifier.width(IntrinsicSize.Max).padding(vertical = 4.dp)) {
@@ -191,6 +194,7 @@ internal fun MessageMenuOverlay(
                                 }
                                 MenuAction("Select Text", Icons.Filled.TextFields) { onSelectText(copyableText) }
                             }
+                            if (onEdit != null) MenuAction("Edit", Icons.Filled.Edit, onClick = onEdit)
                             if (onDelete != null) {
                                 MenuAction(
                                     "Delete",

@@ -11,6 +11,8 @@ import com.ktw.circumvent.model.Message
 import com.ktw.circumvent.model.PhoneLookup
 import com.ktw.circumvent.model.Tapback
 import com.ktw.circumvent.util.MessageDeletion
+import com.ktw.circumvent.util.MessageEditDraft
+import com.ktw.circumvent.util.MessageEditing
 import com.ktw.circumvent.util.TapbackLogic
 import com.ktw.circumvent.util.TypingPresence
 import kotlinx.coroutines.Job
@@ -29,6 +31,8 @@ data class ThreadState(
     val invites: List<GroupInvite> = emptyList(),
     val messages: List<Message> = emptyList(),
     val draft: String = "",
+    /** The first is the one being edited. More only when saving failed during another edit. */
+    val editDrafts: List<MessageEditDraft> = emptyList(),
     val error: String? = null,
     val left: Boolean = false,
     val nowEpochMs: Long = System.currentTimeMillis(),
@@ -99,6 +103,40 @@ class ChatThreadViewModel(
         viewModelScope.launch {
             runCatching { chats.setReaction(chatId, message.id, currentUid, next) }
                 .onFailure { error -> _state.update { it.copy(error = error.message) } }
+        }
+    }
+
+    fun startEditing(message: Message) {
+        val draft = MessageEditDraft(message, MessageEditing.startingText(message))
+        _state.update { it.copy(editDrafts = listOf(draft) + it.editDrafts) }
+    }
+
+    /** Has to be called for every change while typing, so the formatting follows the words. */
+    fun onEditChanged(newText: String) {
+        _state.update { state ->
+            val draft = state.editDrafts.firstOrNull() ?: return@update state
+            state.copy(editDrafts = listOf(draft.withText(newText)) + state.editDrafts.drop(1))
+        }
+    }
+
+    fun cancelEditing() {
+        _state.update { it.copy(editDrafts = it.editDrafts.drop(1)) }
+    }
+
+    /** Closes the editor right away; it opens again with what was typed if saving fails. */
+    fun saveEdit() {
+        val current = _state.value
+        val draft = current.editDrafts.firstOrNull() ?: return
+        val message = draft.message
+        if (!MessageEditing.canSave(draft.text.text, message)) return
+        val newText = draft.text.trimmed()
+        val preview = MessageEditing.chatPreviewAfterEditing(message, newText.text, current.messages, current.chat)
+        _state.update { it.copy(editDrafts = it.editDrafts.drop(1), error = null) }
+        viewModelScope.launch {
+            runCatching { chats.editText(message, newText, preview) }.onFailure {
+                val failed = MessageEditDraft(message, newText, "Couldn't save your edit. Try again.")
+                _state.update { it.copy(editDrafts = it.editDrafts + failed) }
+            }
         }
     }
 

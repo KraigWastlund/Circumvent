@@ -13,6 +13,7 @@ import com.ktw.circumvent.model.Message
 import com.ktw.circumvent.model.MessageType
 import com.ktw.circumvent.model.PhoneLookup
 import com.ktw.circumvent.util.ChatIdentity
+import com.ktw.circumvent.util.FormattedText
 import com.ktw.circumvent.util.MessageDeletion
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
@@ -210,6 +211,35 @@ class ChatRepository(
             mapOf("reactions.$uid" to tapback.wireValue)
         }
         messageRef.update(update).await()
+    }
+
+    /**
+     * Replaces the text of the user's own message and marks it edited; when it was the chat's
+     * latest message, the same batch replaces the chat list preview. No push is sent.
+     *
+     * @param chatPreview Null leaves the chat list preview as it is.
+     */
+    suspend fun editText(message: Message, newText: FormattedText, chatPreview: String?) {
+        val chatRef = db.collection("chats").document(message.chatId)
+        val batch = db.batch()
+        batch.update(
+            chatRef.collection("messages").document(message.id),
+            mapOf(
+                "text" to newText.text,
+                "formatting" to (newText.toWire() ?: FieldValue.delete()),
+                "editedAt" to FieldValue.serverTimestamp(),
+            ),
+        )
+        if (chatPreview != null) {
+            batch.update(
+                chatRef,
+                mapOf(
+                    "lastMessageText" to chatPreview,
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                ),
+            )
+        }
+        batch.commit().await()
     }
 
     /**
