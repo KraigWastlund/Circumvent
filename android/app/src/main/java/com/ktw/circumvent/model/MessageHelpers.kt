@@ -9,6 +9,10 @@ object MessageHelpers {
             }
             MessageType.IMAGE -> "Photo"
             MessageType.VIDEO -> "Video"
+            MessageType.MEMBER_ADDED -> {
+                val trimmed = message.text?.trim().orEmpty()
+                trimmed.ifEmpty { "Someone was added" }
+            }
         }
 
     fun applyingTapback(message: Message, tapback: Tapback, userId: String): Message =

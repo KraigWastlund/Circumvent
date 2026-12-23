@@ -1,13 +1,17 @@
 package com.ktw.circumvent.model
 
-enum class MessageType {
-    TEXT,
-    IMAGE,
-    VIDEO,
+enum class MessageType(val wireValue: String) {
+    TEXT("text"),
+    IMAGE("image"),
+    VIDEO("video"),
+
+    /** "Kraig added Logan". Only the server writes these. */
+    MEMBER_ADDED("memberAdded"),
     ;
 
-    val wireValue: String
-        get() = name.lowercase()
+    /** A centered line about the chat itself, not something a person sent. */
+    val isSystem: Boolean
+        get() = this == MEMBER_ADDED
 
     companion object {
         fun fromWire(value: String): MessageType? =

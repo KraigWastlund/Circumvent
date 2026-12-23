@@ -304,6 +304,10 @@ private fun MessageBubble(
     onLongPress: () -> Unit,
     onInspect: (TapbackAggregate) -> Unit,
 ) {
+    if (message.type.isSystem) {
+        SystemMessageRow(MessageHelpers.previewText(message))
+        return
+    }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = if (outgoing) Arrangement.End else Arrangement.Start) {
         Column(horizontalAlignment = if (outgoing) Alignment.End else Alignment.Start) {
             if (showSender) {
