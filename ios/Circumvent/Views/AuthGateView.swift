@@ -120,7 +120,7 @@ struct AuthGateView: View {
                 pendingPhone = result.e164
                 infoMessage = "A verification code is on the way."
             } catch {
-                errorMessage = error.localizedDescription
+                errorMessage = PhoneAuthErrorMessage.forSendingCode(error)
             }
             isWorking = false
         }
@@ -128,12 +128,13 @@ struct AuthGateView: View {
 
     private func verifyCode() {
         errorMessage = nil
+        infoMessage = nil
         isWorking = true
         Task {
             do {
                 try await authService.verify(verificationId: verificationId, code: code)
             } catch {
-                errorMessage = error.localizedDescription
+                errorMessage = PhoneAuthErrorMessage.forVerifyingCode(error)
             }
             isWorking = false
         }
