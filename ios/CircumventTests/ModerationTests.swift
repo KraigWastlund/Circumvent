@@ -22,14 +22,6 @@ final class ModerationTests: XCTestCase {
         XCTAssertFalse(GroupMembership.canRemove("bob", from: chat(isGroup: false), currentUid: "me"))
     }
 
-    func testRemovingKeepsEveryoneElse() {
-        let phones = ["me": "1", "bob": "2", "cara": "3"]
-        let change = GroupMembership.removing("bob", memberIds: ["me", "bob", "cara"], memberPhones: phones)
-        XCTAssertEqual(change?.memberIds, ["me", "cara"])
-        XCTAssertEqual(change?.memberPhones, ["me": "1", "cara": "3"])
-        XCTAssertNil(GroupMembership.removing("bob", memberIds: ["me", "cara"], memberPhones: phones))
-    }
-
     func testBlockedPersonOnlyInOneToOneChats() {
         let blocked = { (chat: Chat?, uids: [String]) in
             ModerationLogic.blockedPerson(in: chat, currentUid: "me", blockedUids: uids)

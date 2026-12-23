@@ -47,7 +47,6 @@ class PhoneAndChatTest {
         val older = Chat(
             id = "alice_bob",
             memberIds = listOf("alice", "bob"),
-            memberPhones = mapOf("alice" to "+15550100100", "bob" to "+15550100101"),
             isGroup = false,
             dmKey = "alice_bob",
             createdBy = "alice",

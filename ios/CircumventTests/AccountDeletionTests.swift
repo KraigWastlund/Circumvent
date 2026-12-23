@@ -4,10 +4,9 @@ import XCTest
 final class AccountDeletionTests: XCTestCase {
     private let gone = PublicProfile.deletedAccount(uid: "gone")
 
-    private func chat(isGroup: Bool, phone: String) -> Chat {
+    private func chat(isGroup: Bool) -> Chat {
         Chat(
             id: "c", memberIds: isGroup ? ["me", "ann"] : ["gone", "me"],
-            memberPhones: isGroup ? [:] : ["gone": phone, "me": "+15555550100"],
             isGroup: isGroup, title: isGroup ? "Family" : nil,
             createdBy: "gone", createdAt: Date(), updatedAt: Date(),
             lastMessageText: "Hi", lastMessageSenderId: "gone"
@@ -15,17 +14,15 @@ final class AccountDeletionTests: XCTestCase {
     }
 
     func testDirectChatWithDeletedPersonHasATitle() {
-        let direct = chat(isGroup: false, phone: AccountDeletion.deletedName)
+        let direct = chat(isGroup: false)
         XCTAssertEqual(
             ChatIdentity.displayTitle(for: direct, currentUid: "me", profiles: ["gone": gone]), "Deleted account")
-        // Before the profile listener answers, and in versions that don't know about deletion.
-        XCTAssertEqual(ChatIdentity.displayTitle(for: direct, currentUid: "me", profiles: [:]), "Deleted account")
     }
 
     func testGroupPreviewUsesTheWholeLabel() {
         XCTAssertEqual(
             ChatListRowLogic.senderLabel(
-                for: chat(isGroup: true, phone: ""), currentUid: "me", profiles: ["gone": gone]),
+                for: chat(isGroup: true), currentUid: "me", profiles: ["gone": gone]),
             "Deleted account"
         )
     }

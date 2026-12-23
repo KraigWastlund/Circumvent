@@ -3,7 +3,6 @@ package com.ktw.circumvent.model
 data class Chat(
     val id: String,
     val memberIds: List<String>,
-    val memberPhones: Map<String, String> = emptyMap(),
     val isGroup: Boolean = false,
     val dmKey: String? = null,
     val title: String? = null,

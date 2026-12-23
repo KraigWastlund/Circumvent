@@ -71,7 +71,7 @@ struct NewChatView: View {
                     } header: {
                         Text("Not on Yak Yak yet")
                     } footer: {
-                        Text("They won't be in this chat. You can add them to a group after they join.")
+                        Text("They won't be in this chat. You can invite them to a group after they join.")
                             .foregroundStyle(Color.smallPrint)
                     }
                 }
@@ -82,8 +82,8 @@ struct NewChatView: View {
                     Text("Group name")
                 } footer: {
                     Text(people.recipients.count > 1
-                         ? "Leave blank to name the group after its members."
-                         : "Leave blank for a one-on-one chat, or add a name to start a group.")
+                         ? "Leave blank to name the group after its members. People join when they accept your invite."
+                         : "Leave blank for a one-on-one chat, or add a name to start a group. People join a group when they accept your invite.")
                         .foregroundStyle(Color.smallPrint)
                 }
             }
@@ -200,7 +200,7 @@ struct NewChatView: View {
     }
 
     private func createChat() async {
-        guard let uid = appSession.auth.userId, let phone = appSession.auth.phoneNumber else { return }
+        guard let uid = appSession.auth.userId else { return }
         errorMessage = nil
         guard people.recipients.count < NewChatPeople.maxMembers else {
             errorMessage = "A chat can have up to \(NewChatPeople.maxMembers) people, including you. Swipe left on a name to remove it."
@@ -209,7 +209,6 @@ struct NewChatView: View {
         do {
             let chat = try await chats.openOrCreateChat(
                 currentUid: uid,
-                currentPhone: phone,
                 recipients: people.recipients,
                 groupTitle: groupName,
                 currentDisplayName: appSession.profile?.displayName

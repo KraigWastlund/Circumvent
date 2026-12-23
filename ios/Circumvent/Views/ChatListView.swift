@@ -64,9 +64,7 @@ struct ChatListView: View {
     private var stackLayout: some View {
         NavigationStack(path: $path) {
             listColumn {
-                List(appSession.chatList) { chat in
-                    chatLink(chat)
-                }
+                List { rows }
             }
             .navigationDestination(for: String.self) { chatId in
                 ChatThreadView(chatId: chatId) {
@@ -82,9 +80,7 @@ struct ChatListView: View {
             preferredCompactColumn: compactColumn
         ) {
             listColumn {
-                List(appSession.chatList, selection: $selectedChatId) { chat in
-                    chatLink(chat)
-                }
+                List(selection: $selectedChatId) { rows }
             }
             .navigationSplitViewColumnWidth(min: 280, ideal: 340, max: 420)
         } detail: {
@@ -123,16 +119,24 @@ struct ChatListView: View {
         )
     }
 
-    private func chatLink(_ chat: Chat) -> some View {
-        NavigationLink(value: chat.id) {
-            ChatRowView(chat: chat)
+    /// Unanswered group invites, then the chats.
+    @ViewBuilder
+    private var rows: some View {
+        ForEach(appSession.groupInvites) { invite in
+            GroupInviteRow(invite: invite) { open(invite.chatId) }
+                .selectionDisabled()
+        }
+        ForEach(appSession.chatList) { chat in
+            NavigationLink(value: chat.id) {
+                ChatRowView(chat: chat)
+            }
         }
     }
 
     /// The chat list screen around `list`: empty state, error banner, title, and buttons.
     private func listColumn(@ViewBuilder list: () -> some View) -> some View {
         Group {
-            if appSession.chatList.isEmpty {
+            if appSession.chatList.isEmpty && appSession.groupInvites.isEmpty {
                 // ContentUnavailableView isn't scrollable, so wrap it in a
                 // ScrollView to make pull to refresh work on the empty screen.
                 ScrollView {
@@ -253,6 +257,53 @@ struct ChatListView: View {
             selectedChatId = chatId
         } else if path.last != chatId {
             path.append(chatId)
+        }
+    }
+}
+
+/// "Kraig invited you to “Family”", with Join and Decline.
+struct GroupInviteRow: View {
+    @Environment(AppSession.self) private var appSession
+    let invite: GroupInvite
+    var onJoined: () -> Void
+
+    @State private var isAnswering = false
+    @State private var errorText: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Label(invite.message, systemImage: "person.2.badge.plus")
+                .font(.headline)
+            HStack(spacing: 12) {
+                Button("Join") { answer(accept: true) }
+                    .buttonStyle(.borderedProminent)
+                    .tint(.accentFill)
+                Button("Decline") { answer(accept: false) }
+                    .buttonStyle(.bordered)
+                if isAnswering { ProgressView() }
+            }
+            .disabled(isAnswering)
+            if let errorText {
+                Text(errorText)
+                    .font(.footnote)
+                    .foregroundStyle(.red)
+            }
+        }
+        .padding(.vertical, 6)
+    }
+
+    private func answer(accept: Bool) {
+        guard !isAnswering else { return }
+        isAnswering = true
+        errorText = nil
+        Task {
+            do {
+                try await appSession.answer(invite, accept: accept)
+                if accept { onJoined() }
+            } catch {
+                errorText = error.localizedDescription
+            }
+            isAnswering = false
         }
     }
 }

@@ -18,9 +18,8 @@ import {HttpsError} from "firebase-functions/https";
 import {requireAuthUid, type CallableRequestLike} from "./members";
 
 /**
- * Stands in for the phone number in the person's 1:1 chats. The rules need both members to
- * stay in a 1:1 chat with a memberPhones entry each. Apps that find no profile show this
- * entry as the chat's title.
+ * Goes into memberPhones in the person's 1:1 chats, which keep both members. App builds up
+ * to 15 that find no profile show this entry as the chat's title.
  */
 export const DELETED_ACCOUNT_LABEL = "Deleted account";
 
@@ -67,21 +66,24 @@ export async function deleteIdentity(db: Firestore, uid: string): Promise<void> 
   batch.delete(db.collection("users").doc(uid)); // Holds the push tokens.
   batch.delete(db.collection("searchRateLimits").doc(uid));
   batch.delete(db.collection("reportRateLimits").doc(uid));
+  batch.delete(db.collection("inviteRateLimits").doc(uid));
   // Who they blocked. blockedBy/{uid} stays: it also holds back a device still signed in.
   batch.delete(db.collection("blocks").doc(uid));
   await batch.commit();
 }
 
 /**
- * Takes the person out of every group, and their phone number out of 1:1 chats. Leaves
+ * Takes the person out of every group, their phone number out of 1:1 chats, and deletes
+ * their unanswered group invites. Leaves
  * updatedAt alone so chats don't jump up in other people's lists.
  */
 export async function leaveChats(db: Firestore, uid: string): Promise<void> {
   const chats = await db.collection("chats").where("memberIds", "array-contains", uid).get();
+  const invites = await db.collectionGroup("invites").where("uid", "==", uid).get();
   const phone = new FieldPath("memberPhones", uid);
   const typing = new FieldPath("typingAt", uid);
   const writer = db.bulkWriter();
-  const writes = chats.docs.map((chat) => (
+  const writes = [...invites.docs.map((invite) => writer.delete(invite.ref)), ...chats.docs.map((chat) => (
     chat.get("isGroup") === true
       ? writer.update(
         chat.ref,
@@ -92,7 +94,7 @@ export async function leaveChats(db: Firestore, uid: string): Promise<void> {
         new FieldPath("mutedBy", uid), FieldValue.delete(),
       )
       : writer.update(chat.ref, phone, DELETED_ACCOUNT_LABEL, typing, FieldValue.delete())
-  ));
+  ))];
   // allSettled first, so no write is left unhandled when one of them fails.
   const results = Promise.allSettled(writes);
   await writer.close();

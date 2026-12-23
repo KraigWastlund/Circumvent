@@ -45,9 +45,15 @@ rules_version = '2';
 //
 // Collection: chats
 // Document ID: dmKey for 1:1 (`{smallerUid}_{largerUid}`), auto-id for groups
+// Clients create only 1:1 chats. Groups are created by the createGroup Cloud Function with the
+// creator as the only member; everyone else gets an invite and is added when they accept it
+// (respondToGroupInvite). Clients can never add anyone to memberIds.
 // Fields:
 //   - memberIds: list of uid strings (required, 2-16 unique members on create)
-//   - memberPhones: map of uid -> E.164 (required, keys match memberIds)
+//   - memberPhones: map of uid -> E.164 (legacy, optional). Phone numbers are private: apps no
+//       longer write or show them, and firebase/scripts/clear-member-phones.mjs removes stored
+//       ones. Only a new 1:1 chat may still carry them, because app builds up to 15 send both
+//       numbers there (whoever starts a 1:1 chat typed the other number). No update can add one.
 //   - isGroup: bool (required)
 //   - dmKey: string (required for 1:1, omitted for groups)
 //   - title: string (optional, 1-80 chars)
@@ -66,6 +72,18 @@ rules_version = '2';
 //   - backgroundPath: string (optional, `chats/{chatId}/background/{objectId}.jpg`); Storage
 //       path of the background image, shared by the whole chat. Any member may set, replace
 //       or remove it, only on its own (updatedAt untouched), never on create.
+//
+// Subcollection: chats/{chatId}/invites
+// Document ID: uid of the invited person
+// Written only by the group invite Cloud Functions; deleted when it is accepted or declined.
+// Fields:
+//   - chatId: string
+//   - uid: uid string (the invited person; equals the document ID)
+//   - invitedBy: uid string
+//   - inviterName: string (optional)
+//   - title: string (optional, the group's name when the invite was made)
+//   - createdAt: timestamp
+//   Readable by the invited person (who can't read the chat yet) and the group's members.
 //
 // Subcollection: chats/{chatId}/messages
 // Document ID: auto-id
@@ -119,13 +137,13 @@ rules_version = '2';
 // Document ID: uid of the person who was blocked
 // Fields: uids (list of the uids who blocked them), updatedAt
 //   Not readable by any client, so nobody can look up who blocked them. One document per
-//   person, so the rules can check a whole new group with one read.
+//   person, so the invite functions can check a whole new group with one read.
 //
 //   Both are written only by the setUserBlocked Cloud Function, in one transaction.
 //   While either person in a 1:1 chat has blocked the other, nobody can send, edit or react
 //   there, or change the chat's preview, style or background. Muting, read markers and
-//   deleting your own messages keep working. Someone you blocked can't add you to a group
-//   or start one with you. Groups you already share are not affected.
+//   deleting your own messages keep working. Someone you blocked can't invite you to a
+//   group (the invite functions check that). Groups you already share are not affected.
 //
 // Collection: reports
 //   Written only by the reportUser Cloud Function. No client access.
@@ -319,11 +337,10 @@ service cloud.firestore {
           'typingAt', 'lastReadAt', 'mutedBy', 'threadStyle', 'backgroundPath'
         ])
         && data.keys().hasAll([
-          'memberIds', 'memberPhones', 'isGroup', 'createdBy', 'createdAt', 'updatedAt'
+          'memberIds', 'isGroup', 'createdBy', 'createdAt', 'updatedAt'
         ])
         && data.isGroup is bool
         && isValidMemberIds(data.memberIds, minMembers)
-        && isValidMemberPhones(data.memberIds, data.memberPhones)
         && isValidUid(data.createdBy)
         && isValidTimestamp(data.createdAt)
         && isValidTimestamp(data.updatedAt)
@@ -347,7 +364,7 @@ service cloud.firestore {
 
     function membersUnchanged() {
       return request.resource.data.memberIds == resource.data.memberIds
-        && request.resource.data.memberPhones == resource.data.memberPhones;
+        && mapField(request.resource.data, 'memberPhones') == mapField(resource.data, 'memberPhones');
     }
 
     function identityUnchanged() {
@@ -432,25 +449,22 @@ service cloud.firestore {
         ));
     }
 
-    function isAddMemberUpdate() {
-      return resource.data.isGroup == true
-        && identityUnchanged()
-        && request.resource.data.memberIds.size() == resource.data.memberIds.size() + 1
-        && request.resource.data.memberIds.hasAll(resource.data.memberIds)
-        && request.resource.data.diff(resource.data).affectedKeys()
-          .hasOnly(['memberIds', 'memberPhones', 'updatedAt'])
-        && !isBlockedByAny(request.resource.data.memberIds.removeAll(resource.data.memberIds));
+    // Entries can be removed from the legacy memberPhones, never added or changed.
+    function noPhonesAdded() {
+      let before = mapField(resource.data, 'memberPhones');
+      let after = mapField(request.resource.data, 'memberPhones');
+      return after is map
+        && after.diff(before).addedKeys().size() == 0
+        && after.diff(before).changedKeys().size() == 0;
     }
 
     // One member fewer: either the caller leaves, or the group's creator removes someone.
-    // isValidChat makes the memberPhones keys match memberIds, so the one phone that changes
-    // is the removed member's and nobody else's number can be rewritten.
     function isLeaveOrRemoveMemberUpdate() {
       return resource.data.isGroup == true
         && identityUnchanged()
         && (!(request.auth.uid in request.resource.data.memberIds)
           || request.auth.uid == resource.data.createdBy)
-        && request.resource.data.memberPhones.diff(resource.data.memberPhones).affectedKeys().size() == 1
+        && noPhonesAdded()
         && resource.data.memberIds.hasAll(request.resource.data.memberIds)
         && request.resource.data.memberIds.size() == resource.data.memberIds.size() - 1
         && request.resource.data.diff(resource.data).affectedKeys()
@@ -717,15 +731,19 @@ service cloud.firestore {
         && request.auth.uid in resource.data.memberIds;
       allow list: if isAuthenticated()
         && request.auth.uid in resource.data.memberIds;
+      // 1:1 chats only. The createGroup function creates groups, so nobody is put in one
+      // without accepting an invite.
       allow create: if isAuthenticated()
+        && request.resource.data.isGroup == false
         && isValidChat(request.resource.data, chatId, 2)
+        && (!('memberPhones' in request.resource.data)
+          || isValidMemberPhones(request.resource.data.memberIds, request.resource.data.memberPhones))
         && !('threadStyle' in request.resource.data)
         && !('backgroundPath' in request.resource.data)
         && request.auth.uid in request.resource.data.memberIds
         && request.resource.data.createdBy == request.auth.uid
         && request.resource.data.createdAt == request.time
         && request.resource.data.updatedAt == request.time
-        && !isBlockedByAny(request.resource.data.memberIds)
         && isOpenChat(request.resource.data);
       allow update: if isAuthenticated()
         && request.auth.uid in resource.data.memberIds
@@ -733,13 +751,17 @@ service cloud.firestore {
         && (
           (request.resource.data.updatedAt == request.time
             && ((isChatMetadataUpdate() && (isOpenChat(resource.data) || isDeletedPreviewUpdate()))
-              || isAddMemberUpdate()
               || isLeaveOrRemoveMemberUpdate()))
           || isPresenceUpdate()
           || (isThreadStyleUpdate() && isOpenChat(resource.data))
           || (isBackgroundUpdate(chatId) && isOpenChat(resource.data))
         );
       allow delete: if false;
+
+      match /invites/{invitedUid} {
+        allow read: if isChatMember(chatId);
+        allow write: if false;
+      }
 
       match /messages/{messageId} {
         allow read: if isChatMember(chatId);
@@ -771,6 +793,11 @@ service cloud.firestore {
     match /blocks/{uid} {
       allow get: if isOwner(uid);
       allow list, write: if false;
+    }
+
+    // Someone's own group invites, across all groups (collection group query on uid).
+    match /{path=**}/invites/{invitedUid} {
+      allow read: if isAuthenticated() && resource.data.uid == request.auth.uid;
     }
 
     match /{document=**} {

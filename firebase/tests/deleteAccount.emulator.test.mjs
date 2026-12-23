@@ -60,6 +60,10 @@ it("deletes the caller everywhere, leaves everyone else alone, and can be repeat
     ...members, isGroup: true, createdBy: me,
     typingAt: {[me]: now}, lastReadAt: {[me]: now, bob: now}, mutedBy: {[me]: true, bob: true},
   });
+  for (const uid of [me, "bob"]) {
+    await db.doc(`chats/other/invites/${uid}`).set({chatId: "other", uid, invitedBy: "cara", createdAt: now});
+    await db.doc(`blocks/${uid}`).set({uids: ["cara"], updatedAt: now});
+  }
   await db.doc("chats/group/messages/m1").set({senderId: me, type: "text", text: "Hi"});
 
   assert.deepEqual((await deleteMyAccount()).data, {deleted: true});
@@ -70,6 +74,11 @@ it("deletes the caller everywhere, leaves everyone else alone, and can be repeat
   assert.equal(await exists(`deletedAccounts/${me}`), true);
   assert.deepEqual((await bucket.getFiles({prefix: "profilePhotos/"}))[0].map((f) => f.name), ["profilePhotos/bob/a.jpg"]);
   await assert.rejects(adminAuth.getUser(me), {code: "auth/user-not-found"});
+
+  for (const collection of ["chats/other/invites", "blocks"]) {
+    assert.equal(await exists(`${collection}/${me}`), false, collection);
+    assert.equal(await exists(`${collection}/bob`), true, collection);
+  }
 
   const group = (await db.doc("chats/group").get()).data();
   assert.deepEqual(group.memberIds, ["bob"]);

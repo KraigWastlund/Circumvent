@@ -8,7 +8,6 @@ enum ChatRepositoryError: LocalizedError {
     case chatListUnavailable
     case messagingUnavailable
     case cannotStartChat
-    case cannotAddMember
 
     var errorDescription: String? {
         switch self {
@@ -25,8 +24,6 @@ enum ChatRepositoryError: LocalizedError {
             return "You can't send messages in this chat right now."
         case .cannotStartChat:
             return "You can't start this chat right now."
-        case .cannotAddMember:
-            return "That person can't be added right now."
         }
     }
 }
@@ -83,6 +80,28 @@ final class ChatRepository {
         }
     }
 
+    /// Groups `uid` is invited to and hasn't answered yet.
+    func listenToMyInvites(uid: String, onChange: @escaping ([GroupInvite]) -> Void) -> ListenerRegistration {
+        listenToInvites(db.collectionGroup("invites").whereField("uid", isEqualTo: uid), onChange: onChange)
+    }
+
+    /// People invited to a group who haven't answered yet. Members only.
+    func listenToInvites(chatId: String, onChange: @escaping ([GroupInvite]) -> Void) -> ListenerRegistration {
+        listenToInvites(db.collection("chats").document(chatId).collection("invites"), onChange: onChange)
+    }
+
+    private func listenToInvites(_ query: Query, onChange: @escaping ([GroupInvite]) -> Void) -> ListenerRegistration {
+        query.addSnapshotListener { snapshot, error in
+            guard let snapshot else {
+                print("Group invites couldn't be loaded: \(error?.localizedDescription ?? "unknown error")")
+                return
+            }
+            onChange(GroupInvite.newestFirst(snapshot.documents.compactMap {
+                FirestoreMapper.groupInvite(data: $0.data(with: .estimate))
+            }))
+        }
+    }
+
     /// Listens to one part of a chat's messages. `MessagePager` puts the parts together.
     func listenToMessages(
         chatId: String,
@@ -132,9 +151,10 @@ final class ChatRepository {
         }
     }
 
+    /// Opens the 1:1 chat with one person, or creates a group. A new group starts with only
+    /// the current user in it; the recipients get an invite and join when they accept.
     func openOrCreateChat(
         currentUid: String,
-        currentPhone: String,
         recipients: [PhoneLookup],
         groupTitle: String?,
         currentDisplayName: String? = nil
@@ -152,14 +172,8 @@ final class ChatRepository {
         let named = !(trimmedTitle?.isEmpty ?? true)
         let isGroup = unique.count > 1 || named
 
-        var memberIds = ChatIdentity.sortedMemberIds([currentUid] + unique.map(\.uid))
-        var memberPhones: [String: String] = [currentUid: currentPhone]
-        for recipient in unique {
-            memberPhones[recipient.uid] = recipient.e164
-        }
-
         if !isGroup {
-            memberIds = ChatIdentity.sortedMemberIds(memberIds)
+            let memberIds = ChatIdentity.sortedMemberIds([currentUid] + unique.map(\.uid))
             let chatId = ChatIdentity.dmKey(memberIds[0], memberIds[1])
             let ref = db.collection("chats").document(chatId)
             do {
@@ -173,7 +187,6 @@ final class ChatRepository {
             do {
                 try await ref.setData([
                     "memberIds": memberIds,
-                    "memberPhones": memberPhones,
                     "isGroup": false,
                     "dmKey": chatId,
                     "createdBy": currentUid,
@@ -192,7 +205,6 @@ final class ChatRepository {
                 return Chat(
                     id: chatId,
                     memberIds: memberIds,
-                    memberPhones: memberPhones,
                     isGroup: false,
                     dmKey: chatId,
                     createdBy: currentUid,
@@ -203,31 +215,16 @@ final class ChatRepository {
             return chat
         }
 
-        let ref = db.collection("chats").document()
-        var payload: [String: Any] = [
-            "memberIds": memberIds,
-            "memberPhones": memberPhones,
-            "isGroup": true,
-            "createdBy": currentUid,
-            "createdAt": FieldValue.serverTimestamp(),
-            "updatedAt": FieldValue.serverTimestamp()
-        ]
         // Groups always get a title: the entered name, or a default built from
         // everyone's display names (creator first).
         let title = ChatIdentity.resolvedGroupTitle(
             entered: trimmedTitle,
             memberNames: [currentDisplayName] + unique.map { Optional($0.displayName) }
         )
-        payload["title"] = title
-        do {
-            try await ref.setData(payload)
-        } catch where error.isFirestorePermissionDenied {
-            throw ChatRepositoryError.cannotStartChat
-        }
+        let chatId = try await MemberDirectoryRepository().createGroup(title: title, uids: unique.map(\.uid))
         return Chat(
-            id: ref.documentID,
-            memberIds: memberIds,
-            memberPhones: memberPhones,
+            id: chatId,
+            memberIds: [currentUid],
             isGroup: true,
             title: title,
             createdBy: currentUid,
@@ -469,23 +466,6 @@ final class ChatRepository {
         return resolved
     }
 
-    func addMember(chat: Chat, lookup: PhoneLookup) async throws {
-        guard chat.isGroup else { return }
-        if chat.memberIds.contains(lookup.uid) { return }
-        let memberIds = chat.memberIds + [lookup.uid]
-        var memberPhones = chat.memberPhones
-        memberPhones[lookup.uid] = lookup.e164
-        do {
-            try await db.collection("chats").document(chat.id).updateData([
-                "memberIds": memberIds,
-                "memberPhones": memberPhones,
-                "updatedAt": FieldValue.serverTimestamp()
-            ])
-        } catch where error.isFirestorePermissionDenied {
-            throw ChatRepositoryError.cannotAddMember
-        }
-    }
-
     /// Removes someone else from a group. The rules allow it only for the group's creator.
     /// A transaction, so a member who joined or left meanwhile isn't undone; does nothing if
     /// the person is already gone.
@@ -494,15 +474,12 @@ final class ChatRepository {
         _ = try await db.runTransaction { transaction, errorPointer -> Any? in
             do {
                 let snapshot = try transaction.getDocument(ref)
-                guard let data = snapshot.data(),
-                      let change = GroupMembership.removing(
-                          uid,
-                          memberIds: data["memberIds"] as? [String] ?? [],
-                          memberPhones: data["memberPhones"] as? [String: String] ?? [:]
-                      ) else { return nil }
+                guard let memberIds = snapshot.data()?["memberIds"] as? [String],
+                      memberIds.contains(uid) else { return nil }
                 transaction.updateData([
-                    "memberIds": change.memberIds,
-                    "memberPhones": change.memberPhones,
+                    "memberIds": FieldValue.arrayRemove([uid]),
+                    // Phone numbers stored by older app versions.
+                    "memberPhones.\(uid)": FieldValue.delete(),
                     "updatedAt": FieldValue.serverTimestamp()
                 ], forDocument: ref)
             } catch {
@@ -519,6 +496,7 @@ final class ChatRepository {
         _ = try await db.runTransaction { transaction, _ -> Any? in
             transaction.updateData([
                 "memberIds": FieldValue.arrayRemove([uid]),
+                // Phone numbers stored by older app versions.
                 "memberPhones.\(uid)": FieldValue.delete(),
                 "updatedAt": FieldValue.serverTimestamp()
             ], forDocument: ref)

@@ -31,8 +31,6 @@ object ChatIdentity {
             if (otherId != null) {
                 val name = profiles[otherId]?.displayName?.trim().orEmpty()
                 if (name.isNotEmpty()) return name
-                val phone = chat.memberPhones[otherId]
-                if (!phone.isNullOrBlank()) return PhoneNumberNormalizer.prettyE164(phone)
             }
         }
         val names = chat.memberIds
@@ -41,6 +39,10 @@ object ChatIdentity {
         if (names.isNotEmpty()) return names.joinToString(", ")
         return chat.displayTitle
     }
+
+    /** Name for a new group when none was entered, e.g. "Brenda, Logan". */
+    fun defaultGroupTitle(names: List<String>): String =
+        names.map { it.trim() }.filter { it.isNotEmpty() }.joinToString(", ").ifEmpty { "Group chat" }
 
     fun sortedChats(chats: List<Chat>): List<Chat> =
         chats.sortedWith(compareByDescending<Chat> { it.updatedAtEpochMs }.thenBy { it.id })

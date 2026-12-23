@@ -61,16 +61,4 @@ enum GroupMembership {
         return chat.isGroup && chat.createdBy == currentUid && uid != currentUid
             && chat.isMember(uid) && chat.isMember(currentUid)
     }
-
-    /// The members left after removing `uid`, or nil if they aren't in the group.
-    static func removing(
-        _ uid: String,
-        memberIds: [String],
-        memberPhones: [String: String]
-    ) -> (memberIds: [String], memberPhones: [String: String])? {
-        guard memberIds.contains(uid) else { return nil }
-        var phones = memberPhones
-        phones.removeValue(forKey: uid)
-        return (memberIds.filter { $0 != uid }, phones)
-    }
 }

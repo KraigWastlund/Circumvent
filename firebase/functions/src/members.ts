@@ -1,6 +1,6 @@
 /**
- * Pure logic for the member directory callables (search by name, add a group
- * member by uid). Firestore access is injected so this module can be unit
+ * Pure logic for the member directory callable (search by name), plus request
+ * validation shared with groupInvites.ts. Firestore access is injected so this module can be unit
  * tested without emulators; index.ts wires it to the Admin SDK.
  */
 import {HttpsError} from "firebase-functions/https";
@@ -11,9 +11,7 @@ export const SEARCH_MAX_QUERY_LENGTH = 40;
 export const SEARCH_MAX_RESULTS = 10;
 export const SEARCH_RATE_LIMIT = 30;
 export const SEARCH_RATE_WINDOW_MS = 60_000;
-export const MAX_GROUP_MEMBERS = 16;
 
-const E164_PATTERN = /^\+[1-9][0-9]{6,14}$/;
 const AVATAR_COLOR_PATTERN = /^#[0-9A-Fa-f]{6}$/;
 
 /** The only fields a search result may ever carry. */
@@ -232,121 +230,4 @@ export async function handleSearchUsersByName(
   }
   const profiles = await deps.listProfiles();
   return {results: searchProfiles(profiles, query, callerUid)};
-}
-
-// ---------------------------------------------------------------
-// addGroupMemberByUid
-// ---------------------------------------------------------------
-
-export interface AddMemberRequest {
-  chatId: string;
-  uid: string;
-}
-
-export interface AddMemberPlan {
-  memberIds: string[];
-  memberPhones: Record<string, string>;
-}
-
-export function parseAddMemberRequest(data: unknown): AddMemberRequest {
-  const body = requestObject(data);
-  if (!isValidDocId(body.chatId, 1500)) {
-    throw new HttpsError("invalid-argument", "Missing or invalid chat.");
-  }
-  if (!isValidDocId(body.uid, 128)) {
-    throw new HttpsError("invalid-argument", "Missing or invalid person.");
-  }
-  return {chatId: body.chatId, uid: body.uid};
-}
-
-/**
- * Validates the add and returns the new memberIds / memberPhones. memberPhones
- * keeps the existing entries of current members and gains the target's phone,
- * so its keys always equal memberIds.
- */
-export function planAddMember(input: {
-  callerUid: string;
-  targetUid: string;
-  chat: Record<string, unknown> | undefined;
-  targetUser: Record<string, unknown> | undefined;
-  /** The caller's blockedBy document: who has blocked them. */
-  callerBlockedBy?: Record<string, unknown>;
-}): AddMemberPlan {
-  const {callerUid, targetUid, chat, targetUser, callerBlockedBy} = input;
-  // A missing chat and a chat the caller is not in look the same, so the
-  // callable can't be used to probe which chat ids exist.
-  const memberIds = chat && Array.isArray(chat.memberIds)
-    ? chat.memberIds.filter((id): id is string => typeof id === "string" && id.length > 0)
-    : [];
-  if (!chat || !memberIds.includes(callerUid)) {
-    throw new HttpsError("permission-denied", "You are not a member of this group.");
-  }
-  if (chat.isGroup !== true) {
-    throw new HttpsError("failed-precondition", "Members can only be added to group chats.");
-  }
-  if (memberIds.includes(targetUid)) {
-    throw new HttpsError("already-exists", "That person is already in this group.");
-  }
-  if (memberIds.length >= MAX_GROUP_MEMBERS) {
-    throw new HttpsError(
-      "failed-precondition",
-      `This group is full (${MAX_GROUP_MEMBERS} members).`,
-    );
-  }
-  if (!targetUser) {
-    throw new HttpsError("not-found", "That person is not on Yak Yak.");
-  }
-  const phone = targetUser.phoneNumber;
-  // Being blocked gets the same answer as any other person who can't be added, so the
-  // caller isn't told about the block.
-  const isBlocked = Array.isArray(callerBlockedBy?.uids) && callerBlockedBy.uids.includes(targetUid);
-  if (isBlocked || typeof phone !== "string" || !E164_PATTERN.test(phone)) {
-    throw new HttpsError("failed-precondition", "That person can't be added right now.");
-  }
-
-  const existingPhones = chat.memberPhones && typeof chat.memberPhones === "object"
-    && !Array.isArray(chat.memberPhones)
-    ? chat.memberPhones as Record<string, unknown>
-    : {};
-  const memberPhones: Record<string, string> = {};
-  for (const memberId of memberIds) {
-    const existing = existingPhones[memberId];
-    if (typeof existing === "string") {
-      memberPhones[memberId] = existing;
-    }
-  }
-  memberPhones[targetUid] = phone;
-  return {memberIds: [...memberIds, targetUid], memberPhones};
-}
-
-export interface AddMemberTransaction {
-  getChat(chatId: string): Promise<Record<string, unknown> | undefined>;
-  getUser(uid: string): Promise<Record<string, unknown> | undefined>;
-  getBlockedBy(uid: string): Promise<Record<string, unknown> | undefined>;
-  /** Writes memberIds, memberPhones and a server updatedAt. */
-  updateChatMembers(chatId: string, plan: AddMemberPlan): void;
-  /** Notes who made this add, for the "Kraig added Logan" thread line. */
-  recordAdder(chatId: string, addedUid: string, actorId: string): void;
-}
-
-export interface AddMemberDeps {
-  runTransaction<T>(fn: (tx: AddMemberTransaction) => Promise<T>): Promise<T>;
-}
-
-export async function handleAddGroupMemberByUid(
-  request: CallableRequestLike,
-  deps: AddMemberDeps,
-): Promise<{added: true; uid: string}> {
-  const callerUid = requireAuthUid(request);
-  const {chatId, uid} = parseAddMemberRequest(request.data);
-  await deps.runTransaction(async (tx) => {
-    // Transactions require all reads before writes.
-    const chat = await tx.getChat(chatId);
-    const targetUser = await tx.getUser(uid);
-    const callerBlockedBy = await tx.getBlockedBy(callerUid);
-    const plan = planAddMember({callerUid, targetUid: uid, chat, targetUser, callerBlockedBy});
-    tx.updateChatMembers(chatId, plan);
-    tx.recordAdder(chatId, uid, callerUid);
-  });
-  return {added: true, uid};
 }

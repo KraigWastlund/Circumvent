@@ -25,10 +25,9 @@ enum ChatListRowLogic {
         return Cluster(memberIds: Array(people.prefix(shown)), overflow: people.count - shown)
     }
 
-    /// Name in front of a group's last message: "You", a first name, the full name when
-    /// two members share a first name, or a phone number. Nil when there's nothing to
-    /// attribute: 1:1 chats, no messages, an unknown sender, or a deleted message (that
-    /// preview already names the person).
+    /// Name in front of a group's last message: "You", a first name, or the full name when
+    /// two members share a first name. Nil when there's nothing to attribute: 1:1 chats, no
+    /// messages, an unknown sender, or a deleted message (that preview already names the person).
     static func senderLabel(for chat: Chat, currentUid: String, profiles: [String: PublicProfile]) -> String? {
         guard chat.isGroup,
               let senderId = chat.lastMessageSenderId, !senderId.isEmpty,
@@ -45,7 +44,7 @@ enum ChatListRowLogic {
             }
             return isShared ? name : first
         }
-        return chat.memberPhones[senderId].map(PhoneNumberNormalizer.prettyE164)
+        return nil
     }
 
     /// VoiceOver description of the cluster, e.g. "Group with Brenda, Logan & 2 others".
