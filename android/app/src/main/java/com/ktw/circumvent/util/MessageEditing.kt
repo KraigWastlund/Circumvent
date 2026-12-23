@@ -42,5 +42,5 @@ object MessageEditing {
      * about another message and has to stay.
      */
     fun chatPreviewAfterEditing(message: Message, newText: String, messages: List<Message>, chat: Chat?): String? =
-        newText.take(280).takeIf { MessageDeletion.isLatestInChat(message, messages, chat) }
+        MessageCipher.preview(newText).takeIf { MessageDeletion.isLatestInChat(message, messages, chat) }
 }

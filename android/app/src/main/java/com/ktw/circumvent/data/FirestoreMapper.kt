@@ -70,7 +70,7 @@ object FirestoreMapper {
             Tapback.fromWire(wire)?.let { uid to it }
         }.toMap()
 
-    fun chat(id: String, data: Map<String, *>): Chat? {
+    fun chat(id: String, data: Map<String, *>, keys: ChatKeys = ChatKeys.shared): Chat? {
         val memberIds = (data["memberIds"] as? List<*>)?.mapNotNull { it as? String } ?: return null
         val createdBy = data["createdBy"] as? String ?: return null
         val createdAt = epochMs(data["createdAt"]) ?: return null
@@ -87,7 +87,7 @@ object FirestoreMapper {
             createdBy = createdBy,
             createdAtEpochMs = createdAt,
             updatedAtEpochMs = updatedAt,
-            lastMessageText = data["lastMessageText"] as? String,
+            lastMessageText = (data["lastMessageText"] as? String)?.let { keys.open(it, id) ?: "New message" },
             lastMessageSenderId = data["lastMessageSenderId"] as? String,
             lastMessageAtEpochMs = epochMs(data["lastMessageAt"]),
             typingUserIds = typingAt.keys.sorted(),
@@ -121,7 +121,14 @@ object FirestoreMapper {
     fun isAwaitingServer(rawData: Map<String, *>): Boolean =
         rawData.containsKey("createdAt") && rawData["createdAt"] == null
 
-    fun message(id: String, chatId: String, data: Map<String, *>, isSending: Boolean = false): Message? {
+    /** Text that can't be decrypted (yet) becomes null, which shows as "New message". */
+    fun message(
+        id: String,
+        chatId: String,
+        data: Map<String, *>,
+        isSending: Boolean = false,
+        keys: ChatKeys = ChatKeys.shared,
+    ): Message? {
         val senderId = data["senderId"] as? String ?: return null
         val wireType = data["type"] as? String ?: return null
         val createdAt = epochMs(data["createdAt"]) ?: return null
@@ -148,7 +155,7 @@ object FirestoreMapper {
             chatId = chatId,
             senderId = senderId,
             type = type,
-            text = data["text"] as? String,
+            text = (data["text"] as? String)?.let { keys.open(it, chatId) },
             formatting = (data["formatting"] as? String).takeIf { type == MessageType.TEXT },
             isGifOrPoll = "gif" in data || "poll" in data,
             // The time itself is null until the server confirms the edit.

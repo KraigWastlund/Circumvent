@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.google.firebase.auth.FirebaseAuth
 import com.ktw.circumvent.data.AvatarImages
+import com.ktw.circumvent.data.ChatKeys
 import com.ktw.circumvent.data.ChatRepository
 import com.ktw.circumvent.data.MediaOutbox
 import com.ktw.circumvent.data.ModerationRepository
@@ -375,6 +376,7 @@ class AppViewModel(
         val session = _state.value
         val uid = session.uid ?: return
         signOutIfAccountGone(uid)
+        ChatKeys.shared.refresh()
         if (session.profileError != null) startProfile(uid)
         if (session.chatsError != null && session.profile != null) startChats(uid)
     }
@@ -409,8 +411,12 @@ class AppViewModel(
         publicProfileListeners.stop()
         MediaOutbox.shared.keepOnly(uid)
         _state.value = SessionState(uid = uid, phoneNumber = phone, profileLoaded = uid == null)
-        if (uid.isNullOrBlank()) return
+        if (uid.isNullOrBlank()) {
+            ChatKeys.shared.forget()
+            return
+        }
 
+        ChatKeys.shared.refresh()
         startProfile(uid)
         startBlocks(uid)
     }
