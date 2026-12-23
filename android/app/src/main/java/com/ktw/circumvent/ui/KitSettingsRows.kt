@@ -9,10 +9,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.HelpOutline
 import androidx.compose.material.icons.outlined.Apps
+import androidx.compose.material.icons.outlined.MailOutline
 import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -28,10 +31,14 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import com.ktw.circumvent.BuildConfig
+import com.ktw.circumvent.data.AppFeedback
 import com.ktw.circumvent.ui.theme.LightColors
 import com.ktw.circumvent.util.AppInvitation
 import com.ktw.circumvent.util.AppLinks
 import com.ktw.circumvent.util.OtherApps
+import com.ktw.kraigkit.feedback.FeedbackFormStatus
+import com.ktw.kraigkit.feedback.FeedbackFormStyle
+import com.ktw.kraigkit.feedback.FeedbackFormView
 import com.ktw.kraigkit.moreapps.AndroidMoreAppsSystem
 import com.ktw.kraigkit.moreapps.MoreApp
 import com.ktw.kraigkit.moreapps.MoreAppsStyle
@@ -104,5 +111,47 @@ private fun openSupport(context: Context) {
         context.startActivity(Intent(Intent.ACTION_SENDTO, mail.toUri()))
     } catch (_: ActivityNotFoundException) {
         openWebLink(context, AppLinks.SUPPORT_PAGE_URL)
+    }
+}
+
+@Composable
+fun SendFeedbackRow() {
+    var isOpen by rememberSaveable { mutableStateOf(false) }
+    SettingsRow("Send Feedback", Icons.Outlined.MailOutline) { isOpen = true }
+    if (isOpen) FeedbackSheet(onDismiss = { isOpen = false })
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun FeedbackSheet(onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    // A new one each time: one that has sent would show its confirmation again and close.
+    val sender = remember { AppFeedback.sender(context) }
+    // Closing the form while it sends would keep a message that did go out, to be sent twice.
+    val canClose = { sender.status != FeedbackFormStatus.Sending }
+    ModalBottomSheet(
+        onDismissRequest = { if (canClose()) onDismiss() },
+        sheetState = rememberModalBottomSheetState(
+            skipPartiallyExpanded = true,
+            confirmValueChange = { it != SheetValue.Hidden || canClose() },
+        ),
+    ) {
+        FeedbackFormView(
+            sender = sender,
+            title = "Send Feedback",
+            messagePrompt = "Found a bug or have an idea? Tell us. Your device model, Android and app version are " +
+                "included, plus recent app logs while Crash Reports is on. Please don't include personal information.",
+            sendTitle = "Send",
+            statusText = AppFeedback::statusText,
+            onDismiss = onDismiss,
+            style = FeedbackFormStyle(
+                tint = MaterialTheme.colorScheme.primary,
+                background = BottomSheetDefaults.ContainerColor,
+                foreground = MaterialTheme.colorScheme.onSurface,
+                secondary = MaterialTheme.colorScheme.onSurfaceVariant,
+                messageBackground = MaterialTheme.colorScheme.surfaceContainerHighest,
+                messageBorderColor = MaterialTheme.colorScheme.outline,
+            ),
+        )
     }
 }

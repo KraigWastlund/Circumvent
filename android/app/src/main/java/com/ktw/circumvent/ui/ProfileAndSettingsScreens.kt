@@ -217,6 +217,7 @@ fun SettingsScreen(
             }
             SettingsSection("Support") {
                 SupportRow()
+                SendFeedbackRow()
                 SettingsLinkRow("Privacy Policy", Icons.Outlined.PrivacyTip, AppLinks.PRIVACY_POLICY_URL)
                 SettingsLinkRow("Terms of Use", Icons.Outlined.Description, AppLinks.TERMS_OF_USE_URL)
             }
