@@ -97,39 +97,29 @@ class ChatRepository(
             val memberIds = ChatIdentity.sortedMemberIds(listOf(currentUid) + unique.map { it.uid })
             val chatId = ChatIdentity.dmKey(memberIds[0], memberIds[1])
             val ref = db.collection("chats").document(chatId)
-            val existing = ref.get().await()
-            existing.data?.let { data ->
-                FirestoreMapper.chat(chatId, data)?.let { return it }
-            }
-            try {
-                ref.set(
-                    mapOf(
-                        "memberIds" to memberIds,
-                        "isGroup" to false,
-                        "dmKey" to chatId,
-                        "createdBy" to currentUid,
-                        "createdAt" to FieldValue.serverTimestamp(),
-                        "updatedAt" to FieldValue.serverTimestamp(),
-                    ),
-                ).await()
-            } catch (error: Exception) {
-                val raced = ref.get().await()
-                raced.data?.let { data ->
-                    FirestoreMapper.chat(chatId, data)?.let { return it }
-                }
-                throw error
-            }
-            val created = ref.get().await()
-            return created.data?.let { FirestoreMapper.chat(chatId, it) }
-                ?: Chat(
-                    id = chatId,
-                    memberIds = memberIds,
-                    isGroup = false,
-                    dmKey = chatId,
-                    createdBy = currentUid,
-                    createdAtEpochMs = System.currentTimeMillis(),
-                    updatedAtEpochMs = System.currentTimeMillis(),
-                )
+            return openOrCreate(
+                read = { ref.get().await().data?.let { FirestoreMapper.chat(chatId, it) } },
+                create = {
+                    ref.set(
+                        mapOf(
+                            "memberIds" to memberIds,
+                            "isGroup" to false,
+                            "dmKey" to chatId,
+                            "createdBy" to currentUid,
+                            "createdAt" to FieldValue.serverTimestamp(),
+                            "updatedAt" to FieldValue.serverTimestamp(),
+                        ),
+                    ).await()
+                },
+            ) ?: Chat(
+                id = chatId,
+                memberIds = memberIds,
+                isGroup = false,
+                dmKey = chatId,
+                createdBy = currentUid,
+                createdAtEpochMs = System.currentTimeMillis(),
+                updatedAtEpochMs = System.currentTimeMillis(),
+            )
         }
 
         val title = trimmedTitle.ifEmpty { ChatIdentity.defaultGroupTitle(unique.map { it.displayName }) }.take(80)
