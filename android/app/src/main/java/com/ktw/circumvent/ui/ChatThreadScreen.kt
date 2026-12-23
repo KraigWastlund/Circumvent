@@ -80,7 +80,6 @@ fun ChatThreadScreen(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val listState = rememberLazyListState()
-    var showInfo by remember { mutableStateOf(false) }
     var reactionTarget by remember { mutableStateOf<Message?>(null) }
     var emojiReactionTarget by remember { mutableStateOf<Message?>(null) }
     var inspector by remember { mutableStateOf<TapbackAggregate?>(null) }
@@ -107,16 +106,20 @@ fun ChatThreadScreen(
         if (state.left) onBack()
     }
 
-    if (showInfo && state.chat != null) {
+    val chat = state.chat
+    val info = state.info
+    if (info != null && chat != null) {
         ChatInfoScreen(
-            chat = state.chat!!,
+            chat = chat,
             session = session,
-            onRename = viewModel::rename,
+            info = info,
             invites = state.invites,
-            onInvite = { phone -> viewModel.inviteByPhone(phone) {} },
+            onNameChanged = viewModel::onGroupNameChanged,
+            onPhoneChanged = viewModel::onInvitePhoneChanged,
+            onInvite = viewModel::inviteByPhone,
             onLeave = viewModel::leave,
             onMuteChanged = viewModel::setMuted,
-            onBack = { showInfo = false },
+            onBack = { viewModel.closeInfo(session.publicProfiles) },
         )
         return
     }
@@ -132,7 +135,7 @@ fun ChatThreadScreen(
                     }
                 },
                 actions = {
-                    IconButton(onClick = { showInfo = true }) {
+                    IconButton(onClick = viewModel::openInfo) {
                         Icon(Icons.Filled.Info, contentDescription = "Chat info")
                     }
                 },

@@ -3,6 +3,7 @@ package com.ktw.circumvent.ui
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.google.firebase.functions.FirebaseFunctionsException
 import com.ktw.circumvent.data.ChatRepository
 import com.ktw.circumvent.data.UserRepository
 import com.ktw.circumvent.data.keepListening
@@ -10,7 +11,10 @@ import com.ktw.circumvent.model.Chat
 import com.ktw.circumvent.model.GroupInvite
 import com.ktw.circumvent.model.Message
 import com.ktw.circumvent.model.PhoneLookup
+import com.ktw.circumvent.model.PublicProfile
 import com.ktw.circumvent.model.Tapback
+import com.ktw.circumvent.util.ChatIdentity
+import com.ktw.circumvent.util.PhoneNumberNormalizer
 import com.ktw.circumvent.util.TapbackLogic
 import com.ktw.circumvent.util.TypingPresence
 import kotlinx.coroutines.Job
@@ -31,6 +35,8 @@ data class ThreadState(
     val draft: String = "",
     val error: String? = null,
     val left: Boolean = false,
+    /** Group info (or Chat info), while it is open. */
+    val info: ChatInfoState? = null,
     val nowEpochMs: Long = System.currentTimeMillis(),
 )
 
@@ -47,7 +53,12 @@ class ChatThreadViewModel(
 
     init {
         viewModelScope.launch {
-            chats.observeChat(chatId).keepListening().collect { chat -> _state.update { it.copy(chat = chat) } }
+            chats.observeChat(chatId).keepListening().collect { chat ->
+                _state.update {
+                    val info = if (chat == null) it.info else it.info?.copy(name = it.info.name.followingTitle(chat.title))
+                    it.copy(chat = chat, info = info)
+                }
+            }
         }
         viewModelScope.launch {
             chats.observeMessages(chatId)
@@ -104,9 +115,12 @@ class ChatThreadViewModel(
     }
 
     fun setMuted(muted: Boolean) {
+        updateInfo { it.copy(error = null) }
         viewModelScope.launch {
-            runCatching { chats.setMuted(chatId, currentUid, muted) }
-                .onFailure { error -> _state.update { it.copy(error = error.message) } }
+            runCatching { chats.setMuted(chatId, currentUid, muted) }.onFailure {
+                val action = if (muted) "mute" else "unmute"
+                _state.update { it.withInfoError("Couldn't $action notifications. Please try again.") }
+            }
         }
     }
 
@@ -123,42 +137,106 @@ class ChatThreadViewModel(
         }
     }
 
-    fun rename(title: String) {
+    fun openInfo() {
+        _state.update { it.copy(info = it.chat?.let { chat -> ChatInfoState(GroupNameField(chat.title)) }) }
+    }
+
+    fun onGroupNameChanged(value: String) {
+        updateInfo { it.copy(name = it.name.copy(text = value)) }
+    }
+
+    fun onInvitePhoneChanged(value: String) {
+        updateInfo { it.copy(phone = value) }
+    }
+
+    /**
+     * Closes Group info, saving a changed name first. The screen stays open with the error if that
+     * fails. A slow save (such as with no connection) doesn't hold the screen: it closes after
+     * [NAME_SAVE_WAIT_MS] or on a second Back, and a later failure shows in the chat.
+     */
+    fun closeInfo(profiles: Map<String, PublicProfile>) {
+        val chat = _state.value.chat
+        val info = _state.value.info ?: return
+        val title = if (chat != null && chat.isGroup && info.name.isChanged && !info.name.isSaving && !info.isLeaving) {
+            ChatIdentity.resolvedGroupTitle(info.name.text, ChatIdentity.memberNamesForDefaultTitle(chat, profiles))
+        } else {
+            null
+        }
+        if (title == null || title == chat?.title) {
+            _state.update { it.copy(info = null) }
+            return
+        }
+        val saving = info.name.copy(isSaving = true)
+        updateInfo { it.copy(name = saving, error = null) }
+        viewModelScope.launch {
+            delay(NAME_SAVE_WAIT_MS)
+            _state.update { it.closingInfoAfterSave(saving) }
+        }
         viewModelScope.launch {
             runCatching { chats.renameGroup(chatId, title) }
-                .onFailure { error -> _state.update { it.copy(error = error.message) } }
+                .onSuccess { _state.update { it.closingInfoAfterSave(saving) } }
+                .onFailure { _state.update { it.withFailedNameSave(saving, title) } }
         }
     }
 
-    fun inviteByPhone(rawPhone: String, onLookupMiss: (String) -> Unit) {
-        viewModelScope.launch {
-            val chat = _state.value.chat ?: return@launch
-            val e164 = com.ktw.circumvent.util.PhoneNumberNormalizer.normalize(rawPhone)
-            if (e164 == null) {
-                _state.update { it.copy(error = "Enter a valid phone number.") }
-                return@launch
-            }
-            val lookup = runCatching { users.lookupPhone(e164) }.getOrElse { error ->
-                _state.update { it.copy(error = error.message) }
-                return@launch
-            }
-            if (lookup == null) {
-                val message = users.notRegisteredMessage(e164)
-                _state.update { it.copy(error = message) }
-                onLookupMiss(message)
-                return@launch
-            }
-            runCatching { chats.invite(chat.id, lookup.uid) }
-                .onFailure { error -> _state.update { it.copy(error = error.message) } }
+    private fun updateInfo(change: (ChatInfoState) -> ChatInfoState) {
+        _state.update { it.copy(info = it.info?.let(change)) }
+    }
+
+    fun inviteByPhone() {
+        val info = _state.value.info ?: return
+        if (info.isInviting) return
+        val e164 = PhoneNumberNormalizer.normalize(info.phone)
+        if (e164 == null) {
+            updateInfo { it.copy(error = "Enter a valid phone number.", inviteStatus = null) }
+            return
         }
+        updateInfo { it.copy(isInviting = true, error = null, inviteStatus = null) }
+        viewModelScope.launch {
+            runCatching {
+                val lookup = users.lookupPhone(e164)
+                if (lookup != null) chats.invite(chatId, lookup.uid)
+                lookup
+            }.onSuccess { lookup ->
+                if (lookup == null) {
+                    _state.update { it.withInfoError(users.notRegisteredMessage(e164)) }
+                } else {
+                    updateInfo { it.copy(phone = "", inviteStatus = "Invited ${lookup.displayName}.") }
+                }
+            }.onFailure { error ->
+                _state.update { it.withInfoError(inviteErrorText(error)) }
+            }
+            updateInfo { it.copy(isInviting = false) }
+        }
+    }
+
+    /** The server's own explanation when it gave one, otherwise a plain message. */
+    private fun inviteErrorText(error: Throwable): String {
+        val explained = (error as? FirebaseFunctionsException)?.takeIf {
+            it.code in setOf(
+                FirebaseFunctionsException.Code.INVALID_ARGUMENT,
+                FirebaseFunctionsException.Code.FAILED_PRECONDITION,
+                FirebaseFunctionsException.Code.PERMISSION_DENIED,
+                FirebaseFunctionsException.Code.NOT_FOUND,
+                FirebaseFunctionsException.Code.ALREADY_EXISTS,
+                FirebaseFunctionsException.Code.RESOURCE_EXHAUSTED,
+            )
+        }
+        return explained?.message ?: "Couldn't send the invite. Check your connection and try again."
     }
 
     fun leave() {
         val chat = _state.value.chat ?: return
+        updateInfo { it.copy(isLeaving = true, error = null) }
         viewModelScope.launch {
             runCatching { chats.leaveGroup(chat, currentUid) }
                 .onSuccess { _state.update { it.copy(left = true) } }
-                .onFailure { error -> _state.update { it.copy(error = error.message) } }
+                .onFailure {
+                    updateInfo { it.copy(isLeaving = false) }
+                    _state.update {
+                        it.withInfoError("Couldn't leave the group. Check your connection and try again.")
+                    }
+                }
         }
     }
 
@@ -168,6 +246,8 @@ class ChatThreadViewModel(
     }
 
     companion object {
+        private const val NAME_SAVE_WAIT_MS = 3_000L
+
         fun factory(chatId: String, currentUid: String) = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T =
@@ -234,11 +314,12 @@ class NewChatViewModel(
         _state.update { it.copy(recipients = it.recipients.filterNot { recipient -> recipient.uid == uid }) }
     }
 
-    fun create() {
+    /** [displayName] is the current user's, for the name of a group created without one. */
+    fun create(displayName: String?) {
         viewModelScope.launch {
             _state.update { it.copy(isWorking = true, error = null) }
             runCatching {
-                chats.openOrCreateChat(currentUid, _state.value.recipients, _state.value.groupName)
+                chats.openOrCreateChat(currentUid, displayName, _state.value.recipients, _state.value.groupName)
             }.onSuccess { chat ->
                 _state.update { it.copy(isWorking = false, createdChatId = chat.id) }
             }.onFailure { error ->
