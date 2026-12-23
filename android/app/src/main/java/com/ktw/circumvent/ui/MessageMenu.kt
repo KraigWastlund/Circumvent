@@ -133,6 +133,7 @@ internal fun Modifier.closesMenuOnBack(enabled: Boolean, onClose: () -> Unit): M
  *
  * @param target Null until the message's place is known, so the menu doesn't flash elsewhere.
  * @param canReact False hides the reactions: nobody can react in a chat with someone you blocked.
+ * @param reactionCounts How often the user added each reaction: the most used come first.
  * @param copyableText Null hides Copy and Select Text.
  * @param onEdit Null hides Edit: only your own text messages have it.
  * @param onDelete Null hides Delete: only your own messages have it.
@@ -144,6 +145,7 @@ internal fun MessageMenuOverlay(
     outgoing: Boolean,
     canReact: Boolean,
     current: Tapback?,
+    reactionCounts: Map<Tapback, Int>,
     onPick: (Tapback) -> Unit,
     onMore: () -> Unit,
     copyableText: String?,
@@ -187,7 +189,7 @@ internal fun MessageMenuOverlay(
                 horizontalAlignment = if (outgoing) Alignment.End else Alignment.Start,
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                if (canReact) Reactions(current, onPick, onMore)
+                if (canReact) Reactions(current, reactionCounts, onPick, onMore)
                 if (copyableText != null || onEdit != null || onDelete != null || onReport != null) {
                     Surface(shape = RoundedCornerShape(18.dp), shadowElevation = 4.dp) {
                         // As wide as the longest action, so every row can be tapped all across.
@@ -259,8 +261,13 @@ private fun NextToMessage(message: Rect?, outgoing: Boolean, content: @Composabl
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Reactions(current: Tapback?, onPick: (Tapback) -> Unit, onMore: () -> Unit) {
-    val choices = TapbackLogic.menuChoices(current)
+private fun Reactions(
+    current: Tapback?,
+    counts: Map<Tapback, Int>,
+    onPick: (Tapback) -> Unit,
+    onMore: () -> Unit,
+) {
+    val choices = TapbackLogic.menuChoices(current, counts)
     Surface(shape = RoundedCornerShape(28.dp), shadowElevation = 4.dp) {
         // Two rows, so all of them fit on a narrow phone; more rows if the text is very large.
         FlowRow(

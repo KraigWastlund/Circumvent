@@ -630,6 +630,7 @@ fun ChatThreadScreen(
             outgoing = style == ThreadStyle.BUBBLES && message.senderId == session.uid,
             canReact = blockedUid == null,
             current = message.tapbacks[session.uid.orEmpty()],
+            reactionCounts = session.profile?.reactionCounts.orEmpty(),
             onPick = { tapback ->
                 viewModel.toggleReaction(message, tapback)
                 reactionTarget = null

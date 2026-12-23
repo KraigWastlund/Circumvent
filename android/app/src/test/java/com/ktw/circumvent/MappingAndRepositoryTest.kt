@@ -148,6 +148,17 @@ class MappingAndRepositoryTest {
     }
 
     @Test
+    fun profileReadsReactionCounts() {
+        val data = mapOf("phoneNumber" to "+15550100100", "displayName" to "Dad", "createdAt" to 1L, "updatedAt" to 1L)
+        assertEquals(emptyMap<Tapback, Int>(), FirestoreMapper.userProfile("u", data)?.reactionCounts)
+        val counts = mapOf("heart" to 3L, "🎉" to 2L, "fire" to 9L, "laugh" to "x", "👏" to 0L)
+        assertEquals(
+            mapOf(Tapback.HEART to 3, Tapback.PARTY to 2),
+            FirestoreMapper.userProfile("u", data + ("reactionCounts" to counts))?.reactionCounts,
+        )
+    }
+
+    @Test
     fun incompleteDocumentsAreRejected() {
         assertNull(FirestoreMapper.chat("x", mapOf("memberIds" to listOf("a"))))
         assertNull(FirestoreMapper.message("m", "c", mapOf("senderId" to "a")))

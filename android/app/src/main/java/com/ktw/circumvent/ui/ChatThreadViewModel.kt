@@ -271,6 +271,8 @@ class ChatThreadViewModel(
                     _state.update { it.copy(error = ChatAccess.errorText("save that reaction", error)) }
                 }
         }
+        // By itself, so a count that can't be saved never keeps a reaction from being sent.
+        if (next != null) viewModelScope.launch { runCatching { users.countReaction(currentUid, next) } }
     }
 
     fun startEditing(message: Message) {

@@ -1,5 +1,6 @@
 package com.ktw.circumvent.data
 
+import com.google.firebase.firestore.FieldPath
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.MetadataChanges
@@ -11,6 +12,7 @@ import com.google.firebase.storage.StorageMetadata
 import com.ktw.circumvent.model.PhoneLookup
 import com.ktw.circumvent.model.ProfileEdit
 import com.ktw.circumvent.model.PublicProfile
+import com.ktw.circumvent.model.Tapback
 import com.ktw.circumvent.model.UserProfile
 import com.ktw.circumvent.util.PhoneNumberNormalizer
 import com.ktw.circumvent.util.ProfilePhotoPaths
@@ -165,6 +167,17 @@ class UserRepository(
             storage.reference.child(path).delete().await()
         } catch (_: StorageException) {
         }
+    }
+
+    /** Counts a reaction this person added, for the order of their quick reactions on all their devices. */
+    suspend fun countReaction(uid: String, tapback: Tapback) {
+        db.collection("users").document(uid).update(
+            // A FieldPath, because some emoji, such as "*️⃣", aren't allowed in a field name in a string.
+            FieldPath.of("reactionCounts", tapback.wireValue),
+            FieldValue.increment(1L),
+            "updatedAt",
+            FieldValue.serverTimestamp(),
+        ).await()
     }
 
     suspend fun saveFcmToken(uid: String, deviceId: String, token: String) {

@@ -216,9 +216,18 @@ object FirestoreMapper {
             avatarColor = data["avatarColor"] as? String ?: AvatarPalette.colors.first(),
             photoURL = data["photoURL"] as? String,
             fcmTokens = stringMap(data["fcmTokens"]),
+            reactionCounts = reactionCounts(data["reactionCounts"]),
             createdAtEpochMs = createdAt,
             updatedAtEpochMs = updatedAt,
         )
+    }
+
+    private fun reactionCounts(value: Any?): Map<Tapback, Int> = buildMap {
+        (value as? Map<*, *>)?.forEach { (key, count) ->
+            val tapback = (key as? String)?.let(Tapback::fromWire) ?: return@forEach
+            val times = (count as? Number)?.toInt() ?: return@forEach
+            if (times > 0) put(tapback, times)
+        }
     }
 
     fun publicProfile(id: String, data: Map<String, *>): PublicProfile? {
