@@ -45,7 +45,7 @@ struct ProfileSetupView: View {
                     .textContentType(.name)
                     .padding(12)
                     .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 12))
-                colorPicker
+                ProfileColorPicker(hex: $avatarColor)
                 if let error = appSession.bannerError {
                     Text(error).font(.footnote).foregroundStyle(.red)
                 }
@@ -69,22 +69,6 @@ struct ProfileSetupView: View {
             }
             .padding(24)
             .navigationTitle("Profile")
-        }
-    }
-
-    private var colorPicker: some View {
-        HStack(spacing: 12) {
-            ForEach(AvatarPalette.colors, id: \.self) { hex in
-                Circle()
-                    .fill(AvatarPalette.color(from: hex))
-                    .frame(width: 28, height: 28)
-                    .overlay {
-                        if hex == avatarColor {
-                            Circle().strokeBorder(.primary, lineWidth: 2)
-                        }
-                    }
-                    .onTapGesture { avatarColor = hex }
-            }
         }
     }
 }

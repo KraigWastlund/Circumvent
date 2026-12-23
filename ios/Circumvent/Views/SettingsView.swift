@@ -43,21 +43,7 @@ struct SettingsView: View {
                     // "Add photo" label, so it looks short and inset. Hide it.
                     .listRowSeparator(.hidden, edges: .bottom)
                     TextField("Display name", text: $displayName)
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack {
-                            ForEach(AvatarPalette.colors, id: \.self) { hex in
-                                Circle()
-                                    .fill(AvatarPalette.color(from: hex))
-                                    .frame(width: 28, height: 28)
-                                    .overlay {
-                                        if hex == avatarColor {
-                                            Circle().strokeBorder(.primary, lineWidth: 2)
-                                        }
-                                    }
-                                    .onTapGesture { avatarColor = hex }
-                            }
-                        }
-                    }
+                    ProfileColorPicker(hex: $avatarColor)
                     if let phone = appSession.profile?.phoneNumber {
                         LabeledContent("Phone", value: PhoneNumberNormalizer.prettyE164(phone))
                     }
