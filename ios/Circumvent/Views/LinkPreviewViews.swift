@@ -80,7 +80,7 @@ struct LinkPreviewCard: View {
         // Its own colors, whatever the bubble around it looks like.
         .foregroundStyle(Color(.label))
         .background(Color(.tertiarySystemFill))
-        .background(Color(.systemBackground))
+        .background(Color.appBackground)
         .clipShape(shape)
         .overlay { shape.strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.5) }
         .contentShape(shape)

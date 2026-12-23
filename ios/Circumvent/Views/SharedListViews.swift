@@ -44,6 +44,7 @@ struct SharedListsView: View {
                 }
             }
         }
+        .appScreenBackground(grouped: true)
         .navigationTitle("Lists")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -145,6 +146,7 @@ struct SharedListView: View {
                 }
             }
         }
+        .appScreenBackground(grouped: true)
         .navigationTitle(list.title)
         .navigationBarTitleDisplayMode(.inline)
         .onAppear(perform: startListening)

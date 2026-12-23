@@ -87,6 +87,7 @@ struct NewChatView: View {
                         .foregroundStyle(Color.smallPrint)
                 }
             }
+            .appScreenBackground(grouped: true)
             .navigationTitle("New chat")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {

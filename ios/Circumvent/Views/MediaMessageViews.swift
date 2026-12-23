@@ -46,7 +46,7 @@ struct StorageImageView: View {
                     .resizable()
                     .aspectRatio(contentMode: contentMode)
             } else {
-                Color(.secondarySystemBackground)
+                Color.appSurface
                 if failed || path == nil {
                     Image(systemName: "photo")
                         .font(.title2)
@@ -143,7 +143,7 @@ struct PendingMediaBubble: View {
                     } else if leadingInset == nil {
                         PendingVoiceContent(item: item)
                     } else {
-                        PendingVoiceContent(item: item, background: Color(.secondarySystemBackground), foreground: .primary)
+                        PendingVoiceContent(item: item, background: Color.appSurface, foreground: .primary)
                     }
                 } else {
                     let size = ImageSizing.bubbleSize(width: item.width, height: item.height)
@@ -202,7 +202,7 @@ struct PendingMediaBubble: View {
                 .resizable()
                 .aspectRatio(contentMode: .fill)
         } else {
-            Color(.secondarySystemBackground)
+            Color.appSurface
         }
     }
 

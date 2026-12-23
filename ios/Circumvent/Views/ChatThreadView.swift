@@ -592,8 +592,7 @@ struct ChatThreadView: View {
                     )
                 }
                 Button(action: recorder.isActive ? sendRecording : send) {
-                    Image(systemName: "arrow.up.circle.fill")
-                        .font(.system(size: 30))
+                    SendIcon()
                         .modifier(ComposerButtonBacking(diameter: 30))
                         // Same height as the + and mic icons, so all three line up
                         // with the last line of a tall field.
@@ -1819,6 +1818,21 @@ private struct ChatScrollManipulationTracking: ViewModifier {
     }
 }
 
+/// The icon's orange with a dark arrow; gray while there is nothing to send.
+private struct SendIcon: View {
+    @Environment(\.isEnabled) private var isEnabled
+
+    var body: some View {
+        Image(systemName: "arrow.up.circle.fill")
+            .font(.system(size: 30))
+            .symbolRenderingMode(.palette)
+            .foregroundStyle(
+                isEnabled ? Color.onAccentFill : .appBackground,
+                isEnabled ? Color.accentFill : Color(.systemGray2)
+            )
+    }
+}
+
 struct MessageBubbleView: View {
     let message: Message
     let isOutgoing: Bool
@@ -1864,8 +1878,8 @@ struct MessageBubbleView: View {
         if let colors = ProfileBubbleColors(hex: bubbleColorHex) {
             return Look(fill: colors.background, solid: colors.background, text: colors.foreground)
         }
-        let fill = isOutgoing ? Color.accentFill : Color(.secondarySystemBackground)
-        return Look(fill: fill, solid: fill, text: isOutgoing ? .white : .primary)
+        let fill = isOutgoing ? Color.accentFill : Color.appSurface
+        return Look(fill: fill, solid: fill, text: isOutgoing ? .onAccentFill : .primary)
     }
 
     /// Photos and GIFs have no fill, so a frame carries the sender's color.

@@ -179,6 +179,7 @@ struct PollComposerView: View {
                     }
                 }
             }
+            .appScreenBackground(grouped: true)
             .navigationTitle("New Poll")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

@@ -175,11 +175,11 @@ private struct AttachmentMenu: View, Equatable {
     private var formattingBadge: some View {
         Image(systemName: "textformat")
             .font(.system(size: 9, weight: .bold))
-            .foregroundStyle(Color(.systemBackground))
+            .foregroundStyle(Color.appBackground)
             .padding(.horizontal, 3)
             .frame(height: 14)
             .background(Color.accentColor, in: Capsule())
-            .overlay(Capsule().strokeBorder(Color(.systemBackground), lineWidth: 1))
+            .overlay(Capsule().strokeBorder(Color.appBackground, lineWidth: 1))
     }
 }
 

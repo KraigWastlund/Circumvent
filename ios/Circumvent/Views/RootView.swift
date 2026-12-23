@@ -14,6 +14,8 @@ struct RootView: View {
                 AccountDeletionView()
             } else if !appSession.profileLoaded {
                 ProgressView("Loading…")
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .appScreenBackground()
             } else if appSession.needsProfileSetup {
                 ProfileSetupView()
             } else {

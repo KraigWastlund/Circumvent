@@ -5,6 +5,7 @@ struct MessageSearchResultsView: View {
     @Environment(AppSession.self) private var appSession
     let search: MessageSearch
     let text: String
+    let rowBackground: Color?
     let onOpen: (MessageSearchResult) -> Void
 
     var body: some View {
@@ -34,36 +35,39 @@ struct MessageSearchResultsView: View {
             }
         } else {
             List {
-                if search.isIncomplete {
-                    Label(Self.incompleteMessage, systemImage: "wifi.slash")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                }
-                ForEach(results) { result in
-                    if let chat = chats[result.chatId] {
-                        Button { onOpen(result) } label: {
-                            MessageSearchRow(
-                                result: result,
-                                chatTitle: appSession.title(for: chat),
-                                senderName: senderName(of: result),
-                                query: search.resultsQuery
-                            )
+                Group {
+                    if search.isIncomplete {
+                        Label(Self.incompleteMessage, systemImage: "wifi.slash")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                    ForEach(results) { result in
+                        if let chat = chats[result.chatId] {
+                            Button { onOpen(result) } label: {
+                                MessageSearchRow(
+                                    result: result,
+                                    chatTitle: appSession.title(for: chat),
+                                    senderName: senderName(of: result),
+                                    query: search.resultsQuery
+                                )
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityHint("Opens the chat at this message")
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityHint("Opens the chat at this message")
+                    }
+                    if search.isWorking {
+                        ProgressView()
+                            .frame(maxWidth: .infinity)
+                            .listRowSeparator(.hidden)
+                            .accessibilityLabel("Searching for more")
+                    } else if search.hasMoreResults {
+                        Text("Showing the newest \(MessageSearchLogic.maxResults) results. Add a word to narrow them down.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                            .listRowSeparator(.hidden)
                     }
                 }
-                if search.isWorking {
-                    ProgressView()
-                        .frame(maxWidth: .infinity)
-                        .listRowSeparator(.hidden)
-                        .accessibilityLabel("Searching for more")
-                } else if search.hasMoreResults {
-                    Text("Showing the newest \(MessageSearchLogic.maxResults) results. Add a word to narrow them down.")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                        .listRowSeparator(.hidden)
-                }
+                .listRowBackground(rowBackground)
             }
             .listStyle(.plain)
             .scrollDismissesKeyboard(.immediately)

@@ -17,6 +17,7 @@ struct ChatListView: View {
     @State private var selectedChatId: String?
     @State private var columnVisibility: NavigationSplitViewVisibility = .all
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.colorScheme) private var colorScheme
 
     /// By device, not window width: resizing an iPad window must not swap the layout's root,
     /// which would drop the open chat's draft, and a large iPhone in landscape keeps the
@@ -119,11 +120,20 @@ struct ChatListView: View {
         open(result.chatId)
     }
 
+    /// Rows of a plain list are black in dark mode, whatever is behind the list. nil keeps the
+    /// system's: in light mode, and on iPad, where the list keeps its look.
+    private var rowBackground: Color? {
+        colorScheme == .dark && !usesSplitView ? .appBackground : nil
+    }
+
     private var stackLayout: some View {
         NavigationStack(path: $path) {
             listColumn {
-                List { rows }
+                List { rows.listRowBackground(rowBackground) }
             }
+            .appScreenBackground()
+            // The ring around overlapping group photos.
+            .backgroundStyle(Color.appBackground)
             .navigationDestination(for: String.self) { chatId in
                 ChatThreadView(chatId: chatId) {
                     path.removeAll { $0 == chatId }
@@ -154,6 +164,7 @@ struct ChatListView: View {
                     systemImage: "bubble.left.and.bubble.right",
                     description: Text("Choose a chat from the list.")
                 )
+                .appScreenBackground()
             }
         }
         // Side by side in portrait too, instead of the list sliding over the chat.
@@ -202,7 +213,7 @@ struct ChatListView: View {
     private func listColumn(@ViewBuilder list: () -> some View) -> some View {
         Group {
             if isSearching {
-                MessageSearchResultsView(search: messageSearch, text: searchText, onOpen: openResult)
+                MessageSearchResultsView(search: messageSearch, text: searchText, rowBackground: rowBackground, onOpen: openResult)
             } else if appSession.chatList.isEmpty && appSession.groupInvites.isEmpty {
                 // ContentUnavailableView isn't scrollable, so wrap it in a
                 // ScrollView to make pull to refresh work on the empty screen.
@@ -356,8 +367,7 @@ struct GroupInviteRow: View {
                 .font(.headline)
             HStack(spacing: 12) {
                 Button("Join") { answer(accept: true) }
-                    .buttonStyle(.borderedProminent)
-                    .tint(.accentFill)
+                    .buttonStyle(.accentProminent)
                 Button("Decline") { answer(accept: false) }
                     .buttonStyle(.bordered)
                 if isAnswering { ProgressView() }

@@ -26,6 +26,7 @@ struct MessageEditView: View {
                 }
                 RichTextEditor(controller: controller)
             }
+            .appScreenBackground()
             .navigationTitle("Edit Message")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

@@ -497,7 +497,7 @@ private struct RichTextToolbar: View {
             .foregroundStyle(isOn ? Color.accentColor : Color.primary)
             .frame(maxWidth: .infinity, minHeight: 40)
             .background(
-                isOn ? Color.accentColor.opacity(0.18) : Color(.secondarySystemBackground),
+                isOn ? Color.accentColor.opacity(0.18) : Color.appSurface,
                 in: RoundedRectangle(cornerRadius: 8, style: .continuous)
             )
             .contentShape(Rectangle())

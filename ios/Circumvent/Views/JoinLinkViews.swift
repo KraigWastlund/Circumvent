@@ -111,8 +111,7 @@ struct JoinRequestRow<Person: View>: View {
             person
             HStack(spacing: 12) {
                 Button("Approve") { answer(accept: true) }
-                    .buttonStyle(.borderedProminent)
-                    .tint(.accentFill)
+                    .buttonStyle(.accentProminent)
                     .accessibilityLabel("Approve \(name)")
                 Button("Decline") { answer(accept: false) }
                     .buttonStyle(.bordered)
@@ -229,15 +228,13 @@ struct JoinGroupView: View {
                 Button("Ask to Join") {
                     Task { await load { try await directory.requestToJoin(code: code) } }
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(.accentFill)
+                .buttonStyle(.accentProminent)
             } else if let chatId = info.chatId {
                 Button("Open Chat") {
                     dismiss()
                     appSession.pendingChatId = chatId
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(.accentFill)
+                .buttonStyle(.accentProminent)
             }
         } else if errorText != nil {
             Button("Try Again") {

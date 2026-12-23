@@ -114,7 +114,7 @@ struct RemoteGifView: View {
 
     var body: some View {
         ZStack {
-            Color(.secondarySystemBackground)
+            Color.appSurface
             if let data {
                 AnimatedGifView(data: data)
             } else if failed {

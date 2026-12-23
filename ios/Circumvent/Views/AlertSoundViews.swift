@@ -105,6 +105,7 @@ struct AlertSoundPickerView: View {
                 }
             }
         }
+        .appScreenBackground(grouped: true)
         .navigationTitle("Alert Sound")
         .navigationBarTitleDisplayMode(.inline)
         .fileImporter(isPresented: $showFiles, allowedContentTypes: [.audio]) { result in
@@ -313,6 +314,7 @@ private struct NewAlertSoundView: View {
                     }
                 }
             }
+            .appScreenBackground(grouped: true)
             .navigationTitle("New Sound")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

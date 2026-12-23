@@ -44,7 +44,7 @@ struct ProfileSetupView: View {
                 TextField("Display name", text: $displayName)
                     .textContentType(.name)
                     .padding(12)
-                    .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 12))
+                    .background(Color.appSurface, in: RoundedRectangle(cornerRadius: 12))
                 ProfileColorPicker(hex: $avatarColor)
                 if let error = appSession.bannerError {
                     Text(error).font(.footnote).foregroundStyle(.red)
@@ -63,12 +63,13 @@ struct ProfileSetupView: View {
                     Text(isSaving ? "Saving…" : "Continue")
                         .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(.accentFill)
+                .buttonStyle(.accentProminent)
                 .disabled(isSaving || displayName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 Spacer()
             }
             .padding(24)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .appScreenBackground()
             .navigationTitle("Profile")
         }
     }
