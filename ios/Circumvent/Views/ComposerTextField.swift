@@ -118,7 +118,7 @@ final class ComposerInputView: UIView, UITextViewDelegate, NSTextStorageDelegate
     init(now: @escaping () -> Date = Date.init) {
         self.now = now
         super.init(frame: .zero)
-        placeholder.text = "Message"
+        placeholder.text = "Yak"
         placeholder.font = .preferredFont(forTextStyle: .body)
         placeholder.adjustsFontForContentSizeCategory = true
         placeholder.textColor = .placeholderText
