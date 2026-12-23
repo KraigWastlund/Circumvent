@@ -11,6 +11,7 @@ import com.ktw.circumvent.data.ModerationRepository
 import com.ktw.circumvent.data.PublicProfileListeners
 import com.ktw.circumvent.data.ServerErrors
 import com.ktw.circumvent.data.UserRepository
+import com.ktw.circumvent.data.keepAsking
 import com.ktw.circumvent.data.keepListening
 import com.ktw.circumvent.model.Chat
 import com.ktw.circumvent.model.GroupInvite
@@ -18,6 +19,8 @@ import com.ktw.circumvent.model.ProfileEdit
 import com.ktw.circumvent.model.PublicProfile
 import com.ktw.circumvent.model.UserProfile
 import com.ktw.circumvent.model.publicCard
+import com.ktw.circumvent.push.PushNotifications
+import com.ktw.circumvent.util.AccountDeletion
 import com.ktw.circumvent.util.ChatIdentity
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
@@ -26,8 +29,10 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -59,12 +64,33 @@ data class SessionState(
     val isSavingProfile: Boolean = false,
     val isUpdatingPhoto: Boolean = false,
     val isSigningOut: Boolean = false,
+    val accountDeletion: AccountDeletion = AccountDeletion.Idle,
     /** Shown in a dialog, whatever screen is open. */
     val notice: String? = null,
     val pendingChatId: String? = null,
 ) {
     val isSignedIn: Boolean get() = !uid.isNullOrBlank()
     val needsProfileSetup: Boolean get() = isSignedIn && profileLoaded && profile == null
+
+    /**
+     * Only while the profile is still there. After that, going back would mean an app without a
+     * profile.
+     */
+    val canCancelAccountDeletion: Boolean get() = accountDeletion is AccountDeletion.Failed && profile != null
+
+    /** The server has no profile. Until it's known why, the app shows that it is loading. */
+    fun withMissingProfile(): SessionState = copy(profile = null, profileLoaded = false)
+
+    /** No profile means a new account, or one that was [deleted] elsewhere or by a deletion that stopped partway. */
+    fun withMissingProfileExplained(deleted: Boolean): SessionState = copy(
+        profileLoaded = true,
+        profileError = null,
+        accountDeletion = if (deleted && accountDeletion == AccountDeletion.Idle) {
+            AccountDeletion.Unfinished
+        } else {
+            accountDeletion
+        },
+    )
 
     /** Someone's name, color and photo. Your own come from your profile, which is always current. */
     fun profileFor(uid: String?): PublicProfile? =
@@ -154,14 +180,15 @@ class AppViewModel(
     }
 
     /**
-     * Saves what was changed in Settings as it closes, unless it closes because of signing out.
+     * Saves what was changed in Settings as it closes, unless it closes because of signing out or
+     * deleting the account.
      * A failure pops up on the chat list, or wherever the user is by then.
      */
     fun saveProfileAfterClose(edit: ProfileEdit) {
         val session = _state.value
         val uid = session.uid ?: return
         val saved = session.profile ?: return
-        if (session.isSigningOut) return
+        if (session.isSigningOut || session.accountDeletion != AccountDeletion.Idle) return
         val changed = edit.appliedTo(saved) ?: return
         val phone = session.phoneNumber
         if (phone.isNullOrBlank()) {
@@ -244,10 +271,33 @@ class AppViewModel(
         viewModelScope.launch {
             // Offline this would wait for a connection, and signing out with it.
             withTimeoutOrNull(SIGN_OUT_TIMEOUT_MS) {
-                com.ktw.circumvent.push.PushNotifications.removeTokenForSignOut(context)
+                PushNotifications.removeTokenForSignOut(context)
             }
             auth.signOut()
         }
+    }
+
+    /** Deletes the user's account and signs out. A failure stays on screen with a way to try again. */
+    fun deleteAccount() {
+        val session = _state.value
+        val uid = session.uid ?: return
+        if (session.isSigningOut || session.accountDeletion == AccountDeletion.Deleting) return
+        _state.update { it.copy(accountDeletion = AccountDeletion.Deleting) }
+        launchToTheEnd {
+            val error = runCatching { users.deleteMyAccount() }.exceptionOrNull()
+            if (error != null && !ServerErrors.isAccountGone(error)) {
+                val failed = AccountDeletion.Failed(ServerErrors.deletionText(error))
+                updateIfSignedIn(uid) { it.copy(accountDeletion = failed) }
+                return@launchToTheEnd
+            }
+            if (auth.currentUser?.uid != uid) return@launchToTheEnd
+            withTimeoutOrNull(SIGN_OUT_TIMEOUT_MS) { PushNotifications.deleteDeviceToken() }
+            auth.signOut()
+        }
+    }
+
+    fun cancelAccountDeletion() {
+        _state.update { if (it.canCancelAccountDeletion) it.copy(accountDeletion = AccountDeletion.Idle) else it }
     }
 
     fun openChatFromNotification(chatId: String) {
@@ -321,11 +371,24 @@ class AppViewModel(
     }
 
     /** The app came to the foreground: don't wait for the next retry. */
-    fun retryIfFailed() {
+    fun onForeground() {
         val session = _state.value
         val uid = session.uid ?: return
+        signOutIfAccountGone(uid)
         if (session.profileError != null) startProfile(uid)
         if (session.chatsError != null && session.profile != null) startChats(uid)
+    }
+
+    /**
+     * An account deleted on another phone stays signed in here, showing this phone's copy of the
+     * chats, because the server no longer answers it.
+     */
+    private fun signOutIfAccountGone(uid: String) {
+        val user = auth.currentUser ?: return
+        viewModelScope.launch {
+            val error = runCatching { user.reload().await() }.exceptionOrNull() ?: return@launch
+            if (ServerErrors.isAccountGone(error) && auth.currentUser?.uid == uid) auth.signOut()
+        }
     }
 
     fun clearError() {
@@ -367,11 +430,24 @@ class AppViewModel(
         profileJob = viewModelScope.launch {
             users.observeProfile(uid)
                 .keepListening { problem -> _state.update { it.copy(profileError = problem) } }
-                .collect { profile ->
-                    _state.update { it.copy(profile = profile, profileLoaded = true) }
-                    if (profile != null && chatsJob?.isActive != true) startChats(uid)
+                .collectLatest { profile ->
+                    if (profile == null) {
+                        explainMissingProfile(uid)
+                    } else {
+                        _state.update { it.copy(profile = profile, profileLoaded = true) }
+                        if (chatsJob?.isActive != true) startChats(uid)
+                    }
                 }
         }
+    }
+
+    /** Profile setup opens only once the server has said that the account wasn't deleted. */
+    private suspend fun explainMissingProfile(uid: String) {
+        _state.update { it.withMissingProfile() }
+        val deleted = keepAsking({ problem -> _state.update { it.copy(profileError = problem) } }) {
+            users.isAccountDeleted(uid)
+        }
+        _state.update { it.withMissingProfileExplained(deleted) }
     }
 
     /** Listens to the chats and invites, in place of any earlier listeners. */

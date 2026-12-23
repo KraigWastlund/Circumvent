@@ -70,6 +70,7 @@ import com.ktw.circumvent.data.SavedVoiceSettings
 import com.ktw.circumvent.diagnostics
 import com.ktw.circumvent.model.AvatarPalette
 import com.ktw.circumvent.model.ProfileEdit
+import com.ktw.circumvent.util.AccountDeletion
 import com.ktw.circumvent.util.AppLinks
 import com.ktw.circumvent.util.PhoneNumberNormalizer
 import com.ktw.circumvent.util.RgbColor
@@ -135,6 +136,7 @@ fun SettingsScreen(
     onPhotoRemoved: () -> Unit,
     onPhotoError: (String) -> Unit,
     onSignOut: () -> Unit,
+    onDeleteAccount: () -> Unit,
     onBlockedPeople: () -> Unit,
     onWhatsNew: () -> Unit,
     onBack: () -> Unit,
@@ -228,7 +230,24 @@ fun SettingsScreen(
                 SettingsLinkRow("Terms of Use", Icons.Outlined.Description, AppLinks.TERMS_OF_USE_URL)
             }
             SettingsSection("Diagnostics") { CrashReportsRow() }
-            SettingsSection("Account") { SignOutRow(session.isSigningOut, onSignOut) }
+            SettingsSection("Account") {
+                ConfirmedRow(
+                    label = if (session.isSigningOut) "Signing out…" else "Sign out",
+                    question = "Sign out of Yak Yak?",
+                    detail = "You can sign back in with your phone number.",
+                    action = "Sign out",
+                    enabled = !session.isSigningOut,
+                    onConfirm = onSignOut,
+                )
+                ConfirmedRow(
+                    label = "Delete Account",
+                    question = "Delete your account?",
+                    detail = AccountDeletion.WARNING,
+                    action = "Delete Account",
+                    enabled = !session.isSigningOut,
+                    onConfirm = onDeleteAccount,
+                )
+            }
             Text(
                 "Yak Yak $APP_VERSION",
                 modifier = Modifier.fillMaxWidth(),
@@ -355,29 +374,36 @@ private fun SettingsLinkRow(title: String, icon: ImageVector, url: String) {
     SettingsRow(title, icon) { openWebLink(context, url) }
 }
 
-/** Asks before signing out. */
+/** A red row that asks before it does [onConfirm]. */
 @Composable
-private fun SignOutRow(isSigningOut: Boolean, onSignOut: () -> Unit) {
+private fun ConfirmedRow(
+    label: String,
+    question: String,
+    detail: String,
+    action: String,
+    enabled: Boolean,
+    onConfirm: () -> Unit,
+) {
     var confirm by rememberSaveable { mutableStateOf(false) }
     Text(
-        if (isSigningOut) "Signing out…" else "Sign out",
+        label,
         color = MaterialTheme.colorScheme.error,
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(enabled = !isSigningOut, role = Role.Button) { confirm = true }
+            .clickable(enabled = enabled, role = Role.Button) { confirm = true }
             .padding(vertical = 14.dp),
     )
     if (confirm) {
         AlertDialog(
             onDismissRequest = { confirm = false },
-            title = { Text("Sign out of Yak Yak?") },
-            text = { Text("You can sign back in with your phone number.") },
+            title = { Text(question) },
+            text = { Text(detail) },
             confirmButton = {
                 TextButton(onClick = {
                     confirm = false
-                    onSignOut()
+                    onConfirm()
                 }) {
-                    Text("Sign out", color = MaterialTheme.colorScheme.error)
+                    Text(action, color = MaterialTheme.colorScheme.error)
                 }
             },
             dismissButton = {

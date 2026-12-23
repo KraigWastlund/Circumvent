@@ -9,6 +9,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -18,6 +19,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.ktw.circumvent.util.AccountDeletion
 
 @Composable
 fun CircumventRoot(
@@ -26,10 +28,19 @@ fun CircumventRoot(
 ) {
     val session by appViewModel.state.collectAsStateWithLifecycle()
 
-    LifecycleEventEffect(Lifecycle.Event.ON_START) { appViewModel.retryIfFailed() }
+    LifecycleEventEffect(Lifecycle.Event.ON_START) { appViewModel.onForeground() }
 
     when {
         !session.isSignedIn -> AuthGateScreen()
+        session.accountDeletion != AccountDeletion.Idle -> {
+            val context = LocalContext.current
+            AccountDeletionScreen(
+                session = session,
+                onDelete = appViewModel::deleteAccount,
+                onCancel = appViewModel::cancelAccountDeletion,
+                onSignOut = { appViewModel.signOut(context) },
+            )
+        }
         !session.profileLoaded -> {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 val error = session.profileError
@@ -107,7 +118,7 @@ private fun SignedInNav(appViewModel: AppViewModel) {
             )
         }
         composable("settings") {
-            val context = androidx.compose.ui.platform.LocalContext.current
+            val context = LocalContext.current
             SettingsScreen(
                 session = session,
                 onSaveChanges = appViewModel::saveProfileAfterClose,
@@ -115,6 +126,7 @@ private fun SignedInNav(appViewModel: AppViewModel) {
                 onPhotoRemoved = appViewModel::removeProfilePhoto,
                 onPhotoError = appViewModel::showError,
                 onSignOut = { appViewModel.signOut(context) },
+                onDeleteAccount = appViewModel::deleteAccount,
                 onBlockedPeople = { navController.navigate("blockedPeople") { launchSingleTop = true } },
                 onWhatsNew = { navController.navigate("whatsNew") { launchSingleTop = true } },
                 onBack = { navController.popBackStack() },

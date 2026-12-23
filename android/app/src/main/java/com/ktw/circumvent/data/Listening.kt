@@ -37,6 +37,22 @@ object Listening {
     fun retryDelayMs(attempt: Int): Long = minOf(2_000L shl attempt.coerceIn(0, 4), 30_000L)
 }
 
+/** The answer to [ask], which is asked again after a failure, waiting longer each time. */
+suspend fun <T> keepAsking(onProblem: (String) -> Unit, ask: suspend () -> T): T {
+    var attempt = 0
+    while (true) {
+        try {
+            return ask()
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            onProblem(error.message ?: "Something went wrong.")
+        }
+        delay(Listening.retryDelayMs(attempt))
+        attempt++
+    }
+}
+
 /**
  * The values of a listener, without its failures. Firestore stops a listener after an error, so
  * it is attached again, waiting longer each time until the server answers.

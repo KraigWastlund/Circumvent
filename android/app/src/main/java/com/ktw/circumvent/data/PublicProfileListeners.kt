@@ -1,6 +1,7 @@
 package com.ktw.circumvent.data
 
 import com.ktw.circumvent.model.PublicProfile
+import com.ktw.circumvent.util.AccountDeletion
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
@@ -22,8 +23,10 @@ class PublicProfileListeners(
         for (uid in uids) {
             if (uid.isBlank() || uid in jobs) continue
             jobs[uid] = scope.launch {
-                // A profile that is gone keeps what was last known.
-                observe(uid).keepListening().collect { profile -> if (profile != null) onChange(uid, profile) }
+                observe(uid).keepListening().collect { profile ->
+                    // The server says it's gone: the account was deleted.
+                    onChange(uid, profile ?: AccountDeletion.deletedProfile(uid))
+                }
             }
         }
     }

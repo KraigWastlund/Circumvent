@@ -1,6 +1,7 @@
 package com.ktw.circumvent.data
 
 import com.google.firebase.FirebaseNetworkException
+import com.google.firebase.auth.FirebaseAuthInvalidUserException
 import com.google.firebase.functions.FirebaseFunctionsException
 import java.io.IOException
 
@@ -46,14 +47,37 @@ object ServerErrors {
         else -> SEARCH_FAILED
     }
 
+    /** For deleting the account. Offline, it's unknown whether the server got the request. */
+    fun deletionText(code: String): String = when (code) {
+        "UNAVAILABLE", "DEADLINE_EXCEEDED" -> DELETION_UNCONFIRMED
+        "UNAUTHENTICATED" -> "Your sign-in has expired. Sign out, sign in again, then delete your account."
+        // The function itself is missing.
+        "NOT_FOUND" -> "Deleting your account isn't available right now. Try again later."
+        else -> DELETION_FAILED
+    }
+
+    fun deletionText(error: Throwable): String = when {
+        isConnectionProblem(error) -> DELETION_UNCONFIRMED
+        error is FirebaseFunctionsException -> deletionText(error.code.name)
+        else -> DELETION_FAILED
+    }
+
+    /** The sign-in no longer exists. Deleting an account removes it last, so nothing is left. */
+    fun isAccountGone(error: Throwable): Boolean = causes(error)
+        .any { it is FirebaseAuthInvalidUserException && it.errorCode == "ERROR_USER_NOT_FOUND" }
+
     fun isAlreadyMember(error: Throwable): Boolean =
         error is FirebaseFunctionsException && error.code == FirebaseFunctionsException.Code.ALREADY_EXISTS
 
     /** With no connection, the Functions library reports "INTERNAL" and keeps the reason as the cause. */
     fun isConnectionProblem(error: Throwable): Boolean =
-        generateSequence(error) { it.cause }.take(MAX_CAUSES)
-            .any { it is IOException || it is FirebaseNetworkException }
+        causes(error).any { it is IOException || it is FirebaseNetworkException }
 
+    private fun causes(error: Throwable) = generateSequence(error) { it.cause }.take(MAX_CAUSES)
+
+    private const val DELETION_UNCONFIRMED =
+        "Couldn't confirm that your account was deleted. Check your connection and try again."
+    private const val DELETION_FAILED = "Your account wasn't completely deleted. Try again."
     private const val SEARCH_FAILED = "Search failed. Try again."
     private const val MAX_CAUSES = 10
 }

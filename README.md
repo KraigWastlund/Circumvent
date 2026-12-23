@@ -292,7 +292,7 @@ Enable the Phone sign-in provider in Firebase Authentication, and add Auth test 
 
 ## Deleting an account
 
-Settings > Delete Account calls the `deleteMyAccount` Cloud Function, which deletes the profile, public card, phone lookup, push tokens, profile photo, alert sounds, complimentary Plus unlock, requests to join groups, private and profile birthdays and events (with their copies in chats), and sign-in account, and takes the person out of their groups. Every step can be repeated, so the app offers to try again after a failure. `deletedAccounts/{uid}` stays behind (uid and time only) so a device that is still signed in can't recreate the profile. Signing up again with the same number makes a new account. In 1:1 chats the uid stays and the phone number becomes "Deleted account". Messages and photos already sent, and birthdays and events added to a chat by hand, are kept.
+Settings > Delete Account, on iPhone and Android, calls the `deleteMyAccount` Cloud Function, which deletes the profile, public card, phone lookup, push tokens, profile photo, alert sounds, complimentary Plus unlock, requests to join groups, private and profile birthdays and events (with their copies in chats), and sign-in account, and takes the person out of their groups. Every step can be repeated, so the app offers to try again after a failure. `deletedAccounts/{uid}` stays behind (uid and time only) so a device that is still signed in can't recreate the profile. Signing up again with the same number makes a new account. In 1:1 chats the uid stays and the phone number becomes "Deleted account". Messages and photos already sent, and birthdays and events added to a chat by hand, are kept.
 
 ## Security rules
 

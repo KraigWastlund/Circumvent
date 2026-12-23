@@ -7,6 +7,7 @@ import com.ktw.circumvent.model.Message
 import com.ktw.circumvent.model.MessageType
 import com.ktw.circumvent.model.PublicProfile
 import com.ktw.circumvent.model.Tapback
+import com.ktw.circumvent.util.AccountDeletion
 import com.ktw.circumvent.util.ChatIdentity
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -74,13 +75,18 @@ class PublicProfileListenersTest {
     }
 
     @Test
-    fun aMissingProfileKeepsTheLastName() = runTest {
+    fun aProfileTheServerSaysIsGoneShowsAsADeletedAccount() = runTest {
         set("bob", card("bob", "Bob"))
         listeners().follow(setOf("bob"))
         runCurrent()
-        set("bob", null)
+        // Only missing from this phone's copy.
+        server.getValue("bob").value = Reading.Unresolved
         runCurrent()
         assertEquals("Bob", shown["bob"]?.displayName)
+
+        set("bob", null)
+        runCurrent()
+        assertEquals(AccountDeletion.deletedProfile("bob"), shown["bob"])
     }
 
     @Test
