@@ -76,9 +76,11 @@ Firebase client config files are committed because this is a private repo and lo
 
 ## Release notes (iOS)
 
-Settings > What's New lists every build's TestFlight notes, newest first. They come from `ios/Circumvent/ReleaseNotes.json`.
+Settings > What's New shows short, plain notes for users for every build, newest first. They come from `ios/Circumvent/ReleaseNotes.json`.
 
-When you bump the build number, add an entry for the new build at the top of that file in the same commit, **before archiving**, and use its `notes` text word for word as the build's TestFlight "What to Test". `ReleaseNotesTests` fails if the current build has no entry.
+When you bump the build number, add an entry for the new build at the top of that file in the same commit, **before archiving**, with the version it ships as. Leave the versions on older entries alone.
+
+Write `notes` for users: what they can do now, in a few short lines. Leave out "To test" steps and any mention of builds, older versions, or TestFlight. The build's TestFlight "What to Test" is a separate text: it covers the same changes and can add tester steps. `ReleaseNotesTests` fails if the current build has no entry or if an entry contains tester wording.
 
 ## Local build and test
 
