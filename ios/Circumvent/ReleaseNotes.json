@@ -1,5 +1,11 @@
 [
   {
+    "build": 31,
+    "version": "1.0",
+    "date": "2026-12-23",
+    "notes": "New: add your own birthday and events in Settings, under My Birthday & Events. It's optional, and nobody else sees them until you turn on a chat to share them with. Only you can change them. People in those chats see them in Birthdays & Events and get the reminder."
+  },
+  {
     "build": 30,
     "version": "1.0",
     "date": "2026-12-23",
