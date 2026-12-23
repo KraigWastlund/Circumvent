@@ -83,7 +83,7 @@ internal fun SharedListsScreen(lists: SharedLists, session: SessionState, onClos
 
 @Composable
 private fun AllSharedListsScreen(
-    all: SharedLists.AllSharedLists,
+    all: AllSharedLists,
     listState: LazyListState,
     onOpen: (SharedList) -> Unit,
     onBack: () -> Unit,
@@ -208,7 +208,7 @@ private fun NewListDialog(onCreate: (String) -> Unit, onDismiss: () -> Unit) {
 
 /** One shared list: add items at the top, tap to check off. */
 @Composable
-private fun SharedListScreen(list: SharedLists.OpenSharedList, session: SessionState, onBack: () -> Unit) {
+private fun SharedListScreen(list: OpenSharedList, session: SessionState, onBack: () -> Unit) {
     SharedListScaffold(title = list.link.title, onBack = onBack) {
         if (list.isDeleted) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {

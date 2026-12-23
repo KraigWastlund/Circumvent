@@ -422,7 +422,7 @@ class ChatThreadViewModel(
 
     /** @param link Opens only this list, from the thread line about it. */
     fun openLists(link: SharedListLink? = null) {
-        if (sharedLists == null) sharedLists = SharedLists(chatId, currentUid, viewModelScope, link)
+        if (sharedLists == null) sharedLists = SharedLists(link, SharedListSource(chatId, currentUid, viewModelScope))
     }
 
     fun closeLists() {
