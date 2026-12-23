@@ -1,3 +1,4 @@
+import FirebaseAuth
 import FirebaseFirestore
 import SwiftUI
 import XCTest
@@ -19,6 +20,45 @@ final class PhoneAndChatTests: XCTestCase {
         XCTAssertNil(PhoneNumberNormalizer.normalize(""))
         XCTAssertTrue(PhoneNumberNormalizer.isValidE164("+15550100123"))
         XCTAssertFalse(PhoneNumberNormalizer.isValidE164("5550100123"))
+    }
+
+    private func authError(_ code: AuthErrorCode, underlying: Error? = nil) -> NSError {
+        var userInfo: [String: Any] = [NSLocalizedDescriptionKey: "Firebase developer text"]
+        userInfo[NSUnderlyingErrorKey] = underlying
+        return NSError(domain: AuthErrors.domain, code: code.rawValue, userInfo: userInfo)
+    }
+
+    func testSignInErrorsUsePlainMessages() {
+        let expected: [(AuthErrorCode, String)] = [
+            (.invalidVerificationCode, PhoneAuthErrorMessage.wrongCode),
+            (.sessionExpired, PhoneAuthErrorMessage.expiredCode),
+            (.tooManyRequests, PhoneAuthErrorMessage.tooManyTries),
+            (.quotaExceeded, PhoneAuthErrorMessage.tooManyTries),
+            (.networkError, PhoneAuthErrorMessage.noConnection),
+            (.invalidPhoneNumber, PhoneAuthErrorMessage.badPhoneNumber),
+        ]
+        for (code, message) in expected {
+            XCTAssertEqual(PhoneAuthErrorMessage.forVerifyingCode(authError(code)), message)
+            XCTAssertEqual(PhoneAuthErrorMessage.forSendingCode(authError(code)), message)
+        }
+    }
+
+    func testUnknownSignInErrorsHideFirebaseText() {
+        XCTAssertEqual(PhoneAuthErrorMessage.forSendingCode(authError(.internalError)), PhoneAuthErrorMessage.sendFailed)
+        XCTAssertEqual(PhoneAuthErrorMessage.forVerifyingCode(authError(.internalError)), PhoneAuthErrorMessage.verifyFailed)
+    }
+
+    func testSignInConnectionAndLocalErrors() {
+        let offline = URLError(.notConnectedToInternet)
+        XCTAssertEqual(PhoneAuthErrorMessage.forSendingCode(offline), PhoneAuthErrorMessage.noConnection)
+        XCTAssertEqual(
+            PhoneAuthErrorMessage.forVerifyingCode(authError(.internalError, underlying: offline)),
+            PhoneAuthErrorMessage.noConnection
+        )
+        XCTAssertEqual(
+            PhoneAuthErrorMessage.forVerifyingCode(PhoneAuthError.missingVerification),
+            PhoneAuthError.missingVerification.errorDescription
+        )
     }
 
     func testDeterministicDirectChatIdentity() {
