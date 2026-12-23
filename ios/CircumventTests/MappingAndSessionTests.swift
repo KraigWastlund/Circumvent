@@ -374,6 +374,38 @@ final class DayDividerTests: XCTestCase {
         XCTAssertEqual(title(sent, now: date(2027, 1, 1, 0)), "Yesterday")
     }
 
+    private func stamp(_ date: Date, now: Date) -> String {
+        RelativeTimestamp.messageStamp(for: date, now: now, calendar: calendar, locale: locale)
+            // The system puts a narrow no-break space before AM and PM.
+            .replacingOccurrences(of: "\u{202F}", with: " ")
+    }
+
+    func testMessageStamps() {
+        let now = date(2026, 12, 23, 9) // Wednesday
+        XCTAssertEqual(stamp(date(2026, 12, 23, 3, 7), now: now), "3:07 AM")
+        XCTAssertEqual(stamp(date(2026, 12, 22, 23, 48), now: now), "Yesterday 11:48 PM")
+        XCTAssertEqual(stamp(date(2026, 12, 21, 23, 48), now: now), "Monday 11:48 PM")
+        // Three days ago, whatever the time of day.
+        XCTAssertEqual(stamp(date(2026, 12, 20, 0), now: now), "Sunday 12:00 AM")
+        XCTAssertEqual(stamp(date(2026, 12, 19, 23, 59), now: now), "Dec 19 11:59 PM")
+        XCTAssertEqual(stamp(date(2025, 12, 18, 23, 48), now: now), "Dec 18, 2025 11:48 PM")
+    }
+
+    func testMessageStampNamesTheDayForTheWholeWeek() {
+        let saturday = date(2026, 12, 26, 9)
+        XCTAssertEqual(stamp(date(2026, 12, 20, 8), now: saturday), "Sunday 8:00 AM")
+        XCTAssertEqual(stamp(date(2026, 12, 19, 8), now: saturday), "Dec 19 8:00 AM")
+        // Last week, but within three days.
+        XCTAssertEqual(stamp(date(2026, 12, 25, 8), now: date(2026, 12, 28, 9)), "Friday 8:00 AM")
+    }
+
+    func testMessageStampAroundMidnightAndNewYear() {
+        let sent = date(2026, 12, 31, 23, 58)
+        XCTAssertEqual(stamp(sent, now: date(2026, 12, 31, 23, 59)), "11:58 PM")
+        XCTAssertEqual(stamp(sent, now: date(2027, 1, 1, 0)), "Yesterday 11:58 PM")
+        XCTAssertEqual(stamp(date(2027, 1, 1, 0), now: sent), "12:00 AM")
+    }
+
     func testOneLinePerDay() {
         let starts = ThreadDays.startIds([
             ("a", date(2026, 12, 21, 3, 25)),

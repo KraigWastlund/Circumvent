@@ -55,13 +55,11 @@ enum MessageDeletion {
 
     /// Time line under the tombstone: when it was deleted (falls back to when it was sent
     /// while the server timestamp is still pending).
-    static func tombstoneTimeText(for message: Message, now: Date = Date(), calendar: Calendar = .current) -> String {
+    static func tombstoneTimeText(
+        for message: Message, now: Date = Date(), calendar: Calendar = .current, locale: Locale = .current
+    ) -> String {
         let date = message.deletedAt ?? message.createdAt
-        let time = date.formatted(date: .omitted, time: .shortened)
-        if calendar.isDate(date, inSameDayAs: now) {
-            return "Deleted \(time)"
-        }
-        return "Deleted \(date.formatted(date: .abbreviated, time: .omitted)), \(time)"
+        return "Deleted \(RelativeTimestamp.messageStamp(for: date, now: now, calendar: calendar, locale: locale))"
     }
 
     /// New chat-list preview when the deleted message is the chat's latest one; nil otherwise

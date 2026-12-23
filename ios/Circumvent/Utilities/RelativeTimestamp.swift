@@ -38,7 +38,28 @@ enum RelativeTimestamp {
         return date.formatted(isThisYear ? style : style.year())
     }
 
-    static func messageTime(from date: Date) -> String {
-        date.formatted(date: .omitted, time: .shortened)
+    /// The stamp on a message: "3:07 AM" today, then "Yesterday 11:48 PM", "Monday 11:48 PM"
+    /// (up to three days ago, or earlier this week), and "Dec 18 11:48 PM", with the year when
+    /// it isn't this year.
+    static func messageStamp(
+        for date: Date, now: Date = Date(), calendar: Calendar = .current, locale: Locale = .current
+    ) -> String {
+        let time = date.formatted(Date.FormatStyle(
+            date: .omitted, time: .shortened, locale: locale, calendar: calendar, timeZone: calendar.timeZone
+        ))
+        let daysAgo = calendar.dateComponents(
+            [.day], from: calendar.startOfDay(for: date), to: calendar.startOfDay(for: now)
+        ).day ?? 0
+        // A message can be slightly ahead of this phone's clock.
+        if daysAgo <= 0 { return time }
+        if daysAgo == 1 { return "Yesterday \(time)" }
+
+        let style = Date.FormatStyle(locale: locale, calendar: calendar, timeZone: calendar.timeZone)
+        if daysAgo <= 3 || calendar.isDate(date, equalTo: now, toGranularity: .weekOfYear) {
+            return "\(date.formatted(style.weekday(.wide))) \(time)"
+        }
+        let day = style.month(.abbreviated).day()
+        let isThisYear = calendar.isDate(date, equalTo: now, toGranularity: .year)
+        return "\(date.formatted(isThisYear ? day : day.year())) \(time)"
     }
 }

@@ -75,10 +75,11 @@ final class MessageDeletionTests: XCTestCase {
             MessageDeletion.tombstoneTimeText(for: dead, now: deletedAt.addingTimeInterval(60), calendar: calendar),
             "Deleted \(time)"
         )
-        let later = MessageDeletion.tombstoneTimeText(
-            for: dead, now: deletedAt.addingTimeInterval(60 * 60 * 24 * 3), calendar: calendar
+        let nextDay = calendar.date(byAdding: .day, value: 1, to: deletedAt)!
+        XCTAssertEqual(
+            MessageDeletion.tombstoneTimeText(for: dead, now: nextDay, calendar: calendar),
+            "Deleted Yesterday \(time)"
         )
-        XCTAssertEqual(later, "Deleted \(deletedAt.formatted(date: .abbreviated, time: .omitted)), \(time)")
     }
 
     func testTombstoneTimeFallsBackToSendTimeWhileServerTimestampPending() {

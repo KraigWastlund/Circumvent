@@ -756,6 +756,7 @@ struct ChatThreadView: View {
                 isOutgoing: message.senderId == appSession.auth.userId,
                 senderName: senderName(for: message),
                 showSenderName: chat?.isGroup == true && message.senderId != appSession.auth.userId,
+                now: typingNow,
                 senderAvatar: senderAvatar(for: message),
                 statusText: statusText(for: message),
                 currentUid: appSession.auth.userId ?? "",
@@ -779,6 +780,7 @@ struct ChatThreadView: View {
                 senderName: senderName(for: message),
                 senderAvatar: rowAvatar(for: message),
                 startsRun: startsRun,
+                now: typingNow,
                 statusText: statusText(for: message),
                 currentUid: appSession.auth.userId ?? "",
                 tombstoneText: tombstoneText,
@@ -1844,6 +1846,8 @@ struct MessageBubbleView: View {
     let isOutgoing: Bool
     let senderName: String
     let showSenderName: Bool
+    /// Decides which day the time stamp names; moves on at midnight.
+    var now = Date()
     var senderAvatar: MessageSenderAvatar? = nil
     var statusText: String? = nil
     var currentUid: String = ""
@@ -1933,7 +1937,7 @@ struct MessageBubbleView: View {
                 if message.isDeleted {
                     DeletedMessageBubble(
                         text: tombstoneText ?? MessageDeletion.deletedLabel,
-                        timeText: MessageDeletion.tombstoneTimeText(for: message)
+                        timeText: MessageDeletion.tombstoneTimeText(for: message, now: now)
                     )
                 } else if message.isMedia {
                     MediaBubbleContent(message: message, onOpen: onOpenMedia, onLongPress: onLongPress)
@@ -1993,9 +1997,11 @@ struct MessageBubbleView: View {
                 }
                 if !message.isDeleted {
                     HStack(spacing: 6) {
-                        Text(RelativeTimestamp.messageTime(from: message.createdAt))
+                        Text(RelativeTimestamp.messageStamp(for: message.createdAt, now: now))
                             .font(.caption2)
                             .foregroundStyle(surface.captionStyle)
+                            // A long status wraps before the stamp does.
+                            .layoutPriority(1)
                         if message.isEdited {
                             Text(MessageEditing.editedLabel)
                                 .font(.caption2)
