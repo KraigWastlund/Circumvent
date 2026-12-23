@@ -67,13 +67,13 @@ struct ChatListView: View {
             .sheet(isPresented: $showSettings) {
                 SettingsView()
             }
-            .alert("Profile photo", isPresented: Binding(
-                get: { appSession.profilePhotoError != nil && !showSettings },
-                set: { if !$0 { appSession.profilePhotoError = nil } }
+            .alert("Profile", isPresented: Binding(
+                get: { appSession.profileError != nil && !showSettings },
+                set: { if !$0 { appSession.profileError = nil } }
             )) {
-                Button("OK", role: .cancel) { appSession.profilePhotoError = nil }
+                Button("OK", role: .cancel) { appSession.profileError = nil }
             } message: {
-                Text(appSession.profilePhotoError ?? "")
+                Text(appSession.profileError ?? "")
             }
             .onChange(of: appSession.pendingChatId) { _, chatId in
                 openPendingChat(chatId)

@@ -478,29 +478,18 @@ struct ChatThreadView: View {
         }
     }
 
-    /// The sender's profile, falling back to the signed-in user's own profile document.
-    private func senderProfileInfo(for uid: String) -> (name: String?, color: String?, photoURL: String?) {
-        if let profile = appSession.profile(for: uid) {
-            return (profile.displayName, profile.avatarColor, profile.photoURL)
-        }
-        if uid == appSession.auth.userId, let own = appSession.profile {
-            return (own.displayName, own.avatarColor, own.photoURL)
-        }
-        return (nil, nil, nil)
-    }
-
     /// Profile color for text bubbles in Bubbles; nil keeps the default colors.
     private func bubbleColorHex(for message: Message) -> String? {
-        senderProfileInfo(for: message.senderId).color
+        appSession.profile(for: message.senderId)?.avatarColor
     }
 
     /// Avatar for every row (own messages too) in the left-aligned styles.
     private func rowAvatar(for message: Message) -> MessageSenderAvatar {
-        let info = senderProfileInfo(for: message.senderId)
+        let profile = appSession.profile(for: message.senderId)
         return MessageSenderAvatar(
-            name: info.name ?? "Family",
-            colorHex: info.color ?? AvatarPalette.colors[0],
-            photoURL: info.photoURL
+            name: profile?.displayName ?? "Family",
+            colorHex: profile?.avatarColor ?? AvatarPalette.colors[0],
+            photoURL: profile?.photoURL
         )
     }
 
@@ -810,7 +799,7 @@ struct ChatThreadView: View {
     }
 
     private func senderName(for message: Message) -> String {
-        senderProfileInfo(for: message.senderId).name ?? "Family"
+        appSession.profile(for: message.senderId)?.displayName ?? "Family"
     }
 
     private func statusText(for message: Message) -> String? {
@@ -1138,7 +1127,7 @@ struct MessageBubbleView: View {
                         .overlay {
                             // Photos have no fill, so a frame carries the sender's color.
                             bubbleEdge(bubbleColorHex.map {
-                                surface.isOverPhoto ? AvatarPalette.color(from: $0) : ProfileAccent.onThread($0)
+                                surface.isOverPhoto ? AvatarPalette.color(from: $0) : ProfileAccent.edgeOnThread($0)
                             }, lineWidth: 3)
                         }
                 } else if message.isVoice {

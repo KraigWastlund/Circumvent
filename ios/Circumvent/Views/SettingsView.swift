@@ -7,7 +7,9 @@ struct SettingsView: View {
     @Environment(\.openURL) private var openURL
     @State private var displayName = ""
     @State private var avatarColor = AvatarPalette.colors[0]
+    @State private var hasLoadedProfile = false
     @State private var isSaving = false
+    @State private var isSigningOut = false
     @State private var crashReportsEnabled = AppDiagnostics.crashReportsEnabled
     @State private var showFeedback = false
     @State private var showMoreApps = false
@@ -66,6 +68,7 @@ struct SettingsView: View {
                     .disabled(isSaving)
 
                     Button("Sign out", role: .destructive) {
+                        isSigningOut = true
                         appSession.signOut()
                         dismiss()
                     }
@@ -196,7 +199,7 @@ struct SettingsView: View {
             .navigationTitle("Settings")
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }
+                    Button("Done") { done() }
                 }
             }
             .sheet(isPresented: $showFeedback) {
@@ -208,10 +211,36 @@ struct SettingsView: View {
         }
         // On the stack, not the form, so coming back from What's New keeps unsaved profile edits.
         .onAppear {
-            displayName = appSession.profile?.displayName ?? ""
-            avatarColor = appSession.profile?.avatarColor ?? AvatarPalette.colors[0]
             crashReportsEnabled = AppDiagnostics.crashReportsEnabled
+            // Once, so coming back from the camera or photo crop keeps them too.
+            guard !hasLoadedProfile, let profile = appSession.profile else { return }
+            hasLoadedProfile = true
+            displayName = profile.displayName
+            avatarColor = profile.avatarColor
         }
+        // Done and swiping down both save, so a picked color is never silently dropped.
+        .onDisappear(perform: saveAfterClose)
+    }
+
+    private var edit: ProfileEdit {
+        ProfileEdit(displayName: displayName, avatarColor: avatarColor)
+    }
+
+    /// Closing saves the profile. Stays open if the name can't be saved.
+    private func done() {
+        guard !hasLoadedProfile || edit.hasValidName else {
+            appSession.bannerError = UserRepositoryError.invalidDisplayName.localizedDescription
+            return
+        }
+        dismiss()
+    }
+
+    private func saveAfterClose() {
+        guard hasLoadedProfile, !isSigningOut,
+              let saved = appSession.profile,
+              let unsaved = edit.unsaved(comparedTo: saved) else { return }
+        let session = appSession
+        Task { await session.saveProfileAfterClose(unsaved) }
     }
 
     private var versionFooter: String {

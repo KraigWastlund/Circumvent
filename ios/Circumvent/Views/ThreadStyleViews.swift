@@ -172,6 +172,8 @@ enum ProfileAccent {
 
     /// WCAG AA for normal text.
     static let minContrast = 4.5
+    /// For bars and edges, which only have to be seen, so they stay truer to the picked color.
+    static let minEdgeContrast = 1.5
     static let noteTintOpacity = 0.22
 
     /// `systemBackground` and `secondarySystemBackground`.
@@ -191,7 +193,9 @@ enum ProfileAccent {
         return (max(la, lb) + 0.05) / (min(la, lb) + 0.05)
     }
 
-    static func readable(_ color: RGB, on background: RGB, dark: Bool) -> RGB {
+    static func readable(
+        _ color: RGB, on background: RGB, dark: Bool, minContrast: Double = minContrast
+    ) -> RGB {
         let target: RGB = dark ? (1, 1, 1) : (0, 0, 0)
         for step in 0..<20 {
             let candidate = mix(color, target, Double(step) / 20)
@@ -200,13 +204,29 @@ enum ProfileAccent {
         return target
     }
 
-    /// Accent on the plain thread background.
+    /// A bar or frame on the plain thread background.
+    static func edgeOnThread(_ hex: String) -> Color {
+        let color = rgb(hex)
+        return dynamic {
+            readable(color, on: threadBackground(dark: $0), dark: $0, minContrast: minEdgeContrast)
+        }
+    }
+
+    /// The edge of a Notes card tinted with the same color.
+    static func edgeOnNote(_ hex: String) -> Color {
+        let color = rgb(hex)
+        return dynamic {
+            readable(color, on: noteBackground(tint: color, dark: $0), dark: $0, minContrast: minEdgeContrast)
+        }
+    }
+
+    /// A name on the plain thread background.
     static func onThread(_ hex: String) -> Color {
         let color = rgb(hex)
         return dynamic { readable(color, on: threadBackground(dark: $0), dark: $0) }
     }
 
-    /// Accent on a Notes card tinted with the same color.
+    /// A name on a Notes card tinted with the same color.
     static func onNote(_ hex: String) -> Color {
         let color = rgb(hex)
         return dynamic { readable(color, on: noteBackground(tint: color, dark: $0), dark: $0) }
@@ -434,7 +454,7 @@ struct StyledMessageRow: View {
                 // On every message, since only the first of a run shows the name.
                 if !message.isDeleted, !surface.isOverPhoto {
                     Capsule()
-                        .fill(ProfileAccent.onThread(senderAvatar.colorHex))
+                        .fill(ProfileAccent.edgeOnThread(senderAvatar.colorHex))
                         .frame(width: Self.accentBarWidth)
                         .accessibilityHidden(true)
                 }
@@ -546,7 +566,7 @@ struct StyledMessageRow: View {
                 shape.fill(noteTint)
                 if !message.isDeleted {
                     Rectangle()
-                        .fill(ProfileAccent.onNote(senderAvatar.colorHex))
+                        .fill(ProfileAccent.edgeOnNote(senderAvatar.colorHex))
                         .frame(width: 5)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .clipShape(shape)

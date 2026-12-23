@@ -60,7 +60,10 @@ extension EnvironmentValues {
 enum ThreadGlass {
     typealias RGB = ProfileAccent.RGB
 
-    static let bubbleOpacity = 0.75
+    /// High enough that a bubble is recognizably its sender's profile color: the more photo
+    /// shows through, the further `readableFill` has to move the color to keep text readable.
+    static let bubbleOpacity = 0.9
+    static let paperOpacity = 0.75
     static let panelOpacity = 0.62
     /// How much `ChatBackgroundView` darkens the photo in dark mode.
     static let darkModeDimming = 0.2
@@ -137,7 +140,7 @@ enum ThreadGlass {
 
     /// Sticky note paper, which always has black writing.
     static func paper(_ color: RGB) -> Color {
-        let fill = readableFill(color, darkText: true, opacity: bubbleOpacity)
-        return Color(red: fill.r, green: fill.g, blue: fill.b).opacity(bubbleOpacity)
+        let fill = readableFill(color, darkText: true, opacity: paperOpacity)
+        return Color(red: fill.r, green: fill.g, blue: fill.b).opacity(paperOpacity)
     }
 }
