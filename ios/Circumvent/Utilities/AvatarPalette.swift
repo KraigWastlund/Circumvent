@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 enum AvatarPalette {
     static let colors: [String] = [
@@ -23,6 +24,33 @@ enum AvatarPalette {
 
     static func color(from hex: String) -> Color {
         Color(hex: hex) ?? Color(red: 0.18, green: 0.38, blue: 0.31)
+    }
+
+    /// `#RRGGBB` for any picked color, the only format the Firestore rules accept.
+    /// Wide-gamut (P3) picks are clamped to sRGB and opacity is dropped.
+    static func hex(from color: Color) -> String? {
+        var red: CGFloat = 0
+        var green: CGFloat = 0
+        var blue: CGFloat = 0
+        guard UIColor(color).getRed(&red, green: &green, blue: &blue, alpha: nil) else { return nil }
+        let bytes = [red, green, blue].map { Int((min(max($0, 0), 1) * 255).rounded()) }
+        return String(format: "#%02X%02X%02X", bytes[0], bytes[1], bytes[2])
+    }
+
+    /// Initials stay white, as on every preset, until the color is too light for them.
+    static func initialsColor(on hex: String) -> Color {
+        guard let rgb = ProfileBubbleColors.rgb(hex) else { return .white }
+        return ProfileBubbleColors.contrastWithWhite(rgb) >= 3 ? .white : .black
+    }
+
+    /// The profile color as text on the system background, adjusted to stay readable in
+    /// light and dark mode.
+    static func textColor(from hex: String) -> Color {
+        guard let rgb = ProfileBubbleColors.rgb(hex) else { return .secondary }
+        return Color(uiColor: UIColor { traits in
+            let color = ReadableTextColor.adjusted(rgb, onDark: traits.userInterfaceStyle == .dark)
+            return UIColor(red: color.r, green: color.g, blue: color.b, alpha: 1)
+        })
     }
 }
 

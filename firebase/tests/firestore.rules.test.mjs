@@ -1008,6 +1008,111 @@ describe("delete for everyone (soft delete)", () => {
   });
 });
 
+describe("editing a text message", () => {
+  const chatId = `${ALICE}_${BOB}`;
+
+  async function seed(messages = {}) {
+    await seedFamily();
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      const db = context.firestore();
+      await setDoc(doc(db, "chats", chatId), {...dmChat(), createdAt: new Date(), updatedAt: new Date()});
+      const all = {
+        t1: {senderId: ALICE, type: "text", text: "Helo", reactions: {[BOB]: "heart"}, readBy: {[BOB]: new Date()}},
+        img1: {senderId: ALICE, type: "image", mediaPath: `chats/${chatId}/media/${ALICE}/img1.jpg`},
+        ...messages,
+      };
+      for (const [id, data] of Object.entries(all)) {
+        await setDoc(doc(db, "chats", chatId, "messages", id), {createdAt: new Date(), ...data});
+      }
+    });
+  }
+
+  const message = (db, id) => doc(db, "chats", chatId, "messages", id);
+  // Mirrors ChatRepository.editText on iOS.
+  const edit = (text, extra = {}) => ({text, editedAt: serverTimestamp(), ...extra});
+
+  it("lets the sender edit repeatedly, and other members see it marked", async () => {
+    await seed();
+    const alice = authed(ALICE, ALICE_PHONE);
+    await assertSucceeds(updateDoc(message(alice, "t1"), edit("Hello")));
+    await assertSucceeds(updateDoc(message(alice, "t1"), edit("Hello!")));
+    const snap = await assertSucceeds(getDoc(message(authed(BOB, BOB_PHONE), "t1")));
+    const data = snap.data();
+    if (data.text !== "Hello!" || !data.editedAt || data.reactions[BOB] !== "heart") {
+      throw new Error("edit not visible, or reactions lost");
+    }
+  });
+
+  it("lets the sender edit and update the chat preview in one batch", async () => {
+    await seed();
+    const alice = authed(ALICE, ALICE_PHONE);
+    const batch = writeBatch(alice);
+    batch.update(message(alice, "t1"), edit("Hello"));
+    batch.update(doc(alice, "chats", chatId), {lastMessageText: "Hello", updatedAt: serverTimestamp()});
+    await assertSucceeds(batch.commit());
+  });
+
+  it("denies anyone else editing it", async () => {
+    await seed();
+    await assertFails(updateDoc(message(authed(BOB, BOB_PHONE), "t1"), edit("Not me")));
+    await assertFails(updateDoc(message(authed(CARA, CARA_PHONE), "t1"), edit("Not me")));
+    await assertFails(updateDoc(message(testEnv.unauthenticatedContext().firestore(), "t1"), edit("Not me")));
+  });
+
+  it("denies an edit that isn't marked with the server time", async () => {
+    await seed({e1: {senderId: ALICE, type: "text", text: "Hi", editedAt: new Date()}});
+    const alice = authed(ALICE, ALICE_PHONE);
+    await assertFails(updateDoc(message(alice, "t1"), {text: "Hello"}));
+    await assertFails(updateDoc(message(alice, "t1"), edit("Hello", {editedAt: new Date(2020, 0, 1)})));
+    await assertFails(updateDoc(message(alice, "e1"), {text: "Hello"}));
+    await assertFails(updateDoc(message(alice, "e1"), {editedAt: deleteField()}));
+  });
+
+  it("denies blank or oversize text and changing anything else", async () => {
+    await seed();
+    const alice = authed(ALICE, ALICE_PHONE);
+    const t1 = message(alice, "t1");
+    await assertFails(updateDoc(t1, edit("")));
+    await assertFails(updateDoc(t1, edit("a".repeat(4001))));
+    await assertFails(updateDoc(t1, edit(deleteField())));
+    await assertFails(updateDoc(t1, edit("Hello", {createdAt: serverTimestamp()})));
+    await assertFails(updateDoc(t1, edit("Hello", {senderId: BOB})));
+    await assertFails(updateDoc(t1, edit("Hello", {type: "image"})));
+    await assertFails(updateDoc(t1, edit("Hello", {reactions: {}})));
+    await assertFails(updateDoc(t1, edit("Hello", {extra: 1})));
+  });
+
+  it("denies editing media and deleted messages, and creating one already edited", async () => {
+    await seed({dead: {senderId: ALICE, type: "text", deleted: true, deletedAt: new Date(), deletedBy: ALICE}});
+    const alice = authed(ALICE, ALICE_PHONE);
+    await assertFails(updateDoc(message(alice, "img1"), edit("Caption")));
+    await assertFails(updateDoc(message(alice, "dead"), edit("Back")));
+    await assertFails(setDoc(message(alice, "new1"), edit("New", {
+      senderId: ALICE, type: "text", createdAt: serverTimestamp(),
+    })));
+  });
+
+  it("keeps reactions, read receipts and deleting working on an edited message", async () => {
+    const edited = {senderId: ALICE, type: "text", text: "Hi", editedAt: new Date()};
+    await seed({e1: edited, e2: edited, e3: edited});
+    const bob = authed(BOB, BOB_PHONE);
+    await assertSucceeds(updateDoc(message(bob, "e1"), {[`reactions.${BOB}`]: "laugh"}));
+    await assertSucceeds(updateDoc(message(bob, "e1"), {[`readBy.${BOB}`]: serverTimestamp()}));
+    await assertFails(updateDoc(message(bob, "e1"), {[`reactions.${BOB}`]: "heart", editedAt: serverTimestamp()}));
+
+    const alice = authed(ALICE, ALICE_PHONE);
+    const remove = {
+      text: deleteField(), reactions: deleteField(), readBy: deleteField(),
+      deleted: true, deletedAt: serverTimestamp(), deletedBy: ALICE,
+    };
+    await assertSucceeds(updateDoc(message(alice, "e1"), {...remove, editedAt: deleteField()}));
+    // App versions from before editing leave editedAt behind.
+    await assertSucceeds(updateDoc(message(alice, "e2"), remove));
+    await assertFails(updateDoc(message(alice, "e3"), {...remove, editedAt: serverTimestamp()}));
+    await assertFails(updateDoc(message(alice, "t1"), {...remove, editedAt: serverTimestamp()}));
+  });
+});
+
 describe("shared thread style", () => {
   const dmId = `${ALICE}_${BOB}`;
   const groupId = "group1";

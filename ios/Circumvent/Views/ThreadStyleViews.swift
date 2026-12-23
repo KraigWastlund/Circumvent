@@ -327,10 +327,19 @@ struct StyledMessageRow: View {
         if !aggregates.isEmpty {
             TapbackSummaryRow(aggregates: aggregates, onInspect: onInspect)
         }
-        if let statusText, !message.isDeleted {
-            Text(statusText)
-                .font(.caption2)
-                .foregroundStyle(surface.captionStyle(.secondary))
+        let statusText = message.isDeleted ? nil : statusText
+        if message.isEdited || statusText != nil {
+            HStack(spacing: 6) {
+                if message.isEdited {
+                    Text(MessageEditing.editedLabel)
+                        .foregroundStyle(surface.captionStyle(.tertiary))
+                }
+                if let statusText {
+                    Text(statusText)
+                        .foregroundStyle(surface.captionStyle(.secondary))
+                }
+            }
+            .font(.caption2)
         }
     }
 

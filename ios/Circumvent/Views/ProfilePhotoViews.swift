@@ -19,7 +19,7 @@ struct AvatarView: View {
         ZStack {
             Text(AvatarPalette.initials(from: name))
                 .font(.system(size: size * 0.36, weight: .semibold))
-                .foregroundStyle(.white)
+                .foregroundStyle(AvatarPalette.initialsColor(on: colorHex))
                 .frame(width: size, height: size)
                 .background(AvatarPalette.color(from: colorHex), in: Circle())
             if let image = displayedImage {
@@ -56,6 +56,44 @@ struct AvatarView: View {
         guard !Task.isCancelled else { return }
         loaded = image
         loadedURL = photoURL
+    }
+}
+
+/// Profile color: the system color picker for any color, plus the presets as quick picks.
+struct ProfileColorPicker: View {
+    @Binding var hex: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            ColorPicker("Profile color", selection: color, supportsOpacity: false)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 12) {
+                    ForEach(Array(AvatarPalette.colors.enumerated()), id: \.element) { index, preset in
+                        let isSelected = preset.caseInsensitiveCompare(hex) == .orderedSame
+                        Circle()
+                            .fill(AvatarPalette.color(from: preset))
+                            .frame(width: 28, height: 28)
+                            .overlay {
+                                if isSelected {
+                                    Circle().strokeBorder(.primary, lineWidth: 2)
+                                }
+                            }
+                            .onTapGesture { hex = preset }
+                            .accessibilityElement()
+                            .accessibilityLabel("Preset color \(index + 1)")
+                            .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
+                            .accessibilityAction { hex = preset }
+                    }
+                }
+            }
+        }
+    }
+
+    private var color: Binding<Color> {
+        Binding(
+            get: { AvatarPalette.color(from: hex) },
+            set: { if let picked = AvatarPalette.hex(from: $0) { hex = picked } }
+        )
     }
 }
 
