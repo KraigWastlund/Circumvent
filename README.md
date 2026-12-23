@@ -70,6 +70,10 @@ Firebase client config files are committed because this is a private repo and lo
 - While sending, an outgoing bubble shows the local preview with Preparing / Uploading NN% / Sending… If something fails (offline, permission, timeout after about 60 seconds without network), the bubble stays with the reason, **Retry**, and **Discard**. Leaving the thread does not cancel a send. Pending sends live in memory only and are cleared on sign-out or app termination.
 - In the thread, photos render inline as thumbnails sized to their aspect ratio. Tap a photo to open a full-screen viewer (pinch to zoom, drag, double-tap to toggle zoom). Videos show the poster frame, a play button, and the duration. Tap one to play it full screen with AVKit. Long-press any media bubble for tapbacks, as with text.
 
+## Privacy manifest (iOS)
+
+`ios/Circumvent/PrivacyInfo.xcprivacy` declares the data Yak Yak collects and the Apple "required reason" APIs its own code uses (UserDefaults, `CA92.1`). Update it when a feature sends a new kind of data off the phone or uses another of those APIs, and keep the App Store privacy answers the same. Firebase and KraigKit ship their own manifests.
+
 ## Release notes (iOS)
 
 Settings > What's New lists every build's TestFlight notes, newest first. They come from `ios/Circumvent/ReleaseNotes.json`.
