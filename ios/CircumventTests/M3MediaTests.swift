@@ -567,6 +567,13 @@ final class PhotoSwipeDismissTests: XCTestCase {
         XCTAssertFalse(PhotoSwipeDismiss.shouldDismiss(translation: size(0, 200), velocity: size(0, -600)))
     }
 
+    func testDragsOnVideoTimelineAreLeftToThePlayer() {
+        XCTAssertTrue(PhotoSwipeDismiss.isOnTimeline(y: 780, playerHeight: 852, bottomInset: 34))
+        XCTAssertFalse(PhotoSwipeDismiss.isOnTimeline(y: 700, playerHeight: 852, bottomInset: 34))
+        // Landscape still leaves most of the screen for swiping.
+        XCTAssertFalse(PhotoSwipeDismiss.isOnTimeline(y: 200, playerHeight: 393, bottomInset: 21))
+    }
+
     func testBackgroundFadesWithDistance() {
         XCTAssertEqual(PhotoSwipeDismiss.backgroundOpacity(for: .zero), 1)
         XCTAssertEqual(PhotoSwipeDismiss.backgroundOpacity(for: size(0, 175)), 0.5, accuracy: 0.001)
