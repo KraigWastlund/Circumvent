@@ -73,6 +73,11 @@ struct ChatInfoView: View {
                     } label: {
                         Label("Photos & Videos", systemImage: "photo.on.rectangle.angled")
                     }
+                    NavigationLink {
+                        EventsView(chatId: chat.id)
+                    } label: {
+                        Label("Birthdays & Events", systemImage: "gift")
+                    }
                 }
 
                 Section {

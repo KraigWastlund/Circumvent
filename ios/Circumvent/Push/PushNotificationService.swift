@@ -80,8 +80,10 @@ final class PushNotificationService: NSObject, UNUserNotificationCenterDelegate,
         _ center: UNUserNotificationCenter,
         willPresent notification: UNNotification
     ) async -> UNNotificationPresentationOptions {
-        let chatId = NotificationRouting.chatId(from: notification.request.content.userInfo)
-        if NotificationRouting.shouldSuppressForegroundBanner(
+        let userInfo = notification.request.content.userInfo
+        let chatId = NotificationRouting.chatId(from: userInfo)
+        // The open chat shows its new messages, but not its reminders.
+        if !NotificationRouting.isReminder(userInfo), NotificationRouting.shouldSuppressForegroundBanner(
             viewingChatId: ActiveChatTracker.shared.viewingChatId,
             payloadChatId: chatId
         ) {
