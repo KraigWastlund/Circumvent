@@ -41,6 +41,139 @@ final class ChatBackgroundTests: XCTestCase {
         XCTAssertNil(FirestoreMapper.chat(id: "c1", data: data)?.backgroundPath)
     }
 
+    // MARK: Chosen area
+
+    private let screens = BackgroundScreen.samples.map(\.size) + [CGSize(width: 402, height: 874), CGSize(width: 874, height: 402)]
+    private let photos = [CGSize(width: 2048, height: 1536), CGSize(width: 1536, height: 2048), CGSize(width: 2048, height: 300)]
+
+    func testAreaIsReadOnlyForItsOwnPhoto() {
+        let path = "chats/c1/background/a.jpg"
+        let area = BackgroundArea(x: 0.25, y: 0, width: 0.5, height: 1)
+        var data: [String: Any] = [
+            "memberIds": ["alice", "bob"], "createdBy": "alice", "createdAt": Date(), "updatedAt": Date(),
+            "backgroundPath": path,
+        ]
+        func mapped() -> BackgroundArea? { FirestoreMapper.chat(id: "c1", data: data)?.backgroundArea }
+        XCTAssertNil(mapped())
+        data["backgroundArea"] = area.wire(path: path)
+        XCTAssertEqual(mapped(), area)
+        // An older app version replaced the photo.
+        data["backgroundPath"] = "chats/c1/background/b.jpg"
+        XCTAssertNil(mapped())
+        for bad in [["x": -0.1], ["x": 0.6], ["width": 0], ["height": Double.nan], ["y": "0"]] as [[String: Any]] {
+            XCTAssertNil(BackgroundArea(wire: area.wire(path: path).merging(bad) { $1 }, path: path), "\(bad)")
+        }
+    }
+
+    func testWithoutAnAreaThePhotoIsCenteredAndFillsTheScreen() {
+        // As `scaledToFill` draws it: full height, sides cut off evenly.
+        let shown = BackgroundArea.centered(photo: CGSize(width: 2000, height: 1000), screen: CGSize(width: 400, height: 800))
+        XCTAssertEqual(shown.x, 0.375, accuracy: 1e-9)
+        XCTAssertEqual(shown.width, 0.25, accuracy: 1e-9)
+        XCTAssertEqual(shown.y, 0, accuracy: 1e-9)
+        XCTAssertEqual(shown.height, 1, accuracy: 1e-9)
+    }
+
+    func testEveryScreenFillsUndistortedAndKeepsTheChosenAreaInView() {
+        for photo in photos {
+            for editor in screens {
+                let start = BackgroundArea.centered(photo: photo, screen: editor)
+                for zoom in [1, 2, BackgroundArea.maxZoom] {
+                    let chosen = start.moved(
+                        magnification: zoom, anchor: CGPoint(x: 0.2, y: 0.7),
+                        translation: CGSize(width: 0.3, height: -0.1), photo: photo, screen: editor
+                    )
+                    for screen in screens {
+                        let shown = chosen.visible(photo: photo, screen: screen)
+                        XCTAssertGreaterThanOrEqual(shown.x, 0)
+                        XCTAssertGreaterThanOrEqual(shown.y, 0)
+                        XCTAssertLessThanOrEqual(shown.x + shown.width, 1 + 1e-9)
+                        XCTAssertLessThanOrEqual(shown.y + shown.height, 1 + 1e-9)
+                        XCTAssertEqual(
+                            shown.width * photo.width / screen.width, shown.height * photo.height / screen.height,
+                            accuracy: 1e-6
+                        )
+                        // All of the area, unless the photo has to be cut to fill the screen.
+                        let widest = BackgroundArea.centered(photo: photo, screen: screen)
+                        if shown.width < widest.width - 1e-9 {
+                            XCTAssertLessThanOrEqual(shown.x, chosen.x + 1e-9)
+                            XCTAssertLessThanOrEqual(shown.y, chosen.y + 1e-9)
+                            XCTAssertGreaterThanOrEqual(shown.x + shown.width, chosen.x + chosen.width - 1e-9)
+                            XCTAssertGreaterThanOrEqual(shown.y + shown.height, chosen.y + chosen.height - 1e-9)
+                        }
+                    }
+                    // The same screen shows exactly what was set.
+                    let same = chosen.visible(photo: photo, screen: editor)
+                    XCTAssertEqual(same.x, chosen.x, accuracy: 1e-9)
+                    XCTAssertEqual(same.y, chosen.y, accuracy: 1e-9)
+                    XCTAssertEqual(same.width, chosen.width, accuracy: 1e-9)
+                }
+            }
+        }
+    }
+
+    func testPinchKeepsThePointUnderTheFingersAndStopsAtTheLimits() {
+        let photo = CGSize(width: 1000, height: 1000), screen = CGSize(width: 500, height: 500)
+        let start = BackgroundArea.centered(photo: photo, screen: screen)
+        func moved(_ zoom: Double, dx: Double = 0) -> BackgroundArea {
+            start.moved(
+                magnification: zoom, anchor: CGPoint(x: 0.25, y: 0.5), translation: CGSize(width: dx, height: 0),
+                photo: photo, screen: screen
+            )
+        }
+        XCTAssertEqual(moved(2), BackgroundArea(x: 0.125, y: 0.25, width: 0.5, height: 0.5))
+        // Dragging right shows more of the left, up to the photo's edge.
+        XCTAssertEqual(moved(2, dx: 0.1).x, 0.075, accuracy: 1e-9)
+        XCTAssertEqual(moved(2, dx: 5).x, 0)
+        XCTAssertEqual(moved(100).width, 1 / BackgroundArea.maxZoom)
+        XCTAssertEqual(moved(0.1), start)
+    }
+
+    func testAreaGoesNextToTheChatListOnIPad() {
+        let photo = CGSize(width: 2000, height: 1000), screen = CGSize(width: 1000, height: 800)
+        let chosen = BackgroundArea(x: 0.5, y: 0.4, width: 0.1, height: 0.2)
+        let shown = chosen.visible(photo: photo, screen: screen, covered: (300, 0))
+        let left = (chosen.x - shown.x) / shown.width * screen.width
+        let right = (chosen.x + chosen.width - shown.x) / shown.width * screen.width
+        XCTAssertGreaterThanOrEqual(left, 300 - 1e-6)
+        XCTAssertLessThanOrEqual(right, 1000 + 1e-6)
+        XCTAssertEqual((left + right) / 2, 650, accuracy: 1e-6)
+    }
+
+    /// The view draws the part of the photo that the math says.
+    @MainActor
+    func testViewDrawsTheChosenArea() throws {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        // Red, green and blue thirds.
+        let photo = UIGraphicsImageRenderer(size: CGSize(width: 300, height: 100), format: format).image { context in
+            for (index, color) in [UIColor.red, .green, .blue].enumerated() {
+                color.setFill()
+                context.fill(CGRect(x: index * 100, y: 0, width: 100, height: 100))
+            }
+        }
+        func center(_ area: BackgroundArea?) throws -> [Int] {
+            let view = ChatBackgroundView(image: photo, area: area)
+                .frame(width: 50, height: 50)
+                .environment(\.colorScheme, .light)
+            let image = try XCTUnwrap(ImageRenderer(content: view).cgImage)
+            var pixels = [UInt8](repeating: 0, count: 50 * 50 * 4)
+            let context = try XCTUnwrap(CGContext(
+                data: &pixels, width: 50, height: 50, bitsPerComponent: 8, bytesPerRow: 200,
+                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            ))
+            context.draw(image, in: CGRect(x: 0, y: 0, width: 50, height: 50))
+            return (0..<3).map { Int(pixels[(25 * 50 + 25) * 4 + $0]) }
+        }
+        for (area, channel) in [
+            (nil, 1), (BackgroundArea(x: 0, y: 0, width: 1 / 3, height: 1), 0),
+            (BackgroundArea(x: 0.75, y: 0.25, width: 0.1, height: 0.3), 2),
+        ] as [(BackgroundArea?, Int)] {
+            let color = try center(area)
+            XCTAssertEqual(color.firstIndex(of: try XCTUnwrap(color.max())), channel, "\(color)")
+        }
+    }
+
     // MARK: Readability
 
     /// Smallest contrast over the whole range of photo colors.

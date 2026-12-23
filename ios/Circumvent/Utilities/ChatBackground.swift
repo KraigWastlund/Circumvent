@@ -20,6 +20,76 @@ enum ChatBackgroundPaths {
     }
 }
 
+extension BackgroundArea {
+    /// How far past "just fills the screen" the photo can be zoomed in.
+    static let maxZoom = 4.0
+
+    /// Reads the chat's `backgroundArea` map. nil if it is invalid or belongs to another photo:
+    /// app versions from before it existed change `backgroundPath` and leave the old area behind.
+    init?(wire: Any?, path: String?) {
+        guard let map = wire as? [String: Any], let path, map["path"] as? String == path,
+              let x = (map["x"] as? NSNumber)?.doubleValue, let y = (map["y"] as? NSNumber)?.doubleValue,
+              let width = (map["width"] as? NSNumber)?.doubleValue,
+              let height = (map["height"] as? NSNumber)?.doubleValue,
+              x >= 0, y >= 0, width > 0, height > 0, x + width <= 1.001, y + height <= 1.001 else { return nil }
+        self.init(x: x, y: y, width: width, height: height)
+    }
+
+    func wire(path: String) -> [String: Any] {
+        ["path": path, "x": x, "y": y, "width": width, "height": height]
+    }
+
+    /// The part of a photo that shows when it fills `screen`, centered.
+    static func centered(photo: CGSize, screen: CGSize) -> BackgroundArea {
+        BackgroundArea(x: 0, y: 0, width: 1, height: 1).visible(photo: photo, screen: screen)
+    }
+
+    /// The part of the photo a screen shows: zoomed in as far as it can be with all of this
+    /// area in view, but always enough to fill the screen, and never past the photo's edges.
+    /// `covered` is how much of the screen's left and right sides something else hides (the
+    /// chat list on iPad); the area goes in the rest.
+    func visible(photo: CGSize, screen: CGSize, covered: (left: Double, right: Double) = (0, 0)) -> BackgroundArea {
+        guard photo.width > 0, photo.height > 0, screen.width > 0, screen.height > 0 else { return self }
+        let clearWidth = max(1, screen.width - covered.left - covered.right)
+        let fill = max(screen.width / photo.width, screen.height / photo.height)
+        let fit = min(clearWidth / (width * photo.width), screen.height / (height * photo.height))
+        let scale = max(fill, fit)
+        let shownWidth = min(1, screen.width / (photo.width * scale))
+        let shownHeight = min(1, screen.height / (photo.height * scale))
+        let clearCenter = (covered.left + clearWidth / 2) / screen.width
+        return BackgroundArea(
+            x: x + width / 2 - clearCenter * shownWidth,
+            y: y + height / 2 - shownHeight / 2,
+            width: shownWidth,
+            height: shownHeight
+        ).insidePhoto()
+    }
+
+    /// What `screen` shows after a pinch and drag that started with this area filling it.
+    /// The point under the fingers (`anchor`) stays under them. `translation` and `anchor` are
+    /// fractions of the screen.
+    func moved(
+        magnification: Double, anchor: CGPoint, translation: CGSize, photo: CGSize, screen: CGSize
+    ) -> BackgroundArea {
+        let widest = Self.centered(photo: photo, screen: screen)
+        let shown = min(max(width / max(magnification, 0.01), widest.width / Self.maxZoom), widest.width)
+        let shownHeight = shown * widest.height / widest.width
+        return BackgroundArea(
+            x: x + anchor.x * width - (anchor.x + translation.width) * shown,
+            y: y + anchor.y * height - (anchor.y + translation.height) * shownHeight,
+            width: shown,
+            height: shownHeight
+        ).insidePhoto()
+    }
+
+    private func insidePhoto() -> BackgroundArea {
+        var area = self
+        area.x = min(max(x, 0), max(0, 1 - width))
+        area.y = min(max(y, 0), max(0, 1 - height))
+        return area
+    }
+}
+
 /// What a piece of the thread is drawn on.
 enum ThreadSurface {
     /// The normal thread, with no background image.

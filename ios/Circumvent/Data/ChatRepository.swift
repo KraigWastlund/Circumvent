@@ -487,15 +487,16 @@ final class ChatRepository {
         ])
     }
 
-    /// Uploads `jpeg` and makes it the background for everyone in the chat.
-    func setBackground(chatId: String, jpeg: Data) async throws {
+    /// Uploads `jpeg` and makes it the background for everyone in the chat, with `area` in view
+    /// on every screen (nil for the center).
+    func setBackground(chatId: String, jpeg: Data, area: BackgroundArea?) async throws {
         let media = MediaRepository()
         let path = ChatBackgroundPaths.newPath(chatId: chatId)
         try await media.upload(data: jpeg, to: path, contentType: "image/jpeg") { _ in }
         // Before the chat points at it, so this device doesn't download it again.
         await ChatBackgroundStore.shared.store(jpeg, path: path, chatId: chatId)
         do {
-            try await replaceBackground(chatId: chatId, with: path)
+            try await replaceBackground(chatId: chatId, with: path, area: area)
         } catch {
             await media.deleteIfPresent(path: path)
             throw error
@@ -503,19 +504,24 @@ final class ChatRepository {
     }
 
     func removeBackground(chatId: String) async throws {
-        try await replaceBackground(chatId: chatId, with: nil)
+        try await replaceBackground(chatId: chatId, with: nil, area: nil)
     }
 
     /// Changes the chat's background and deletes the image it replaced (best effort). A
     /// transaction, so when two members change it at once each deletes a different old image
     /// and none is left behind. Like the thread style, it leaves `updatedAt` alone.
-    private func replaceBackground(chatId: String, with path: String?) async throws {
+    private func replaceBackground(chatId: String, with path: String?, area: BackgroundArea?) async throws {
         let ref = db.collection("chats").document(chatId)
-        let newValue: Any = path ?? FieldValue.delete()
+        var fields: [String: Any] = ["backgroundPath": FieldValue.delete(), "backgroundArea": FieldValue.delete()]
+        if let path {
+            fields["backgroundPath"] = path
+            if let area { fields["backgroundArea"] = area.wire(path: path) }
+        }
+        let newFields = fields
         let previous = try await db.runTransaction { transaction, errorPointer -> Any? in
             do {
                 let snapshot = try transaction.getDocument(ref)
-                transaction.updateData(["backgroundPath": newValue], forDocument: ref)
+                transaction.updateData(newFields, forDocument: ref)
                 return snapshot.data()?["backgroundPath"]
             } catch {
                 errorPointer?.pointee = error as NSError

@@ -3,21 +3,56 @@ import SwiftUI
 /// The chat's background image, filling the screen behind the thread, bars and keyboard.
 struct ChatBackgroundView: View {
     let image: UIImage
+    var area: BackgroundArea? = nil
+    @Environment(\.layoutDirection) private var layoutDirection
+
+    /// Wider than the notch in landscape, narrower than the chat list.
+    private static let narrowestSidebar: CGFloat = 100
+
+    var body: some View {
+        // The iPad chat list can lie over the thread, which then has it as a safe area.
+        GeometryReader { geometry in
+            let insets = geometry.safeAreaInsets
+            let leading = insets.leading > Self.narrowestSidebar ? insets.leading : 0
+            let trailing = insets.trailing > Self.narrowestSidebar ? insets.trailing : 0
+            ChatBackgroundPhoto(
+                image: image,
+                area: area,
+                coveredLeft: layoutDirection == .leftToRight ? leading : trailing,
+                coveredRight: layoutDirection == .leftToRight ? trailing : leading
+            )
+            .ignoresSafeArea()
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+/// The background photo filling the space it gets, with the chosen area in view.
+struct ChatBackgroundPhoto: View {
+    let image: UIImage
+    let area: BackgroundArea?
+    var coveredLeft: CGFloat = 0
+    var coveredRight: CGFloat = 0
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
-        Color.clear
-            .overlay {
-                Image(uiImage: image)
-                    .resizable()
-                    .scaledToFill()
-            }
-            // Easier on the eyes in dark mode.
-            .overlay(Color.black.opacity(colorScheme == .dark ? ThreadGlass.darkModeDimming : 0))
-            .clipped()
-            .ignoresSafeArea()
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
+        GeometryReader { geometry in
+            let size = geometry.size
+            let shown = area?.visible(photo: image.size, screen: size, covered: (coveredLeft, coveredRight))
+                ?? .centered(photo: image.size, screen: size)
+            let width = size.width / shown.width
+            let height = size.height / shown.height
+            Image(uiImage: image)
+                .resizable()
+                .frame(width: width, height: height)
+                .position(x: width / 2 - shown.x * width, y: height / 2 - shown.y * height)
+        }
+        // Photos have a left and a right whatever the language.
+        .environment(\.layoutDirection, .leftToRight)
+        // Easier on the eyes in dark mode.
+        .overlay { Color.black.opacity(colorScheme == .dark ? ThreadGlass.darkModeDimming : 0) }
+        .clipped()
     }
 }
 
@@ -26,13 +61,14 @@ struct ChatBackgroundView: View {
 struct ChatBackgroundLayer: ViewModifier {
     let isSet: Bool
     let image: UIImage?
+    var area: BackgroundArea? = nil
 
     func body(content: Content) -> some View {
         content
             .environment(\.threadSurface, isSet ? .photo : .plain)
             .background {
                 if isSet, let image {
-                    ChatBackgroundView(image: image)
+                    ChatBackgroundView(image: image, area: area)
                 } else {
                     Color.appBackground.ignoresSafeArea()
                 }
@@ -132,6 +168,7 @@ struct ComposerButtonBacking: ViewModifier {
 struct ChatBackgroundSection: View {
     let chatId: String
     let backgroundPath: String?
+    let backgroundArea: BackgroundArea?
     let isSaving: Bool
     let errorMessage: String?
     /// Without Yak Yak Plus, `onChoose` opens the paywall. Removing stays free, so nobody is
@@ -158,9 +195,7 @@ struct ChatBackgroundSection: View {
                     } else if isLocked {
                         PlusLock()
                     } else if backgroundPath != nil, let thumbnail {
-                        Image(uiImage: thumbnail)
-                            .resizable()
-                            .scaledToFill()
+                        ChatBackgroundPhoto(image: thumbnail, area: backgroundArea)
                             .frame(width: 36, height: 48)
                             .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
                             .accessibilityHidden(true)

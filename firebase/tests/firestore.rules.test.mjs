@@ -2150,9 +2150,47 @@ describe("shared chat background", () => {
     }
   });
 
+  it("lets a member set, replace and remove the area to show with the photo", async () => {
+    await seedChats();
+    const alice = authed(ALICE, ALICE_PHONE);
+    for (const chatId of [dmId, groupId]) {
+      const chat = doc(alice, "chats", chatId);
+      const set = (id) => ({
+        backgroundPath: pathFor(chatId, id),
+        backgroundArea: {path: pathFor(chatId, id), x: 0.1, y: 0, width: 0.4, height: 1},
+      });
+      await assertSucceeds(updateDoc(chat, set("bg-1")));
+      await assertSucceeds(updateDoc(chat, set("bg-2")));
+      // An app version from before the area existed replaces only the photo.
+      await assertSucceeds(updateDoc(chat, {backgroundPath: pathFor(chatId, "bg-3")}));
+      await assertSucceeds(updateDoc(chat, {backgroundPath: deleteField(), backgroundArea: deleteField()}));
+    }
+  });
+
+  it("denies invalid areas", async () => {
+    await seedChats();
+    const chat = doc(authed(ALICE, ALICE_PHONE), "chats", dmId);
+    const backgroundPath = pathFor(dmId);
+    const area = {path: backgroundPath, x: 0.1, y: 0.1, width: 0.5, height: 0.5};
+    const {x, ...withoutX} = area;
+    for (const backgroundArea of [
+      null, "x", [], {}, withoutX, {...area, extra: 1}, {...area, path: pathFor(dmId, "other")},
+      {...area, x: -0.1}, {...area, x: 0.6}, {...area, y: 0.6}, {...area, width: 0}, {...area, height: "1"},
+      {...area, width: NaN},
+    ]) {
+      await assertFails(updateDoc(chat, {backgroundPath, backgroundArea}));
+    }
+    // An area without a photo, and with another field.
+    await assertFails(updateDoc(chat, {backgroundArea: area}));
+    await assertFails(updateDoc(chat, {backgroundPath, backgroundArea: area, threadStyle: "notes"}));
+    await assertFails(updateDoc(doc(authed(CARA, CARA_PHONE), "chats", dmId), {backgroundPath, backgroundArea: area}));
+    await assertSucceeds(updateDoc(chat, {backgroundPath, backgroundArea: area}));
+  });
+
   it("denies creating a chat with a background already set", async () => {
     const alice = authed(ALICE, ALICE_PHONE);
     await assertFails(setDoc(doc(alice, "chats", dmId), {...dmChat(), backgroundPath: pathFor(dmId)}));
+    await assertFails(setDoc(doc(alice, "chats", dmId), {...dmChat(), backgroundArea: {x: 0, y: 0, width: 1, height: 1}}));
   });
 
   it("works in a full 16-member group, and the other updates keep working", async () => {
@@ -2175,7 +2213,10 @@ describe("shared chat background", () => {
       });
     });
     const group = doc(authed(ALICE, ALICE_PHONE), "chats", groupId);
-    await assertSucceeds(updateDoc(group, {backgroundPath: pathFor(groupId)}));
+    await assertSucceeds(updateDoc(group, {
+      backgroundPath: pathFor(groupId),
+      backgroundArea: {path: pathFor(groupId), x: 0.25, y: 0, width: 0.5, height: 1},
+    }));
     await assertSucceeds(updateDoc(group, {threadStyle: "compact"}));
     await assertSucceeds(updateDoc(group, {[`typingAt.${ALICE}`]: serverTimestamp()}));
     await assertSucceeds(updateDoc(group, {title: "Renamed", updatedAt: serverTimestamp()}));
@@ -2446,6 +2487,7 @@ describe("blocking", () => {
       memberPhones: mapOf(ids, ALICE_PHONE),
       threadStyle: "notes",
       backgroundPath: "chats/full/background/x.jpg",
+      backgroundArea: {path: "chats/full/background/x.jpg", x: 0, y: 0, width: 1, height: 0.5},
       lastMessageText: "Hi",
       lastMessageSenderId: ALICE,
       lastMessageAt: new Date(),
@@ -2462,8 +2504,13 @@ describe("blocking", () => {
     await assertSucceeds(send(alice, ALICE, "full"));
     await assertSucceeds(updateDoc(fullChat, {[`mutedBy.${ALICE}`]: true}));
     await assertSucceeds(updateDoc(fullChat, {threadStyle: "compact"}));
-    await assertSucceeds(updateDoc(fullChat, {backgroundPath: deleteField()}));
+    await assertSucceeds(updateDoc(fullChat, {backgroundPath: deleteField(), backgroundArea: deleteField()}));
     const fewer = ids.slice(0, 15);
+    // Removing two people by naming another one twice.
+    const twice = [...ids.slice(0, 14), ids[0]];
+    await assertFails(updateDoc(fullChat, {
+      memberIds: twice, memberPhones: mapOf(ids.slice(0, 14), ALICE_PHONE), updatedAt: serverTimestamp(),
+    }));
     await assertSucceeds(updateDoc(fullChat, {
       memberIds: fewer, memberPhones: mapOf(fewer, ALICE_PHONE), updatedAt: serverTimestamp(),
     }));
