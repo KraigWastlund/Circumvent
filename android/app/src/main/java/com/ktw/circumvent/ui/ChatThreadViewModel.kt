@@ -17,6 +17,9 @@ import com.ktw.circumvent.model.PublicProfile
 import com.ktw.circumvent.model.Tapback
 import com.ktw.circumvent.util.ChatIdentity
 import com.ktw.circumvent.util.ContactPick
+import com.ktw.circumvent.util.DirectoryPerson
+import com.ktw.circumvent.util.MemberSearch
+import com.ktw.circumvent.util.MemberSearchState
 import com.ktw.circumvent.util.NewChatPeople
 import com.ktw.circumvent.util.PhoneNumberNormalizer
 import com.ktw.circumvent.util.TapbackLogic
@@ -60,6 +63,7 @@ class ChatThreadViewModel(
     val state: StateFlow<ThreadState> = _state.asStateFlow()
     private var lastTypingPublishAt: Long? = null
     private var ticker: Job? = null
+    private var searchJob: Job? = null
 
     init {
         viewModelScope.launch {
@@ -207,6 +211,51 @@ class ChatThreadViewModel(
 
     private fun updateInfo(change: (ChatInfoState) -> ChatInfoState) {
         _state.update { it.copy(info = it.info?.let(change)) }
+    }
+
+    /** Searches once typing pauses. */
+    fun onSearchChanged(value: String) {
+        val info = _state.value.info ?: return
+        if (info.search.query == value) return
+        searchJob?.cancel()
+        updateSearch { it.typing(value) }
+        val query = MemberSearch.searchableQuery(value) ?: return
+        searchJob = viewModelScope.launch {
+            delay(MemberSearch.DEBOUNCE_MS)
+            updateSearch { it.searching() }
+            try {
+                val people = chats.searchPeople(query)
+                updateSearch { it.found(query, people) }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                updateSearch { it.failed(query, ServerErrors.searchText(error)) }
+            }
+        }
+    }
+
+    fun invite(person: DirectoryPerson) {
+        val search = _state.value.info?.search ?: return
+        if (search.invitingUid != null) return
+        updateSearch { it.copy(invitingUid = person.uid, status = null, error = null) }
+        viewModelScope.launch {
+            runCatching { chats.invite(chatId, person.uid) }
+                .onSuccess { updateSearch { it.copy(status = "Invited ${person.displayName}.") } }
+                .onFailure { error ->
+                    val message = ServerErrors.text(error, INVITE_FAILED)
+                    when {
+                        // Group info was closed meanwhile, so it shows in the chat.
+                        _state.value.info == null -> _state.update { it.withInfoError(message) }
+                        ServerErrors.isAlreadyMember(error) -> updateSearch { it.copy(status = message) }
+                        else -> updateSearch { it.copy(error = message) }
+                    }
+                }
+            updateSearch { if (it.invitingUid == person.uid) it.copy(invitingUid = null) else it }
+        }
+    }
+
+    private fun updateSearch(change: (MemberSearchState) -> MemberSearchState) {
+        updateInfo { it.copy(search = change(it.search)) }
     }
 
     fun inviteByPhone() {

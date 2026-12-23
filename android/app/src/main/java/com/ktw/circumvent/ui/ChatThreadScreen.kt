@@ -129,6 +129,8 @@ fun ChatThreadScreen(
             info = info,
             invites = state.invites,
             onNameChanged = viewModel::onGroupNameChanged,
+            onSearchChanged = viewModel::onSearchChanged,
+            onInvitePerson = viewModel::invite,
             onPhoneChanged = viewModel::onInvitePhoneChanged,
             onInvite = viewModel::inviteByPhone,
             onLeave = viewModel::leave,

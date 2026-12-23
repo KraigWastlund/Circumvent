@@ -11,6 +11,7 @@ import com.ktw.circumvent.model.Message
 import com.ktw.circumvent.model.MessageType
 import com.ktw.circumvent.model.PhoneLookup
 import com.ktw.circumvent.util.ChatIdentity
+import com.ktw.circumvent.util.DirectoryPerson
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
@@ -236,6 +237,14 @@ class ChatRepository(
                 "updatedAt" to FieldValue.serverTimestamp(),
             ),
         ).await()
+    }
+
+    /** People on Yak Yak whose name matches, without their phone numbers. */
+    suspend fun searchPeople(query: String): List<DirectoryPerson> {
+        val response = functions.getHttpsCallable("searchUsersByName")
+            .call(mapOf("query" to query))
+            .await()
+        return FirestoreMapper.directoryPeople(response.getData())
     }
 
     /** Invites someone to a group. They become a member only if they accept. */

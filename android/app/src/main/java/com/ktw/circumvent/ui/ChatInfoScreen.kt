@@ -3,12 +3,16 @@ package com.ktw.circumvent.ui
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -19,6 +23,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
@@ -32,16 +37,25 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.ktw.circumvent.model.AvatarPalette
 import com.ktw.circumvent.model.Chat
 import com.ktw.circumvent.model.GroupInvite
 import com.ktw.circumvent.model.PublicProfile
 import com.ktw.circumvent.model.notYetIn
+import com.ktw.circumvent.util.DirectoryPerson
+import com.ktw.circumvent.util.MemberSearch
+import com.ktw.circumvent.util.MemberSearchState
+import com.ktw.circumvent.util.NewChatPeople
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -51,6 +65,8 @@ fun ChatInfoScreen(
     info: ChatInfoState,
     invites: List<GroupInvite>,
     onNameChanged: (String) -> Unit,
+    onSearchChanged: (String) -> Unit,
+    onInvitePerson: (DirectoryPerson) -> Unit,
     onPhoneChanged: (String) -> Unit,
     onInvite: () -> Unit,
     onLeave: () -> Unit,
@@ -101,7 +117,10 @@ fun ChatInfoScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding),
+                .padding(padding)
+                .consumeWindowInsets(padding)
+                // Keeps the people found by name above the keyboard.
+                .imePadding(),
         ) {
             // Above the list, so it can be seen wherever the list is scrolled.
             info.error?.let {
@@ -163,6 +182,7 @@ fun ChatInfoScreen(
                     items(openInvites) { PersonRow(session.profileFor(it.uid)) }
                 }
                 if (chat.isGroup) {
+                    memberSearch(chat, openInvites, info.search, onSearchChanged, onInvitePerson)
                     item {
                         OutlinedTextField(
                             value = info.phone,
@@ -195,6 +215,102 @@ fun ChatInfoScreen(
                             }
                         }
                     }
+                }
+            }
+        }
+    }
+}
+
+/** "Invite someone": finds people on Yak Yak by name and invites them. */
+private fun LazyListScope.memberSearch(
+    chat: Chat,
+    openInvites: List<GroupInvite>,
+    search: MemberSearchState,
+    onQueryChanged: (String) -> Unit,
+    onInvite: (DirectoryPerson) -> Unit,
+) {
+    // Open invites count toward the limit, as on the server.
+    val isFull = chat.memberIds.size + openInvites.size >= NewChatPeople.MAX_MEMBERS
+    item {
+        val focusManager = LocalFocusManager.current
+        Column(Modifier.padding(top = 16.dp)) {
+            Text("Invite someone", style = MaterialTheme.typography.titleMedium)
+            Text(
+                if (isFull) {
+                    "This group is full (${NewChatPeople.MAX_MEMBERS} people, counting open invites)."
+                } else {
+                    "Type at least ${MemberSearch.MIN_QUERY_LENGTH} letters of a name. " +
+                        "People join when they accept your invite."
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            OutlinedTextField(
+                value = search.query,
+                onValueChange = onQueryChanged,
+                label = { Text("Search by name") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(
+                    capitalization = KeyboardCapitalization.Words,
+                    autoCorrectEnabled = false,
+                    imeAction = ImeAction.Search,
+                ),
+                // Results come by themselves; the Search key makes room for them.
+                keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 8.dp),
+            )
+            // Above the people found, so it isn't pushed under the keyboard.
+            val message = search.error ?: search.status
+            if (message != null) {
+                Text(
+                    message,
+                    color = if (search.error != null) {
+                        MaterialTheme.colorScheme.error
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    modifier = Modifier
+                        .padding(top = 4.dp)
+                        .semantics { liveRegion = LiveRegionMode.Polite },
+                )
+            }
+            if (search.isSearching && search.results.isEmpty()) {
+                Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                    Text(
+                        "Searching…",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(start = 8.dp),
+                    )
+                }
+            }
+        }
+    }
+    items(search.results) { person ->
+        Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            AvatarCircle(person.displayName, person.avatarColor, 36, person.photoURL)
+            Text(
+                person.displayName,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(horizontal = 12.dp),
+            )
+            when {
+                chat.isMember(person.uid) -> Text("Member", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                openInvites.any { it.uid == person.uid } ->
+                    Text("Invited", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                search.invitingUid == person.uid ->
+                    CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
+                else -> OutlinedButton(
+                    onClick = { onInvite(person) },
+                    enabled = search.invitingUid == null && !isFull,
+                    modifier = Modifier.semantics { contentDescription = "Invite ${person.displayName}" },
+                ) {
+                    Text("Invite")
                 }
             }
         }

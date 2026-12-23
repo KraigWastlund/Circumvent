@@ -12,6 +12,7 @@ import com.ktw.circumvent.model.PublicProfile
 import com.ktw.circumvent.model.ReadReceipt
 import com.ktw.circumvent.model.Tapback
 import com.ktw.circumvent.model.UserProfile
+import com.ktw.circumvent.util.DirectoryPerson
 
 /**
  * The document's fields, with this device's time standing in for server timestamps that aren't
@@ -156,6 +157,18 @@ object FirestoreMapper {
             updatedAtEpochMs = epochMs(data["updatedAt"]) ?: 0L,
         )
     }
+
+    /** The people in a `searchUsersByName` response. */
+    fun directoryPeople(response: Any?): List<DirectoryPerson> =
+        ((response as? Map<*, *>)?.get("results") as? List<*>).orEmpty().mapNotNull { item ->
+            val person = item as? Map<*, *> ?: return@mapNotNull null
+            DirectoryPerson(
+                uid = person["uid"] as? String ?: return@mapNotNull null,
+                displayName = person["displayName"] as? String ?: return@mapNotNull null,
+                avatarColor = person["avatarColor"] as? String ?: AvatarPalette.colors.first(),
+                photoURL = person["photoURL"] as? String,
+            )
+        }
 
     fun phoneLookup(e164: String, data: Map<String, *>): PhoneLookup? {
         val uid = data["uid"] as? String ?: return null
