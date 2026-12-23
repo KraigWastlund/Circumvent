@@ -38,11 +38,25 @@ enum TapbackLogic {
         }
     }
 
+    /// The reactions this person uses most, most used first; the defaults fill the other spots.
+    /// Equal counts keep the order of the defaults.
+    static func quickPicks(counts: [Tapback: Int]) -> [Tapback] {
+        let defaults = Tapback.quickPicks
+        func rank(_ tapback: Tapback) -> Int { defaults.firstIndex(of: tapback) ?? defaults.count }
+        let used = counts.filter { $0.value > 0 }.sorted { a, b in
+            if a.value != b.value { return a.value > b.value }
+            let ranks = (rank(a.key), rank(b.key))
+            return ranks.0 != ranks.1 ? ranks.0 < ranks.1 : a.key.rawValue < b.key.rawValue
+        }.map(\.key)
+        return Array((used + defaults.filter { !used.contains($0) }).prefix(defaults.count))
+    }
+
     /// What the long-press menu offers. The user's own reaction is always there, so tapping it
     /// again can remove it.
-    static func menuChoices(current: Tapback?) -> [Tapback] {
-        guard let current, !Tapback.quickPicks.contains(current) else { return Tapback.quickPicks }
-        return Tapback.quickPicks + [current]
+    static func menuChoices(current: Tapback?, counts: [Tapback: Int] = [:]) -> [Tapback] {
+        let picks = quickPicks(counts: counts)
+        guard let current, !picks.contains(current) else { return picks }
+        return picks + [current]
     }
 
     /// The first emoji in typed or pasted text that can be a reaction.

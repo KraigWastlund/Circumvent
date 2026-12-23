@@ -9,6 +9,7 @@ import {
   initializeTestEnvironment,
 } from "@firebase/rules-unit-testing";
 import {
+  FieldPath,
   arrayRemove,
   collection,
   collectionGroup,
@@ -17,6 +18,7 @@ import {
   doc,
   getDoc,
   getDocs,
+  increment,
   onSnapshot,
   query,
   runTransaction,
@@ -855,6 +857,30 @@ describe("M2 typing, read receipts, mute, and reactions", () => {
     const bob = authed(BOB, BOB_PHONE);
     await assertFails(updateDoc(doc(bob, "users", ALICE), {
       fcmTokens: {"android-1": "stolen"},
+      updatedAt: serverTimestamp(),
+    }));
+  });
+
+  it("lets only the owner count their reactions", async () => {
+    await seedFamily();
+    const count = (db, reaction) => updateDoc(
+      doc(db, "users", ALICE),
+      new FieldPath("reactionCounts", reaction), increment(1),
+      "updatedAt", serverTimestamp(),
+    );
+    const alice = authed(ALICE, ALICE_PHONE);
+    await assertSucceeds(count(alice, "heart"));
+    await assertSucceeds(count(alice, "🔥"));
+    await assertSucceeds(count(alice, "🔥"));
+    const saved = await assertSucceeds(getDoc(doc(alice, "users", ALICE)));
+    assert.deepEqual(saved.data().reactionCounts, {heart: 1, "🔥": 2});
+    await assertFails(count(authed(BOB, BOB_PHONE), "heart"));
+    await assertFails(updateDoc(doc(alice, "users", ALICE), {
+      reactionCounts: "heart",
+      updatedAt: serverTimestamp(),
+    }));
+    await assertFails(updateDoc(doc(alice, "users", ALICE), {
+      reactionCounts: Object.fromEntries(Array.from({length: 1001}, (_, i) => [`r${i}`, 1])),
       updatedAt: serverTimestamp(),
     }));
   });

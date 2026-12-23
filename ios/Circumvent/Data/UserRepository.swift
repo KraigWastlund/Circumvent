@@ -159,6 +159,14 @@ final class UserRepository {
         try await batch.commit()
     }
 
+    /// Counts a reaction this person added, for the order of their quick reactions.
+    func countReaction(_ tapback: Tapback, uid: String) async throws {
+        try await db.collection("users").document(uid).updateData([
+            FieldPath(["reactionCounts", tapback.rawValue]): FieldValue.increment(Int64(1)),
+            FieldPath(["updatedAt"]): FieldValue.serverTimestamp()
+        ])
+    }
+
     // MARK: - Deleting the account
 
     private struct DeleteAccountResponse: Decodable, Sendable {

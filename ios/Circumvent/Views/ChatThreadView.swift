@@ -657,6 +657,7 @@ struct ChatThreadView: View {
             messageFrame: messageFrame,
             alignsTrailing: threadStyle == .bubbles && reactionTarget.senderId == appSession.auth.userId,
             current: reactionTarget.tapbacks[appSession.auth.userId ?? ""],
+            reactionCounts: appSession.profile?.reactionCounts ?? [:],
             canReact: blockedUid == nil,
             onPick: { tapback in
                 applyReaction(tapback, to: reactionTarget)
@@ -1751,6 +1752,7 @@ struct ChatThreadView: View {
         Task {
             try? await repository.setReaction(chatId: chatId, messageId: message.id, uid: uid, tapback: next)
         }
+        if let next { appSession.countReaction(next) }
     }
 
     private func send() {

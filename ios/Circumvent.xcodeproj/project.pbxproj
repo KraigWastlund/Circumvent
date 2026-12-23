@@ -231,6 +231,7 @@
 		7D1E0000000000000073B034 /* MediaProcessor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A00000000000000000162 /* MediaProcessor.swift */; };
 		7D1E0000000000000073B035 /* MediaRepository.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A00000000000000000163 /* MediaRepository.swift */; };
 		7D1E0000000000000073B036 /* Chat.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A00000000000000000103 /* Chat.swift */; };
+		7D1E0000000000000165B001 /* Tapback.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A00000000000000000106 /* Tapback.swift */; };
 		7D1E0000000000000073B037 /* UserProfile.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A00000000000000000130 /* UserProfile.swift */; };
 		7D1E0000000000000073B038 /* MessageType.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A00000000000000000105 /* MessageType.swift */; };
 		7D1E0000000000000073B039 /* AvatarPalette.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A00000000000000000133 /* AvatarPalette.swift */; };
@@ -1272,6 +1273,7 @@
 				7D1E0000000000000073B035 /* MediaRepository.swift in Sources */,
 				7D1E0000000000000073B036 /* Chat.swift in Sources */,
 				7D1E0000000000000073B037 /* UserProfile.swift in Sources */,
+				7D1E0000000000000165B001 /* Tapback.swift in Sources */,
 				7D1E0000000000000073B038 /* MessageType.swift in Sources */,
 				7D1E0000000000000073B039 /* AvatarPalette.swift in Sources */,
 				7D1E0000000000000073B040 /* ChatIdentity.swift in Sources */,
