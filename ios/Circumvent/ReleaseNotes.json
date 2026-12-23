@@ -1,5 +1,11 @@
 [
   {
+    "build": 20,
+    "version": "1.0",
+    "date": "2026-12-23",
+    "notes": "Share to Yak Yak: send photos, videos, links or text from another app straight to a chat. Tap Share in that app, pick Yak Yak, then choose the chat. After updating, open Yak Yak once before you share.\nSetting a chat background no longer crashes.\nThe plus menu no longer dims while it is open."
+  },
+  {
     "build": 19,
     "version": "1.0",
     "date": "2026-12-23",
