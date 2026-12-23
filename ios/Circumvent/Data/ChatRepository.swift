@@ -72,6 +72,27 @@ final class ChatRepository {
             }
     }
 
+    /// Every photo and video message in the chat, in no particular order and including deleted
+    /// ones; `ChatAlbum` sorts and filters. Sorting here would need a composite index.
+    /// Metadata changes are included so an empty offline result is followed by the server's.
+    func listenToMedia(
+        chatId: String,
+        onChange: @escaping (Result<(messages: [Message], isFromCache: Bool), Error>) -> Void
+    ) -> ListenerRegistration {
+        db.collection("chats").document(chatId).collection("messages")
+            .whereField("type", in: [MessageType.image.rawValue, MessageType.video.rawValue])
+            .addSnapshotListener(includeMetadataChanges: true) { snapshot, error in
+                guard let snapshot else {
+                    onChange(.failure(error ?? ChatRepositoryError.chatMissing))
+                    return
+                }
+                let messages = snapshot.documents.compactMap { document in
+                    FirestoreMapper.message(id: document.documentID, chatId: chatId, data: document.data(with: .estimate))
+                }
+                onChange(.success((messages, snapshot.metadata.isFromCache)))
+            }
+    }
+
     func openOrCreateChat(
         currentUid: String,
         currentPhone: String,
