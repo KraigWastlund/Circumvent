@@ -337,3 +337,14 @@ final class StickyNoteTests: XCTestCase {
         }
     }
 }
+
+final class SignInScreenTests: XCTestCase {
+    func testLegalLinksPointAtTheLivePages() {
+        XCTAssertEqual(AppLinks.termsOfUseURL.absoluteString, "https://ktwappsllc.com/terms/")
+        XCTAssertEqual(AppLinks.privacyPolicyURL.absoluteString, "https://ktwappsllc.com/privacy/")
+    }
+
+    func testSignInIconIsInTheAssetCatalog() {
+        XCTAssertNotNil(UIImage(named: "YakYakIcon"))
+    }
+}
