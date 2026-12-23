@@ -109,7 +109,7 @@ final class ChatBackgroundTests: XCTestCase {
         }
     }
 
-    // MARK: Small print and teal without a photo
+    // MARK: Small print and orange without a photo
 
     private func rgb(_ color: UIColor?, dark: Bool, elevated: Bool = false) throws -> ThreadGlass.RGB {
         let traits = UITraitCollection {
@@ -126,6 +126,7 @@ final class ChatBackgroundTests: XCTestCase {
         let all: [UIColor] = [
             .systemBackground, .secondarySystemBackground, .tertiarySystemBackground,
             .systemGroupedBackground, .secondarySystemGroupedBackground,
+            UIColor(Color.appBackground), UIColor(Color.appGroupedBackground), UIColor(Color.appSurface),
         ]
         return try [false, true].flatMap { elevated in try all.map { try rgb($0, dark: dark, elevated: elevated) } }
     }
@@ -149,27 +150,48 @@ final class ChatBackgroundTests: XCTestCase {
         }
     }
 
-    func testTealTextReadsInDarkModeAndLightModeIsUnchanged() throws {
-        let accent = try rgb(UIColor(named: "AccentColor"), dark: true)
-        for background in try systemBackgrounds(dark: true) {
-            XCTAssertGreaterThanOrEqual(ProfileAccent.contrast(accent, background), ProfileAccent.minContrast, "\(background)")
+    func testOrangeTextReadsInLightAndDark() throws {
+        for dark in [false, true] {
+            let accent = try rgb(UIColor(named: "AccentColor"), dark: dark)
+            for background in try systemBackgrounds(dark: dark) {
+                XCTAssertGreaterThanOrEqual(
+                    ProfileAccent.contrast(accent, background), ProfileAccent.minContrast, "\(background) dark: \(dark)"
+                )
+            }
+            // A selected button in the formatting bar.
+            let bar = try rgb(UIColor(Color.appSurface), dark: dark, elevated: true)
+            XCTAssertGreaterThanOrEqual(
+                ProfileAccent.contrast(accent, ProfileAccent.mix(bar, accent, 0.18)), ProfileAccent.minContrast
+            )
         }
-        // A selected button in the formatting bar, in a sheet.
-        let bar = try rgb(.secondarySystemBackground, dark: true, elevated: true)
-        XCTAssertGreaterThanOrEqual(
-            ProfileAccent.contrast(accent, ProfileAccent.mix(bar, accent, 0.18)), ProfileAccent.minContrast
-        )
-        let light = try rgb(UIColor(named: "AccentColor"), dark: false)
-        XCTAssertEqual(light.r, 0.18, accuracy: 0.005)
-        XCTAssertEqual(light.g, 0.38, accuracy: 0.005)
-        XCTAssertEqual(light.b, 0.42, accuracy: 0.005)
     }
 
-    func testWhiteTextReadsOnTealFillsInLightAndDark() throws {
-        for dark in [false, true] {
-            let fill = try rgb(UIColor(named: "AccentFill"), dark: dark)
-            XCTAssertGreaterThanOrEqual(ProfileAccent.contrast((1, 1, 1), fill), ProfileAccent.minContrast)
+    func testFillsAndDarkBackgroundsUseTheAppIconColors() throws {
+        let orange = "#EFA33E", nearBlack = "#141518"
+        func hex(_ color: Color, dark: Bool) throws -> String? {
+            let value = try rgb(UIColor(color), dark: dark)
+            return AvatarPalette.hex(from: Color(red: value.r, green: value.g, blue: value.b))
         }
+        for dark in [false, true] {
+            XCTAssertEqual(try hex(.accentFill, dark: dark), orange)
+            XCTAssertEqual(try hex(.onAccentFill, dark: dark), nearBlack)
+            XCTAssertGreaterThanOrEqual(
+                ProfileAccent.contrast(try rgb(UIColor(Color.onAccentFill), dark: dark), try rgb(UIColor(Color.accentFill), dark: dark)),
+                ProfileAccent.minContrast
+            )
+            // What names and edges in the thread are made readable against.
+            let thread = ProfileAccent.threadBackground(dark: dark)
+            XCTAssertEqual(
+                try hex(.appBackground, dark: dark),
+                AvatarPalette.hex(from: Color(red: thread.r, green: thread.g, blue: thread.b))
+            )
+        }
+        // `UIColor(Color.accentColor)` is the system's blue outside a view.
+        XCTAssertEqual(try hex(Color("AccentColor"), dark: true), orange)
+        XCTAssertEqual(try hex(.appBackground, dark: true), nearBlack)
+        XCTAssertEqual(try hex(.appGroupedBackground, dark: true), nearBlack)
+        XCTAssertEqual(try hex(.appBackground, dark: false), "#FFFFFF")
+        XCTAssertEqual(try hex(.appGroupedBackground, dark: false), "#F2F2F7")
     }
 
     // MARK: Store

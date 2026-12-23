@@ -46,6 +46,7 @@ struct ReportView: View {
                 }
             }
             .disabled(isSending)
+            .appScreenBackground(grouped: true)
             .navigationTitle(target.messageId == nil ? "Report \(target.name)" : "Report message")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -127,6 +128,7 @@ struct BlockedPeopleView: View {
                 )
             }
         }
+        .appScreenBackground(grouped: true)
         .navigationTitle("Blocked People")
         .navigationBarTitleDisplayMode(.inline)
     }

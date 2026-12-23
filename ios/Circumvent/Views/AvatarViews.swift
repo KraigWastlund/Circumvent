@@ -112,7 +112,7 @@ struct GroupAvatarView: View {
         return content()
             .background {
                 if circleCount > 1 {
-                    Circle().fill(Color(.systemBackground)).padding(-1.5)
+                    Circle().fill(.background).padding(-1.5)
                 }
             }
             .offset(x: spot.x * reach, y: spot.y * reach)

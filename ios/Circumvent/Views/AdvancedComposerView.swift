@@ -36,6 +36,7 @@ struct AdvancedComposerView: View {
                 }
                 RichTextEditor(controller: controller, mentionCandidates: mentionCandidates)
             }
+            .appScreenBackground()
             .navigationTitle("Format Message")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

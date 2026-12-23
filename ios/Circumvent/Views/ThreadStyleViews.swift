@@ -112,11 +112,12 @@ enum ProfileAccent {
     static let minEdgeContrast = 1.5
     static let noteTintOpacity = 0.22
 
-    /// `systemBackground` and `secondarySystemBackground`.
+    /// `Color.appBackground`.
     static func threadBackground(dark: Bool) -> RGB {
-        dark ? (0, 0, 0) : (1, 1, 1)
+        dark ? (20.0 / 255, 21.0 / 255, 24.0 / 255) : (1, 1, 1)
     }
 
+    /// `secondarySystemBackground`, tinted.
     static func noteBackground(tint: RGB, dark: Bool) -> RGB {
         let gray: Double = (dark ? 28 : 242) / 255
         let blue: Double = (dark ? 30 : 247) / 255
@@ -376,7 +377,7 @@ struct StyledMessageRow: View {
         if surface.isOverPhoto { return Color(.systemBackground) }
         switch style {
         case .notes, .stickyNote: return Color(.systemBackground).opacity(0.7)
-        default: return Color(.secondarySystemBackground)
+        default: return .appSurface
         }
     }
 
@@ -406,7 +407,7 @@ struct StyledMessageRow: View {
         switch style {
         case .notes: return ProfileAccent.noteCard(senderAvatar.colorHex)
         case .stickyNote: return stickyPaper
-        default: return Color(.systemBackground)
+        default: return .appBackground
         }
     }
 

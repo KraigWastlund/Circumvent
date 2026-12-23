@@ -68,9 +68,26 @@ extension Color {
     static let smallPrint = Color.primary.opacity(smallPrintOpacity)
     static let smallPrintOpacity = 0.65
 
-    /// The app's teal behind white text. `accentColor` is for teal text and icons, and is
-    /// too light for this in dark mode.
+    /// The orange of the app icon's yak, for buttons, switches and bubbles. Write on it in
+    /// `onAccentFill`: white is unreadable there. `accentColor` is for orange text and icons,
+    /// and is darker in light mode, where the icon's orange is too pale to read.
     static let accentFill = Color("AccentFill")
+    /// The app icon's near-black, in light and dark mode.
+    static let onAccentFill = Color(red: 20 / 255, green: 21 / 255, blue: 24 / 255)
+
+    /// Behind screens: white, or the app icon's near-black in dark mode.
+    static let appBackground = Color("AppBackground")
+    /// Behind grouped lists and forms: the system's light gray, or the same near-black.
+    static let appGroupedBackground = Color(uiColor: UIColor { traits in
+        let color: UIColor? = traits.userInterfaceStyle == .dark ? UIColor(named: "AppBackground") : nil
+        return (color ?? .systemGroupedBackground).resolvedColor(with: traits)
+    })
+    /// Text fields and gray bubbles on `appBackground`. The system's dark gray hardly shows on it.
+    static let appSurface = Color(uiColor: UIColor { traits in
+        traits.userInterfaceStyle == .dark
+            ? UIColor(red: 42 / 255, green: 43 / 255, blue: 47 / 255, alpha: 1)
+            : UIColor.secondarySystemBackground.resolvedColor(with: traits)
+    })
 
     init?(hex: String) {
         var cleaned = hex.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
@@ -86,4 +103,37 @@ extension Color {
             blue: Double(value & 0xFF) / 255
         )
     }
+}
+
+extension View {
+    /// Fills the screen behind this view, and behind any list in it, with the app's background.
+    func appScreenBackground(grouped: Bool = false) -> some View {
+        scrollContentBackground(.hidden)
+            .background((grouped ? Color.appGroupedBackground : .appBackground).ignoresSafeArea())
+    }
+}
+
+/// `.borderedProminent` in the app's orange, with a label that reads on it.
+struct AccentProminentButtonStyle: PrimitiveButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        StyledButton(configuration: configuration)
+    }
+
+    private struct StyledButton: View {
+        let configuration: Configuration
+        @Environment(\.isEnabled) private var isEnabled
+
+        var body: some View {
+            Button(role: configuration.role, action: configuration.trigger) {
+                configuration.label
+                    .foregroundStyle(isEnabled ? Color.onAccentFill : .smallPrint)
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(.accentFill)
+        }
+    }
+}
+
+extension PrimitiveButtonStyle where Self == AccentProminentButtonStyle {
+    static var accentProminent: AccentProminentButtonStyle { AccentProminentButtonStyle() }
 }

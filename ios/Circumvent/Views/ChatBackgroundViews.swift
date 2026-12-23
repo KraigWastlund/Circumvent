@@ -33,6 +33,8 @@ struct ChatBackgroundLayer: ViewModifier {
             .background {
                 if isSet, let image {
                     ChatBackgroundView(image: image)
+                } else {
+                    Color.appBackground.ignoresSafeArea()
                 }
             }
             .toolbarBackground(isSet ? .visible : .automatic, for: .navigationBar)

@@ -25,6 +25,7 @@ struct WhatsNewView: View {
                 }
             }
         }
+        .appScreenBackground(grouped: true)
         .navigationTitle("What's New")
         .navigationBarTitleDisplayMode(.inline)
     }

@@ -35,7 +35,7 @@ struct VoiceWaveformView: View {
 struct VoiceMessageBubble: View {
     let message: Message
     var currentUid: String = ""
-    var background: Color = Color(.secondarySystemBackground)
+    var background: Color = Color.appSurface
     /// See-through pill over a chat background image; nil uses `background`, which always
     /// colors the icons cut out of `foreground`.
     var fill: Color? = nil
@@ -193,7 +193,7 @@ struct PendingVoiceContent: View {
     var background: Color = .accentFill
     /// See-through pill over a chat background image; nil uses `background`.
     var fill: Color? = nil
-    var foreground: Color = .white
+    var foreground: Color = .onAccentFill
 
     var body: some View {
         HStack(spacing: 10) {
@@ -292,7 +292,7 @@ struct VoiceRecordingBar: View {
         }
         .padding(.horizontal, 10)
         .frame(minHeight: 36)
-        .background(Color(.secondarySystemBackground), in: Capsule())
+        .background(Color.appSurface, in: Capsule())
         .onAppear { blink = true }
         .accessibilityElement(children: .contain)
     }

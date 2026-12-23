@@ -56,6 +56,7 @@ struct AuthGateView: View {
                 .scrollBounceBehavior(.basedOnSize)
                 .scrollDismissesKeyboard(.interactively)
             }
+            .appScreenBackground()
             .navigationTitle("Sign in")
             .navigationBarTitleDisplayMode(.inline)
         }
@@ -109,7 +110,7 @@ struct AuthGateView: View {
                 .keyboardType(.phonePad)
                 .textContentType(.telephoneNumber)
                 .padding(12)
-                .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 12))
+                .background(Color.appSurface, in: RoundedRectangle(cornerRadius: 12))
                 .onChange(of: phoneInput) { _, newValue in
                     if !newValue.hasPrefix("+") {
                         phoneInput = PhoneNumberNormalizer.formatForDisplay(newValue)
@@ -118,8 +119,7 @@ struct AuthGateView: View {
             Button(action: sendCode) {
                 workingLabel("Send code")
             }
-            .buttonStyle(.borderedProminent)
-            .tint(.accentFill)
+            .buttonStyle(.accentProminent)
             .disabled(isWorking || PhoneNumberNormalizer.normalize(phoneInput) == nil)
         }
     }
@@ -130,15 +130,14 @@ struct AuthGateView: View {
                 .keyboardType(.numberPad)
                 .textContentType(.oneTimeCode)
                 .padding(12)
-                .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 12))
+                .background(Color.appSurface, in: RoundedRectangle(cornerRadius: 12))
                 .onChange(of: code) { _, newValue in
                     code = String(newValue.filter(\.isNumber).prefix(6))
                 }
             Button(action: verifyCode) {
                 workingLabel("Verify")
             }
-            .buttonStyle(.borderedProminent)
-            .tint(.accentFill)
+            .buttonStyle(.accentProminent)
             .disabled(isWorking || code.count != 6)
             HStack {
                 Button("Back") {
@@ -156,7 +155,7 @@ struct AuthGateView: View {
 
     private func workingLabel(_ title: String) -> some View {
         HStack {
-            if isWorking { ProgressView().tint(.white) }
+            if isWorking { ProgressView() }
             Text(title).frame(maxWidth: .infinity)
         }
     }

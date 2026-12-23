@@ -28,6 +28,7 @@ struct EventsView: View {
 
     var body: some View {
         content
+            .appScreenBackground(grouped: true)
             .navigationTitle("Birthdays & Events")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -279,6 +280,7 @@ private struct EventEditorView: View {
                     }
                 }
             }
+            .appScreenBackground(grouped: true)
             .navigationTitle(event == nil ? "Add" : "Edit")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -318,6 +320,7 @@ private struct EventEditorView: View {
     private var eventPickers: some View {
         DatePicker("Date", selection: $draft.eventDate, displayedComponents: .date)
         Toggle("Add a time", isOn: $draft.hasTime)
+            .tint(.accentFill)
         if draft.hasTime {
             DatePicker("Time", selection: $draft.eventDate, displayedComponents: .hourAndMinute)
         }

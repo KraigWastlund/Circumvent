@@ -31,7 +31,7 @@ struct ComposerTextField: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
         .background(
-            Color(.secondarySystemBackground),
+            Color.appSurface,
             in: RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous)
         )
     }

@@ -89,6 +89,7 @@ struct SettingsView: View {
                     Toggle(isOn: $liveMode) {
                         Label("Live Mode", systemImage: "waveform")
                     }
+                    .tint(.accentFill)
                     .accessibilityIdentifier("voiceLiveMode")
                 } header: {
                     Text("Voice Messages")
@@ -196,6 +197,7 @@ struct SettingsView: View {
                     .onChange(of: crashReportsEnabled) { _, enabled in
                         AppDiagnostics.setCrashReportsEnabled(enabled)
                     }
+                    .tint(.accentFill)
                     .accessibilityIdentifier("crashReports")
                 } header: {
                     Text("Diagnostics")
@@ -206,6 +208,7 @@ struct SettingsView: View {
                         .padding(.top, 8)
                 }
             }
+            .appScreenBackground(grouped: true)
             .navigationTitle("Settings")
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {

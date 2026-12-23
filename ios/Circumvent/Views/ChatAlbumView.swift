@@ -16,6 +16,7 @@ struct ChatAlbumView: View {
     var body: some View {
         content
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .appScreenBackground()
             .navigationTitle("Photos & Videos")
             .navigationBarTitleDisplayMode(.inline)
             .onAppear(perform: startListening)

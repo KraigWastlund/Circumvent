@@ -121,6 +121,7 @@ struct ChatInfoView: View {
                             }
                         }
                     ))
+                    .tint(.accentFill)
                 } footer: {
                     Text("You'll still be notified when someone mentions you with @.")
                 }
@@ -212,6 +213,7 @@ struct ChatInfoView: View {
                     }
                 }
             }
+            .appScreenBackground(grouped: true)
             .navigationTitle(chat.isGroup ? "Group info" : "Chat info")
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {

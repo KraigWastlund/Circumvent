@@ -7,6 +7,8 @@ struct ShareView: View {
     var body: some View {
         NavigationStack {
             content
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .appScreenBackground(grouped: true)
                 .navigationTitle("Yak Yak")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {

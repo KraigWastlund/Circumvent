@@ -26,6 +26,7 @@ struct AccountDeletionView: View {
         .multilineTextAlignment(.center)
         .padding(32)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .appScreenBackground()
     }
 
     @ViewBuilder
