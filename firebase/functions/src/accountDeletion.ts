@@ -66,6 +66,9 @@ export async function deleteIdentity(db: Firestore, uid: string): Promise<void> 
   batch.delete(db.collection("publicProfiles").doc(uid));
   batch.delete(db.collection("users").doc(uid)); // Holds the push tokens.
   batch.delete(db.collection("searchRateLimits").doc(uid));
+  batch.delete(db.collection("reportRateLimits").doc(uid));
+  // Who they blocked. blockedBy/{uid} stays: it also holds back a device still signed in.
+  batch.delete(db.collection("blocks").doc(uid));
   await batch.commit();
 }
 

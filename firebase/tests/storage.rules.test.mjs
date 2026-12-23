@@ -133,6 +133,18 @@ describe("chat media uploads", () => {
     await assertSucceeds(uploadBytes(target, bytes(200), JPEG));
   });
 
+  it("denies replacing the photo or thumbnail of a sent message, also after deleting it", async () => {
+    await seedMessage(DM, "sent", ALICE);
+    const alice = storageFor(ALICE);
+    for (const name of ["sent.jpg", "sent_thumb.jpg"]) {
+      const path = `chats/${DM}/media/${ALICE}/${name}`;
+      await seedObject(path, bytes(64), JPEG);
+      await assertFails(uploadBytes(ref(alice, path), bytes(100), JPEG));
+      await assertSucceeds(deleteObject(ref(alice, path)));
+      await assertFails(uploadBytes(ref(alice, path), bytes(100), JPEG));
+    }
+  });
+
   it("denies non-members and unauthenticated uploads", async () => {
     const cara = storageFor(CARA);
     await assertFails(uploadBytes(ref(cara, `chats/${DM}/media/${CARA}/m1.jpg`), bytes(1024), JPEG));

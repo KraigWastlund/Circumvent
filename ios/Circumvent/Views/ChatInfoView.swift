@@ -30,6 +30,18 @@ struct ChatInfoView: View {
     @State private var backgroundItem: PhotosPickerItem?
     @State private var isSavingBackground = false
     @State private var backgroundError: String?
+    /// Member waiting for the "Remove from the group?" or "Block?" confirmation.
+    @State private var removeTarget: MemberTarget?
+    @State private var blockTarget: MemberTarget?
+    @State private var reportTarget: ReportTarget?
+    /// Member being removed, blocked or unblocked.
+    @State private var workingMemberUid: String?
+    @State private var memberError: String?
+
+    private struct MemberTarget {
+        var uid: String
+        var name: String
+    }
 
     private let users = UserRepository()
     private let chats = ChatRepository()
@@ -81,7 +93,7 @@ struct ChatInfoView: View {
                     onRemove: { saveBackground { try await chats.removeBackground(chatId: chat.id) } }
                 )
 
-                Section("Members") {
+                Section {
                     ForEach(chat.memberIds, id: \.self) { uid in
                         HStack {
                             AvatarView(
@@ -97,8 +109,23 @@ struct ChatInfoView: View {
                                         .font(.caption)
                                         .foregroundStyle(Color.smallPrint)
                                 }
+                                if appSession.blockedUids.contains(uid) {
+                                    Text("Blocked")
+                                        .font(.caption)
+                                        .foregroundStyle(.red)
+                                }
+                            }
+                            if uid != appSession.auth.userId {
+                                Spacer()
+                                memberMenu(for: uid)
                             }
                         }
+                    }
+                } header: {
+                    Text("Members")
+                } footer: {
+                    if let memberError {
+                        Text(memberError).foregroundStyle(.red)
                     }
                 }
 
@@ -153,6 +180,33 @@ struct ChatInfoView: View {
             } message: {
                 Text("You won't see this chat or get its messages unless someone adds you back.")
             }
+            .confirmationDialog(
+                "Remove \(removeTarget?.name ?? "this person") from the group?",
+                isPresented: Binding(get: { removeTarget != nil }, set: { if !$0 { removeTarget = nil } }),
+                titleVisibility: .visible,
+                presenting: removeTarget
+            ) { member in
+                Button("Remove", role: .destructive) {
+                    changeMember(member.uid) { try await chats.removeMember(chatId: chat.id, uid: member.uid) }
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: { _ in
+                Text("They will no longer see this chat or its messages.")
+            }
+            .confirmationDialog(
+                "Block \(blockTarget?.name ?? "this person")?",
+                isPresented: Binding(get: { blockTarget != nil }, set: { if !$0 { blockTarget = nil } }),
+                titleVisibility: .visible,
+                presenting: blockTarget
+            ) { member in
+                Button("Block", role: .destructive) {
+                    changeMember(member.uid) { try await appSession.setBlocked(true, uid: member.uid) }
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: { _ in
+                Text("They can't message you one-on-one or add you to a group. You'll still see each other in groups you share. They aren't told.")
+            }
+            .sheet(item: $reportTarget) { ReportView(target: $0) }
             .onChange(of: backgroundItem) { _, item in
                 guard let item else { return }
                 backgroundItem = nil
@@ -172,6 +226,62 @@ struct ChatInfoView: View {
         .interactiveDismissDisabled(isLeaving)
         // On the whole sheet, so it runs when the sheet closes (swipe down included).
         .onDisappear(perform: saveNameAfterClose)
+    }
+
+    private func memberMenu(for uid: String) -> some View {
+        let name = appSession.profile(for: uid)?.displayName ?? "this person"
+        return Menu {
+            Button {
+                reportTarget = ReportTarget(chatId: chat.id, uid: uid, name: name)
+            } label: {
+                Label("Report", systemImage: "exclamationmark.bubble")
+            }
+            if appSession.blockedUids.contains(uid) {
+                Button {
+                    changeMember(uid) { try await appSession.setBlocked(false, uid: uid) }
+                } label: {
+                    Label("Unblock", systemImage: "hand.raised.slash")
+                }
+            } else {
+                Button(role: .destructive) {
+                    blockTarget = MemberTarget(uid: uid, name: name)
+                } label: {
+                    Label("Block", systemImage: "hand.raised")
+                }
+            }
+            if GroupMembership.canRemove(uid, from: chat, currentUid: appSession.auth.userId) {
+                Button(role: .destructive) {
+                    removeTarget = MemberTarget(uid: uid, name: name)
+                } label: {
+                    Label("Remove from Group", systemImage: "person.badge.minus")
+                }
+            }
+        } label: {
+            if workingMemberUid == uid {
+                ProgressView()
+            } else {
+                Image(systemName: "ellipsis.circle")
+                    .font(.title3)
+                    .frame(minWidth: 44, minHeight: 32)
+                    .contentShape(Rectangle())
+            }
+        }
+        .disabled(workingMemberUid != nil)
+        .accessibilityLabel("Options for \(name)")
+    }
+
+    /// Runs a member menu action. The chat and blocks listeners show the result.
+    private func changeMember(_ uid: String, _ operation: @escaping () async throws -> Void) {
+        memberError = nil
+        workingMemberUid = uid
+        Task {
+            do {
+                try await operation()
+            } catch {
+                memberError = error.localizedDescription
+            }
+            workingMemberUid = nil
+        }
     }
 
     /// Compares with the shared style, not the shown one, so tapping the checked row still

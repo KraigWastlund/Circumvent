@@ -121,6 +121,8 @@ struct TapbackPickerOverlay: View {
     /// The message hugs the right side of the thread, so the menu does too.
     var alignsTrailing = false
     let current: Tapback?
+    /// False in a 1:1 chat with someone you blocked.
+    var canReact = true
     let onPick: (Tapback) -> Void
     /// Only for text messages.
     var onCopy: (() -> Void)? = nil
@@ -129,6 +131,8 @@ struct TapbackPickerOverlay: View {
     var onEdit: (() -> Void)? = nil
     /// Only for the current user's own messages: shows a destructive Delete under the reactions.
     var onDelete: (() -> Void)? = nil
+    /// Only for other people's messages.
+    var onReport: (() -> Void)? = nil
     let onDismiss: () -> Void
 
     private var highlightFrame: CGRect? {
@@ -172,8 +176,10 @@ struct TapbackPickerOverlay: View {
 
     private var menu: some View {
         VStack(alignment: alignsTrailing ? .trailing : .leading, spacing: 8) {
-            reactions
-            if onCopy != nil || onSelectText != nil || onEdit != nil || onDelete != nil {
+            if canReact {
+                reactions
+            }
+            if onCopy != nil || onSelectText != nil || onEdit != nil || onDelete != nil || onReport != nil {
                 actions
             }
         }
@@ -224,6 +230,10 @@ struct TapbackPickerOverlay: View {
             if let onDelete {
                 actionButton("Delete", systemImage: "trash", role: .destructive, action: onDelete)
                     .accessibilityHint("Deletes this message for everyone")
+            }
+            if let onReport {
+                actionButton("Report", systemImage: "exclamationmark.bubble", role: .destructive, action: onReport)
+                    .accessibilityHint("Sends this message to the Yak Yak team")
             }
         }
         .padding(.vertical, 4)

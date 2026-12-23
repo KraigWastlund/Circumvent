@@ -43,6 +43,7 @@ struct ChatThreadView: View {
     /// Own message waiting for the "Delete for everyone?" confirmation.
     @State private var deleteTarget: Message?
     @State private var inspector: TapbackAggregate?
+    @State private var reportTarget: ReportTarget?
     @State private var showCamera = false
     @State private var viewerTarget: MediaViewerTarget?
     /// Per-frame scroll bookkeeping. A plain class so scrolling does not re-render the view.
@@ -80,6 +81,13 @@ struct ChatThreadView: View {
     /// Access was lost some other way than leaving from here, which closes the thread.
     private var showsAccessLost: Bool {
         accessLost && !isLeaving
+    }
+
+    /// The other person in this 1:1 chat, when the current user has blocked them.
+    private var blockedUid: String? {
+        ModerationLogic.blockedPerson(
+            in: currentChat, currentUid: appSession.auth.userId, blockedUids: appSession.blockedUids
+        )
     }
 
     private var threadStyle: ThreadStyle {
@@ -207,12 +215,16 @@ struct ChatThreadView: View {
                 }
             }
 
-            if showsAccessLost {
-                accessLostNotice
-            } else {
-                bottomBar
-                    .layoutPriority(1)
+            Group {
+                if showsAccessLost {
+                    accessLostNotice
+                } else if let blockedUid {
+                    blockedBar(for: blockedUid)
+                } else {
+                    bottomBar
+                }
             }
+            .layoutPriority(1)
         }
         .modifier(ChatBackgroundLayer(isSet: backgroundPath != nil, image: backgroundImage))
         .task(id: backgroundPath) { await loadBackground() }
@@ -268,6 +280,11 @@ struct ChatThreadView: View {
                     ))
                 }
             }
+        }
+        .sheet(item: $reportTarget) { ReportView(target: $0) }
+        .onChange(of: blockedUid) { _, blocked in
+            // The message box is gone, so a recording can't be sent or cancelled.
+            if blocked != nil { cancelRecording() }
         }
         .sheet(item: $selectTextTarget) { message in
             MessageTextSelectionView(text: MessageHelpers.copyableText(for: message) ?? "")
@@ -374,6 +391,26 @@ struct ChatThreadView: View {
         (backgroundPath == nil ? ThreadSurface.plain : .photo).captionStyle
     }
 
+    private func blockedBar(for uid: String) -> some View {
+        VStack(spacing: 0) {
+            if let errorMessage {
+                Text(errorMessage)
+                    .font(.footnote)
+                    .foregroundStyle(.red)
+                    .padding([.horizontal, .top])
+            }
+            BlockedChatBar(name: appSession.profile(for: uid)?.displayName ?? "this person") {
+                errorMessage = nil
+                do {
+                    try await appSession.setBlocked(false, uid: uid)
+                } catch {
+                    errorMessage = error.localizedDescription
+                }
+            }
+        }
+        .background { Rectangle().fill(.bar).ignoresSafeArea(edges: .bottom) }
+    }
+
     /// Typing and error lines and the composer. Over a background image they get a bar behind them.
     private var bottomBar: some View {
         VStack(spacing: 0) {
@@ -475,6 +512,7 @@ struct ChatThreadView: View {
             messageFrame: messageFrame,
             alignsTrailing: threadStyle == .bubbles && reactionTarget.senderId == appSession.auth.userId,
             current: reactionTarget.tapbacks[appSession.auth.userId ?? ""],
+            canReact: blockedUid == nil,
             onPick: { tapback in
                 applyReaction(tapback, to: reactionTarget)
                 self.reactionTarget = nil
@@ -491,7 +529,7 @@ struct ChatThreadView: View {
                     selectTextTarget = reactionTarget
                 }
             },
-            onEdit: MessageEditing.canEdit(reactionTarget, currentUid: appSession.auth.userId)
+            onEdit: blockedUid == nil && MessageEditing.canEdit(reactionTarget, currentUid: appSession.auth.userId)
                 ? {
                     self.reactionTarget = nil
                     editDraft = MessageEditDraft(
@@ -504,6 +542,17 @@ struct ChatThreadView: View {
                 ? {
                     self.reactionTarget = nil
                     deleteTarget = reactionTarget
+                }
+                : nil,
+            onReport: ModerationLogic.canReport(reactionTarget, currentUid: appSession.auth.userId)
+                ? {
+                    self.reactionTarget = nil
+                    reportTarget = ReportTarget(
+                        chatId: chatId,
+                        uid: reactionTarget.senderId,
+                        name: appSession.profile(for: reactionTarget.senderId)?.displayName ?? "this person",
+                        messageId: reactionTarget.id
+                    )
                 }
                 : nil,
             onDismiss: { self.reactionTarget = nil }
@@ -993,7 +1042,14 @@ struct ChatThreadView: View {
                 Task { await appSession.prefetchProfiles(for: [chat]) }
             case .lost:
                 // Signing out also ends access; that isn't leaving the chat.
-                if appSession.auth.userId == uid { accessLost = true }
+                guard appSession.auth.userId == uid else { return }
+                accessLost = true
+                // The chat list closes this thread and says why.
+                if !isLeaving {
+                    appSession.chatAccessLost(
+                        chatId: chatId, title: currentChat.map { appSession.title(for: $0) }
+                    )
+                }
             case .unknown:
                 break
             }
@@ -1025,6 +1081,7 @@ struct ChatThreadView: View {
         editDraft = nil
         deleteTarget = nil
         advancedDraft = nil
+        reportTarget = nil
         inspector = nil
         viewerTarget = nil
         errorMessage = nil
