@@ -110,10 +110,13 @@ struct ChatThreadView: View {
                             let dayStarts = ThreadDays.startIds(
                                 messages.map { ($0.id, $0.createdAt) } + pendingMedia.map { ($0.id, $0.createdAt) }
                             )
+                            // A date line already separates people, so rows below one get no extra space.
+                            let senderChanges = ThreadGrouping.senderChangeIds(messages).subtracting(dayStarts)
                             ForEach(messages) { message in
                                 withDayDivider(dayStarts.contains(message.id) ? message.createdAt : nil) {
                                     messageRow(for: message, startsRun: runStarts.contains(message.id))
                                 }
+                                .padding(.top, senderChanges.contains(message.id) ? threadStyle.senderChangeSpacing : 0)
                                 .id(message.id)
                                 .modifier(ChatRowFoldTracking { fold in
                                     rowGeometryChanged(id: message.id, fold: fold, proxy: proxy)
@@ -135,6 +138,7 @@ struct ChatThreadView: View {
                                         leadingInset: pendingMediaLeadingInset
                                     )
                                 }
+                                .padding(.top, dayStarts.contains(item.id) ? 0 : pendingMediaTopSpacing(for: item))
                                 .id(item.rowId)
                                 .modifier(ChatRowFoldTracking { fold in
                                     rowGeometryChanged(id: item.rowId, fold: fold, proxy: proxy)
@@ -588,6 +592,15 @@ struct ChatThreadView: View {
                 onOpenMedia: onOpenMedia
             )
         }
+    }
+
+    /// The first pending photo/video is spaced like the sent message it will become.
+    private func pendingMediaTopSpacing(for item: PendingMedia) -> CGFloat {
+        guard item.id == pendingMedia.first?.id,
+              let uid = appSession.auth.userId,
+              ThreadGrouping.changesSender(from: messages.last, to: uid)
+        else { return 0 }
+        return threadStyle.senderChangeSpacing
     }
 
     /// Pending photos/videos line up with the current user's own rows in each style.

@@ -293,6 +293,32 @@ final class SystemMessageTests: XCTestCase {
         let starts = ThreadGrouping.runStartIds([text("m1", from: "kraig"), memberAdded(), text("m2", from: "kraig")])
         XCTAssertTrue(starts.contains("m2"))
     }
+
+    func testSenderChangesAreOnlyBetweenDifferentPeople() {
+        let messages = [
+            text("m1", from: "kraig"), text("m2", from: "kraig"),
+            text("m3", from: "brenda"), text("m4", from: "brenda"), text("m5", from: "kraig")
+        ]
+        XCTAssertEqual(ThreadGrouping.senderChangeIds(messages), ["m3", "m5"])
+        XCTAssertEqual(ThreadGrouping.senderChangeIds([]), [])
+    }
+
+    func testSystemLinesAddNoSenderChangeSpace() {
+        let messages = [text("m1", from: "brenda"), memberAdded(), text("m2", from: "brenda")]
+        XCTAssertEqual(ThreadGrouping.senderChangeIds(messages), [])
+    }
+
+    func testPendingMediaChangesSenderOnlyAfterSomeoneElse() {
+        XCTAssertTrue(ThreadGrouping.changesSender(from: text("m1", from: "brenda"), to: "kraig"))
+        XCTAssertFalse(ThreadGrouping.changesSender(from: text("m1", from: "kraig"), to: "kraig"))
+        XCTAssertFalse(ThreadGrouping.changesSender(from: nil, to: "kraig"))
+    }
+
+    func testEveryStyleSpacesDifferentPeopleFurtherApart() {
+        for style in ThreadStyle.allCases {
+            XCTAssertGreaterThan(style.senderChangeSpacing, 0, style.rawValue)
+        }
+    }
 }
 
 final class DayDividerTests: XCTestCase {
