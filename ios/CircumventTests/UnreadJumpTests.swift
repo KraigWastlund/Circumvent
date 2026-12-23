@@ -1,0 +1,128 @@
+import XCTest
+@testable import Circumvent
+
+final class UnreadJumpTests: XCTestCase {
+    private let t0 = Date(timeIntervalSinceReferenceDate: 1_000_000)
+
+    private func at(_ seconds: TimeInterval) -> Date { t0.addingTimeInterval(seconds) }
+
+    private func message(_ second: Int, from sender: String = "ann", type: MessageType = .text) -> Message {
+        Message(id: "m\(second)", chatId: "c", senderId: sender, type: type, text: "hi", createdAt: at(Double(second)))
+    }
+
+    /// Came back at 100 s, having read up to `readAt`.
+    private func jump(
+        readAt: Double?, _ messages: [Message], hasOlder: Bool = false
+    ) -> UnreadJump {
+        var jump = UnreadJump()
+        jump.cameBack(readAt: readAt.map { at($0) }, now: at(100))
+        jump.messagesChanged(messages, hasOlder: hasOlder, currentUid: "me")
+        return jump
+    }
+
+    /// Rows of 100 points, the first one at `top`.
+    private func frames(_ ids: [String], top: CGFloat) -> [String: CGRect] {
+        Dictionary(uniqueKeysWithValues: ids.enumerated().map { index, id in
+            (id, CGRect(x: 0, y: top + CGFloat(index) * 100, width: 300, height: 100))
+        })
+    }
+
+    func testFindsLastReadAndFirstUnread() {
+        let jump = jump(readAt: 2.5, (1...6).map { message($0) })
+        XCTAssertEqual(jump.spot, .init(lastReadId: "m2", firstUnreadId: "m3", newestUnreadId: "m6", isLoaded: true))
+        XCTAssertEqual(jump.dividerId, "m3")
+        XCTAssertTrue(jump.isWaiting)
+    }
+
+    func testNothingUnreadOrNeverRead() {
+        XCTAssertNil(jump(readAt: 9, (1...6).map { message($0) }).spot)
+        XCTAssertNil(jump(readAt: nil, (1...6).map { message($0) }).spot)
+        XCTAssertFalse(jump(readAt: 9, []).isWaiting)
+    }
+
+    func testMessagesThatArriveWhileThereDoNotCount() {
+        XCTAssertNil(jump(readAt: 50, [message(10), message(101), message(102)]).spot)
+        XCTAssertEqual(jump(readAt: 50, [message(10), message(60), message(101)]).spot?.newestUnreadId, "m60")
+    }
+
+    func testOwnMessageMeansEverythingAboveWasRead() {
+        XCTAssertEqual(jump(readAt: 1, [message(1), message(2), message(3, from: "me"), message(4)]).dividerId, "m4")
+        XCTAssertNil(jump(readAt: 1, [message(1), message(2), message(3, from: "me")]).spot)
+        // Sent after coming back: the spot stays.
+        XCTAssertEqual(jump(readAt: 1, [message(1), message(2), message(101, from: "me")]).dividerId, "m2")
+    }
+
+    func testSystemMessagesAreNotUnread() {
+        let added = message(2, from: "system", type: .memberAdded)
+        XCTAssertNil(jump(readAt: 1, [message(1), added]).spot)
+        let spot = jump(readAt: 1, [message(1), added, message(3)]).spot
+        XCTAssertEqual(spot?.lastReadId, "m2")
+        XCTAssertEqual(spot?.firstUnreadId, "m3")
+    }
+
+    func testLastReadMessageNotLoadedYet() {
+        var jump = jump(readAt: 2, (10...20).map { message($0) }, hasOlder: true)
+        XCTAssertEqual(jump.spot?.isLoaded, false)
+        XCTAssertNil(jump.dividerId)
+        let ids = (10...20).map { "m\($0)" }
+        XCTAssertEqual(jump.position(orderedIds: ids, rowFrames: frames(ids, top: 0), viewportHeight: 500), .above)
+
+        jump.messagesChanged((1...20).map { message($0) }, hasOlder: true, currentUid: "me")
+        XCTAssertEqual(jump.dividerId, "m3")
+        XCTAssertEqual(jump.spot?.lastReadId, "m2")
+    }
+
+    func testWholeChatUnread() {
+        let spot = jump(readAt: 0, [message(1), message(2)]).spot
+        XCTAssertEqual(spot, .init(lastReadId: nil, firstUnreadId: "m1", newestUnreadId: "m2", isLoaded: true))
+    }
+
+    func testVisitedUntilMoreMissedMessagesLoad() {
+        var jump = jump(readAt: 2, (1...4).map { message($0) })
+        jump.visited()
+        XCTAssertFalse(jump.isWaiting)
+        XCTAssertEqual(jump.dividerId, "m3")
+        // One that arrives now changes nothing.
+        jump.messagesChanged((1...4).map { message($0) } + [message(101)], hasOlder: false, currentUid: "me")
+        XCTAssertFalse(jump.isWaiting)
+        // The server had more than the local copy.
+        jump.messagesChanged((1...30).map { message($0) }, hasOlder: false, currentUid: "me")
+        XCTAssertTrue(jump.isWaiting)
+    }
+
+    func testComingBackAgain() {
+        var jump = jump(readAt: 2, (1...4).map { message($0) })
+        // Not visited yet: the old spot stays, though everything is marked read by now.
+        jump.cameBack(readAt: at(100), now: at(200))
+        jump.messagesChanged((1...4).map { message($0) } + [message(150)], hasOlder: false, currentUid: "me")
+        XCTAssertEqual(jump.dividerId, "m3")
+        XCTAssertTrue(jump.isWaiting)
+
+        jump.visited()
+        jump.cameBack(readAt: at(160), now: at(300))
+        jump.messagesChanged((1...4).map { message($0) } + [message(150)], hasOlder: false, currentUid: "me")
+        XCTAssertEqual(jump.dividerId, "m3")
+        XCTAssertFalse(jump.isWaiting)
+        jump.messagesChanged([message(150), message(250)], hasOlder: false, currentUid: "me")
+        XCTAssertEqual(jump.dividerId, "m250")
+        XCTAssertTrue(jump.isWaiting)
+    }
+
+    func testPosition() {
+        let ids = (1...20).map { "m\($0)" }
+        let jump = jump(readAt: 5, (1...20).map { message($0) })
+        func position(firstRow: Int, top: CGFloat = 0) -> UnreadJump.Position {
+            let laidOut = Array(ids[(firstRow - 1)..<min(firstRow + 5, ids.count)])
+            return jump.position(orderedIds: ids, rowFrames: frames(laidOut, top: top), viewportHeight: 500)
+        }
+        XCTAssertEqual(position(firstRow: 12), .above)
+        XCTAssertEqual(position(firstRow: 6, top: -50), .above)
+        XCTAssertEqual(position(firstRow: 5, top: -50), .onScreen)
+        XCTAssertEqual(position(firstRow: 6), .onScreen)
+        XCTAssertEqual(position(firstRow: 1), .onScreen)
+        XCTAssertEqual(jump.position(orderedIds: ids, rowFrames: [:], viewportHeight: 500), .unknown)
+
+        let late = self.jump(readAt: 15, (1...20).map { message($0) })
+        XCTAssertEqual(late.position(orderedIds: ids, rowFrames: frames(Array(ids[0..<5]), top: 0), viewportHeight: 500), .below)
+    }
+}
