@@ -2,7 +2,7 @@ package com.ktw.circumvent.data
 
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
-import com.google.firebase.firestore.ListenerRegistration
+import com.google.firebase.firestore.MetadataChanges
 import com.ktw.circumvent.model.PhoneLookup
 import com.ktw.circumvent.model.PublicProfile
 import com.ktw.circumvent.model.UserProfile
@@ -17,28 +17,38 @@ class UserRepository(
 ) {
     suspend fun fetchProfile(uid: String): UserProfile? {
         val snapshot = db.collection("users").document(uid).get().await()
-        val data = snapshot.data ?: return null
+        val data = snapshot.estimatedData ?: return null
         return FirestoreMapper.userProfile(uid, data)
     }
 
-    fun observeProfile(uid: String): Flow<UserProfile?> = callbackFlow {
-        val registration: ListenerRegistration = db.collection("users").document(uid)
-            .addSnapshotListener { snapshot, _ ->
-                val data = snapshot?.data
-                trySend(if (snapshot?.exists() == true && data != null) FirestoreMapper.userProfile(uid, data) else null)
+    /**
+     * Null only when the server says there is no profile: that opens profile setup. An error ends
+     * the flow; see `keepListening`.
+     */
+    fun observeProfile(uid: String): Flow<Reading<UserProfile?>> = callbackFlow {
+        val registration = db.collection("users").document(uid)
+            // Metadata changes too: they tell when the server has confirmed a missing profile.
+            .addSnapshotListener(MetadataChanges.INCLUDE) { snapshot, error ->
+                if (snapshot == null) {
+                    close(error ?: IllegalStateException("Your profile is unavailable."))
+                    return@addSnapshotListener
+                }
+                val data = snapshot.estimatedData
+                val profile = data?.let { FirestoreMapper.userProfile(uid, it) }
+                trySend(documentReading(profile, exists = data != null, fromCache = snapshot.metadata.isFromCache))
             }
         awaitClose { registration.remove() }
     }
 
     suspend fun fetchPublicProfile(uid: String): PublicProfile? {
         val snapshot = db.collection("publicProfiles").document(uid).get().await()
-        val data = snapshot.data ?: return null
+        val data = snapshot.estimatedData ?: return null
         return FirestoreMapper.publicProfile(uid, data)
     }
 
     suspend fun lookupPhone(e164: String): PhoneLookup? {
         val snapshot = db.collection("phoneNumbers").document(e164).get().await()
-        val data = snapshot.data ?: return null
+        val data = snapshot.estimatedData ?: return null
         return FirestoreMapper.phoneLookup(e164, data)
     }
 

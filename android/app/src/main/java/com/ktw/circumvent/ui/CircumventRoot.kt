@@ -2,11 +2,12 @@ package com.ktw.circumvent.ui
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavType
@@ -22,11 +23,22 @@ fun CircumventRoot(
 ) {
     val session by appViewModel.state.collectAsStateWithLifecycle()
 
+    LifecycleEventEffect(Lifecycle.Event.ON_START) { appViewModel.retryIfFailed() }
+
     when {
         !session.isSignedIn -> AuthGateScreen()
         !session.profileLoaded -> {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator()
+                val error = session.profileError
+                if (error != null) {
+                    LoadFailedMessage(
+                        title = "Couldn't load your profile",
+                        detail = "The app will keep retrying on its own.\n\n$error",
+                        onRetry = appViewModel::retryProfile,
+                    )
+                } else {
+                    LoadingMessage("Loading…")
+                }
             }
         }
         session.needsProfileSetup -> ProfileSetupScreen(appViewModel)
@@ -63,6 +75,7 @@ private fun SignedInNav(appViewModel: AppViewModel) {
                 },
                 onNewChat = { navController.navigate("new") },
                 onSettings = { navController.navigate("settings") },
+                onRefresh = appViewModel::refreshChats,
             )
         }
         composable("new") {
