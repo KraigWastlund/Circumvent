@@ -83,6 +83,7 @@
 		7D1E000000000000000DD001 /* MessageDeletion.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1E000000000000000DD002 /* MessageDeletion.swift */; };
 		7D1E0000000000000000B001 /* MessageEditing.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1E0000000000000000B002 /* MessageEditing.swift */; };
 		7D1E00000000000000070003 /* KeyboardDictation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1E00000000000000070004 /* KeyboardDictation.swift */; };
+		7D1E00000000000000070007 /* ComposerTextField.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1E00000000000000070008 /* ComposerTextField.swift */; };
 		7D1E00000000000000070001 /* DictationEcho.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1E00000000000000070002 /* DictationEcho.swift */; };
 		7D1E00000000000000100001 /* CameraCapture.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1E00000000000000100002 /* CameraCapture.swift */; };
 		7D2000000000000020000001 /* ChatBackground.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D2000000000000020000002 /* ChatBackground.swift */; };
@@ -184,6 +185,7 @@
 		7D1E000000000000000DD002 /* MessageDeletion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessageDeletion.swift; sourceTree = "<group>"; };
 		7D1E0000000000000000B002 /* MessageEditing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessageEditing.swift; sourceTree = "<group>"; };
 		7D1E00000000000000070004 /* KeyboardDictation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeyboardDictation.swift; sourceTree = "<group>"; };
+		7D1E00000000000000070008 /* ComposerTextField.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComposerTextField.swift; sourceTree = "<group>"; };
 		7D1E00000000000000070002 /* DictationEcho.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DictationEcho.swift; sourceTree = "<group>"; };
 		7D1E00000000000000100002 /* CameraCapture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraCapture.swift; sourceTree = "<group>"; };
 		7D2000000000000020000002 /* ChatBackground.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatBackground.swift; sourceTree = "<group>"; };
@@ -321,6 +323,7 @@
 				7C1A0000000000000000013D /* ProfileSetupView.swift */,
 				7C1A0000000000000000013E /* NewChatView.swift */,
 				7C1A0000000000000000013F /* ChatThreadView.swift */,
+				7D1E00000000000000070008 /* ComposerTextField.swift */,
 				7C1A00000000000000000140 /* ChatInfoView.swift */,
 				7C1A000000000000000BB006 /* MemberNameSearchViews.swift */,
 				7C1A0000000000000000019D /* ThreadStyleViews.swift */,
@@ -627,6 +630,7 @@
 				7D1E00000000000000260001 /* ReleaseNotes.swift in Sources */,
 				7D1E0000000000000000B001 /* MessageEditing.swift in Sources */,
 				7D1E00000000000000070003 /* KeyboardDictation.swift in Sources */,
+				7D1E00000000000000070007 /* ComposerTextField.swift in Sources */,
 				7D1E00000000000000070001 /* DictationEcho.swift in Sources */,
 				7D1E00000000000000100001 /* CameraCapture.swift in Sources */,
 				7D2000000000000020000001 /* ChatBackground.swift in Sources */,
@@ -726,7 +730,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = Circumvent/Circumvent.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 10;
+				CURRENT_PROJECT_VERSION = 11;
 				DEVELOPMENT_ASSET_PATHS = "\"Circumvent/Preview Content\"";
 				DEVELOPMENT_TEAM = USSGBV55CM;
 				ENABLE_PREVIEWS = YES;
@@ -759,7 +763,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = Circumvent/Circumvent.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 10;
+				CURRENT_PROJECT_VERSION = 11;
 				DEVELOPMENT_ASSET_PATHS = "\"Circumvent/Preview Content\"";
 				DEVELOPMENT_TEAM = USSGBV55CM;
 				ENABLE_PREVIEWS = YES;
@@ -790,7 +794,7 @@
 			buildSettings = {
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 10;
+				CURRENT_PROJECT_VERSION = 11;
 				DEVELOPMENT_TEAM = USSGBV55CM;
 				GENERATE_INFOPLIST_FILE = YES;
 				MARKETING_VERSION = 0.1.0;
@@ -807,7 +811,7 @@
 			buildSettings = {
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 10;
+				CURRENT_PROJECT_VERSION = 11;
 				DEVELOPMENT_TEAM = USSGBV55CM;
 				GENERATE_INFOPLIST_FILE = YES;
 				MARKETING_VERSION = 0.1.0;

@@ -13,8 +13,8 @@ struct ChatThreadView: View {
     @State private var chat: Chat?
     @State private var messages: [Message] = []
     @State private var draft = ""
-    /// Catches dictation writing sent text back into the cleared message box.
-    @State private var dictationEcho = DictationEcho()
+    /// Empties the message box on send, also when dictation is still running.
+    @State private var composer = ComposerController()
     @State private var errorMessage: String?
     @State private var showInfo = false
     @State private var chatListener: ListenerRegistration?
@@ -341,7 +341,7 @@ struct ChatThreadView: View {
                             onCaptured: sendCaptured,
                             onError: { errorMessage = $0 }
                         )
-                        ComposerTextField(text: $draft)
+                        ComposerTextField(text: $draft, controller: composer)
                             .onChange(of: draft) { _, value in
                                 handleDraftChange(value)
                             }
@@ -839,10 +839,6 @@ struct ChatThreadView: View {
     }
 
     private func handleDraftChange(_ value: String) {
-        if dictationEcho.shouldClear(draft: value, now: Date()) {
-            draft = ""
-            return
-        }
         let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.isEmpty {
             clearTyping()
@@ -935,58 +931,18 @@ struct ChatThreadView: View {
 
     private func send() {
         guard let uid = appSession.auth.userId else { return }
-        // Before reading the draft: ending dictation can still add its last words.
-        let wasDictating = KeyboardDictation.endIfActive()
-        let text = draft
-        dictationEcho.messageSent(text, wasDictating: wasDictating, now: Date())
+        // Ending dictation can still add its last words, so the box itself has the final text.
+        let text = composer.takeText() ?? draft
         draft = ""
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         lastTypingPublish = nil
         Task {
             do {
                 try await repository.sendText(chatId: chatId, senderId: uid, text: text)
             } catch {
-                dictationEcho.reset()
                 draft = text
                 errorMessage = error.localizedDescription
             }
-        }
-    }
-}
-
-/// The message field: a pill for one line, a rounded rectangle as it grows. Past the line
-/// limit it scrolls inside and follows the cursor.
-struct ComposerTextField: View {
-    @Binding var text: String
-    @Environment(\.verticalSizeClass) private var verticalSizeClass
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-
-    /// Half the one-line height at the default text size. Fixed (unlike a capsule), so the
-    /// corners never curve into the first and last lines of a tall field.
-    private static let cornerRadius: CGFloat = 18
-
-    var body: some View {
-        TextField("iMessage", text: $text, axis: .vertical)
-            .textFieldStyle(.plain)
-            .lineLimit(1...Self.maxLines(
-                isShortScreen: verticalSizeClass == .compact,
-                isAccessibilitySize: dynamicTypeSize.isAccessibilitySize
-            ))
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-            .background(
-                Color(.secondarySystemBackground),
-                in: RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous)
-            )
-    }
-
-    /// Fewer lines where seven wouldn't fit above the keyboard: iPhone landscape and the
-    /// accessibility text sizes.
-    static func maxLines(isShortScreen: Bool, isAccessibilitySize: Bool) -> Int {
-        switch (isShortScreen, isAccessibilitySize) {
-        case (false, false): return 7
-        case (false, true): return 4
-        case (true, false): return 3
-        case (true, true): return 1
         }
     }
 }

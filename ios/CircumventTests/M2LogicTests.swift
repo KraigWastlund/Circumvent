@@ -105,6 +105,117 @@ final class M2LogicTests: XCTestCase {
     }
 }
 
+/// The message box itself, with dictation played by direct writes into its text view.
+@MainActor
+final class ComposerInputViewTests: XCTestCase {
+    private let sent = "Yeah, I just fixed push notifications"
+
+    private func makeBox() -> (ComposerInputView, () -> String) {
+        var reported = ""
+        let box = ComposerInputView()
+        box.frame = CGRect(x: 0, y: 0, width: 250, height: 100)
+        box.onTextChange = { reported = $0 }
+        return (box, { reported })
+    }
+
+    private func drainMainQueue() {
+        let done = expectation(description: "main queue")
+        DispatchQueue.main.async { done.fulfill() }
+        wait(for: [done], timeout: 1)
+    }
+
+    func testSendingDictatedTextIgnoresTheOldTextView() {
+        let (box, reported) = makeBox()
+        let old = box.textView
+        old.insertText(sent)
+        XCTAssertEqual(reported(), sent)
+
+        XCTAssertEqual(box.takeText(), sent)
+        XCTAssertFalse(box.textView === old)
+        old.insertText(sent)
+        drainMainQueue()
+        XCTAssertEqual(box.textView.text, "")
+        XCTAssertEqual(reported(), "")
+    }
+
+    func testClearsDictationThatFollowsIntoTheNewTextView() {
+        let (box, reported) = makeBox()
+        box.textView.insertText(sent)
+        _ = box.takeText()
+
+        box.textView.insertText(sent)
+        XCTAssertEqual(box.textView.text, "")
+        // Written straight into the storage, without any delegate call.
+        box.textView.textStorage.replaceCharacters(in: NSRange(location: 0, length: 0), with: sent)
+        drainMainQueue()
+        XCTAssertEqual(box.textView.text, "")
+        XCTAssertEqual(reported(), "")
+    }
+
+    func testTypingKeepsTheTextViewAndTheNextMessage() {
+        let (box, reported) = makeBox()
+        let view = box.textView
+        "Hi all".forEach { view.insertText(String($0)) }
+        XCTAssertEqual(box.takeText(), "Hi all")
+        XCTAssertTrue(box.textView === view)
+        "Hi".forEach { view.insertText(String($0)) }
+        drainMainQueue()
+        XCTAssertEqual(reported(), "Hi")
+        XCTAssertEqual(view.text, "Hi")
+    }
+
+    /// The box inside SwiftUI and a window, as in a chat: it grows with the text, and sending
+    /// empties it, shrinks it, and keeps the keyboard.
+    func testSendInALiveScreenKeepsTheKeyboardAndShrinks() throws {
+        final class Model: ObservableObject { @Published var draft = "" }
+        struct Screen: View {
+            @ObservedObject var model: Model
+            let composer: ComposerController
+            var body: some View { ComposerTextField(text: $model.draft, controller: composer) }
+        }
+        let model = Model()
+        let composer = ComposerController()
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        let host = UIHostingController(rootView: Screen(model: model, composer: composer))
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+        func settle() {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+            window.layoutIfNeeded()
+        }
+        settle()
+        let box = try XCTUnwrap(composer.inputView)
+        let oneLine = box.bounds.height
+        XCTAssertTrue(box.textView.becomeFirstResponder())
+
+        let long = Array(repeating: sent, count: 4).joined(separator: " ")
+        box.textView.insertText(long)
+        settle()
+        XCTAssertEqual(model.draft, long)
+        XCTAssertGreaterThan(box.bounds.height, oneLine * 2)
+        XCTAssertEqual(box.textView.contentOffset.y, 0, accuracy: 1)
+
+        XCTAssertEqual(composer.takeText(), long)
+        settle()
+        XCTAssertTrue(box.textView.isFirstResponder)
+        XCTAssertEqual(box.subviews.filter { $0 is UITextView }.count, 1)
+        XCTAssertEqual(model.draft, "")
+        XCTAssertEqual(box.bounds.height, oneLine, accuracy: 1)
+    }
+
+    func testFailedSendPutsTheTextBack() {
+        let (box, _) = makeBox()
+        box.textView.insertText(sent)
+        _ = box.takeText()
+        box.showText(sent)
+        drainMainQueue()
+        XCTAssertEqual(box.textView.text, sent)
+        XCTAssertEqual(box.takeText(), sent)
+    }
+}
+
 /// Issue #22: long drafts must not be cropped in the composer.
 @MainActor
 final class ComposerTextFieldTests: XCTestCase {
