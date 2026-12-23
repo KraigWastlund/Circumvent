@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
@@ -27,6 +28,7 @@ import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -45,6 +47,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -60,6 +63,7 @@ import com.ktw.circumvent.model.Message
 import com.ktw.circumvent.model.MessageHelpers
 import com.ktw.circumvent.model.Tapback
 import com.ktw.circumvent.push.ActiveChatTracker
+import com.ktw.circumvent.util.MessagePager
 import com.ktw.circumvent.util.ReadReceiptLogic
 import com.ktw.circumvent.util.RelativeTimestamp
 import com.ktw.circumvent.util.TapbackAggregate
@@ -94,7 +98,8 @@ fun ChatThreadScreen(
         }
     }
 
-    LaunchedEffect(state.messages.size) {
+    // Not for older messages: only something new at the bottom has to be marked read.
+    LaunchedEffect(state.messages.lastOrNull()?.id) {
         viewModel.markRead()
     }
     LaunchedEffect(state.left) {
@@ -123,6 +128,16 @@ fun ChatThreadScreen(
         names = names,
         menuOpen = reactionTarget != null,
     )
+    if (state.hasOlderMessages) {
+        LoadOlderWhenNearTop(
+            listState = listState,
+            autoScroll = autoScroll,
+            // The messages and the loading row.
+            rowCount = state.messages.size + 1,
+            olderPageCount = state.olderPageCount,
+            onLoadOlder = viewModel::loadOlderMessages,
+        )
+    }
 
     Box(Modifier.fillMaxSize()) {
     Scaffold(
@@ -182,6 +197,16 @@ fun ChatThreadScreen(
                         onLongPress = { reactionTarget = message },
                         onInspect = { inspector = it },
                     )
+                }
+                if (state.hasOlderMessages) {
+                    item(key = "loadingOlder") {
+                        Box(
+                            Modifier.fillMaxWidth().padding(vertical = 12.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
+                        }
+                    }
                 }
             }
             val typingText = state.chat?.let { chat ->
@@ -301,6 +326,33 @@ fun ChatThreadScreen(
             },
         )
     }
+    }
+}
+
+/**
+ * Asks for older messages when the user gets near the oldest loaded one. Looks again after every
+ * page, in case that one didn't fill the space.
+ */
+@Composable
+private fun LoadOlderWhenNearTop(
+    listState: LazyListState,
+    autoScroll: ChatAutoScrollController,
+    rowCount: Int,
+    olderPageCount: Int,
+    onLoadOlder: () -> Unit,
+) {
+    LaunchedEffect(listState, autoScroll, rowCount, olderPageCount) {
+        snapshotFlow {
+            val layout = listState.layoutInfo
+            val rows = layout.visibleItemsInfo
+            // Until the new rows are laid out, the old layout would still say "near the top".
+            layout.totalItemsCount == rowCount && MessagePager.shouldLoadOlder(
+                // Not simply the last one: the order varies while the rows don't fill the screen.
+                rowsAbove = rowCount - 1 - (rows.maxOfOrNull { it.index } ?: 0),
+                visibleRows = rows.size,
+                isScrolledUp = !autoScroll.isAtBottom,
+            )
+        }.collect { if (it) onLoadOlder() }
     }
 }
 

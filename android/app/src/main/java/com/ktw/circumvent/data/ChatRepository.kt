@@ -1,16 +1,21 @@
 package com.ktw.circumvent.data
 
+import com.google.firebase.firestore.FieldPath
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
+import com.google.firebase.firestore.MetadataChanges
 import com.google.firebase.firestore.Query
 import com.google.firebase.functions.FirebaseFunctions
 import com.ktw.circumvent.model.Chat
 import com.ktw.circumvent.model.GroupInvite
-import com.ktw.circumvent.model.Message
 import com.ktw.circumvent.model.MessageType
 import com.ktw.circumvent.model.PhoneLookup
 import com.ktw.circumvent.util.ChatIdentity
+import com.ktw.circumvent.util.MessageCursor
+import com.ktw.circumvent.util.MessagePageSnapshot
+import com.ktw.circumvent.util.MessagePager
+import com.ktw.circumvent.util.MessageRange
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
@@ -42,16 +47,49 @@ class ChatRepository(
         awaitClose { registration.remove() }
     }
 
-    fun observeMessages(chatId: String): Flow<List<Message>> = callbackFlow {
-        val registration = db.collection("chats").document(chatId).collection("messages")
-            .orderBy("createdAt", Query.Direction.ASCENDING)
-            .addSnapshotListener { snapshot, _ ->
-                val messages = snapshot?.documents.orEmpty().mapNotNull { document ->
-                    document.data?.let { FirestoreMapper.message(document.id, chatId, it) }
-                }
-                trySend(messages)
+    /**
+     * Listens to one part of a chat's messages and returns how to stop. [MessagePager] puts the
+     * parts together.
+     */
+    fun listenToMessages(
+        chatId: String,
+        range: MessageRange,
+        onChange: (MessagePageSnapshot) -> Unit,
+    ): () -> Unit {
+        // Metadata changes too: they tell when the server has confirmed the local copy.
+        val registration = messagesQuery(chatId, range)
+            .addSnapshotListener(MetadataChanges.INCLUDE) { snapshot, _ ->
+                // An error (e.g. no longer a member) is not "no messages": keep what is shown.
+                if (snapshot == null) return@addSnapshotListener
+                val documents = snapshot.documents
+                onChange(
+                    MessagePageSnapshot(
+                        messages = documents.mapNotNull { document ->
+                            document.data?.let { FirestoreMapper.message(document.id, chatId, it) }
+                        },
+                        documentCount = documents.size,
+                        // Null while the server hasn't stamped a message that is still being sent.
+                        oldest = documents.firstOrNull()?.let { document ->
+                            document.getTimestamp("createdAt")?.let { MessageCursor(document.id, it) }
+                        },
+                        isFromCache = snapshot.metadata.isFromCache,
+                    ),
+                )
             }
-        awaitClose { registration.remove() }
+        return { registration.remove() }
+    }
+
+    private fun messagesQuery(chatId: String, range: MessageRange): Query {
+        // The ID breaks ties between messages with the same time, so a page can't skip one.
+        val ordered = db.collection("chats").document(chatId).collection("messages")
+            .orderBy("createdAt", Query.Direction.ASCENDING)
+            .orderBy(FieldPath.documentId(), Query.Direction.ASCENDING)
+        return when (range) {
+            is MessageRange.Newest -> ordered.limitToLast(range.limit.toLong())
+            is MessageRange.From -> ordered.startAt(range.start.createdAt, range.start.id)
+            is MessageRange.Before ->
+                ordered.endBefore(range.end.createdAt, range.end.id).limitToLast(range.limit.toLong())
+        }
     }
 
     /** Groups [uid] is invited to and hasn't answered yet, newest first. */

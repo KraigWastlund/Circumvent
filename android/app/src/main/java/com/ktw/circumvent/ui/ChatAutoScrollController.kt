@@ -45,13 +45,20 @@ class ChatAutoScrollController(
     private var isTouching by mutableStateOf(false)
     private var ownScrolls by mutableIntStateOf(0)
 
+    /** False once the user scrolled up. New rows that aren't scrolled to yet don't change it. */
+    var isAtBottom by mutableStateOf(true)
+        private set
+
     /** Touching, dragging or flinging; not our own scrolls. */
     private val isUserManipulating: Boolean
         get() = isTouching || (listState.isScrollInProgress && ownScrolls == 0)
 
     init {
         // Row 0 may be scrolled a little; the first layout settles that.
-        if (listState.firstVisibleItemIndex > 0) rules.restoreScrolledUp(now())
+        if (listState.firstVisibleItemIndex > 0) {
+            rules.restoreScrolledUp(now())
+            isAtBottom = false
+        }
     }
 
     /** Notices fingers on the list without getting in the way of scrolling and long presses. */
@@ -103,6 +110,7 @@ class ChatAutoScrollController(
                 if (grewBelowFold) perform(rules.newInformationBelowFold(now()), scope)
             }
             if (!manipulating) perform(rules.setUserManipulating(false, now()), scope)
+            isAtBottom = rules.isAtBottom
         }
     }
 

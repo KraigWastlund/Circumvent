@@ -10,6 +10,7 @@ import com.ktw.circumvent.model.GroupInvite
 import com.ktw.circumvent.model.Message
 import com.ktw.circumvent.model.PhoneLookup
 import com.ktw.circumvent.model.Tapback
+import com.ktw.circumvent.util.MessagePager
 import com.ktw.circumvent.util.TapbackLogic
 import com.ktw.circumvent.util.TypingPresence
 import kotlinx.coroutines.Job
@@ -24,7 +25,10 @@ import kotlinx.coroutines.launch
 data class ThreadState(
     val chat: Chat? = null,
     val invites: List<GroupInvite> = emptyList(),
+    /** The loaded part of the chat, oldest first. */
     val messages: List<Message> = emptyList(),
+    val hasOlderMessages: Boolean = false,
+    val olderPageCount: Int = 0,
     val draft: String = "",
     val error: String? = null,
     val left: Boolean = false,
@@ -41,17 +45,25 @@ class ChatThreadViewModel(
     val state: StateFlow<ThreadState> = _state.asStateFlow()
     private var lastTypingPublishAt: Long? = null
     private var ticker: Job? = null
+    private val pager = MessagePager(
+        scope = viewModelScope,
+        listen = { range, onChange -> chats.listenToMessages(chatId, range, onChange) },
+        onChange = { loaded ->
+            _state.update {
+                it.copy(
+                    messages = loaded.messages,
+                    hasOlderMessages = loaded.hasOlder,
+                    olderPageCount = loaded.olderPageCount,
+                )
+            }
+        },
+    )
 
     init {
         viewModelScope.launch {
             chats.observeChat(chatId).collect { chat -> _state.update { it.copy(chat = chat) } }
         }
-        viewModelScope.launch {
-            chats.observeMessages(chatId).collect { messages ->
-                _state.update { it.copy(messages = messages) }
-                markRead()
-            }
-        }
+        pager.start()
         viewModelScope.launch {
             chats.observeInvites(chatId).collect { invites -> _state.update { it.copy(invites = invites) } }
         }
@@ -63,6 +75,9 @@ class ChatThreadViewModel(
         }
         markRead()
     }
+
+    /** Loads the messages before the oldest loaded one, unless that is already happening. */
+    fun loadOlderMessages() = pager.loadOlder()
 
     fun onDraftChanged(value: String) {
         _state.update { it.copy(draft = value) }
@@ -155,6 +170,7 @@ class ChatThreadViewModel(
 
     override fun onCleared() {
         ticker?.cancel()
+        pager.stop()
         super.onCleared()
     }
 
