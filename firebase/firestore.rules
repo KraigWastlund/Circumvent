@@ -49,7 +49,7 @@ rules_version = '2';
 //   - typingAt: map of uid -> timestamp (optional, max 16 keys)
 //   - lastReadAt: map of uid -> timestamp (optional, max 16 keys)
 //   - mutedBy: map of uid -> bool (optional, max 16 keys)
-//   - threadStyle: string (optional, 'bubbles' | 'leftAligned' | 'compact' | 'notes');
+//   - threadStyle: string (optional, 'bubbles' | 'leftAligned' | 'compact' | 'notes' | 'stickyNote');
 //       shared by the whole chat. Any member may set it, only on its own (no other field,
 //       updatedAt untouched), never on create, and it can't be removed once set.
 //
@@ -231,7 +231,7 @@ service cloud.firestore {
     }
 
     function isValidThreadStyle(value) {
-      return value in ['bubbles', 'leftAligned', 'compact', 'notes'];
+      return value in ['bubbles', 'leftAligned', 'compact', 'notes', 'stickyNote'];
     }
 
     function isValidDmKey(data, chatId) {
