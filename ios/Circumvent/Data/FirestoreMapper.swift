@@ -102,7 +102,15 @@ enum FirestoreMapper {
         )
     }
 
-    static func message(id: String, chatId: String, data: [String: Any]) -> Message? {
+    /// Whether a message was written on this device and the server does not have it yet.
+    /// `rawData` must be read without estimated server timestamps: `createdAt` is then null
+    /// until the server sets it. Unlike `hasPendingWrites`, this stays false for a delivered
+    /// message that only has a reaction or an edit waiting to be sent.
+    static func isAwaitingServer(rawData: [String: Any]) -> Bool {
+        rawData["createdAt"] is NSNull
+    }
+
+    static func message(id: String, chatId: String, data: [String: Any], isSending: Bool = false) -> Message? {
         guard
             let senderId = data["senderId"] as? String,
             let typeRaw = data["type"] as? String,
@@ -122,7 +130,8 @@ enum FirestoreMapper {
                 createdAt: createdAt,
                 isDeleted: true,
                 deletedAt: date(from: data["deletedAt"]),
-                deletedBy: data["deletedBy"] as? String
+                deletedBy: data["deletedBy"] as? String,
+                isSending: isSending
             )
         }
 
@@ -150,7 +159,8 @@ enum FirestoreMapper {
             createdAt: createdAt,
             editedAt: date(from: data["editedAt"]),
             tapbacks: tapbacks,
-            readReceipts: readReceipts
+            readReceipts: readReceipts,
+            isSending: isSending
         )
     }
 

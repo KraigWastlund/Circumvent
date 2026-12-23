@@ -75,6 +75,51 @@ final class M2LogicTests: XCTestCase {
         XCTAssertEqual(ReadReceiptLogic.unreadChatCount(chats: [chat], currentUid: "cara"), 1)
     }
 
+    func testUnsentMessagesShowSendingUntilTheServerHasThem() {
+        let chat = Chat(
+            id: "alice_bob",
+            memberIds: ["alice", "bob"],
+            createdBy: "alice",
+            createdAt: Date(timeIntervalSince1970: 1),
+            updatedAt: Date(timeIntervalSince1970: 1),
+            // Bob is reading right now, even past the unsent messages' estimated times.
+            lastReadAt: ["bob": Date(timeIntervalSince1970: 100)]
+        )
+        func message(_ id: String, at seconds: TimeInterval, from sender: String = "alice", isSending: Bool = false) -> Message {
+            Message(id: id, chatId: chat.id, senderId: sender, type: .text, text: "Hi",
+                    createdAt: Date(timeIntervalSince1970: seconds), isSending: isSending)
+        }
+        func statuses(_ messages: [Message], in chat: Chat) -> [String?] {
+            messages.map {
+                ReadReceiptLogic.statusText(for: $0, messages: messages, chat: chat, currentUid: "alice", names: [:])
+            }
+        }
+        var messages = [message("m1", at: 10), message("m2", at: 20, isSending: true), message("m3", at: 30, isSending: true)]
+        XCTAssertEqual(statuses(messages, in: chat), ["Read", "Sending…", "Sending…"])
+
+        var unread = chat
+        unread.lastReadAt = [:]
+        XCTAssertEqual(statuses(messages, in: unread), ["Delivered", "Sending…", "Sending…"])
+
+        messages[1].isSending = false
+        messages[2].isSending = false
+        XCTAssertEqual(statuses(messages, in: unread), [nil, nil, "Delivered"])
+
+        messages[2].isSending = true
+        messages[2].isDeleted = true
+        XCTAssertEqual(statuses(messages, in: unread), [nil, "Delivered", nil])
+    }
+
+    func testMessageIsAwaitingServerOnlyWhileItsTimeIsUnset() {
+        XCTAssertTrue(FirestoreMapper.isAwaitingServer(rawData: ["createdAt": NSNull()]))
+        // Delivered, with an edit still waiting to be sent.
+        XCTAssertFalse(FirestoreMapper.isAwaitingServer(rawData: ["createdAt": Date(), "editedAt": NSNull()]))
+
+        let data: [String: Any] = ["senderId": "alice", "type": "text", "text": "Hi", "createdAt": Date()]
+        XCTAssertEqual(FirestoreMapper.message(id: "m1", chatId: "c1", data: data)?.isSending, false)
+        XCTAssertEqual(FirestoreMapper.message(id: "m1", chatId: "c1", data: data, isSending: true)?.isSending, true)
+    }
+
     func testTapbackToggleAndAggregation() {
         XCTAssertEqual(TapbackLogic.toggled(nil, tapped: .heart), .heart)
         XCTAssertNil(TapbackLogic.toggled(.heart, tapped: .heart))

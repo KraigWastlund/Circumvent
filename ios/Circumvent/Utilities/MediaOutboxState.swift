@@ -25,6 +25,10 @@ struct PendingMedia: Identifiable, Equatable {
     /// False when retrying cannot help (e.g. the file is over the size cap).
     var canRetry = true
 
+    /// Identity of the pending row in the thread. Must differ from the message's own row id:
+    /// when both share one, SwiftUI keeps showing the pending row after the message arrives.
+    var rowId: String { "pending-\(id)" }
+
     var progress: Double {
         switch phase {
         case .preparing: return 0
@@ -52,6 +56,14 @@ struct MediaOutboxState: Equatable {
 
     func items(for chatId: String) -> [PendingMedia] {
         items.filter { $0.chatId == chatId }.sorted { $0.createdAt < $1.createdAt }
+    }
+
+    /// Pending items to show below `messages`: never one whose message is already in the thread.
+    func items(for chatId: String, excluding messages: [Message]) -> [PendingMedia] {
+        let pending = items(for: chatId)
+        guard !pending.isEmpty else { return [] }
+        let landed = Set(messages.map(\.id))
+        return pending.filter { !landed.contains($0.id) }
     }
 
     func item(id: String) -> PendingMedia? {

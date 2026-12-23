@@ -231,6 +231,20 @@ final class M3MediaTests: XCTestCase {
         XCTAssertTrue(outbox.items.isEmpty)
     }
 
+    func testPendingRowGivesWayToItsArrivedMessage() {
+        for kind in [MediaKind.image, .video, .audio] {
+            var outbox = MediaOutboxState()
+            outbox.enqueue(PendingMedia(id: "a", chatId: "c1", kind: kind, createdAt: Date(timeIntervalSince1970: 1)))
+            outbox.enqueue(PendingMedia(id: "b", chatId: "c1", kind: kind, createdAt: Date(timeIntervalSince1970: 2)))
+            let arrived = Message(id: "a", chatId: "c1", senderId: "alice", type: .image, createdAt: Date())
+            XCTAssertEqual(outbox.items(for: "c1", excluding: []).map(\.id), ["a", "b"])
+            // Even before `reconcile`, so the two never show together.
+            XCTAssertEqual(outbox.items(for: "c1", excluding: [arrived]).map(\.id), ["b"])
+            // A shared row id makes SwiftUI keep the pending row on screen.
+            XCTAssertNotEqual(outbox.item(id: "a")?.rowId, arrived.id)
+        }
+    }
+
     func testOutboxIgnoresDuplicatesAndUnknownIds() {
         var outbox = MediaOutboxState()
         let item = PendingMedia(id: "m1", chatId: "c1", kind: .image, createdAt: Date())

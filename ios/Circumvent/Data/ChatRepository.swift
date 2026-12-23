@@ -66,7 +66,13 @@ final class ChatRepository {
             .order(by: "createdAt")
             .addSnapshotListener { snapshot, _ in
                 let messages = snapshot?.documents.compactMap { document in
-                    FirestoreMapper.message(id: document.documentID, chatId: chatId, data: document.data(with: .estimate))
+                    FirestoreMapper.message(
+                        id: document.documentID,
+                        chatId: chatId,
+                        data: document.data(with: .estimate),
+                        isSending: document.metadata.hasPendingWrites
+                            && FirestoreMapper.isAwaitingServer(rawData: document.data(with: .none))
+                    )
                 } ?? []
                 onChange(messages)
             }

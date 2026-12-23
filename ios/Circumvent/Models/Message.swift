@@ -30,6 +30,8 @@ struct Message: Identifiable, Codable, Equatable, Hashable, Sendable {
     var isDeleted: Bool
     var deletedAt: Date?
     var deletedBy: String?
+    /// Written on this device but not confirmed by the server yet (offline or on its way).
+    var isSending: Bool
 
     init(
         id: String,
@@ -53,7 +55,8 @@ struct Message: Identifiable, Codable, Equatable, Hashable, Sendable {
         readReceipts: [ReadReceipt] = [],
         isDeleted: Bool = false,
         deletedAt: Date? = nil,
-        deletedBy: String? = nil
+        deletedBy: String? = nil,
+        isSending: Bool = false
     ) {
         self.id = id
         self.chatId = chatId
@@ -77,6 +80,7 @@ struct Message: Identifiable, Codable, Equatable, Hashable, Sendable {
         self.isDeleted = isDeleted
         self.deletedAt = deletedAt
         self.deletedBy = deletedBy
+        self.isSending = isSending
     }
 
     /// Chat event such as "Kraig added Logan": no sender, reactions, receipts or deletion.
