@@ -89,6 +89,7 @@ struct SettingsView: View {
                     Text(voiceRecordingMode == .holdToRecord
                          ? "Hold the mic button while you talk and let go to send. Slide left to cancel."
                          : "Tap the mic button to start recording, then tap Send.")
+                        .foregroundStyle(Color.smallPrint)
                 }
 
                 Section {
@@ -97,7 +98,7 @@ struct SettingsView: View {
                             Label("Play Automatically", systemImage: "play.circle")
                             Text("New voice messages play as they arrive while you're viewing that chat.")
                                 .font(.footnote)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(Color.smallPrint)
                         }
                     }
                     .accessibilityIdentifier("voiceAutoPlay")
@@ -111,7 +112,7 @@ struct SettingsView: View {
                             Label("What's New", systemImage: "sparkles")
                             Text(verbatim: "Version \(AppVersion.display)")
                                 .font(.footnote)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(Color.smallPrint)
                         }
                     }
                     .accessibilityIdentifier("whatsNew")
@@ -181,7 +182,7 @@ struct SettingsView: View {
                             Label("Crash Reports", systemImage: "exclamationmark.triangle")
                             Text("Send anonymous crash and diagnostic data to help fix bugs.")
                                 .font(.footnote)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(Color.smallPrint)
                         }
                     }
                     .onChange(of: crashReportsEnabled) { _, enabled in
@@ -192,6 +193,7 @@ struct SettingsView: View {
                     Text("Diagnostics")
                 } footer: {
                     Text(verbatim: versionFooter)
+                        .foregroundStyle(Color.smallPrint)
                         .frame(maxWidth: .infinity, alignment: .center)
                         .padding(.top, 8)
                 }

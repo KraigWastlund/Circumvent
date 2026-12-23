@@ -46,7 +46,7 @@ enum AvatarPalette {
     /// The profile color as text on the system background, adjusted to stay readable in
     /// light and dark mode.
     static func textColor(from hex: String) -> Color {
-        guard let rgb = ProfileBubbleColors.rgb(hex) else { return .secondary }
+        guard let rgb = ProfileBubbleColors.rgb(hex) else { return .smallPrint }
         return Color(uiColor: UIColor { traits in
             let color = ReadableTextColor.adjusted(rgb, onDark: traits.userInterfaceStyle == .dark)
             return UIColor(red: color.r, green: color.g, blue: color.b, alpha: 1)
@@ -55,6 +55,15 @@ enum AvatarPalette {
 }
 
 extension Color {
+    /// Small gray text. The system's secondary and tertiary grays are below 4.5:1 in light
+    /// mode; this stays above it on every background and tinted card the app uses.
+    static let smallPrint = Color.primary.opacity(smallPrintOpacity)
+    static let smallPrintOpacity = 0.65
+
+    /// The app's teal behind white text. `accentColor` is for teal text and icons, and is
+    /// too light for this in dark mode.
+    static let accentFill = Color("AccentFill")
+
     init?(hex: String) {
         var cleaned = hex.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         if cleaned.hasPrefix("#") {

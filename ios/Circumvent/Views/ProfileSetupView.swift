@@ -40,7 +40,7 @@ struct ProfileSetupView: View {
                 Text("Set up your profile")
                     .font(.title2.bold())
                 Text("Your family will see this name in chats.")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.smallPrint)
                 TextField("Display name", text: $displayName)
                     .textContentType(.name)
                     .padding(12)
@@ -64,6 +64,7 @@ struct ProfileSetupView: View {
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)
+                .tint(.accentFill)
                 .disabled(isSaving || displayName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 Spacer()
             }

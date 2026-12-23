@@ -178,7 +178,7 @@ struct PendingMediaBubble: View {
                 } else {
                     Text(statusText)
                         .font(.caption2)
-                        .foregroundStyle(surface.captionStyle(.secondary))
+                        .foregroundStyle(surface.captionStyle)
                         .modifier(PhotoChip())
                 }
             }

@@ -264,7 +264,7 @@ struct SystemMessageRow: View {
     var body: some View {
         Text(text)
             .font(.caption)
-            .foregroundStyle(surface.captionStyle(.secondary))
+            .foregroundStyle(surface.captionStyle)
             .multilineTextAlignment(.center)
             .modifier(PhotoChip())
             .frame(maxWidth: .infinity)
@@ -358,11 +358,11 @@ struct StyledMessageRow: View {
             HStack(spacing: 6) {
                 if message.isEdited {
                     Text(MessageEditing.editedLabel)
-                        .foregroundStyle(surface.captionStyle(.tertiary))
+                        .foregroundStyle(surface.captionStyle)
                 }
                 if let statusText {
                     Text(statusText)
-                        .foregroundStyle(surface.captionStyle(.secondary))
+                        .foregroundStyle(surface.captionStyle)
                 }
             }
             .font(.caption2)
@@ -447,7 +447,7 @@ struct StyledMessageRow: View {
                             .lineLimit(1)
                         Text(timeText)
                             .font(.caption2)
-                            .foregroundStyle(surface.captionStyle(.secondary))
+                            .foregroundStyle(surface.captionStyle)
                     }
                     .accessibilityElement(children: .combine)
                 }
@@ -514,7 +514,7 @@ struct StyledMessageRow: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             Text(timeText)
                 .font(.caption2)
-                .foregroundStyle(surface.captionStyle(.tertiary))
+                .foregroundStyle(surface.captionStyle)
                 .padding(.top, 2)
         }
         .environment(\.threadSurface, surface.inside)
@@ -575,7 +575,7 @@ struct StyledMessageRow: View {
                 if !message.isDeleted {
                     Text(timeText)
                         .font(.caption2)
-                        .foregroundStyle(surface.captionStyle(.secondary))
+                        .foregroundStyle(surface.captionStyle)
                 }
             }
             .accessibilityElement(children: .combine)
@@ -693,7 +693,7 @@ struct StyledMessageRow: View {
             if !message.isDeleted {
                 Text(timeText)
                     .font(.caption2)
-                    .foregroundStyle(.black.opacity(surface.isOverPhoto ? ThreadGlass.captionOpacity : 0.65))
+                    .foregroundStyle(surface.captionStyle)
                     .frame(maxWidth: .infinity, alignment: .trailing)
             }
         }
@@ -872,7 +872,7 @@ struct ThreadStylePickerSection: View {
                                 .foregroundStyle(.primary)
                             Text(style.summary)
                                 .font(.caption)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(Color.smallPrint)
                         }
                         Spacer()
                         if style == selection {
@@ -890,6 +890,7 @@ struct ThreadStylePickerSection: View {
             Text("Thread style")
         } footer: {
             Text("Changes how this chat looks for everyone in it.")
+                .foregroundStyle(Color.smallPrint)
         }
     }
 }
