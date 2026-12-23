@@ -62,6 +62,8 @@ enum ThreadGlass {
     static let bubbleOpacity = 0.9
     static let paperOpacity = 0.75
     static let panelOpacity = 0.62
+    /// The bar behind the message box: just enough to set it apart from the messages.
+    static let barOpacity = 0.25
     /// The message box and the buttons next to it: more solid than the see-through bar they are on.
     static let composerOpacity = 0.8
     /// How much `ChatBackgroundView` darkens the photo in dark mode.
