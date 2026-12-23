@@ -12,13 +12,15 @@ import com.ktw.circumvent.data.keepListening
 import com.ktw.circumvent.model.Chat
 import com.ktw.circumvent.model.GroupInvite
 import com.ktw.circumvent.model.Message
-import com.ktw.circumvent.model.PhoneLookup
 import com.ktw.circumvent.model.PublicProfile
 import com.ktw.circumvent.model.Tapback
 import com.ktw.circumvent.util.ChatIdentity
+import com.ktw.circumvent.util.ContactPick
+import com.ktw.circumvent.util.NewChatPeople
 import com.ktw.circumvent.util.PhoneNumberNormalizer
 import com.ktw.circumvent.util.TapbackLogic
 import com.ktw.circumvent.util.TypingPresence
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -279,11 +281,13 @@ class ChatThreadViewModel(
 data class NewChatState(
     val phoneInput: String = "",
     val groupName: String = "",
-    val recipients: List<PhoneLookup> = emptyList(),
+    val people: NewChatPeople = NewChatPeople(),
     val error: String? = null,
     val isWorking: Boolean = false,
     val createdChatId: String? = null,
-)
+) {
+    val canStart: Boolean get() = !isWorking && people.canStart(phoneInput)
+}
 
 class NewChatViewModel(
     private val currentUid: String,
@@ -295,7 +299,7 @@ class NewChatViewModel(
     val state: StateFlow<NewChatState> = _state.asStateFlow()
 
     fun onPhoneChanged(value: String) {
-        val formatted = if (value.startsWith("+")) value else com.ktw.circumvent.util.PhoneNumberNormalizer.formatForDisplay(value)
+        val formatted = if (value.startsWith("+")) value else PhoneNumberNormalizer.formatForDisplay(value)
         _state.update { it.copy(phoneInput = formatted, error = null) }
     }
 
@@ -303,48 +307,77 @@ class NewChatViewModel(
         _state.update { it.copy(groupName = value) }
     }
 
-    fun addRecipient() {
-        viewModelScope.launch {
-            val e164 = com.ktw.circumvent.util.PhoneNumberNormalizer.normalize(_state.value.phoneInput)
-            if (e164 == null) {
-                _state.update { it.copy(error = "Enter a valid phone number.") }
-                return@launch
-            }
-            if (e164 == currentPhone) {
-                _state.update { it.copy(error = "That's your own number.") }
-                return@launch
-            }
-            _state.update { it.copy(isWorking = true, error = null) }
-            val lookup = runCatching { users.lookupPhone(e164) }.getOrElse { error ->
-                _state.update { it.copy(isWorking = false, error = error.message) }
-                return@launch
-            }
-            if (lookup == null) {
-                _state.update { it.copy(isWorking = false, error = users.notRegisteredMessage(e164)) }
-                return@launch
-            }
-            _state.update {
-                val next = if (it.recipients.any { recipient -> recipient.uid == lookup.uid }) it.recipients else it.recipients + lookup
-                it.copy(isWorking = false, recipients = next, phoneInput = "")
-            }
+    /** Adds the typed number to the chat, or to the people to invite. */
+    fun addTypedNumber() = work { addTyped() }
+
+    /** Adds the people that [read] gets from the contact picker. */
+    fun addContacts(read: suspend () -> List<ContactPick>) = work {
+        val picks = try {
+            read()
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            showError("Couldn't read that contact. Type the number in instead.")
+            return@work
         }
+        val added = _state.value.people.addingPicks(picks, currentPhone, users::lookupPhone)
+        _state.update { it.copy(people = added.people, error = added.error) }
     }
 
     fun removeRecipient(uid: String) {
-        _state.update { it.copy(recipients = it.recipients.filterNot { recipient -> recipient.uid == uid }) }
+        _state.update { it.copy(people = it.people.removingRecipient(uid), error = null) }
     }
 
-    /** [displayName] is the current user's, for the name of a group created without one. */
-    fun create(displayName: String?) {
+    fun removeInvitee(e164: String) {
+        _state.update { it.copy(people = it.people.removingInvitee(e164)) }
+    }
+
+    fun showError(message: String) {
+        _state.update { it.copy(error = message) }
+    }
+
+    /**
+     * Starts the chat. A number still in the box is added first, so it doesn't need its own tap on
+     * Add; if that person can't be in the chat, it stops there to show why. [displayName] is the
+     * current user's, for the name of a group created without one.
+     */
+    fun create(displayName: String?) = work {
+        if (_state.value.phoneInput.isNotBlank() && !addTyped()) return@work
+        val people = _state.value.people
+        people.sizeError?.let {
+            showError(it)
+            return@work
+        }
+        runCatching {
+            chats.openOrCreateChat(currentUid, displayName, people.recipients, _state.value.groupName)
+        }.onSuccess { chat ->
+            _state.update { it.copy(createdChatId = chat.id) }
+        }.onFailure { error ->
+            _state.update { it.copy(error = error.message) }
+        }
+    }
+
+    /** True when the typed person is now in the chat. */
+    private suspend fun addTyped(): Boolean {
+        val input = _state.value.phoneInput
+        val added = _state.value.people.addingTyped(input, currentPhone, users::lookupPhone)
+        _state.update {
+            it.copy(
+                people = added.people,
+                error = added.error,
+                phoneInput = if (added.clearsInput && it.phoneInput == input) "" else it.phoneInput,
+            )
+        }
+        return added.inChat
+    }
+
+    /** Runs one thing at a time. The screen's buttons are off while [NewChatState.isWorking]. */
+    private fun work(block: suspend () -> Unit) {
+        if (_state.value.isWorking) return
+        _state.update { it.copy(isWorking = true, error = null) }
         viewModelScope.launch {
-            _state.update { it.copy(isWorking = true, error = null) }
-            runCatching {
-                chats.openOrCreateChat(currentUid, displayName, _state.value.recipients, _state.value.groupName)
-            }.onSuccess { chat ->
-                _state.update { it.copy(isWorking = false, createdChatId = chat.id) }
-            }.onFailure { error ->
-                _state.update { it.copy(isWorking = false, error = error.message) }
-            }
+            block()
+            _state.update { it.copy(isWorking = false) }
         }
     }
 
