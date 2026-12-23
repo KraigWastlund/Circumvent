@@ -262,15 +262,24 @@ class ChatRepository(
             .await()
     }
 
+    /**
+     * A transaction, so it only succeeds once the server has it. Offline it fails instead of
+     * waiting forever, and nothing on this phone looks like you left until you have.
+     */
     suspend fun leaveGroup(chat: Chat, uid: String) {
         if (!chat.isGroup) return
-        db.collection("chats").document(chat.id).update(
-            mapOf(
-                "memberIds" to FieldValue.arrayRemove(uid),
-                // Phone numbers stored by older app versions.
-                "memberPhones.$uid" to FieldValue.delete(),
-                "updatedAt" to FieldValue.serverTimestamp(),
-            ),
-        ).await()
+        val ref = db.collection("chats").document(chat.id)
+        db.runTransaction { transaction ->
+            transaction.update(
+                ref,
+                mapOf(
+                    "memberIds" to FieldValue.arrayRemove(uid),
+                    // Phone numbers stored by older app versions.
+                    "memberPhones.$uid" to FieldValue.delete(),
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                ),
+            )
+            null
+        }.await()
     }
 }

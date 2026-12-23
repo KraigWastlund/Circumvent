@@ -47,6 +47,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -75,6 +79,8 @@ fun ChatThreadScreen(
     session: SessionState,
     titleFor: (Chat) -> String,
     onShowPeople: (Set<String>) -> Unit,
+    /** The user left the group. */
+    onLeft: () -> Unit,
     onBack: () -> Unit,
     viewModel: ChatThreadViewModel = viewModel(factory = ChatThreadViewModel.factory(chatId, session.uid.orEmpty())),
 ) {
@@ -103,7 +109,13 @@ fun ChatThreadScreen(
         viewModel.markRead()
     }
     LaunchedEffect(state.left) {
-        if (state.left) onBack()
+        if (state.left) onLeft()
+    }
+    LaunchedEffect(state.accessLost) {
+        if (state.accessLost) {
+            reactionTarget = null
+            emojiReactionTarget = null
+        }
     }
 
     val chat = state.chat
@@ -135,8 +147,10 @@ fun ChatThreadScreen(
                     }
                 },
                 actions = {
-                    IconButton(onClick = viewModel::openInfo) {
-                        Icon(Icons.Filled.Info, contentDescription = "Chat info")
+                    if (!state.accessLost) {
+                        IconButton(onClick = viewModel::openInfo) {
+                            Icon(Icons.Filled.Info, contentDescription = "Chat info")
+                        }
                     }
                 },
             )
@@ -177,52 +191,56 @@ fun ChatThreadScreen(
                             null
                         },
                         currentUid = session.uid.orEmpty(),
-                        onLongPress = { reactionTarget = message },
+                        onLongPress = { if (!state.accessLost) reactionTarget = message },
                         onInspect = { inspector = it },
                     )
                 }
             }
-            val typingText = state.chat?.let { chat ->
-                val ids = TypingPresence.activeTypistIds(chat.typingAtEpochMs, session.uid.orEmpty(), state.nowEpochMs)
-                TypingPresence.indicatorText(ids.map { names[it] ?: "Someone" })
-            }
-            typingText?.let {
-                Text(
-                    it,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-                )
-            }
-            if (state.messagesFailed && state.messages.isEmpty()) {
-                Text(
-                    "Couldn't load messages. Retrying…",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-                )
-            }
-            state.error?.let {
-                Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 16.dp))
-            }
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(8.dp),
-                verticalAlignment = Alignment.Bottom,
-            ) {
-                OutlinedTextField(
-                    value = state.draft,
-                    onValueChange = viewModel::onDraftChanged,
-                    modifier = Modifier.weight(1f),
-                    placeholder = { Text("Message") },
-                    maxLines = 5,
-                )
-                IconButton(
-                    onClick = viewModel::send,
-                    enabled = state.draft.trim().isNotEmpty(),
+            if (state.accessLost) {
+                AccessLostNotice()
+            } else {
+                val typingText = state.chat?.let { chat ->
+                    val ids = TypingPresence.activeTypistIds(chat.typingAtEpochMs, session.uid.orEmpty(), state.nowEpochMs)
+                    TypingPresence.indicatorText(ids.map { names[it] ?: "Someone" })
+                }
+                typingText?.let {
+                    Text(
+                        it,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                    )
+                }
+                if (state.messagesFailed && state.messages.isEmpty()) {
+                    Text(
+                        "Couldn't load messages. Retrying…",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                    )
+                }
+                state.error?.let {
+                    Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 16.dp))
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(8.dp),
+                    verticalAlignment = Alignment.Bottom,
                 ) {
-                    Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Send")
+                    OutlinedTextField(
+                        value = state.draft,
+                        onValueChange = viewModel::onDraftChanged,
+                        modifier = Modifier.weight(1f),
+                        placeholder = { Text("Message") },
+                        maxLines = 5,
+                    )
+                    IconButton(
+                        onClick = viewModel::send,
+                        enabled = state.draft.trim().isNotEmpty(),
+                    ) {
+                        Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Send")
+                    }
                 }
             }
         }
@@ -307,6 +325,22 @@ fun ChatThreadScreen(
             },
         )
     }
+    }
+}
+
+/** Takes the place of the message box once the user can't use this chat any more. */
+@Composable
+private fun AccessLostNotice() {
+    Surface(color = MaterialTheme.colorScheme.surfaceVariant, modifier = Modifier.fillMaxWidth()) {
+        Text(
+            "You're no longer in this chat, so you can't send or get messages here.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+            modifier = Modifier
+                .padding(16.dp)
+                .semantics { liveRegion = LiveRegionMode.Polite },
+        )
     }
 }
 

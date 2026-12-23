@@ -4,8 +4,10 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.google.firebase.functions.FirebaseFunctionsException
+import com.ktw.circumvent.data.ChatAccess
 import com.ktw.circumvent.data.ChatRepository
 import com.ktw.circumvent.data.UserRepository
+import com.ktw.circumvent.data.isPermissionDenied
 import com.ktw.circumvent.data.keepListening
 import com.ktw.circumvent.model.Chat
 import com.ktw.circumvent.model.GroupInvite
@@ -22,6 +24,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.onCompletion
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -34,7 +38,10 @@ data class ThreadState(
     val messagesFailed: Boolean = false,
     val draft: String = "",
     val error: String? = null,
+    /** The user left the group from Group info. */
     val left: Boolean = false,
+    /** The server says the user is no longer in this chat, or it is gone. [chat] keeps what it had. */
+    val accessLost: Boolean = false,
     /** Group info (or Chat info), while it is open. */
     val info: ChatInfoState? = null,
     val nowEpochMs: Long = System.currentTimeMillis(),
@@ -53,12 +60,22 @@ class ChatThreadViewModel(
 
     init {
         viewModelScope.launch {
-            chats.observeChat(chatId).keepListening().collect { chat ->
-                _state.update {
-                    val info = if (chat == null) it.info else it.info?.copy(name = it.info.name.followingTitle(chat.title))
-                    it.copy(chat = chat, info = info)
+            chats.observeChat(chatId)
+                .onEach { reading ->
+                    _state.update { it.withAccessLost(ChatAccess.isLost(it.accessLost, reading, currentUid)) }
                 }
-            }
+                // The listener keeps being attached again, so being added back shows by itself.
+                .onCompletion { error ->
+                    if (error?.isPermissionDenied == true) _state.update { it.withAccessLost(true) }
+                }
+                .keepListening()
+                .collect { chat ->
+                    if (chat != null) {
+                        _state.update {
+                            it.copy(chat = chat, info = it.info?.copy(name = it.info.name.followingTitle(chat.title)))
+                        }
+                    }
+                }
         }
         viewModelScope.launch {
             chats.observeMessages(chatId)
@@ -102,7 +119,9 @@ class ChatThreadViewModel(
         lastTypingPublishAt = null
         viewModelScope.launch {
             runCatching { chats.sendText(chatId, currentUid, text) }
-                .onFailure { error -> _state.update { it.copy(draft = text, error = error.message) } }
+                .onFailure { error ->
+                    _state.update { it.copy(draft = text, error = ChatAccess.errorText("send that message", error)) }
+                }
         }
     }
 
@@ -110,7 +129,9 @@ class ChatThreadViewModel(
         val next = TapbackLogic.toggled(message.tapbacks[currentUid], tapped)
         viewModelScope.launch {
             runCatching { chats.setReaction(chatId, message.id, currentUid, next) }
-                .onFailure { error -> _state.update { it.copy(error = error.message) } }
+                .onFailure { error ->
+                    _state.update { it.copy(error = ChatAccess.errorText("save that reaction", error)) }
+                }
         }
     }
 
@@ -157,7 +178,9 @@ class ChatThreadViewModel(
     fun closeInfo(profiles: Map<String, PublicProfile>) {
         val chat = _state.value.chat
         val info = _state.value.info ?: return
-        val title = if (chat != null && chat.isGroup && info.name.isChanged && !info.name.isSaving && !info.isLeaving) {
+        // Leaving ends by closing the chat, or by showing here why it failed.
+        if (info.isLeaving) return
+        val title = if (chat != null && chat.isGroup && info.name.isChanged && !info.name.isSaving) {
             ChatIdentity.resolvedGroupTitle(info.name.text, ChatIdentity.memberNamesForDefaultTitle(chat, profiles))
         } else {
             null
@@ -227,16 +250,13 @@ class ChatThreadViewModel(
 
     fun leave() {
         val chat = _state.value.chat ?: return
+        val info = _state.value.info ?: return
+        if (info.isLeaving || info.name.isSaving) return
         updateInfo { it.copy(isLeaving = true, error = null) }
         viewModelScope.launch {
             runCatching { chats.leaveGroup(chat, currentUid) }
                 .onSuccess { _state.update { it.copy(left = true) } }
-                .onFailure {
-                    updateInfo { it.copy(isLeaving = false) }
-                    _state.update {
-                        it.withInfoError("Couldn't leave the group. Check your connection and try again.")
-                    }
-                }
+                .onFailure { _state.update { it.withFailedLeave() } }
         }
     }
 

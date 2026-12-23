@@ -247,6 +247,11 @@ class AppViewModel(
         }
     }
 
+    /** Takes a group the user just left off the list without waiting for the list's listener. */
+    fun removeLeftChat(chatId: String) {
+        _state.update { it.copy(chats = it.chats.filterNot { chat -> chat.id == chatId }) }
+    }
+
     fun retryProfile() {
         val uid = _state.value.uid ?: return
         // Shows "Loading…" again, so the button visibly does something.

@@ -124,6 +124,10 @@ private fun SignedInNav(appViewModel: AppViewModel) {
                 session = session,
                 titleFor = appViewModel::titleFor,
                 onShowPeople = appViewModel::followProfiles,
+                onLeft = {
+                    appViewModel.removeLeftChat(chatId)
+                    navController.popBackStack("chats", inclusive = false)
+                },
                 onBack = { navController.popBackStack() },
             )
         }

@@ -69,3 +69,19 @@ fun ThreadState.withFailedNameSave(saving: GroupNameField, attempted: String): T
     }
     return reset.withInfoError(saving.saveErrorText)
 }
+
+/** Group info closes with the access, except while leaving: then losing it is the point. */
+fun ThreadState.withAccessLost(lost: Boolean): ThreadState = when {
+    lost == accessLost -> this
+    lost && info?.isLeaving != true -> copy(accessLost = true, info = null, error = null)
+    else -> copy(accessLost = lost, error = null)
+}
+
+/** Stays in Group info with the error, unless the user turns out to be out of the group anyway. */
+fun ThreadState.withFailedLeave(): ThreadState =
+    if (accessLost) {
+        copy(left = true)
+    } else {
+        copy(info = info?.copy(isLeaving = false))
+            .withInfoError("Couldn't leave the group. Check your connection and try again.")
+    }
