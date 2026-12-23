@@ -81,6 +81,11 @@ final class GifMessageTests: XCTestCase {
         XCTAssertThrowsError(try KlipyResponse.decode(Data(#"{"result":false}"#.utf8)))
     }
 
+    /// Without the key in Info.plist the GIF button is hidden.
+    func testAppHasKlipyKey() {
+        XCTAssertNotNil(KlipyClient.shared)
+    }
+
     func testRequestURLs() throws {
         let trending = try XCTUnwrap(KlipyClient.url(apiKey: "KEY", query: "  ", page: 1))
         XCTAssertEqual(trending.path, "/api/v1/KEY/gifs/trending")
