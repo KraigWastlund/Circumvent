@@ -6,6 +6,7 @@ import {getStorage} from "firebase-admin/storage";
 import {logger} from "firebase-functions";
 import {onDocumentCreated, onDocumentUpdatedWithAuthContext, onDocumentWritten} from "firebase-functions/firestore";
 import {onCall} from "firebase-functions/https";
+import {defineSecret} from "firebase-functions/params";
 import {onSchedule} from "firebase-functions/scheduler";
 import {
   deleteIdentity,
@@ -43,6 +44,13 @@ import {
   SEARCH_RATE_WINDOW_MS,
   type ProfileRecord,
 } from "./members";
+import {
+  chatKey,
+  handleGetChatKeys,
+  readableMessage,
+  sealedMessageFields,
+  sealedPreview,
+} from "./messageCrypto";
 import {
   handleReportUser,
   handleSetUserBlocked,
@@ -100,6 +108,18 @@ function memberAdderRef(chatId: string, addedUid: string) {
 
 /** gRPC status of creating a document that already exists. */
 const ALREADY_EXISTS = 6;
+
+/** Master key of the stored message text, 32 bytes in base64. See messageCrypto.ts. */
+const messageKey = defineSecret("MESSAGE_KEY");
+
+/**
+ * Whether message text is stored encrypted: the server-only document config/messageEncryption,
+ * set with firebase/scripts/message-encryption.mjs. Reading encrypted text always works.
+ */
+async function isEncryptionOn(): Promise<boolean> {
+  const config = await getFirestore().collection("config").doc("messageEncryption").get();
+  return config.get("enabled") === true;
+}
 
 async function displayNameFor(uid: string): Promise<string> {
   if (!uid) {
@@ -191,7 +211,7 @@ async function alertSounds(
  * tokens.
  */
 export const onMessageCreated = onDocumentCreated(
-  "chats/{chatId}/messages/{messageId}",
+  {document: "chats/{chatId}/messages/{messageId}", secrets: [messageKey]},
   async (event) => {
     const snapshot = event.data;
     if (!snapshot) {
@@ -204,7 +224,10 @@ export const onMessageCreated = onDocumentCreated(
 
     const chatId = event.params.chatId;
     const messageId = event.params.messageId;
-    const message = snapshot.data() as ChatMessagePayload;
+    const message = readableMessage(
+      snapshot.data() as ChatMessagePayload,
+      () => chatKey(messageKey.value(), chatId),
+    );
     if (isSystemMessageType(message.type)) {
       // Thread lines like "Kraig added Logan" are quiet: no push.
       return;
@@ -280,6 +303,50 @@ export const onMessageCreated = onDocumentCreated(
     });
   },
 );
+
+/**
+ * Encrypts text that an app wrote as plain text, in the message and the chat list preview:
+ * app versions from before encryption, and a phone that has no key for the chat yet.
+ */
+export const onMessageWritten = onDocumentWritten(
+  {document: "chats/{chatId}/messages/{messageId}", secrets: [messageKey], retry: true},
+  async (event) => {
+    const {chatId, messageId} = event.params;
+    const key = () => chatKey(messageKey.value(), chatId);
+    const after = event.data?.after;
+    if (!after || !sealedMessageFields(after.data(), key) || !(await isEncryptionOn())) {
+      return;
+    }
+    const db = getFirestore();
+    const chatRef = db.collection("chats").doc(chatId);
+    await db.runTransaction(async (tx) => {
+      // Read again: it may have been edited or deleted since.
+      const [message, chat] = await tx.getAll(after.ref, chatRef);
+      const fields = sealedMessageFields(message.data(), key);
+      const preview = sealedPreview(chat.get("lastMessageText"), key);
+      if (fields) {
+        tx.update(message.ref, fields);
+      }
+      if (preview) {
+        tx.update(chatRef, {lastMessageText: preview});
+      }
+    });
+    logger.info("onMessageWritten: encrypted", {chatId, messageId});
+  },
+);
+
+/** The keys for the text of the caller's chats, and whether to encrypt new messages. */
+export const getChatKeys = onCall({secrets: [messageKey]}, async (request) => {
+  const response = await handleGetChatKeys(request, {
+    listChatIds: async (uid) => (
+      await getFirestore().collection("chats").where("memberIds", "array-contains", uid).select().get()
+    ).docs.map((doc) => doc.id),
+    isEncryptionOn,
+    masterKey: () => messageKey.value(),
+  });
+  logger.info("getChatKeys", {uid: request.auth?.uid, chatCount: Object.keys(response.keys).length});
+  return response;
+});
 
 /**
  * Posts "Kraig added Logan" in the thread when a group gains a member, whichever app or
@@ -667,7 +734,7 @@ async function notifyReportReviewers(report: ReportDocument): Promise<void> {
  * collection. The names, numbers and message are read here, not taken from the app, so a
  * report can't be made up, and editing or deleting the message later doesn't change it.
  */
-export const reportUser = onCall(async (request) => {
+export const reportUser = onCall({secrets: [messageKey]}, async (request) => {
   const db = getFirestore();
   const response = await handleReportUser(request, {
     consumeReportQuota: (uid) => consumeQuota(
@@ -679,6 +746,14 @@ export const reportUser = onCall(async (request) => {
     ).data(),
     getUser: async (uid) => (await db.collection("users").doc(uid).get()).data(),
     saveReport: async (report) => {
+      // The message is copied as it is stored, so it's usually encrypted already.
+      // firebase/scripts/message-encryption.mjs shows reports with readable text.
+      const sealed = sealedMessageFields(report.message ?? undefined, () => (
+        chatKey(messageKey.value(), report.chat.id)
+      ));
+      if (sealed && await isEncryptionOn()) {
+        report = {...report, message: {...report.message, ...sealed}};
+      }
       const ref = await db.collection("reports").add({...report, createdAt: FieldValue.serverTimestamp()});
       // The report is saved. Failing here would only make the person send it again.
       for (const [step, run] of [
