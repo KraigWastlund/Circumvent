@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.google.firebase.auth.FirebaseAuth
 import com.ktw.circumvent.data.AvatarImages
 import com.ktw.circumvent.data.ChatRepository
+import com.ktw.circumvent.data.MediaOutbox
 import com.ktw.circumvent.data.PublicProfileListeners
 import com.ktw.circumvent.data.ServerErrors
 import com.ktw.circumvent.data.UserRepository
@@ -286,6 +287,7 @@ class AppViewModel(
         invitesJob?.cancel()
         refreshJob?.cancel()
         publicProfileListeners.stop()
+        MediaOutbox.shared.keepOnly(uid)
         _state.value = SessionState(uid = uid, phoneNumber = phone, profileLoaded = uid == null)
         if (uid.isNullOrBlank()) return
 

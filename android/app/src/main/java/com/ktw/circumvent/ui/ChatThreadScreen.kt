@@ -1,5 +1,8 @@
 package com.ktw.circumvent.ui
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -61,6 +64,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.emoji2.emojipicker.EmojiPickerView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.ktw.circumvent.data.MediaOutbox
 import com.ktw.circumvent.model.AvatarPalette
 import com.ktw.circumvent.model.Chat
 import com.ktw.circumvent.model.Message
@@ -68,12 +72,15 @@ import com.ktw.circumvent.model.MessageHelpers
 import com.ktw.circumvent.model.Tapback
 import com.ktw.circumvent.push.ActiveChatTracker
 import com.ktw.circumvent.util.ChatIdentity
+import com.ktw.circumvent.util.MediaLimits
 import com.ktw.circumvent.util.MediaViewerTarget
+import com.ktw.circumvent.util.PendingMedia
 import com.ktw.circumvent.util.ReadReceiptLogic
 import com.ktw.circumvent.util.RelativeTimestamp
 import com.ktw.circumvent.util.TapbackAggregate
 import com.ktw.circumvent.util.TapbackLogic
 import com.ktw.circumvent.util.TypingPresence
+import com.ktw.circumvent.util.waitingIn
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
@@ -89,6 +96,16 @@ fun ChatThreadScreen(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val listState = rememberLazyListState()
+    val outbox by MediaOutbox.shared.items.collectAsStateWithLifecycle()
+    val pendingMedia = remember(outbox, state.messages) { outbox.waitingIn(chatId, state.messages) }
+    val photoLibrary = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickMultipleVisualMedia(MediaLimits.MAX_PICKED),
+    ) { uris ->
+        // Phones without the photo picker open Files instead, which has no limit.
+        uris.take(MediaLimits.MAX_PICKED).forEach {
+            MediaOutbox.shared.send(it.toString(), chatId, session.uid.orEmpty())
+        }
+    }
     // What the messages and the message box share, above the keyboard.
     var threadHeight by remember { mutableIntStateOf(0) }
     var reactionTarget by remember { mutableStateOf<Message?>(null) }
@@ -114,12 +131,17 @@ fun ChatThreadScreen(
         }
     }
 
-    LaunchedEffect(state.messages.size) {
-        if (state.messages.isNotEmpty()) {
-            listState.animateScrollToItem(state.messages.lastIndex)
-        }
-        viewModel.markRead()
+    // A sending photo that becomes a message leaves this the same, so the chat stays where it is.
+    val rowCount = state.messages.size + pendingMedia.size
+    LaunchedEffect(rowCount) {
+        if (rowCount > 0) listState.animateScrollToItem(rowCount - 1)
     }
+    // The last row grows when its photo's shape is known, or to say why it failed.
+    LaunchedEffect(pendingMedia.lastOrNull()?.let { Triple(it.width, it.height, it.phase is PendingMedia.Phase.Failed) }) {
+        val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index
+        if (pendingMedia.isNotEmpty() && lastVisible == rowCount - 1) listState.animateScrollToItem(rowCount - 1)
+    }
+    LaunchedEffect(state.messages.size) { viewModel.markRead() }
     LaunchedEffect(state.left) {
         if (state.left) onLeft()
     }
@@ -213,6 +235,14 @@ fun ChatThreadScreen(
                         onInspect = { inspector = it },
                     )
                 }
+                // Same key as the message it becomes, so that takes its place in the list.
+                items(pendingMedia, key = { it.id }, contentType = { "pending" }) { item ->
+                    PendingMediaBubble(
+                        item,
+                        onRetry = { MediaOutbox.shared.retry(item.id) },
+                        onDiscard = { MediaOutbox.shared.discard(item.id) },
+                    )
+                }
             }
             if (state.accessLost) {
                 AccessLostNotice()
@@ -243,7 +273,13 @@ fun ChatThreadScreen(
                 MessageComposer(
                     draft = viewModel.draft,
                     // Each feature adds its action here once it works.
-                    menu = ComposerMenu(),
+                    menu = ComposerMenu(
+                        onPhotoLibrary = {
+                            photoLibrary.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo),
+                            )
+                        },
+                    ),
                     availableHeight = { threadHeight },
                     onDraftChanged = viewModel::onDraftChanged,
                     onSend = viewModel::send,

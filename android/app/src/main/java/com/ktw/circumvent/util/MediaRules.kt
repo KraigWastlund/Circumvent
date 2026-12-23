@@ -33,9 +33,123 @@ sealed interface MediaViewerTarget {
     }
 }
 
+/** What can be sent. [type] is the message's type. */
+enum class MediaKind(val type: MessageType, val noun: String, val fileExtension: String, val contentType: String) {
+    IMAGE(MessageType.IMAGE, "photo", "jpg", "image/jpeg"),
+    VIDEO(MessageType.VIDEO, "video", "mp4", "video/mp4"),
+    ;
+
+    /** For the chat list, the same as `MessageHelpers.previewText`. */
+    val previewText: String get() = if (this == IMAGE) "Photo" else "Video"
+}
+
+/** Why a photo or video can't be sent, in words for the user. */
+class MediaException(
+    message: String,
+    /** False when trying again can't help. */
+    val canRetry: Boolean = true,
+    cause: Throwable? = null,
+) : Exception(message, cause) {
+    companion object {
+        fun tooLarge(kind: MediaKind) = MediaException(
+            when (kind) {
+                MediaKind.IMAGE -> "This photo is too large to send (max 15 MB)."
+                MediaKind.VIDEO -> "This video is too large to send (max 50 MB). Try a shorter clip."
+            },
+            canRetry = false,
+        )
+
+        fun empty() = MediaException("That file is empty.", canRetry = false)
+
+        fun unreadable(cause: Throwable? = null) =
+            MediaException("Couldn't read that photo or video.", cause = cause)
+
+        fun videoExportFailed(cause: Throwable? = null) =
+            MediaException("Couldn't prepare that video for sending.", cause = cause)
+    }
+}
+
+/** `firebase/storage.rules` keeps files under these sizes. */
 object MediaLimits {
-    /** `firebase/storage.rules` keeps photos under this. */
     const val IMAGE_MAX_BYTES = 15L * 1024 * 1024
+    const val VIDEO_MAX_BYTES = 50L * 1024 * 1024
+
+    /** Longest edge of a sent photo. */
+    const val IMAGE_MAX_PIXELS = 2048
+
+    /** Longest edge of a thumbnail. */
+    const val THUMBNAIL_MAX_PIXELS = 480
+
+    /** How many can be picked at once. */
+    const val MAX_PICKED = 10
+
+    fun maxBytes(kind: MediaKind): Long = if (kind == MediaKind.IMAGE) IMAGE_MAX_BYTES else VIDEO_MAX_BYTES
+
+    fun validate(sizeBytes: Long, kind: MediaKind) {
+        if (sizeBytes <= 0) throw MediaException.empty()
+        if (sizeBytes >= maxBytes(kind)) throw MediaException.tooLarge(kind)
+    }
+}
+
+/** Where files are in Storage. The object id is the message id, so a message and its files share it. */
+object MediaPaths {
+    fun main(chatId: String, senderId: String, objectId: String, kind: MediaKind): String =
+        "chats/$chatId/media/$senderId/$objectId.${kind.fileExtension}"
+
+    fun thumbnail(chatId: String, senderId: String, objectId: String): String =
+        "chats/$chatId/media/$senderId/${objectId}_thumb.jpg"
+}
+
+object UploadProgress {
+    /** The thumbnail counts for 10%, the photo or video for the rest. */
+    fun combined(thumbnail: Double, main: Double): Double =
+        thumbnail.coerceIn(0.0, 1.0) * 0.1 + main.coerceIn(0.0, 1.0) * 0.9
+}
+
+/** A photo or video message whose files are uploaded. */
+data class MediaMessageDraft(
+    val chatId: String,
+    val senderId: String,
+    val objectId: String,
+    val kind: MediaKind,
+    val width: Int?,
+    val height: Int?,
+    val durationSeconds: Double?,
+    val sizeBytes: Long,
+    val hasThumbnail: Boolean,
+) {
+    val mediaPath: String get() = MediaPaths.main(chatId, senderId, objectId, kind)
+    val thumbnailPath: String? get() = if (hasThumbnail) MediaPaths.thumbnail(chatId, senderId, objectId) else null
+
+    /** The message's fields, except `createdAt`. `isValidMediaMetadata` in firestore.rules checks them. */
+    fun messageFields(): Map<String, Any> = buildMap {
+        put("senderId", senderId)
+        put("type", kind.type.wireValue)
+        put("mediaPath", mediaPath)
+        put("contentType", kind.contentType)
+        put("sizeBytes", sizeBytes)
+        thumbnailPath?.let { put("thumbnailPath", it) }
+        width?.takeIf { it in 1..20_000 }?.let { put("width", it) }
+        height?.takeIf { it in 1..20_000 }?.let { put("height", it) }
+        durationSeconds
+            ?.takeIf { kind == MediaKind.VIDEO && it.isFinite() && it >= 0 }
+            ?.let { put("durationSeconds", min(it, 3600.0)) }
+    }
+}
+
+/** One try at converting a video. The next one is smaller, for when the result is over the limit. */
+data class VideoQuality(val longSide: Int, val shortSide: Int, val bitrate: Int) {
+    /** Size to scale an upright video to, or null when it already fits. Encoders need even numbers. */
+    fun scaledSize(width: Int, height: Int): ImageSizing.Size? {
+        val scale = min(longSide.toDouble() / max(width, height), shortSide.toDouble() / min(width, height))
+        if (scale >= 1) return null
+        fun even(side: Int) = max(2, (side * scale / 2).roundToInt() * 2)
+        return ImageSizing.Size(even(width), even(height))
+    }
+
+    companion object {
+        val STEPS = listOf(VideoQuality(1280, 720, 5_000_000), VideoQuality(960, 540, 2_500_000))
+    }
 }
 
 object ImageSizing {
@@ -56,6 +170,10 @@ object ImageSizing {
             (height * scale).roundToInt().coerceIn(MIN_SIDE, MAX_HEIGHT),
         )
     }
+
+    /** Factor that brings the longest edge down to [maxPixels]; never enlarges. */
+    fun fittingScale(width: Int, height: Int, maxPixels: Int): Float =
+        min(1f, maxPixels.toFloat() / max(1, max(width, height)))
 
     /** How much to shrink while decoding (a power of two) without going below [wanted] on the longest edge. */
     fun sampleSize(width: Int, height: Int, wanted: Int): Int {

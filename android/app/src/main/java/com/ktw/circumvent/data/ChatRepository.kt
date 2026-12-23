@@ -12,6 +12,7 @@ import com.ktw.circumvent.model.MessageType
 import com.ktw.circumvent.model.PhoneLookup
 import com.ktw.circumvent.util.ChatIdentity
 import com.ktw.circumvent.util.DirectoryPerson
+import com.ktw.circumvent.util.MediaMessageDraft
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
@@ -193,6 +194,30 @@ class ChatRepository(
                 "lastMessageAt" to FieldValue.serverTimestamp(),
                 "updatedAt" to FieldValue.serverTimestamp(),
                 "typingAt.$senderId" to FieldValue.delete(),
+            ),
+        )
+        batch.commit().await()
+    }
+
+    /** Reserved before uploading, so a message and its files share one id. */
+    fun newMessageId(chatId: String): String =
+        db.collection("chats").document(chatId).collection("messages").document().id
+
+    /** Writes a photo or video message once its files are uploaded. */
+    suspend fun sendMedia(draft: MediaMessageDraft) {
+        val chatRef = db.collection("chats").document(draft.chatId)
+        val batch = db.batch()
+        batch.set(
+            chatRef.collection("messages").document(draft.objectId),
+            draft.messageFields() + ("createdAt" to FieldValue.serverTimestamp()),
+        )
+        batch.update(
+            chatRef,
+            mapOf(
+                "lastMessageText" to draft.kind.previewText,
+                "lastMessageSenderId" to draft.senderId,
+                "lastMessageAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp(),
             ),
         )
         batch.commit().await()

@@ -28,8 +28,15 @@ object ProfilePhotoProcessor {
     private const val MAX_LONG_SIDE = 3072f
 
     /** The photo, upright and small enough to show on the crop screen. */
-    fun decodeForCropping(file: File): Bitmap = try {
-        if (Build.VERSION.SDK_INT >= 28) decodeWithImageDecoder(file) else decodeWithBitmapFactory(file)
+    fun decodeForCropping(file: File): Bitmap = decodeUpright(file, ::fittingScale)
+
+    /** The photo, upright and shrunk by what [scaleFor] says for its width and height. */
+    fun decodeUpright(file: File, scaleFor: (Int, Int) -> Float): Bitmap = try {
+        if (Build.VERSION.SDK_INT >= 28) {
+            decodeWithImageDecoder(file, scaleFor)
+        } else {
+            decodeWithBitmapFactory(file, scaleFor)
+        }
     } catch (error: Exception) {
         throw IOException("Couldn't read that photo.", error)
     }
@@ -66,9 +73,9 @@ object ProfilePhotoProcessor {
 
     /** Turns the photo upright by itself. */
     @RequiresApi(28)
-    private fun decodeWithImageDecoder(file: File): Bitmap =
+    private fun decodeWithImageDecoder(file: File, scaleFor: (Int, Int) -> Float): Bitmap =
         ImageDecoder.decodeBitmap(ImageDecoder.createSource(file)) { decoder, info, _ ->
-            val scale = fittingScale(info.size.width, info.size.height)
+            val scale = scaleFor(info.size.width, info.size.height)
             decoder.setTargetSize(
                 max(1, (info.size.width * scale).roundToInt()),
                 max(1, (info.size.height * scale).roundToInt()),
@@ -77,11 +84,11 @@ object ProfilePhotoProcessor {
             decoder.setTargetColorSpace(ColorSpace.get(ColorSpace.Named.SRGB))
         }
 
-    private fun decodeWithBitmapFactory(file: File): Bitmap {
+    private fun decodeWithBitmapFactory(file: File, scaleFor: (Int, Int) -> Float): Bitmap {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(file.path, bounds)
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) throw IOException("Not a photo")
-        val wanted = fittingScale(bounds.outWidth, bounds.outHeight)
+        val wanted = scaleFor(bounds.outWidth, bounds.outHeight)
         var sample = 1
         while (1f / (sample * 2) >= wanted) sample *= 2
         val options = BitmapFactory.Options().apply {
@@ -89,7 +96,7 @@ object ProfilePhotoProcessor {
             inPreferredColorSpace = ColorSpace.get(ColorSpace.Named.SRGB)
         }
         val decoded = BitmapFactory.decodeFile(file.path, options) ?: throw IOException("Not a photo")
-        val scale = fittingScale(decoded.width, decoded.height)
+        val scale = scaleFor(decoded.width, decoded.height)
         val matrix = Matrix().apply {
             postScale(scale, scale)
             when (orientation(file)) {

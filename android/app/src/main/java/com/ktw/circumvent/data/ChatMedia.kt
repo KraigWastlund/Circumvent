@@ -48,6 +48,11 @@ object ChatMedia {
 
     fun cachedPhoto(path: String, quality: Quality): ImageBitmap? = quality.memory.get(path)
 
+    /** Our own picture is already here; no need to download it. */
+    fun insertPreview(path: String, image: ImageBitmap) {
+        Quality.PREVIEW.memory.put(path, image)
+    }
+
     /** Null if it can't be loaded. Goes on loading when the caller scrolls away. */
     suspend fun photo(path: String, quality: Quality): ImageBitmap? {
         cachedPhoto(path, quality)?.let { return it }
