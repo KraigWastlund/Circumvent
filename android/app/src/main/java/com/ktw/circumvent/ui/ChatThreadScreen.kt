@@ -22,11 +22,11 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -43,6 +43,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -58,7 +59,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.emoji2.emojipicker.EmojiPickerView
@@ -78,6 +78,8 @@ import com.ktw.circumvent.util.ChatIdentity
 import com.ktw.circumvent.util.MediaLimits
 import com.ktw.circumvent.util.MediaViewerTarget
 import com.ktw.circumvent.util.PendingMedia
+import com.ktw.circumvent.util.MessageDeletion
+import com.ktw.circumvent.util.MessageEditing
 import com.ktw.circumvent.util.ReadReceiptLogic
 import com.ktw.circumvent.util.RelativeTimestamp
 import com.ktw.circumvent.util.TapbackAggregate
@@ -127,6 +129,14 @@ fun ChatThreadScreen(
     // What the messages and the message box share, above the keyboard.
     var threadHeight by remember { mutableIntStateOf(0) }
     var reactionTarget by remember { mutableStateOf<Message?>(null) }
+    // Where the message with the open menu is on screen, kept up to date while the list moves.
+    var menuTarget by remember { mutableStateOf<MessageMenuTarget?>(null) }
+    // The current version of that message; the menu closes if it goes away or is deleted.
+    val menuMessage = reactionTarget?.let { target ->
+        state.messages.firstOrNull { it.id == target.id && !it.isDeleted }
+    }
+    var deleteTarget by remember { mutableStateOf<Message?>(null) }
+    var selectableText by remember { mutableStateOf<String?>(null) }
     var emojiReactionTarget by remember { mutableStateOf<Message?>(null) }
     var inspector by remember { mutableStateOf<TapbackAggregate?>(null) }
     // The message whose photo or video is open full screen. Kept when the phone is turned.
@@ -140,6 +150,7 @@ fun ChatThreadScreen(
     // Group info also names the people who are invited.
     val followed = remember(people, state.invites) { people + state.invites.map { it.uid } }
     LaunchedEffect(followed) { onShowPeople(followed) }
+    val myName = session.uid?.let(session::profileFor)?.displayName
 
     DisposableEffect(chatId) {
         ActiveChatTracker.viewingChatId = chatId
@@ -175,6 +186,7 @@ fun ChatThreadScreen(
     LaunchedEffect(state.accessLost) {
         if (state.accessLost) {
             reactionTarget = null
+            deleteTarget = null
             emojiReactionTarget = null
             viewModel.closeGifs()
             recorder.cancel()
@@ -201,10 +213,38 @@ fun ChatThreadScreen(
         return
     }
 
-    Box(Modifier.fillMaxSize()) {
+    val editDraft = state.editDrafts.firstOrNull()
+    // Deleted from another device meanwhile: there is nothing left to edit.
+    val editIsPointless = editDraft != null &&
+        state.messages.any { it.id == editDraft.message.id && it.isDeleted }
+    LaunchedEffect(editIsPointless) {
+        if (editIsPointless) viewModel.cancelEditing()
+    }
+    if (editDraft != null && !editIsPointless) {
+        key(editDraft.key) {
+            EditMessageScreen(
+                draft = editDraft,
+                onTextChanged = viewModel::onEditChanged,
+                onSave = viewModel::saveEdit,
+                onCancel = viewModel::cancelEditing,
+            )
+        }
+        return
+    }
+
+    Box(
+        Modifier
+            .fillMaxSize()
+            // With the keyboard up, Back would otherwise only close the keyboard.
+            .closesMenuOnBack(enabled = menuMessage != null) { reactionTarget = null },
+    ) {
     Scaffold(
         // TalkBack shouldn't reach the chat behind a full-screen photo or video.
-        modifier = if (viewerTarget != null) Modifier.clearAndSetSemantics {} else Modifier,
+        modifier = if (viewerTarget != null) {
+            Modifier.clearAndSetSemantics {}
+        } else {
+            Modifier.behindMessageMenu(menuOpen = menuMessage != null)
+        },
         topBar = {
             TopAppBar(
                 title = { ThreadTitle(state.chat, session, titleFor) },
@@ -242,6 +282,17 @@ fun ChatThreadScreen(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 items(state.messages, key = { it.id }) { message ->
+                    if (message.isDeleted) {
+                        // Whoever deleted it may have left the group since.
+                        val deleter = message.deletedBy ?: message.senderId
+                        val name = if (deleter == session.uid) myName else session.profileFor(deleter)?.displayName
+                        DeletedMessageBubble(
+                            text = MessageDeletion.tombstoneText(message, listOfNotNull(name).associateBy { deleter }),
+                            timeText = MessageDeletion.tombstoneTimeText(message, state.nowEpochMs),
+                            outgoing = message.senderId == session.uid,
+                        )
+                        return@items
+                    }
                     val chat = state.chat
                     MessageBubble(
                         message = message,
@@ -262,7 +313,14 @@ fun ChatThreadScreen(
                             null
                         },
                         currentUid = session.uid.orEmpty(),
-                        onLongPress = { if (!state.accessLost) reactionTarget = message },
+                        menuOpen = menuMessage?.id == message.id,
+                        onLongPress = {
+                            if (!state.accessLost) {
+                                menuTarget = null
+                                reactionTarget = message
+                            }
+                        },
+                        onMenuTarget = { menuTarget = it },
                         onOpenMedia = {
                             VoicePlayer.shared.pause()
                             recorder.interrupt()
@@ -332,56 +390,57 @@ fun ChatThreadScreen(
         }
     }
 
-    reactionTarget?.let { message ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.18f))
-                .combinedClickable(onClick = { reactionTarget = null }, onLongClick = {}),
-            contentAlignment = Alignment.Center,
-        ) {
-            val current = message.tapbacks[session.uid.orEmpty()]
-            val choices = TapbackLogic.menuChoices(current)
-            // Two rows, so all of them fit on a narrow phone.
-            val perRow = (choices.size + 2) / 2
-            Column(
-                modifier = Modifier
-                    .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(28.dp))
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-            ) {
-                val rows = choices.chunked(perRow)
-                rows.forEachIndexed { index, row ->
-                    Row {
-                        row.forEach { tapback ->
-                            IconButton(
-                                onClick = {
-                                    viewModel.toggleReaction(message, tapback)
-                                    reactionTarget = null
-                                },
-                                modifier = Modifier.background(
-                                    if (tapback == current) {
-                                        MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
-                                    } else {
-                                        Color.Transparent
-                                    },
-                                    CircleShape,
-                                ),
-                            ) {
-                                Text(tapback.emoji, fontSize = 28.sp)
-                            }
-                        }
-                        if (index == rows.lastIndex) {
-                            IconButton(onClick = {
-                                emojiReactionTarget = message
-                                reactionTarget = null
-                            }) {
-                                Icon(Icons.Default.Add, contentDescription = "More reactions")
-                            }
-                        }
-                    }
+    menuMessage?.let { message ->
+        MessageMenuOverlay(
+            target = menuTarget,
+            outgoing = message.senderId == session.uid,
+            current = message.tapbacks[session.uid.orEmpty()],
+            onPick = { tapback ->
+                viewModel.toggleReaction(message, tapback)
+                reactionTarget = null
+            },
+            onMore = {
+                emojiReactionTarget = message
+                reactionTarget = null
+            },
+            copyableText = MessageHelpers.copyableText(message),
+            onSelectText = { text ->
+                selectableText = text
+                reactionTarget = null
+            },
+            onEdit = if (MessageEditing.canEdit(message, session.uid)) {
+                {
+                    viewModel.startEditing(message)
+                    reactionTarget = null
                 }
-            }
-        }
+            } else {
+                null
+            },
+            onDelete = if (MessageDeletion.canDelete(message, session.uid)) {
+                {
+                    deleteTarget = message
+                    reactionTarget = null
+                }
+            } else {
+                null
+            },
+            onDismiss = { reactionTarget = null },
+        )
+    }
+
+    selectableText?.let { text ->
+        SelectMessageTextDialog(text, onDismiss = { selectableText = null })
+    }
+
+    deleteTarget?.let { message ->
+        DeleteForEveryoneDialog(
+            message,
+            onDelete = {
+                viewModel.deleteForEveryone(message, myName)
+                deleteTarget = null
+            },
+            onDismiss = { deleteTarget = null },
+        )
     }
 
     emojiReactionTarget?.let { message ->
@@ -463,7 +522,9 @@ private fun MessageBubble(
     senderPhotoURL: String?,
     statusText: String?,
     currentUid: String,
+    menuOpen: Boolean,
     onLongPress: () -> Unit,
+    onMenuTarget: (MessageMenuTarget) -> Unit,
     onOpenMedia: () -> Unit,
     onInspect: (TapbackAggregate) -> Unit,
 ) {
@@ -484,16 +545,21 @@ private fun MessageBubble(
             }
             val colors = profileBubbleColors(senderColorHex) ?: defaultBubbleColors(outgoing)
             val media = MediaViewerTarget.of(message)
-            if (media != null) {
-                MediaBubble(message, media, onOpen = onOpenMedia, onLongPress = onLongPress)
-            } else if (message.gif != null) {
-                GifBubble(message.gif, onLongPress = onLongPress)
-            } else if (message.isVoice) {
-                VoiceMessageBubble(message, currentUid, colors, onLongPress = onLongPress)
+            if (media != null || message.gif != null || message.isVoice) {
+                Box(Modifier.messageMenuTarget(menuOpen, onMenuTarget)) {
+                    if (media != null) {
+                        MediaBubble(message, media, onOpen = onOpenMedia, onLongPress = onLongPress)
+                    } else if (message.gif != null) {
+                        GifBubble(message.gif, onLongPress = onLongPress)
+                    } else {
+                        VoiceMessageBubble(message, currentUid, colors, onLongPress = onLongPress)
+                    }
+                }
             } else Text(
                 text = MessageHelpers.previewText(message),
                 color = colors.text,
                 modifier = Modifier
+                    .messageMenuTarget(menuOpen, onMenuTarget)
                     .widthIn(max = 280.dp)
                     .background(colors.fill, RoundedCornerShape(18.dp))
                     .combinedClickable(onClick = {}, onLongClick = onLongPress)
@@ -531,6 +597,13 @@ private fun MessageBubble(
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                if (message.isEdited) {
+                    Text(
+                        MessageEditing.EDITED_LABEL,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
                 statusText?.let {
                     Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }

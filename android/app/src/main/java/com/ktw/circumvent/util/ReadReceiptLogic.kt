@@ -21,9 +21,12 @@ object ReadReceiptLogic {
     fun unreadChatCount(chats: List<Chat>, currentUid: String): Int =
         chats.count { isUnread(it, currentUid) }
 
-    /** The newest message the server has. Unsent ones show "Sending…" on their own. */
+    /**
+     * The newest message the server has. Unsent ones show "Sending…" on their own, and deleted
+     * ones have no status, so it moves to the one before.
+     */
     fun latestOutgoing(messages: List<Message>, currentUid: String): Message? =
-        messages.lastOrNull { it.senderId == currentUid && !it.isSending }
+        messages.lastOrNull { it.senderId == currentUid && !it.isSending && !it.isDeleted }
 
     fun isLatestOutgoing(message: Message, messages: List<Message>, currentUid: String): Boolean =
         latestOutgoing(messages, currentUid)?.id == message.id

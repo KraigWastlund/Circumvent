@@ -6,6 +6,11 @@ data class Message(
     val senderId: String,
     val type: MessageType,
     val text: String? = null,
+    /** Bold, lists and so on from the iPhone app, as stored; see FormattedText. */
+    val formatting: String? = null,
+    /** Has the type of a text message, but its text only stands in for a GIF or poll. */
+    val isGifOrPoll: Boolean = false,
+    val isEdited: Boolean = false,
     val mediaPath: String? = null,
     val thumbnailPath: String? = null,
     val width: Int? = null,
@@ -22,6 +27,11 @@ data class Message(
     val readReceipts: List<ReadReceipt> = emptyList(),
     /** Written on this device but not confirmed by the server yet (offline or on its way). */
     val isSending: Boolean = false,
+    /** Deleted for everyone. Its content is gone; only who deleted it and when is left. */
+    val isDeleted: Boolean = false,
+    /** Null while the server hasn't confirmed the deletion. */
+    val deletedAtEpochMs: Long? = null,
+    val deletedBy: String? = null,
 ) {
     /** A voice message with a recording to play. */
     val isVoice: Boolean get() = type == MessageType.AUDIO && !mediaPath.isNullOrEmpty()

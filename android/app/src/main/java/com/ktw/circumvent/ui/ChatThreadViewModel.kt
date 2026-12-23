@@ -29,10 +29,14 @@ import com.ktw.circumvent.util.MemberSearch
 import com.ktw.circumvent.util.MemberSearchState
 import com.ktw.circumvent.util.NewChatPeople
 import com.ktw.circumvent.util.PhoneNumberNormalizer
+import com.ktw.circumvent.util.MessageDeletion
+import com.ktw.circumvent.util.MessageEditDraft
+import com.ktw.circumvent.util.MessageEditing
 import com.ktw.circumvent.util.TapbackLogic
 import com.ktw.circumvent.util.TypingPresence
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -42,6 +46,7 @@ import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 data class ThreadState(
     val chat: Chat? = null,
@@ -49,6 +54,8 @@ data class ThreadState(
     val messages: List<Message> = emptyList(),
     /** The messages can't be read. They are retried, and [messages] keeps what it had. */
     val messagesFailed: Boolean = false,
+    /** The first is the one being edited. More only when saving failed during another edit. */
+    val editDrafts: List<MessageEditDraft> = emptyList(),
     val error: String? = null,
     /** The user left the group from Group info. */
     val left: Boolean = false,
@@ -171,12 +178,64 @@ class ChatThreadViewModel(
     }
 
     fun toggleReaction(message: Message, tapped: Tapback) {
+        // It may have been deleted while the emoji picker was open.
+        if (_state.value.messages.any { it.id == message.id && it.isDeleted }) return
         val next = TapbackLogic.toggled(message.tapbacks[currentUid], tapped)
         viewModelScope.launch {
             runCatching { chats.setReaction(chatId, message.id, currentUid, next) }
                 .onFailure { error ->
                     _state.update { it.copy(error = ChatAccess.errorText("save that reaction", error)) }
                 }
+        }
+    }
+
+    fun startEditing(message: Message) {
+        val draft = MessageEditDraft(message, MessageEditing.startingText(message))
+        _state.update { it.copy(editDrafts = listOf(draft) + it.editDrafts) }
+    }
+
+    /** Has to be called for every change while typing, so the formatting follows the words. */
+    fun onEditChanged(newText: String) {
+        _state.update { state ->
+            val draft = state.editDrafts.firstOrNull() ?: return@update state
+            state.copy(editDrafts = listOf(draft.withText(newText)) + state.editDrafts.drop(1))
+        }
+    }
+
+    fun cancelEditing() {
+        _state.update { it.copy(editDrafts = it.editDrafts.drop(1)) }
+    }
+
+    /** Closes the editor right away; it opens again with what was typed if saving fails. */
+    fun saveEdit() {
+        val current = _state.value
+        val draft = current.editDrafts.firstOrNull() ?: return
+        val message = draft.message
+        if (!MessageEditing.canSave(draft.text.text, message)) return
+        val newText = draft.text.trimmed()
+        val preview = MessageEditing.chatPreviewAfterEditing(message, newText.text, current.messages, current.chat)
+        _state.update { it.copy(editDrafts = it.editDrafts.drop(1), error = null) }
+        viewModelScope.launch {
+            runCatching { chats.editText(message, newText, preview) }.onFailure {
+                val failed = MessageEditDraft(message, newText, "Couldn't save your edit. Try again.")
+                _state.update { it.copy(editDrafts = it.editDrafts + failed) }
+            }
+        }
+    }
+
+    /** @param myName Shown in the chat list if this was the latest message. */
+    fun deleteForEveryone(message: Message, myName: String?) {
+        val current = _state.value
+        // Already deleted from another device while the question was on screen.
+        if (current.messages.any { it.id == message.id && it.isDeleted }) return
+        val preview = MessageDeletion.chatPreviewAfterDeleting(message, current.messages, current.chat, myName)
+        _state.update { it.copy(error = null) }
+        viewModelScope.launch {
+            // Leaving the chat meanwhile must not keep the message's files from being removed.
+            withContext(NonCancellable) {
+                runCatching { chats.deleteForEveryone(message, currentUid, preview) }
+                    .onFailure { _state.update { it.copy(error = "Couldn't delete that message. Try again.") } }
+            }
         }
     }
 

@@ -112,8 +112,23 @@ object FirestoreMapper {
 
     fun message(id: String, chatId: String, data: Map<String, *>, isSending: Boolean = false): Message? {
         val senderId = data["senderId"] as? String ?: return null
-        val type = MessageType.fromWire(data["type"] as? String ?: return null) ?: return null
+        val wireType = data["type"] as? String ?: return null
         val createdAt = epochMs(data["createdAt"]) ?: return null
+        if (data["deleted"] == true) {
+            // Nothing of the content, even if some was left behind. All kinds look the same once
+            // deleted, so also those this app doesn't show yet, such as voice messages.
+            return Message(
+                id = id,
+                chatId = chatId,
+                senderId = senderId,
+                type = MessageType.fromWire(wireType) ?: MessageType.TEXT,
+                createdAtEpochMs = createdAt,
+                isDeleted = true,
+                deletedAtEpochMs = epochMs(data["deletedAt"]),
+                deletedBy = data["deletedBy"] as? String,
+            )
+        }
+        val type = MessageType.fromWire(wireType) ?: return null
         val tapbacks = tapbackMap(data["reactions"] ?: data["tapbacks"])
         val readReceipts = epochMap(data["readBy"]).map { ReadReceipt(it.key, it.value) }
             .sortedBy { it.userId }
@@ -123,6 +138,10 @@ object FirestoreMapper {
             senderId = senderId,
             type = type,
             text = data["text"] as? String,
+            formatting = (data["formatting"] as? String).takeIf { type == MessageType.TEXT },
+            isGifOrPoll = "gif" in data || "poll" in data,
+            // The time itself is null until the server confirms the edit.
+            isEdited = "editedAt" in data,
             mediaPath = data["mediaPath"] as? String,
             thumbnailPath = data["thumbnailPath"] as? String,
             width = (data["width"] as? Number)?.toInt(),

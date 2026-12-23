@@ -1,8 +1,11 @@
 package com.ktw.circumvent.model
 
+import com.ktw.circumvent.util.MessageDeletion
+
 object MessageHelpers {
-    fun previewText(message: Message): String =
-        when (message.type) {
+    fun previewText(message: Message): String {
+        if (message.isDeleted) return MessageDeletion.DELETED_LABEL
+        return when (message.type) {
             MessageType.TEXT -> {
                 val trimmed = message.text?.trim().orEmpty()
                 trimmed.ifEmpty { "New message" }
@@ -10,6 +13,16 @@ object MessageHelpers {
             MessageType.IMAGE -> "Photo"
             MessageType.VIDEO -> "Video"
             MessageType.AUDIO -> "Voice message"
+        }
+    }
+
+    /**
+     * Text that Copy and Select Text work on, exactly as the bubble shows it; null for anything
+     * that isn't a text message with content.
+     */
+    fun copyableText(message: Message): String? =
+        message.text?.trim()?.takeIf {
+            !message.isDeleted && message.type == MessageType.TEXT && !message.isGifOrPoll && it.isNotEmpty()
         }
 
     fun applyingTapback(message: Message, tapback: Tapback, userId: String): Message =
