@@ -31,6 +31,7 @@ struct ChatInfoView: View {
     @State private var invites: [GroupInvite] = []
     @State private var invitesListener: ListenerRegistration?
     @State private var inviteStatus: String?
+    @State private var showBackgroundLibrary = false
     @State private var backgroundItem: PhotosPickerItem?
     @State private var isSavingBackground = false
     @State private var backgroundError: String?
@@ -114,7 +115,7 @@ struct ChatInfoView: View {
                     backgroundPath: chat.backgroundPath,
                     isSaving: isSavingBackground,
                     errorMessage: backgroundError,
-                    pickerItem: $backgroundItem,
+                    onChoose: { showBackgroundLibrary = true },
                     onRemove: { saveBackground { try await chats.removeBackground(chatId: chat.id) } }
                 )
 
@@ -234,6 +235,7 @@ struct ChatInfoView: View {
                 Text("They can't message you one-on-one or invite you to a group. You'll still see each other in groups you share. They aren't told.")
             }
             .sheet(item: $reportTarget) { ReportView(target: $0) }
+            .photosPicker(isPresented: $showBackgroundLibrary, selection: $backgroundItem, matching: .images)
             .onChange(of: backgroundItem) { _, item in
                 guard let item else { return }
                 backgroundItem = nil

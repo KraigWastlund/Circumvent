@@ -1,4 +1,3 @@
-import PhotosUI
 import SwiftUI
 
 /// The chat's background image, filling the screen behind the thread, bars and keyboard.
@@ -101,14 +100,16 @@ struct ChatBackgroundSection: View {
     let backgroundPath: String?
     let isSaving: Bool
     let errorMessage: String?
-    @Binding var pickerItem: PhotosPickerItem?
+    /// Opens the photo library. The screen presents it, not this row: with a `PhotosPicker`
+    /// in the list, the app froze while building the library and iOS closed it.
+    let onChoose: () -> Void
     let onRemove: () -> Void
 
     @State private var thumbnail: UIImage?
 
     var body: some View {
         Section {
-            PhotosPicker(selection: $pickerItem, matching: .images) {
+            Button(action: onChoose) {
                 HStack {
                     Label(
                         backgroundPath == nil ? "Choose Background" : "Change Background",
