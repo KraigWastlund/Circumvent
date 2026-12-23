@@ -176,33 +176,6 @@ struct GifBubbleContent: View {
     }
 }
 
-/// Opens the GIF picker. Shows nothing until the app has a KLIPY key.
-struct GifButton: View {
-    let onPicked: (GifAttachment) -> Void
-
-    @State private var showPicker = false
-
-    var body: some View {
-        if let client = KlipyClient.shared {
-            Button {
-                showPicker = true
-            } label: {
-                Text("GIF")
-                    .font(.system(size: 12, weight: .heavy, design: .rounded))
-                    .padding(.horizontal, 4)
-                    .padding(.vertical, 4)
-                    .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(lineWidth: 1.8))
-                    .frame(width: 34, height: 36)
-                    .contentShape(Rectangle())
-            }
-            .accessibilityLabel("Send a GIF")
-            .sheet(isPresented: $showPicker) {
-                GifPickerView(client: client, onPicked: onPicked)
-            }
-        }
-    }
-}
-
 /// Trending GIFs with a search field. Tapping one sends it and closes the picker.
 struct GifPickerView: View {
     let client: KlipyClient
@@ -254,7 +227,7 @@ struct GifPickerView: View {
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 Text("Powered by KLIPY")
                     .font(.caption2.weight(.semibold))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.smallPrint)
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 6)
                     .background(.bar)
@@ -270,13 +243,13 @@ struct GifPickerView: View {
             if let errorText {
                 VStack(spacing: 12) {
                     Text(errorText)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color.smallPrint)
                         .multilineTextAlignment(.center)
                     Button("Try Again") { attempt += 1 }
                 }
             } else if loadedQuery == query {
                 Text("No GIFs found.")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.smallPrint)
             } else {
                 ProgressView()
             }
@@ -297,7 +270,7 @@ struct GifPickerView: View {
                 VStack(spacing: 6) {
                     Text(errorText)
                         .font(.footnote)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color.smallPrint)
                         .multilineTextAlignment(.center)
                     Button("Try Again") { Task { await loadMore() } }
                 }

@@ -6,7 +6,7 @@ Circumvent v1 is a private family messaging app with native clients and a Fireba
 - **Android:** Kotlin + Jetpack Compose (`android/`), application ID `com.ktw.circumvent`
 - **Backend:** Firebase project `circumvent-ktw` (`firebase/`)
 
-v1 covers Phone SMS Auth, Firestore, Storage, FCM/APNs, Crashlytics, text/image/basic video messages, typing indicators, read receipts, and tapbacks 👍 ❤️ 😂.
+v1 covers Phone SMS Auth, Firestore, Storage, FCM/APNs, Crashlytics, text/image/basic video messages, typing indicators, read receipts, and tapbacks (any emoji).
 
 This repository includes the M0 scaffold, **M1** (phone auth, profiles, 1:1/group chats, and real-time text messaging), and **M2** (typing indicators, read receipts, tapbacks, mute, and push notifications), and **M3 on iOS** (photo and basic video sharing; Android media is paused). Builds and tests run locally. There is no GitHub Actions CI.
 
@@ -40,13 +40,15 @@ Firebase client config files are committed because this is a private repo and lo
 - First-time users create a display name and avatar color. Profiles live in `users/{uid}`, public name/color cards in `publicProfiles/{uid}`, and phone lookup in `phoneNumbers/{e164}`.
 - Chat list is a real-time query of `chats` where `memberIds` contains the signed-in uid, ordered by `updatedAt`.
 - 1:1 chats use deterministic IDs (`{smallerUid}_{largerUid}`) so both people share one thread.
-- Group chats support a name, member list, add-by-phone, rename, and leave.
+- Group chats support a name, member list, invite by name or phone number, rename, and leave.
+- Nobody is put in a group without agreeing. Groups are created by the `createGroup` function with only the creator in them; `inviteToGroup` writes `chats/{chatId}/invites/{uid}`, the invited person sees Join and Decline on their chat list, and `respondToGroupInvite` adds them when they accept. The rules don't let any client create a group or add a member.
+- Phone numbers are private: chats no longer store them and the apps never show another person's. `memberPhones` is a leftover from builds up to 15, cleared by `firebase/scripts/clear-member-phones.mjs`.
 - Text messages write to `chats/{chatId}/messages/{messageId}` and update last-message metadata. Firestore offline persistence is enabled on both clients.
 
 ## M2 behavior
 
 - Typing indicators write `chats/{chatId}.typingAt.{uid}` while composing, clear on send/empty/leave, and expire on readers after about 6 seconds.
-- Read receipts write `lastReadAt.{uid}` when a thread is open. The latest outgoing message shows Delivered/Read, unread chats get a list badge, and iOS syncs the app icon badge.
+- Read receipts write `lastReadAt.{uid}` when a thread is open. The latest outgoing message shows Delivered/Read, unread chats get a list badge, and the iOS app icon badge shows the number of unread chats, not counting muted ones. The app sets it while open, and `onMessageCreated` sends each person's count with a push.
 - Long-press a bubble to tap back with 👍 ❤️ 😂. Reactions live on `messages/{messageId}.reactions.{uid}` and can be toggled or switched.
 - On iOS the same long-press menu has Copy and Select Text for text messages (Select Text opens the message with the iOS selection handles), and Delete on your own messages.
 - Chat Info includes Mute/Unmute via `mutedBy.{uid}`. Muted chats show a bell-slash icon and skip push fan-out.
@@ -55,13 +57,13 @@ Firebase client config files are committed because this is a private repo and lo
 
 ## GIFs (iOS)
 
-- The GIF button next to the photo button opens a picker with trending GIFs and search, from [KLIPY](https://docs.klipy.com). It needs a KLIPY app key in `KlipyAPIKey` in `ios/Circumvent/Info.plist`; while that is empty the button is hidden. Received GIFs play either way.
+- GIF in the composer's + menu opens a picker with trending GIFs and search, from [KLIPY](https://docs.klipy.com). It needs a KLIPY app key in `KlipyAPIKey` in `ios/Circumvent/Info.plist`; while that is empty the menu item is hidden. Received GIFs play either way.
 - A GIF is a `text` message that says "GIF" plus a `gif` map (`url`, `width`, `height`, `title`). App versions without GIF support show "GIF". GIF messages can be reacted to and deleted, not edited.
 - KLIPY's rules: the search placeholder must be "Search KLIPY", results stay in the order returned, and GIFs load straight from KLIPY's URLs, never from a stored copy. No user id is sent. Searches use the strictest content filter.
 
 ## M3 behavior (iOS)
 
-- The photo button next to the composer opens the system photo picker (up to 10 photos/videos at a time; no photo-library permission prompt is needed). Its menu also offers "Take Photo or Video", which opens the camera (clips up to 60 seconds, so they always fit the 50 MB cap).
+- Photo Library in the composer's + menu opens the system photo picker (up to 10 photos/videos at a time; no photo-library permission prompt is needed). The menu also offers "Take Photo or Video", which opens the camera (clips up to 60 seconds, so they always fit the 50 MB cap).
 - **Photos** are decoded with ImageIO (HEIC, JPEG, PNG, …), orientation-corrected, downscaled to 2048 px on the longest edge, and re-encoded as JPEG (quality steps down from 0.8 if needed). Metadata such as GPS location is not uploaded. A 480 px JPEG thumbnail is uploaded alongside.
 - **Videos** are re-exported to H.264 MP4 at up to 720p (falling back to 540p if the 720p file is over the cap). A 480 px poster frame is uploaded as the thumbnail. Roughly a minute or two of video fits the 50 MB cap.
 - Caps match the Storage rules: photos under 15 MB, videos under 50 MB. Over-cap media shows "This photo/video is too large to send …" with Discard.
@@ -70,11 +72,17 @@ Firebase client config files are committed because this is a private repo and lo
 - While sending, an outgoing bubble shows the local preview with Preparing / Uploading NN% / Sending… If something fails (offline, permission, timeout after about 60 seconds without network), the bubble stays with the reason, **Retry**, and **Discard**. Leaving the thread does not cancel a send. Pending sends live in memory only and are cleared on sign-out or app termination.
 - In the thread, photos render inline as thumbnails sized to their aspect ratio. Tap a photo to open a full-screen viewer (pinch to zoom, drag, double-tap to toggle zoom). Videos show the poster frame, a play button, and the duration. Tap one to play it full screen with AVKit. Long-press any media bubble for tapbacks, as with text.
 
+## Privacy manifest (iOS)
+
+`ios/Circumvent/PrivacyInfo.xcprivacy` declares the data Yak Yak collects and the Apple "required reason" APIs its own code uses (UserDefaults, `CA92.1`). Update it when a feature sends a new kind of data off the phone or uses another of those APIs, and keep the App Store privacy answers the same. Firebase and KraigKit ship their own manifests.
+
 ## Release notes (iOS)
 
-Settings > What's New lists every build's TestFlight notes, newest first. They come from `ios/Circumvent/ReleaseNotes.json`.
+Settings > What's New shows short, plain notes for users for every build, newest first. They come from `ios/Circumvent/ReleaseNotes.json`.
 
-When you bump the build number, add an entry for the new build at the top of that file in the same commit, **before archiving**, and use its `notes` text word for word as the build's TestFlight "What to Test". `ReleaseNotesTests` fails if the current build has no entry.
+When you bump the build number, add an entry for the new build at the top of that file in the same commit, **before archiving**, with the version it ships as. Leave the versions on older entries alone.
+
+Write `notes` for users: what they can do now, in a few short lines. Leave out "To test" steps and any mention of builds, older versions, or TestFlight. The build's TestFlight "What to Test" is a separate text: it covers the same changes and can add tester steps. `ReleaseNotesTests` fails if the current build has no entry or if an entry contains tester wording.
 
 ## Local build and test
 
@@ -139,6 +147,13 @@ npx -y firebase-tools@latest --project demo-circumvent \
 npx -y firebase-tools@latest --project demo-circumvent emulators:exec --only firestore "npm run test:rules"
 npx -y firebase-tools@latest --project demo-circumvent emulators:exec --only firestore,storage "npm run test:storage-rules"
 
+# Account deletion, with the real function against the emulators
+npx -y firebase-tools@latest --project demo-circumvent \
+  emulators:exec --only auth,functions,firestore,storage "npm run test:delete-account"
+
+# Group invite functions and the phone number cleanup script
+npx -y firebase-tools@latest --project demo-circumvent emulators:exec --only firestore "npm run test:group-invites"
+
 # Start local emulators
 npx -y firebase-tools@latest emulators:start
 ```
@@ -152,6 +167,10 @@ npx -y firebase-tools@latest deploy --only firestore,storage,functions
 
 Enable the Phone sign-in provider in Firebase Authentication, and add Auth test phone numbers before using live SMS.
 
+## Deleting an account
+
+Settings > Delete Account calls the `deleteMyAccount` Cloud Function, which deletes the profile, public card, phone lookup, push tokens, profile photo and sign-in account, and takes the person out of their groups. Every step can be repeated, so the app offers to try again after a failure. `deletedAccounts/{uid}` stays behind (uid and time only) so a device that is still signed in can't recreate the profile. Signing up again with the same number makes a new account. In 1:1 chats the uid stays and the phone number becomes "Deleted account". Messages and photos already sent are kept.
+
 ## Security rules
 
-Firestore and Storage rules are a deny-by-default v1 prototype. For M3 media, Storage only accepts writes into `chats/{chatId}/media/{yourUid}/{id}.jpg` (`image/jpeg`, non-empty, under 15 MB) or `.mp4` (`video/mp4`, non-empty, under 50 MB) from current chat members. Reads are members-only, and only the uploader may delete. Firestore requires a media message's `mediaPath` and `thumbnailPath` to point into the same chat and the sender's own folder with a type-matching extension, and validates the optional metadata fields. Beyond media: private profiles stay owner-only, phone lookup requires the exact E.164 document ID, chat members only can read/write chats and messages, sender checks apply on messages, and members may update only their own `typingAt`, `lastReadAt`, `mutedBy`, and `reactions` keys. Any member may also set the chat's shared `threadStyle` (`bubbles`, `leftAligned`, `compact`, `notes`, or `stickyNote`), which applies to everyone in the chat, and set or remove its shared background image: `backgroundPath` on the chat, stored at `chats/{chatId}/background/{id}.jpg` (`image/jpeg`, under 15 MB, members only). A text message's bold, colors, lists and so on are in its optional `formatting` JSON string (up to 20,000 characters); `text` stays the plain words. Reaction values are limited to 👍 ❤️ 😂 (or the matching `thumbsUp` / `heart` / `laugh` wire values). Media size caps remain 15 MB images / 50 MB video. Review and harden them before sharing the app beyond the family. I've set up prototype Security Rules to keep the data in Firestore safe. They are designed to be secure because members can only touch their own presence, mute, and reaction fields. However, you should review and verify them before broadly sharing your app. If you'd like, I can help you harden these rules.
+Firestore and Storage rules are a deny-by-default v1 prototype. For M3 media, Storage only accepts writes into `chats/{chatId}/media/{yourUid}/{id}.jpg` (`image/jpeg`, non-empty, under 15 MB) or `.mp4` (`video/mp4`, non-empty, under 50 MB) from current chat members. Reads are members-only, and only the uploader may delete. Firestore requires a media message's `mediaPath` and `thumbnailPath` to point into the same chat and the sender's own folder with a type-matching extension, and validates the optional metadata fields. Beyond media: private profiles stay owner-only, phone lookup requires the exact E.164 document ID, chat members only can read/write chats and messages, sender checks apply on messages, and members may update only their own `typingAt`, `lastReadAt`, `mutedBy`, and `reactions` keys. A group's creator may remove other members. Blocks live in `blocks/{uid}` (readable by that person) and `blockedBy/{uid}` (server only), written by the `setUserBlocked` function; while either person in a 1:1 chat has blocked the other, neither can send, edit or react there, and a blocked person can't invite the blocker to a group. Reports are saved by the `reportUser` function in the server-only `reports` collection, and people listed in `config/reports` (`{notifyUids: [uid]}`) get a push for each one. Any member may also set the chat's shared `threadStyle` (`bubbles`, `leftAligned`, `compact`, `notes`, or `stickyNote`), which applies to everyone in the chat, and set or remove its shared background image: `backgroundPath` on the chat, stored at `chats/{chatId}/background/{id}.jpg` (`image/jpeg`, under 15 MB, members only). A text message's bold, colors, lists and so on are in its optional `formatting` JSON string (up to 20,000 characters); `text` stays the plain words. Reaction values are limited to one emoji each; 👍 ❤️ 😂 are stored as `thumbsUp` / `heart` / `laugh`. Media size caps remain 15 MB images / 50 MB video. Review and harden them before sharing the app beyond the family. I've set up prototype Security Rules to keep the data in Firestore safe. They are designed to be secure because members can only touch their own presence, mute, and reaction fields. However, you should review and verify them before broadly sharing your app. If you'd like, I can help you harden these rules.

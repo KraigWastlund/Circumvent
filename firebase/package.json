@@ -6,7 +6,9 @@
   "scripts": {
     "test:rules": "node --test tests/firestore.rules.test.mjs",
     "test:storage-rules": "node --test tests/storage.rules.test.mjs",
-    "test:all-rules": "node --test --test-concurrency=1 tests/firestore.rules.test.mjs tests/storage.rules.test.mjs"
+    "test:all-rules": "node --test --test-concurrency=1 tests/firestore.rules.test.mjs tests/storage.rules.test.mjs",
+    "test:delete-account": "npm --prefix functions run build && node --test tests/deleteAccount.emulator.test.mjs",
+    "test:group-invites": "npm --prefix functions run build && node --test tests/groupInvites.emulator.test.mjs"
   },
   "devDependencies": {
     "@firebase/rules-unit-testing": "^4.0.1",

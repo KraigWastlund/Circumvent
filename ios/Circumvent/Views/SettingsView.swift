@@ -8,14 +8,17 @@ struct SettingsView: View {
     @State private var displayName = ""
     @State private var avatarColor = AvatarPalette.colors[0]
     @State private var hasLoadedProfile = false
-    @State private var isSaving = false
+    /// Done was tapped with a name that can't be saved.
+    @State private var showNameError = false
+    @State private var confirmSignOut = false
     @State private var isSigningOut = false
+    @State private var confirmsDeletion = false
+    @State private var isDeletingAccount = false
     @State private var crashReportsEnabled = AppDiagnostics.crashReportsEnabled
     @State private var showFeedback = false
     @State private var showMoreApps = false
-    /// Device-only voice message settings.
-    @AppStorage(VoiceSettings.recordingModeKey) private var voiceRecordingMode: VoiceRecordingMode = .defaultMode
-    @AppStorage(VoiceSettings.autoPlayInChatKey) private var voiceAutoPlay = false
+    /// Device-only voice message setting.
+    @LiveModeStorage private var liveMode
 
     var body: some View {
         NavigationStack {
@@ -51,56 +54,58 @@ struct SettingsView: View {
                     }
                 }
 
-                if let error = appSession.bannerError {
+                if let error = nameError ?? appSession.bannerError {
                     Section {
                         Text(error).foregroundStyle(.red)
                     }
                 }
 
                 Section {
-                    Button("Save profile") {
-                        isSaving = true
-                        Task {
-                            await appSession.saveProfile(displayName: displayName, avatarColor: avatarColor)
-                            isSaving = false
-                        }
-                    }
-                    .disabled(isSaving)
-
                     Button("Sign out", role: .destructive) {
-                        isSigningOut = true
-                        appSession.signOut()
-                        dismiss()
+                        confirmSignOut = true
+                    }
+                    .confirmationDialog(
+                        "Sign out of Yak Yak?",
+                        isPresented: $confirmSignOut,
+                        titleVisibility: .visible
+                    ) {
+                        Button("Sign out", role: .destructive) {
+                            isSigningOut = true
+                            appSession.signOut()
+                            dismiss()
+                        }
+                        Button("Cancel", role: .cancel) {}
+                    } message: {
+                        Text("You can sign back in with your phone number.")
                     }
                 }
 
                 Section {
-                    Picker("Recording", selection: $voiceRecordingMode) {
-                        ForEach(VoiceRecordingMode.allCases) { mode in
-                            Text(mode.title).tag(mode)
-                        }
+                    Button("Delete Account", role: .destructive) { confirmsDeletion = true }
+                        .accessibilityIdentifier("deleteAccount")
+                }
+
+                Section {
+                    Toggle(isOn: $liveMode) {
+                        Label("Live Mode", systemImage: "waveform")
                     }
-                    .pickerStyle(.inline)
-                    .labelsHidden()
-                    .accessibilityIdentifier("voiceRecordingMode")
+                    .accessibilityIdentifier("voiceLiveMode")
                 } header: {
                     Text("Voice Messages")
                 } footer: {
-                    Text(voiceRecordingMode == .holdToRecord
-                         ? "Hold the mic button while you talk and let go to send. Slide left to cancel."
-                         : "Tap the mic button to start recording, then tap Send.")
+                    Text(liveMode
+                         ? "Hold the mic button while you talk and let go to send. Slide left to cancel. New voice messages play as they arrive while you're viewing that chat."
+                         : "Tap the mic button to start recording, then tap Send. Turn on Live Mode to hold to record and play new voice messages automatically while you're viewing that chat.")
+                        .foregroundStyle(Color.smallPrint)
                 }
 
                 Section {
-                    Toggle(isOn: $voiceAutoPlay) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Label("Play Automatically", systemImage: "play.circle")
-                            Text("New voice messages play as they arrive while you're viewing that chat.")
-                                .font(.footnote)
-                                .foregroundStyle(.secondary)
-                        }
+                    NavigationLink {
+                        BlockedPeopleView()
+                    } label: {
+                        Label("Blocked People", systemImage: "hand.raised.slash")
                     }
-                    .accessibilityIdentifier("voiceAutoPlay")
+                    .accessibilityIdentifier("blockedPeople")
                 }
 
                 Section {
@@ -111,7 +116,7 @@ struct SettingsView: View {
                             Label("What's New", systemImage: "sparkles")
                             Text(verbatim: "Version \(AppVersion.display)")
                                 .font(.footnote)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(Color.smallPrint)
                         }
                     }
                     .accessibilityIdentifier("whatsNew")
@@ -171,18 +176,22 @@ struct SettingsView: View {
                         Label("Privacy Policy", systemImage: "hand.raised")
                     }
                     .accessibilityIdentifier("privacyPolicy")
+
+                    Link(destination: AppLinks.termsOfUseURL) {
+                        Label("Terms of Use", systemImage: "doc.text")
+                    }
+                    .accessibilityIdentifier("termsOfUse")
                 } header: {
                     Text("Support")
                 }
 
                 Section {
                     Toggle(isOn: $crashReportsEnabled) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Label("Crash Reports", systemImage: "exclamationmark.triangle")
-                            Text("Send anonymous crash and diagnostic data to help fix bugs.")
-                                .font(.footnote)
-                                .foregroundStyle(.secondary)
-                        }
+                        SettingsToggleLabel(
+                            title: "Crash Reports",
+                            subtitle: "Send anonymous crash and diagnostic data to help fix bugs.",
+                            systemImage: "exclamationmark.triangle"
+                        )
                     }
                     .onChange(of: crashReportsEnabled) { _, enabled in
                         AppDiagnostics.setCrashReportsEnabled(enabled)
@@ -192,6 +201,7 @@ struct SettingsView: View {
                     Text("Diagnostics")
                 } footer: {
                     Text(verbatim: versionFooter)
+                        .foregroundStyle(Color.smallPrint)
                         .frame(maxWidth: .infinity, alignment: .center)
                         .padding(.top, 8)
                 }
@@ -201,6 +211,12 @@ struct SettingsView: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { done() }
                 }
+            }
+            .alert("Delete your account?", isPresented: $confirmsDeletion) {
+                Button("Delete Account", role: .destructive) { deleteAccount() }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text(AccountDeletion.warning)
             }
             .sheet(isPresented: $showFeedback) {
                 ChatterificFeedbackSheet()
@@ -226,17 +242,30 @@ struct SettingsView: View {
         ProfileEdit(displayName: displayName, avatarColor: avatarColor)
     }
 
+    /// Goes away as soon as the name is fixed.
+    private var nameError: String? {
+        guard showNameError, !edit.hasValidName else { return nil }
+        return UserRepositoryError.invalidDisplayName.localizedDescription
+    }
+
     /// Closing saves the profile. Stays open if the name can't be saved.
     private func done() {
         guard !hasLoadedProfile || edit.hasValidName else {
-            appSession.bannerError = UserRepositoryError.invalidDisplayName.localizedDescription
+            showNameError = true
             return
         }
         dismiss()
     }
 
+    private func deleteAccount() {
+        isDeletingAccount = true
+        dismiss()
+        let session = appSession
+        Task { await session.deleteAccount() }
+    }
+
     private func saveAfterClose() {
-        guard hasLoadedProfile, !isSigningOut,
+        guard hasLoadedProfile, !isSigningOut, !isDeletingAccount,
               let saved = appSession.profile,
               let unsaved = edit.unsaved(comparedTo: saved) else { return }
         let session = appSession
@@ -245,5 +274,26 @@ struct SettingsView: View {
 
     private var versionFooter: String {
         "Yak Yak \(AppVersion.display)"
+    }
+}
+
+/// A toggle's icon, title and explanation. The label has to be the outermost view: inside a
+/// stack, a form toggle puts the icon above the title instead of beside it.
+private struct SettingsToggleLabel: View {
+    let title: LocalizedStringKey
+    let subtitle: LocalizedStringKey
+    let systemImage: String
+
+    var body: some View {
+        Label {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                Text(subtitle)
+                    .font(.footnote)
+                    .foregroundStyle(Color.smallPrint)
+            }
+        } icon: {
+            Image(systemName: systemImage)
+        }
     }
 }

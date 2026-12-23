@@ -2,16 +2,24 @@ import SwiftUI
 import UIKit
 
 enum AvatarPalette {
-    static let colors: [String] = [
-        "#2E6150",
-        "#C45C26",
-        "#2F5D8C",
-        "#8C3A5A",
-        "#6B5B2A",
-        "#3D6B4F",
-        "#4A4E8C",
-        "#8C4A32"
+    struct Preset: Equatable, Sendable {
+        let hex: String
+        /// Read aloud by VoiceOver.
+        let name: String
+    }
+
+    static let presets: [Preset] = [
+        Preset(hex: "#2E6150", name: "Teal"),
+        Preset(hex: "#C45C26", name: "Orange"),
+        Preset(hex: "#2F5D8C", name: "Blue"),
+        Preset(hex: "#8C3A5A", name: "Plum"),
+        Preset(hex: "#6B5B2A", name: "Olive"),
+        Preset(hex: "#3D6B4F", name: "Green"),
+        Preset(hex: "#4A4E8C", name: "Indigo"),
+        Preset(hex: "#8C4A32", name: "Brown")
     ]
+
+    static let colors: [String] = presets.map(\.hex)
 
     static func initials(from name: String) -> String {
         let parts = name
@@ -46,7 +54,7 @@ enum AvatarPalette {
     /// The profile color as text on the system background, adjusted to stay readable in
     /// light and dark mode.
     static func textColor(from hex: String) -> Color {
-        guard let rgb = ProfileBubbleColors.rgb(hex) else { return .secondary }
+        guard let rgb = ProfileBubbleColors.rgb(hex) else { return .smallPrint }
         return Color(uiColor: UIColor { traits in
             let color = ReadableTextColor.adjusted(rgb, onDark: traits.userInterfaceStyle == .dark)
             return UIColor(red: color.r, green: color.g, blue: color.b, alpha: 1)
@@ -55,6 +63,15 @@ enum AvatarPalette {
 }
 
 extension Color {
+    /// Small gray text. The system's secondary and tertiary grays are below 4.5:1 in light
+    /// mode; this stays above it on every background and tinted card the app uses.
+    static let smallPrint = Color.primary.opacity(smallPrintOpacity)
+    static let smallPrintOpacity = 0.65
+
+    /// The app's teal behind white text. `accentColor` is for teal text and icons, and is
+    /// too light for this in dark mode.
+    static let accentFill = Color("AccentFill")
+
     init?(hex: String) {
         var cleaned = hex.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         if cleaned.hasPrefix("#") {

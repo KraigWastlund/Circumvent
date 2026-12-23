@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import {describe, it} from "node:test";
 import {
-  buildMulticastPayload,
+  buildPushMessages,
   isMessageType,
   isStaleTokenError,
   isTapback,
@@ -15,6 +15,7 @@ import {
   tokenEntries,
   tokenList,
   uniqueTokens,
+  unreadChatCount,
   unmutedRecipientIds,
 } from "../src/push";
 
@@ -90,22 +91,62 @@ describe("notificationCopy", () => {
 });
 
 describe("FCM fan-out payload", () => {
-  it("formats multicast payloads with APNs, Android channel, and chatId", () => {
-    const payload = buildMulticastPayload({
-      tokens: ["tok-a", "tok-b"],
+  it("formats one message per device with its owner's badge, Android channel, and chatId", () => {
+    const messages = buildPushMessages({
+      devices: [
+        {uid: "bob", deviceId: "ios-1", token: "tok-a"},
+        {uid: "cara", deviceId: "ios-2", token: "tok-b"},
+        {uid: "dan", deviceId: "ios-3", token: "tok-c"},
+      ],
+      badges: new Map([["bob", 3], ["cara", 0]]),
       title: "Brenda",
       body: "Dinner at 6",
       chatId: "alice_bob",
       messageId: "m1",
       type: "text",
     });
-    assert.deepEqual(payload.tokens, ["tok-a", "tok-b"]);
+    const payload = messages[0];
+    assert.deepEqual(messages.map((message) => message.token), ["tok-a", "tok-b", "tok-c"]);
     assert.equal(payload.notification.title, "Brenda");
     assert.equal(payload.data.chatId, "alice_bob");
     assert.equal(payload.android.notification.channelId, "messages");
     assert.equal(payload.apns.payload.aps.sound, "default");
-    assert.equal(payload.apns.payload.aps.badge, 1);
+    assert.equal(payload.apns.payload.aps.badge, 3);
+    assert.equal(messages[1].apns.payload.aps.badge, 0);
+    // Count unknown: no badge key, so the icon keeps the number it has.
+    assert.equal("badge" in messages[2].apns.payload.aps, false);
     assert.equal(payload.apns.payload.aps.alert.body, "Dinner at 6");
+  });
+});
+
+describe("unreadChatCount", () => {
+  const at = (seconds: number, nanoseconds = 0) => ({seconds, nanoseconds});
+  const incoming = {lastMessageAt: at(50, 500), lastMessageSenderId: "bob"};
+
+  it("counts chats with a newer message from someone else", () => {
+    assert.equal(unreadChatCount([
+      incoming,
+      {...incoming, lastReadAt: {bob: at(60)}},
+      {...incoming, lastReadAt: {alice: at(49, 900)}},
+      {...incoming, lastReadAt: {alice: at(50, 499)}},
+    ], "alice"), 4);
+  });
+
+  it("skips read, muted, own, and empty chats", () => {
+    assert.equal(unreadChatCount([
+      {...incoming, lastReadAt: {alice: at(50, 500)}},
+      {...incoming, lastReadAt: {alice: at(51)}},
+      {...incoming, mutedBy: {alice: true}},
+      {...incoming, lastMessageSenderId: "alice"},
+      {},
+    ], "alice"), 0);
+  });
+
+  it("still counts chats muted by someone else or unmuted again", () => {
+    assert.equal(unreadChatCount([
+      {...incoming, mutedBy: {bob: true}},
+      {...incoming, mutedBy: {alice: false}},
+    ], "alice"), 2);
   });
 });
 
@@ -132,6 +173,7 @@ describe("tapbacks and helpers", () => {
     assert.equal(tapbackEmoji("thumbsUp"), "👍");
     assert.equal(tapbackEmoji("heart"), "❤️");
     assert.equal(tapbackEmoji("laugh"), "😂");
+    assert.equal(tapbackEmoji("🎉"), "🎉");
   });
 
   it("validates message types and tapbacks", () => {
@@ -139,7 +181,12 @@ describe("tapbacks and helpers", () => {
     assert.equal(isMessageType("audio"), true);
     assert.equal(isMessageType("sticker"), false);
     assert.equal(isTapback("heart"), true);
-    assert.equal(isTapback("fire"), false);
+    for (const value of ["👎", "😮", "🙏", "👏", "❤️", "👍🏽", "👨‍👩‍👧‍👦", "🇺🇸", "1️⃣", "🏴󠁧󠁢󠁥󠁮󠁧󠁿"]) {
+      assert.equal(isTapback(value), true, value);
+    }
+    for (const value of ["fire", "", "5", "🎉🎉", "🎉 yes", "toString", "\u{1F389}\u{200D}", 3, null]) {
+      assert.equal(isTapback(value), false, String(value));
+    }
   });
 
   it("filters token lists", () => {

@@ -10,6 +10,8 @@ struct RootView: View {
         Group {
             if !authSession.isSignedIn {
                 AuthGateView()
+            } else if appSession.accountDeletion != .idle {
+                AccountDeletionView()
             } else if !appSession.profileLoaded {
                 ProgressView("Loading…")
             } else if appSession.needsProfileSetup {
@@ -24,6 +26,7 @@ struct RootView: View {
             // app comes back to the foreground.
             if phase == .active {
                 appSession.retryChatListIfFailed()
+                appSession.updateBadge()
             }
         }
         .onChange(of: authSession.userId) { _, uid in

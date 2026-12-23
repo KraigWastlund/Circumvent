@@ -1,0 +1,100 @@
+// Runs the real deleteMyAccount function against the emulators. Needs auth, functions,
+// firestore and storage; see "npm run test:delete-account" in the README.
+import assert from "node:assert/strict";
+import {createRequire} from "node:module";
+import {after, before, it} from "node:test";
+import {deleteApp, initializeApp} from "firebase/app";
+import {connectAuthEmulator, getAuth, signInAnonymously} from "firebase/auth";
+import {connectFunctionsEmulator, getFunctions, httpsCallable} from "firebase/functions";
+
+// Never let this reach a real project.
+for (const name of ["FIRESTORE_EMULATOR_HOST", "FIREBASE_AUTH_EMULATOR_HOST", "FIREBASE_STORAGE_EMULATOR_HOST"]) {
+  assert.ok(process.env[name], `${name} is not set. Run this through emulators:exec.`);
+}
+const projectId = process.env.GCLOUD_PROJECT;
+assert.match(projectId ?? "", /^demo-/, "Use a demo- project.");
+
+const functionsRequire = createRequire(new URL("../functions/package.json", import.meta.url));
+const admin = functionsRequire("firebase-admin/app").initializeApp({
+  projectId, storageBucket: JSON.parse(process.env.FIREBASE_CONFIG ?? "{}").storageBucket ?? `${projectId}.appspot.com`,
+});
+const db = functionsRequire("firebase-admin/firestore").getFirestore(admin);
+const adminAuth = functionsRequire("firebase-admin/auth").getAuth(admin);
+const bucket = functionsRequire("firebase-admin/storage").getStorage(admin).bucket();
+
+const PHONE = "+15555550100";
+let app;
+let auth;
+let deleteMyAccount;
+
+before(() => {
+  app = initializeApp({projectId, apiKey: "demo"});
+  auth = getAuth(app);
+  connectAuthEmulator(auth, `http://${process.env.FIREBASE_AUTH_EMULATOR_HOST}`, {disableWarnings: true});
+  const functions = getFunctions(app);
+  connectFunctionsEmulator(functions, "127.0.0.1", 5001);
+  deleteMyAccount = httpsCallable(functions, "deleteMyAccount");
+});
+
+after(async () => {
+  await deleteApp(app);
+});
+
+it("deletes the caller everywhere, leaves everyone else alone, and can be repeated", async () => {
+  await assert.rejects(deleteMyAccount(), {code: "functions/unauthenticated"});
+
+  const {user} = await signInAnonymously(auth);
+  const me = user.uid;
+  const now = new Date();
+  const exists = async (path) => (await db.doc(path).get()).exists;
+
+  for (const [uid, phone] of [[me, PHONE], ["bob", "+15555550101"]]) {
+    await db.doc(`users/${uid}`).set({uid, phoneNumber: phone, displayName: uid, fcmTokens: {d: "t"}});
+    await db.doc(`publicProfiles/${uid}`).set({uid, displayName: uid});
+    await db.doc(`phoneNumbers/${phone}`).set({uid, displayName: uid});
+    await bucket.file(`profilePhotos/${uid}/a.jpg`).save("x", {contentType: "image/jpeg"});
+  }
+  const members = {memberIds: [me, "bob"], memberPhones: {[me]: PHONE, bob: "+15555550101"}, updatedAt: now};
+  await db.doc("chats/dm").set({...members, isGroup: false, typingAt: {[me]: now}});
+  await db.doc("chats/group").set({
+    ...members, isGroup: true, createdBy: me,
+    typingAt: {[me]: now}, lastReadAt: {[me]: now, bob: now}, mutedBy: {[me]: true, bob: true},
+  });
+  for (const uid of [me, "bob"]) {
+    await db.doc(`chats/other/invites/${uid}`).set({chatId: "other", uid, invitedBy: "cara", createdAt: now});
+    await db.doc(`blocks/${uid}`).set({uids: ["cara"], updatedAt: now});
+  }
+  await db.doc("chats/group/messages/m1").set({senderId: me, type: "text", text: "Hi"});
+
+  assert.deepEqual((await deleteMyAccount()).data, {deleted: true});
+
+  for (const path of [`users/${me}`, `publicProfiles/${me}`, `phoneNumbers/${PHONE}`]) {
+    assert.equal(await exists(path), false, path);
+  }
+  assert.equal(await exists(`deletedAccounts/${me}`), true);
+  assert.deepEqual((await bucket.getFiles({prefix: "profilePhotos/"}))[0].map((f) => f.name), ["profilePhotos/bob/a.jpg"]);
+  await assert.rejects(adminAuth.getUser(me), {code: "auth/user-not-found"});
+
+  for (const collection of ["chats/other/invites", "blocks"]) {
+    assert.equal(await exists(`${collection}/${me}`), false, collection);
+    assert.equal(await exists(`${collection}/bob`), true, collection);
+  }
+
+  const group = (await db.doc("chats/group").get()).data();
+  assert.deepEqual(group.memberIds, ["bob"]);
+  assert.deepEqual(group.memberPhones, {bob: "+15555550101"});
+  assert.deepEqual(group.typingAt, {});
+  assert.deepEqual(Object.keys(group.lastReadAt), ["bob"]);
+  assert.deepEqual(group.mutedBy, {bob: true});
+  assert.equal(group.updatedAt.toMillis(), now.getTime());
+  const dm = (await db.doc("chats/dm").get()).data();
+  assert.deepEqual(dm.memberIds, [me, "bob"]);
+  assert.deepEqual(dm.memberPhones, {[me]: "Deleted account", bob: "+15555550101"});
+  assert.equal(await exists("chats/group/messages/m1"), true);
+  for (const path of ["users/bob", "publicProfiles/bob", "phoneNumbers/+15555550101"]) {
+    assert.equal(await exists(path), true, path);
+  }
+
+  // The app may never hear back from a call that worked, so it must be able to repeat it.
+  assert.deepEqual((await deleteMyAccount()).data, {deleted: true});
+});

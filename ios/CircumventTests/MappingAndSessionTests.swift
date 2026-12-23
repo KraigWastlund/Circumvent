@@ -127,7 +127,30 @@ final class MappingAndSessionTests: XCTestCase {
         XCTAssertEqual(chat?.typingUserIds, ["bob"])
         XCTAssertEqual(chat?.lastReadAt["alice"], updated)
         XCTAssertEqual(chat?.mutedBy["alice"], true)
-        XCTAssertEqual(chat?.memberPhones["bob"], "+15550100101")
+        // Older chats still have numbers stored; none may reach the app's screens.
+        XCTAssertFalse(String(describing: chat).contains("+1555"))
+    }
+
+    func testGroupInviteMapping() {
+        let data: [String: Any] = [
+            "chatId": "g1", "uid": "bob", "invitedBy": "alice", "inviterName": "Alice",
+            "title": "Family", "createdAt": Date(timeIntervalSince1970: 10)
+        ]
+        let invite = FirestoreMapper.groupInvite(data: data)
+        XCTAssertEqual(invite?.chatId, "g1")
+        XCTAssertEqual(invite?.message, "Alice invited you to “Family”")
+
+        var bare = data
+        bare["inviterName"] = nil
+        bare["title"] = nil
+        bare["createdAt"] = Date(timeIntervalSince1970: 20)
+        bare["chatId"] = "g2"
+        let unnamed = FirestoreMapper.groupInvite(data: bare)
+        XCTAssertEqual(unnamed?.message, "Someone invited you to a group")
+        XCTAssertEqual(GroupInvite.newestFirst([invite, unnamed].compactMap { $0 }).map(\.chatId), ["g2", "g1"])
+
+        bare["chatId"] = nil
+        XCTAssertNil(FirestoreMapper.groupInvite(data: bare))
     }
 
     func testMessageAndProfileMapping() {
@@ -293,6 +316,85 @@ final class SystemMessageTests: XCTestCase {
         let starts = ThreadGrouping.runStartIds([text("m1", from: "kraig"), memberAdded(), text("m2", from: "kraig")])
         XCTAssertTrue(starts.contains("m2"))
     }
+
+    func testSenderChangesAreOnlyBetweenDifferentPeople() {
+        let messages = [
+            text("m1", from: "kraig"), text("m2", from: "kraig"),
+            text("m3", from: "brenda"), text("m4", from: "brenda"), text("m5", from: "kraig")
+        ]
+        XCTAssertEqual(ThreadGrouping.senderChangeIds(messages), ["m3", "m5"])
+        XCTAssertEqual(ThreadGrouping.senderChangeIds([]), [])
+    }
+
+    func testSystemLinesAddNoSenderChangeSpace() {
+        let messages = [text("m1", from: "brenda"), memberAdded(), text("m2", from: "brenda")]
+        XCTAssertEqual(ThreadGrouping.senderChangeIds(messages), [])
+    }
+
+    func testPendingMediaChangesSenderOnlyAfterSomeoneElse() {
+        XCTAssertTrue(ThreadGrouping.changesSender(from: text("m1", from: "brenda"), to: "kraig"))
+        XCTAssertFalse(ThreadGrouping.changesSender(from: text("m1", from: "kraig"), to: "kraig"))
+        XCTAssertFalse(ThreadGrouping.changesSender(from: nil, to: "kraig"))
+    }
+
+    func testEveryStyleSpacesDifferentPeopleFurtherApart() {
+        for style in ThreadStyle.allCases {
+            XCTAssertGreaterThan(style.senderChangeSpacing, 0, style.rawValue)
+        }
+    }
+}
+
+final class DayDividerTests: XCTestCase {
+    private let locale = Locale(identifier: "en_US")
+    private var calendar: Calendar = {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "America/Denver")!
+        return calendar
+    }()
+
+    private func date(_ year: Int, _ month: Int, _ day: Int, _ hour: Int, _ minute: Int = 0) -> Date {
+        calendar.date(from: DateComponents(year: year, month: month, day: day, hour: hour, minute: minute))!
+    }
+
+    private func title(_ date: Date, now: Date) -> String {
+        RelativeTimestamp.dayTitle(for: date, now: now, calendar: calendar, locale: locale)
+    }
+
+    func testTitles() {
+        let now = date(2026, 12, 23, 9)
+        XCTAssertEqual(title(date(2026, 12, 23, 0), now: now), "Today")
+        XCTAssertEqual(title(date(2026, 12, 22, 23, 59), now: now), "Yesterday")
+        XCTAssertEqual(title(date(2026, 12, 21, 3, 25), now: now), "Mon, Dec 21")
+        XCTAssertEqual(title(date(2025, 12, 21, 12), now: now), "Sun, Dec 21, 2025")
+    }
+
+    func testTodayTurnsIntoYesterdayAtMidnight() {
+        let sent = date(2026, 12, 31, 23, 58)
+        XCTAssertEqual(title(sent, now: date(2026, 12, 31, 23, 59)), "Today")
+        XCTAssertEqual(title(sent, now: date(2027, 1, 1, 0)), "Yesterday")
+    }
+
+    func testOneLinePerDay() {
+        let starts = ThreadDays.startIds([
+            ("a", date(2026, 12, 21, 3, 25)),
+            ("b", date(2026, 12, 21, 23, 59)),
+            ("c", date(2026, 12, 22, 0)),
+            ("d", date(2026, 12, 23, 2, 45)),
+            ("e", date(2026, 12, 23, 2, 55))
+        ], calendar: calendar)
+        XCTAssertEqual(starts, ["a", "c", "d"])
+        XCTAssertTrue(ThreadDays.startIds([], calendar: calendar).isEmpty)
+    }
+
+    func testLinesNeverGoBackInTime() {
+        // A photo that failed to send yesterday stays below today's messages.
+        let starts = ThreadDays.startIds([
+            ("today", date(2026, 12, 23, 8)),
+            ("failed", date(2026, 12, 22, 20)),
+            ("sending", date(2026, 12, 23, 9))
+        ], calendar: calendar)
+        XCTAssertEqual(starts, ["today"])
+    }
 }
 
 final class StickyNoteTests: XCTestCase {
@@ -335,5 +437,16 @@ final class StickyNoteTests: XCTestCase {
                 }
             }
         }
+    }
+}
+
+final class SignInScreenTests: XCTestCase {
+    func testLegalLinksPointAtTheLivePages() {
+        XCTAssertEqual(AppLinks.termsOfUseURL.absoluteString, "https://ktwappsllc.com/terms/")
+        XCTAssertEqual(AppLinks.privacyPolicyURL.absoluteString, "https://ktwappsllc.com/privacy/")
+    }
+
+    func testSignInIconIsInTheAssetCatalog() {
+        XCTAssertNotNil(UIImage(named: "YakYakIcon"))
     }
 }

@@ -6,6 +6,8 @@ enum ChatRepositoryError: LocalizedError {
     case selfOnly
     case chatMissing
     case chatListUnavailable
+    case messagingUnavailable
+    case cannotStartChat
 
     var errorDescription: String? {
         switch self {
@@ -17,7 +19,20 @@ enum ChatRepositoryError: LocalizedError {
             return "That conversation is no longer available."
         case .chatListUnavailable:
             return "Your chats couldn't be loaded."
+        // Said the same way whoever blocked whom, so nobody is told they were blocked.
+        case .messagingUnavailable:
+            return "You can't send messages in this chat right now."
+        case .cannotStartChat:
+            return "You can't start this chat right now."
         }
+    }
+}
+
+extension Error {
+    /// The Firestore rules refused it.
+    var isFirestorePermissionDenied: Bool {
+        let error = self as NSError
+        return error.domain == FirestoreErrorDomain && error.code == FirestoreErrorCode.permissionDenied.rawValue
     }
 }
 
@@ -51,30 +66,134 @@ final class ChatRepository {
             }
     }
 
-    func listenToChat(chatId: String, onChange: @escaping (Chat?) -> Void) -> ListenerRegistration {
-        db.collection("chats").document(chatId).addSnapshotListener { snapshot, _ in
-            guard let snapshot, snapshot.exists, let data = snapshot.data(with: .estimate) else {
-                onChange(nil)
-                return
+    func listenToChat(chatId: String, uid: String, onChange: @escaping (ChatAccess) -> Void) -> ListenerRegistration {
+        db.collection("chats").document(chatId).addSnapshotListener { snapshot, error in
+            let chat = snapshot.flatMap { snapshot in
+                snapshot.data(with: .estimate).flatMap { FirestoreMapper.chat(id: snapshot.documentID, data: $0) }
             }
-            onChange(FirestoreMapper.chat(id: snapshot.documentID, data: data))
+            onChange(ChatAccess.resolve(
+                chat: chat,
+                uid: uid,
+                isFromCache: snapshot?.metadata.isFromCache ?? true,
+                error: error
+            ))
         }
     }
 
-    func listenToMessages(chatId: String, onChange: @escaping ([Message]) -> Void) -> ListenerRegistration {
-        db.collection("chats").document(chatId).collection("messages")
-            .order(by: "createdAt")
-            .addSnapshotListener { snapshot, _ in
-                let messages = snapshot?.documents.compactMap { document in
-                    FirestoreMapper.message(id: document.documentID, chatId: chatId, data: document.data(with: .estimate))
-                } ?? []
-                onChange(messages)
+    /// Groups `uid` is invited to and hasn't answered yet.
+    func listenToMyInvites(uid: String, onChange: @escaping ([GroupInvite]) -> Void) -> ListenerRegistration {
+        listenToInvites(db.collectionGroup("invites").whereField("uid", isEqualTo: uid), onChange: onChange)
+    }
+
+    /// People invited to a group who haven't answered yet. Members only.
+    func listenToInvites(chatId: String, onChange: @escaping ([GroupInvite]) -> Void) -> ListenerRegistration {
+        listenToInvites(db.collection("chats").document(chatId).collection("invites"), onChange: onChange)
+    }
+
+    private func listenToInvites(_ query: Query, onChange: @escaping ([GroupInvite]) -> Void) -> ListenerRegistration {
+        query.addSnapshotListener { snapshot, error in
+            guard let snapshot else {
+                print("Group invites couldn't be loaded: \(error?.localizedDescription ?? "unknown error")")
+                return
+            }
+            onChange(GroupInvite.newestFirst(snapshot.documents.compactMap {
+                FirestoreMapper.groupInvite(data: $0.data(with: .estimate))
+            }))
+        }
+    }
+
+    /// Listens to one part of a chat's messages. `MessagePager` puts the parts together.
+    func listenToMessages(
+        chatId: String,
+        range: MessageRange,
+        onChange: @escaping (MessagePageSnapshot) -> Void
+    ) -> ListenerRegistration {
+        // Metadata changes too: they tell when the server has confirmed the local copy.
+        messagesQuery(chatId: chatId, range: range)
+            .addSnapshotListener(includeMetadataChanges: true) { snapshot, _ in
+                // An error (e.g. no longer a member) is not "no messages": keep what is shown.
+                guard let snapshot else { return }
+                let messages = snapshot.documents.compactMap { document in
+                    FirestoreMapper.message(
+                        id: document.documentID,
+                        chatId: chatId,
+                        data: document.data(with: .estimate),
+                        isSending: document.metadata.hasPendingWrites
+                            && FirestoreMapper.isAwaitingServer(rawData: document.data(with: .none))
+                    )
+                }
+                onChange(MessagePageSnapshot(
+                    messages: messages,
+                    documentCount: snapshot.documents.count,
+                    oldest: snapshot.documents.first.flatMap { document in
+                        // No estimate: the server hasn't stamped a message that is still being sent.
+                        (document.data(with: .none)["createdAt"] as? Timestamp).map {
+                            MessageCursor(id: document.documentID, createdAt: $0)
+                        }
+                    },
+                    isFromCache: snapshot.metadata.isFromCache
+                ))
             }
     }
 
+    /// Listens to one message, for the quote of an original that isn't loaded with the thread.
+    /// Reports nil once the server says it doesn't exist.
+    func listenToMessage(
+        chatId: String,
+        messageId: String,
+        onChange: @escaping (Message?) -> Void
+    ) -> ListenerRegistration {
+        db.collection("chats").document(chatId).collection("messages").document(messageId)
+            .addSnapshotListener(includeMetadataChanges: true) { snapshot, _ in
+                guard let snapshot else { return }
+                if let data = snapshot.data(with: .estimate) {
+                    onChange(FirestoreMapper.message(id: messageId, chatId: chatId, data: data))
+                } else if !snapshot.metadata.isFromCache {
+                    onChange(nil)
+                }
+            }
+    }
+
+    func messagesQuery(chatId: String, range: MessageRange) -> Query {
+        // The ID breaks ties between messages with the same time, so a page can't skip one.
+        let ordered = db.collection("chats").document(chatId).collection("messages")
+            .order(by: "createdAt")
+            .order(by: FieldPath.documentID())
+        switch range {
+        case .newest(let limit):
+            return ordered.limit(toLast: limit)
+        case .from(let cursor):
+            return ordered.start(at: [cursor.createdAt, cursor.id])
+        case .before(let cursor, let limit):
+            return ordered.end(before: [cursor.createdAt, cursor.id]).limit(toLast: limit)
+        }
+    }
+
+    /// Every photo and video message in the chat, in no particular order and including deleted
+    /// ones; `ChatAlbum` sorts and filters. Sorting here would need a composite index.
+    /// Metadata changes are included so an empty offline result is followed by the server's.
+    func listenToMedia(
+        chatId: String,
+        onChange: @escaping (Result<(messages: [Message], isFromCache: Bool), Error>) -> Void
+    ) -> ListenerRegistration {
+        db.collection("chats").document(chatId).collection("messages")
+            .whereField("type", in: [MessageType.image.rawValue, MessageType.video.rawValue])
+            .addSnapshotListener(includeMetadataChanges: true) { snapshot, error in
+                guard let snapshot else {
+                    onChange(.failure(error ?? ChatRepositoryError.chatMissing))
+                    return
+                }
+                let messages = snapshot.documents.compactMap { document in
+                    FirestoreMapper.message(id: document.documentID, chatId: chatId, data: document.data(with: .estimate))
+                }
+                onChange(.success((messages, snapshot.metadata.isFromCache)))
+            }
+    }
+
+    /// Opens the 1:1 chat with one person, or creates a group. A new group starts with only
+    /// the current user in it; the recipients get an invite and join when they accept.
     func openOrCreateChat(
         currentUid: String,
-        currentPhone: String,
         recipients: [PhoneLookup],
         groupTitle: String?,
         currentDisplayName: String? = nil
@@ -92,24 +211,21 @@ final class ChatRepository {
         let named = !(trimmedTitle?.isEmpty ?? true)
         let isGroup = unique.count > 1 || named
 
-        var memberIds = ChatIdentity.sortedMemberIds([currentUid] + unique.map(\.uid))
-        var memberPhones: [String: String] = [currentUid: currentPhone]
-        for recipient in unique {
-            memberPhones[recipient.uid] = recipient.e164
-        }
-
         if !isGroup {
-            memberIds = ChatIdentity.sortedMemberIds(memberIds)
+            let memberIds = ChatIdentity.sortedMemberIds([currentUid] + unique.map(\.uid))
             let chatId = ChatIdentity.dmKey(memberIds[0], memberIds[1])
             let ref = db.collection("chats").document(chatId)
-            let existing = try await ref.getDocument()
-            if existing.exists, let data = existing.data(), let chat = FirestoreMapper.chat(id: chatId, data: data) {
-                return chat
+            do {
+                let existing = try await ref.getDocument()
+                if existing.exists, let data = existing.data(), let chat = FirestoreMapper.chat(id: chatId, data: data) {
+                    return chat
+                }
+            } catch where error.isFirestorePermissionDenied {
+                // The rules also refuse reading a chat that doesn't exist yet: create it.
             }
             do {
                 try await ref.setData([
                     "memberIds": memberIds,
-                    "memberPhones": memberPhones,
                     "isGroup": false,
                     "dmKey": chatId,
                     "createdBy": currentUid,
@@ -117,18 +233,17 @@ final class ChatRepository {
                     "updatedAt": FieldValue.serverTimestamp()
                 ])
             } catch {
-                let raced = try await ref.getDocument()
-                if raced.exists, let data = raced.data(), let chat = FirestoreMapper.chat(id: chatId, data: data) {
+                if let raced = try? await ref.getDocument(), raced.exists,
+                   let data = raced.data(), let chat = FirestoreMapper.chat(id: chatId, data: data) {
                     return chat
                 }
-                throw error
+                throw error.isFirestorePermissionDenied ? ChatRepositoryError.cannotStartChat : error
             }
             let created = try await ref.getDocument()
             guard let data = created.data(), let chat = FirestoreMapper.chat(id: chatId, data: data) else {
                 return Chat(
                     id: chatId,
                     memberIds: memberIds,
-                    memberPhones: memberPhones,
                     isGroup: false,
                     dmKey: chatId,
                     createdBy: currentUid,
@@ -139,27 +254,16 @@ final class ChatRepository {
             return chat
         }
 
-        let ref = db.collection("chats").document()
-        var payload: [String: Any] = [
-            "memberIds": memberIds,
-            "memberPhones": memberPhones,
-            "isGroup": true,
-            "createdBy": currentUid,
-            "createdAt": FieldValue.serverTimestamp(),
-            "updatedAt": FieldValue.serverTimestamp()
-        ]
         // Groups always get a title: the entered name, or a default built from
         // everyone's display names (creator first).
         let title = ChatIdentity.resolvedGroupTitle(
             entered: trimmedTitle,
             memberNames: [currentDisplayName] + unique.map { Optional($0.displayName) }
         )
-        payload["title"] = title
-        try await ref.setData(payload)
+        let chatId = try await MemberDirectoryRepository().createGroup(title: title, uids: unique.map(\.uid))
         return Chat(
-            id: ref.documentID,
-            memberIds: memberIds,
-            memberPhones: memberPhones,
+            id: chatId,
+            memberIds: [currentUid],
             isGroup: true,
             title: title,
             createdBy: currentUid,
@@ -169,15 +273,17 @@ final class ChatRepository {
     }
 
     /// Sends a GIF: a text message that says "GIF", with the GIF attached. See `GifMessage`.
-    func sendGif(_ gif: GifAttachment, chatId: String, senderId: String) async throws {
-        try await sendText(chatId: chatId, senderId: senderId, text: RichText(GifMessage.fallbackText), gif: gif)
+    func sendGif(_ gif: GifAttachment, chatId: String, senderId: String, replyToId: String? = nil) async throws {
+        try await sendText(chatId: chatId, senderId: senderId, text: RichText(GifMessage.fallbackText), gif: gif, replyToId: replyToId)
     }
 
-    func sendText(chatId: String, senderId: String, text: RichText) async throws {
-        try await sendText(chatId: chatId, senderId: senderId, text: text, gif: nil)
+    func sendText(chatId: String, senderId: String, text: RichText, replyToId: String? = nil) async throws {
+        try await sendText(chatId: chatId, senderId: senderId, text: text, gif: nil, replyToId: replyToId)
     }
 
-    private func sendText(chatId: String, senderId: String, text: RichText, gif: GifAttachment?) async throws {
+    private func sendText(
+        chatId: String, senderId: String, text: RichText, gif: GifAttachment?, replyToId: String?
+    ) async throws {
         let message = text.trimmed()
         let trimmed = message.text
         guard !trimmed.isEmpty else { return }
@@ -194,6 +300,7 @@ final class ChatRepository {
             fields["formatting"] = formatting
         }
         if let gif { fields[GifMessage.field] = GifMessage.fields(for: gif) }
+        if let replyToId { fields[MessageReply.field] = replyToId }
         let batch = db.batch()
         batch.setData(fields, forDocument: messageRef)
         var chatFields: [String: Any] = [
@@ -205,7 +312,7 @@ final class ChatRepository {
         // A GIF leaves the draft alone, so its sender may still be typing.
         if gif == nil { chatFields["typingAt.\(senderId)"] = FieldValue.delete() }
         batch.updateData(chatFields, forDocument: chatRef)
-        try await batch.commit()
+        try await commitMessage(batch)
     }
 
     /// Pre-allocates a message ID so Storage objects and the message share one key.
@@ -227,7 +334,15 @@ final class ChatRepository {
             "lastMessageAt": FieldValue.serverTimestamp(),
             "updatedAt": FieldValue.serverTimestamp()
         ], forDocument: chatRef)
-        try await batch.commit()
+        try await commitMessage(batch)
+    }
+
+    private func commitMessage(_ batch: WriteBatch) async throws {
+        do {
+            try await batch.commit()
+        } catch where error.isFirestorePermissionDenied {
+            throw ChatRepositoryError.messagingUnavailable
+        }
     }
 
     func setTyping(chatId: String, uid: String, isTyping: Bool) async throws {
@@ -351,15 +466,23 @@ final class ChatRepository {
         for field in MessageDeletion.clearedFields {
             fields[field] = FieldValue.delete()
         }
-        let batch = db.batch()
-        batch.updateData(fields, forDocument: messageRef)
-        if let chatPreview {
-            batch.updateData([
-                "lastMessageText": chatPreview,
-                "updatedAt": FieldValue.serverTimestamp()
-            ], forDocument: chatRef)
+        func commit(preview: String?) async throws {
+            let batch = db.batch()
+            batch.updateData(fields, forDocument: messageRef)
+            if let preview {
+                batch.updateData([
+                    "lastMessageText": preview,
+                    "updatedAt": FieldValue.serverTimestamp()
+                ], forDocument: chatRef)
+            }
+            try await batch.commit()
         }
-        try await batch.commit()
+        do {
+            try await commit(preview: chatPreview)
+        } catch where error.isFirestorePermissionDenied && chatPreview != nil {
+            // In a 1:1 chat where someone is blocked, the rules allow only this fixed preview.
+            try await commit(preview: MessageDeletion.deletedLabel)
+        }
         if message.type == .audio {
             VoiceAudioCache.remove(chatId: message.chatId, messageId: message.id)
         }
@@ -385,29 +508,66 @@ final class ChatRepository {
         return resolved
     }
 
-    func addMember(chat: Chat, lookup: PhoneLookup) async throws {
-        guard chat.isGroup else { return }
-        if chat.memberIds.contains(lookup.uid) { return }
-        let memberIds = chat.memberIds + [lookup.uid]
-        var memberPhones = chat.memberPhones
-        memberPhones[lookup.uid] = lookup.e164
-        try await db.collection("chats").document(chat.id).updateData([
-            "memberIds": memberIds,
-            "memberPhones": memberPhones,
-            "updatedAt": FieldValue.serverTimestamp()
-        ])
+    /// Removes someone else from a group. The rules allow it only for the group's creator.
+    /// A transaction, so a member who joined or left meanwhile isn't undone; does nothing if
+    /// the person is already gone.
+    func removeMember(chatId: String, uid: String) async throws {
+        let ref = db.collection("chats").document(chatId)
+        _ = try await db.runTransaction { transaction, errorPointer -> Any? in
+            do {
+                let snapshot = try transaction.getDocument(ref)
+                guard let memberIds = snapshot.data()?["memberIds"] as? [String],
+                      memberIds.contains(uid) else { return nil }
+                transaction.updateData([
+                    "memberIds": FieldValue.arrayRemove([uid]),
+                    // Phone numbers stored by older app versions.
+                    "memberPhones.\(uid)": FieldValue.delete(),
+                    "updatedAt": FieldValue.serverTimestamp()
+                ], forDocument: ref)
+            } catch {
+                errorPointer?.pointee = error as NSError
+            }
+            return nil
+        }
     }
 
-    func leaveGroup(chat: Chat, uid: String) async throws {
-        guard chat.isGroup else { return }
-        let memberIds = chat.memberIds.filter { $0 != uid }
-        var memberPhones = chat.memberPhones
-        memberPhones.removeValue(forKey: uid)
-        try await db.collection("chats").document(chat.id).updateData([
-            "memberIds": memberIds,
-            "memberPhones": memberPhones,
-            "updatedAt": FieldValue.serverTimestamp()
-        ])
+    /// A transaction, so it only succeeds once the server has it. Offline it fails instead of
+    /// waiting forever, and nothing on this device looks like you left until you have.
+    func leaveGroup(chatId: String, uid: String) async throws {
+        let ref = db.collection("chats").document(chatId)
+        _ = try await db.runTransaction { transaction, _ -> Any? in
+            transaction.updateData([
+                "memberIds": FieldValue.arrayRemove([uid]),
+                // Phone numbers stored by older app versions.
+                "memberPhones.\(uid)": FieldValue.delete(),
+                "updatedAt": FieldValue.serverTimestamp()
+            ], forDocument: ref)
+            return nil
+        }
+    }
+}
+
+/// What a chat listener update says about the current user's access to the chat.
+enum ChatAccess: Equatable {
+    case available(Chat)
+    /// Not a member any more, or the chat is gone.
+    case lost
+    /// Nothing certain yet (offline, a passing error, only an old local copy).
+    case unknown
+
+    static func resolve(chat: Chat?, uid: String, isFromCache: Bool, error: Error?) -> ChatAccess {
+        if let error { return error.isFirestorePermissionDenied ? .lost : .unknown }
+        guard let chat else { return .unknown }
+        if chat.memberIds.contains(uid) { return .available(chat) }
+        // The local copy can be from before the user was added back.
+        return isFromCache ? .unknown : .lost
+    }
+
+    /// Error line for a message that didn't send, without Firestore's raw "permissions" text.
+    static func sendErrorText(_ error: Error, what: String) -> String {
+        error.isFirestorePermissionDenied
+            ? "Couldn't send \(what). You may no longer be in this chat."
+            : "Couldn't send \(what). \(error.localizedDescription)"
     }
 }
 

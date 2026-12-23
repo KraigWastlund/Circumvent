@@ -7,8 +7,9 @@ struct MemberDirectoryError: LocalizedError, Equatable {
     var errorDescription: String? { failure.message }
 }
 
-/// Name search and add-by-uid go through Cloud Functions so the client never
-/// lists `publicProfiles` and never learns the added person's phone number.
+/// Name search, creating groups and group invites go through Cloud Functions, so the client
+/// never lists `publicProfiles` or learns a phone number, and nobody can be put in a group
+/// without accepting.
 final class MemberDirectoryRepository: Sendable {
     private struct SearchRequest: Encodable, Sendable {
         let query: String
@@ -18,13 +19,31 @@ final class MemberDirectoryRepository: Sendable {
         let results: [DirectoryPerson]
     }
 
-    private struct AddMemberRequest: Encodable, Sendable {
-        let chatId: String
-        let uid: String
+    private struct CreateGroupRequest: Encodable, Sendable {
+        let title: String
+        let uids: [String]
     }
 
-    private struct AddMemberResponse: Decodable, Sendable {
-        let added: Bool
+    private struct CreateGroupResponse: Decodable, Sendable {
+        let chatId: String
+    }
+
+    private struct InviteRequest: Encodable, Sendable {
+        let chatId: String
+        let uids: [String]
+    }
+
+    private struct InviteResponse: Decodable, Sendable {
+        let invited: [String]
+    }
+
+    private struct InviteAnswer: Encodable, Sendable {
+        let chatId: String
+        let accept: Bool
+    }
+
+    private struct InviteAnswerResponse: Decodable, Sendable {
+        let joined: Bool
     }
 
     private var functions: Functions { Functions.functions() }
@@ -42,20 +61,49 @@ final class MemberDirectoryRepository: Sendable {
         }
     }
 
-    func addGroupMember(chatId: String, uid: String) async throws {
+    /// Creates a group with only the caller in it, invites `uids`, and returns the chat's id.
+    func createGroup(title: String, uids: [String]) async throws -> String {
         let callable = functions.httpsCallable(
-            "addGroupMemberByUid",
-            requestAs: AddMemberRequest.self,
-            responseAs: AddMemberResponse.self
+            "createGroup",
+            requestAs: CreateGroupRequest.self,
+            responseAs: CreateGroupResponse.self
         )
         do {
-            _ = try await callable.call(AddMemberRequest(chatId: chatId, uid: uid))
+            return try await callable.call(CreateGroupRequest(title: title, uids: uids)).chatId
         } catch {
-            throw Self.mapped(error, operation: .add)
+            throw Self.mapped(error, operation: .invite)
         }
     }
 
-    private enum Operation { case search, add }
+    /// Invites someone to a group. They become a member only if they accept.
+    func invite(chatId: String, uid: String) async throws {
+        let callable = functions.httpsCallable(
+            "inviteToGroup",
+            requestAs: InviteRequest.self,
+            responseAs: InviteResponse.self
+        )
+        do {
+            _ = try await callable.call(InviteRequest(chatId: chatId, uids: [uid]))
+        } catch {
+            throw Self.mapped(error, operation: .invite)
+        }
+    }
+
+    /// Joins the group, or declines the invite.
+    func answerInvite(chatId: String, accept: Bool) async throws {
+        let callable = functions.httpsCallable(
+            "respondToGroupInvite",
+            requestAs: InviteAnswer.self,
+            responseAs: InviteAnswerResponse.self
+        )
+        do {
+            _ = try await callable.call(InviteAnswer(chatId: chatId, accept: accept))
+        } catch {
+            throw Self.mapped(error, operation: .answer)
+        }
+    }
+
+    private enum Operation { case search, invite, answer }
 
     private static func mapped(_ error: Error, operation: Operation) -> MemberDirectoryError {
         let nsError = error as NSError
@@ -68,26 +116,28 @@ final class MemberDirectoryRepository: Sendable {
         case .unauthenticated:
             return MemberDirectoryError(failure: .signedOut)
         case .resourceExhausted:
-            return MemberDirectoryError(failure: .rateLimited)
+            return MemberDirectoryError(failure: operation == .search ? .rateLimited : .server(serverMessage))
         case .alreadyExists:
             return MemberDirectoryError(failure: .alreadyMember)
         case .permissionDenied:
             return MemberDirectoryError(failure: .notAMember)
         case .notFound:
             // For search, NOT_FOUND means the function itself isn't deployed.
-            return MemberDirectoryError(failure: operation == .add
-                ? .personNotFound
-                : .other("Name search isn't available yet."))
+            switch operation {
+            case .search: return MemberDirectoryError(failure: .other("Name search isn't available yet."))
+            case .invite: return MemberDirectoryError(failure: .personNotFound)
+            case .answer: return MemberDirectoryError(failure: .inviteGone)
+            }
         case .unavailable, .deadlineExceeded:
             return MemberDirectoryError(failure: .unavailable)
         case .failedPrecondition, .invalidArgument:
             return MemberDirectoryError(failure: .server(serverMessage))
         default:
-            return MemberDirectoryError(failure: .other(
-                operation == .search
-                    ? "Search failed. Try again."
-                    : "Couldn't add that person. Try again."
-            ))
+            switch operation {
+            case .search: return MemberDirectoryError(failure: .other("Search failed. Try again."))
+            case .invite: return MemberDirectoryError(failure: .other("Couldn't send the invite. Try again."))
+            case .answer: return MemberDirectoryError(failure: .other("Couldn't answer the invite. Try again."))
+            }
         }
     }
 }

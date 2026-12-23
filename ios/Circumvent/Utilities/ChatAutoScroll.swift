@@ -1,5 +1,6 @@
 import CoreGraphics
 import Foundation
+import SwiftUI
 
 /// Decides when the chat thread should scroll itself to the bottom.
 ///
@@ -19,7 +20,7 @@ import Foundation
 /// - The keyboard or composer shrinking the visible area keeps the bottom visible when the
 ///   user was at the bottom.
 ///
-/// Pure value type, no SwiftUI, no clock of its own (callers pass `now`), so it can be unit tested.
+/// Pure value type, no views, no clock of its own (callers pass `now`), so it can be unit tested.
 struct ChatAutoScroll: Equatable {
     /// How close to the bottom (in points) counts as "at the bottom".
     static let bottomTolerance: CGFloat = 80
@@ -36,6 +37,8 @@ struct ChatAutoScroll: Equatable {
     }
 
     private(set) var isUserManipulating = false
+    /// A message's long-press menu is open. The list stays still so the menu keeps its place.
+    private(set) var isMenuOpen = false
     /// New information arrived that has not been scrolled to yet (held while touching, or waiting
     /// for the 20 s grace).
     private(set) var hasPendingScroll = false
@@ -49,7 +52,7 @@ struct ChatAutoScroll: Equatable {
     private(set) var lastUserInteraction: Date?
     /// Our own scroll to the bottom is in flight; its intermediate offsets are not the user scrolling up.
     private var programmaticScrollInFlight = false
-    /// Our own scroll to a message found by search is in flight; nothing may pull the list back down.
+    /// Our own scroll to a quoted or found message is in flight; nothing may pull the list back down.
     private(set) var jumpInFlight = false
     private var contentHeight: CGFloat?
     private var viewportHeight: CGFloat?
@@ -112,15 +115,22 @@ struct ChatAutoScroll: Equatable {
         return evaluatePending(now: now)
     }
 
+    /// Call when a message's long-press menu opens or closes. Scrolls wait until it closes.
+    mutating func setMenuOpen(_ open: Bool, now: Date) -> Action {
+        guard open != isMenuOpen else { return .none }
+        isMenuOpen = open
+        return evaluatePending(now: now)
+    }
+
     /// Call when a `.scrollAt` moment has come (timers may fire late or be stale; that is fine).
     mutating func delayElapsed(now: Date) -> Action {
         evaluatePending(now: now)
     }
 
     /// Call right before actually scrolling to the bottom. Returns false (and keeps the scroll
-    /// pending) when the user grabbed the list in the meantime.
+    /// pending) when the user grabbed the list or opened a message's menu in the meantime.
     mutating func beginScrollToBottom() -> Bool {
-        guard !isUserManipulating else {
+        guard !isUserManipulating, !isMenuOpen else {
             hasPendingScroll = true
             return false
         }
@@ -156,7 +166,7 @@ struct ChatAutoScroll: Equatable {
     }
 
     private mutating func evaluatePending(now: Date) -> Action {
-        guard hasPendingScroll, !isUserManipulating else { return .none }
+        guard hasPendingScroll, !isUserManipulating, !isMenuOpen else { return .none }
         if isAtBottom { return .scrollNow }
         if let end = graceEnd(now: now) { return .scrollAt(end) }
         return .scrollNow
@@ -170,6 +180,35 @@ struct ChatAutoScroll: Equatable {
         let oldById = Dictionary(old.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let start = old.first.flatMap { first in new.firstIndex { $0.id == first.id } } ?? new.startIndex
         return new[start...].filter { oldById[$0.id] != $0 }.map(\.id)
+    }
+
+    /// Whether rows were added above the previously first row (older history).
+    static func hasOlderRowsAdded<Row: Identifiable>(old: [Row], new: [Row]) -> Bool {
+        guard let first = old.first, let newFirst = new.first, first.id != newFirst.id else { return false }
+        return new.contains { $0.id == first.id }
+    }
+
+    /// Which row to hold still while rows are added above, and the scroll anchor that keeps it
+    /// where it is: that point of the row lines up with the same point of the visible area.
+    /// - Parameter rowFrames: Laid-out rows, relative to the top of the visible area.
+    static func placeToKeep(rowFrames: [String: CGRect], viewportHeight: CGFloat) -> (id: String, anchor: UnitPoint)? {
+        let visible = rowFrames.filter { $0.value.maxY > 0 && $0.value.minY < viewportHeight }
+        let whole = visible.filter { $0.value.minY >= 0 && $0.value.maxY <= viewportHeight }
+        guard let (id, frame) = (whole.isEmpty ? visible : whole).min(by: { $0.value.minY < $1.value.minY }) else {
+            return nil
+        }
+        // A row exactly as tall as the visible area lines up the same way at any point.
+        let room = viewportHeight - frame.height
+        return (id, UnitPoint(x: 0.5, y: abs(room) < 0.5 ? 0 : frame.minY / room))
+    }
+
+    /// Whether to load the page before the first row: the user scrolled up and is getting
+    /// close to the top, or the loaded rows don't fill the screen.
+    /// - Parameter contentMinY: Top of the content relative to the top of the visible area.
+    func shouldLoadOlder(contentMinY: CGFloat) -> Bool {
+        guard let contentHeight, let viewportHeight, viewportHeight > 0 else { return false }
+        if contentHeight <= viewportHeight { return true }
+        return !isAtBottom && -contentMinY < viewportHeight * 2
     }
 
     /// Whether any changed row is at least partly below the visible area.

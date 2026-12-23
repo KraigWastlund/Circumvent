@@ -83,7 +83,6 @@ enum FirestoreMapper {
         return Chat(
             id: id,
             memberIds: memberIds,
-            memberPhones: stringMap(data["memberPhones"]),
             isGroup: data["isGroup"] as? Bool ?? (memberIds.count > 2 || (data["title"] as? String)?.isEmpty == false),
             dmKey: data["dmKey"] as? String,
             title: data["title"] as? String,
@@ -102,7 +101,34 @@ enum FirestoreMapper {
         )
     }
 
-    static func message(id: String, chatId: String, data: [String: Any]) -> Message? {
+    static func groupInvite(data: [String: Any]) -> GroupInvite? {
+        guard
+            let chatId = data["chatId"] as? String, !chatId.isEmpty,
+            let uid = data["uid"] as? String,
+            let invitedBy = data["invitedBy"] as? String,
+            let createdAt = date(from: data["createdAt"])
+        else {
+            return nil
+        }
+        return GroupInvite(
+            chatId: chatId,
+            uid: uid,
+            invitedBy: invitedBy,
+            inviterName: data["inviterName"] as? String,
+            title: data["title"] as? String,
+            createdAt: createdAt
+        )
+    }
+
+    /// Whether a message was written on this device and the server does not have it yet.
+    /// `rawData` must be read without estimated server timestamps: `createdAt` is then null
+    /// until the server sets it. Unlike `hasPendingWrites`, this stays false for a delivered
+    /// message that only has a reaction or an edit waiting to be sent.
+    static func isAwaitingServer(rawData: [String: Any]) -> Bool {
+        rawData["createdAt"] is NSNull
+    }
+
+    static func message(id: String, chatId: String, data: [String: Any], isSending: Bool = false) -> Message? {
         guard
             let senderId = data["senderId"] as? String,
             let typeRaw = data["type"] as? String,
@@ -122,7 +148,8 @@ enum FirestoreMapper {
                 createdAt: createdAt,
                 isDeleted: true,
                 deletedAt: date(from: data["deletedAt"]),
-                deletedBy: data["deletedBy"] as? String
+                deletedBy: data["deletedBy"] as? String,
+                isSending: isSending
             )
         }
 
@@ -147,10 +174,12 @@ enum FirestoreMapper {
             sizeBytes: int(from: data["sizeBytes"]),
             waveform: type == .audio ? VoiceWaveform.decode(data["waveform"] as? String) : nil,
             gif: type == .text ? GifMessage.decode(data[GifMessage.field]) : nil,
+            replyToId: MessageReply.decode(data[MessageReply.field]),
             createdAt: createdAt,
             editedAt: date(from: data["editedAt"]),
             tapbacks: tapbacks,
-            readReceipts: readReceipts
+            readReceipts: readReceipts,
+            isSending: isSending
         )
     }
 

@@ -2,18 +2,23 @@ import PhotosUI
 import SwiftUI
 import UIKit
 
-/// The composer's photo button: pick from the library, or take a photo or video now.
+/// The composer's + button: photo library, camera, GIF and formatting in one menu.
 struct AttachmentButton: View {
     /// Shared with the thread, which holds back voice auto-play while the camera is open.
     @Binding var showCamera: Bool
+    /// The draft has formatting, which the message box itself doesn't show.
+    let hasFormatting: Bool
     let onPicked: ([PhotosPickerItem]) -> Void
     let onCaptured: (CameraCapture) -> Void
+    let onGif: (GifAttachment) -> Void
+    let onFormat: () -> Void
     let onError: (String) -> Void
 
     @Environment(\.openURL) private var openURL
     @State private var showLibrary = false
     @State private var pickerItems: [PhotosPickerItem] = []
     @State private var showCameraDenied = false
+    @State private var showGifPicker = false
 
     private var cameraAvailable: Bool {
         UIImagePickerController.isSourceTypeAvailable(.camera)
@@ -31,12 +36,31 @@ struct AttachmentButton: View {
                     Label("Take Photo or Video", systemImage: "camera")
                 }
             }
+            // Left out until the app has a KLIPY key.
+            if KlipyClient.shared != nil {
+                Button {
+                    showGifPicker = true
+                } label: {
+                    Label("GIF", systemImage: "play.square.stack")
+                }
+            }
+            Button(action: onFormat) {
+                Label(
+                    hasFormatting ? "Edit Formatting" : "Format Text",
+                    systemImage: hasFormatting ? "bold.italic.underline" : "textformat"
+                )
+            }
         } label: {
-            Image(systemName: "photo.on.rectangle.angled")
-                .font(.system(size: 22))
-                .frame(width: 32, height: 36)
+            Image(systemName: "plus.circle")
+                .font(.system(size: 26))
+                .frame(width: 36, height: 36)
+                .overlay(alignment: .topTrailing) {
+                    if hasFormatting { formattingBadge }
+                }
+                .contentShape(Rectangle())
         }
-        .accessibilityLabel("Add photo or video")
+        .accessibilityLabel("Add photo, GIF or formatting")
+        .accessibilityValue(hasFormatting ? "Draft has formatting" : "")
         .photosPicker(
             isPresented: $showLibrary,
             selection: $pickerItems,
@@ -62,6 +86,11 @@ struct AttachmentButton: View {
             )
             .ignoresSafeArea()
         }
+        .sheet(isPresented: $showGifPicker) {
+            if let client = KlipyClient.shared {
+                GifPickerView(client: client, onPicked: onGif)
+            }
+        }
         .alert("Camera Access Needed", isPresented: $showCameraDenied) {
             Button("Open Settings") {
                 if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
@@ -70,6 +99,17 @@ struct AttachmentButton: View {
         } message: {
             Text("To take photos and videos, allow Yak Yak to use the camera in Settings.")
         }
+    }
+
+    /// "Aa" on the + button. Stays inside the button's frame so the menu label doesn't clip it.
+    private var formattingBadge: some View {
+        Image(systemName: "textformat")
+            .font(.system(size: 9, weight: .bold))
+            .foregroundStyle(Color(.systemBackground))
+            .padding(.horizontal, 3)
+            .frame(height: 14)
+            .background(Color.accentColor, in: Capsule())
+            .overlay(Capsule().strokeBorder(Color(.systemBackground), lineWidth: 1))
     }
 
     /// Asks for the camera first: without access the camera screen is just black.

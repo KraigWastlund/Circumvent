@@ -1,3 +1,4 @@
+import SwiftUI
 import XCTest
 @testable import Circumvent
 
@@ -7,11 +8,10 @@ final class ChatListRowTests: XCTestCase {
         createdBy: String = "me",
         text: String? = "Hi",
         sender: String? = nil,
-        phones: [String: String] = [:],
         isGroup: Bool = true
     ) -> Chat {
         Chat(
-            id: "g", memberIds: memberIds, memberPhones: phones, isGroup: isGroup, title: "❤️ Family ❤️",
+            id: "g", memberIds: memberIds, isGroup: isGroup, title: "❤️ Family ❤️",
             createdBy: createdBy, createdAt: Date(), updatedAt: Date(),
             lastMessageText: text, lastMessageSenderId: sender
         )
@@ -55,13 +55,12 @@ final class ChatListRowTests: XCTestCase {
     }
 
     func testSenderLabelForSelfAndUnknownNames() {
-        let phones = ["a": "+15550100123"]
         XCTAssertEqual(ChatListRowLogic.senderLabel(
             for: group(["a", "me"], sender: "me"), currentUid: "me", profiles: [:]
         ), "You")
-        XCTAssertEqual(ChatListRowLogic.senderLabel(
-            for: group(["a", "me"], sender: "a", phones: phones), currentUid: "me", profiles: profiles(["a": " "])
-        ), "(555) 010-0123")
+        XCTAssertNil(ChatListRowLogic.senderLabel(
+            for: group(["a", "me"], sender: "a"), currentUid: "me", profiles: profiles(["a": " "])
+        ))
         XCTAssertNil(ChatListRowLogic.senderLabel(
             for: group(["a", "me"], sender: "gone"), currentUid: "me", profiles: [:]
         ))
@@ -99,5 +98,41 @@ final class ChatListRowTests: XCTestCase {
                 )
             }
         }
+    }
+}
+
+/// Issue #51: at large text sizes the time must not squeeze the name.
+@MainActor
+final class ChatRowLargeTextTests: XCTestCase {
+    private func row(_ title: String, size: DynamicTypeSize) -> some View {
+        let yesterday = Calendar.current.date(byAdding: .day, value: -1, to: Date())!
+        let chat = Chat(
+            id: "g", memberIds: ["a", "b"], isGroup: true, title: title, createdBy: "a",
+            createdAt: yesterday, updatedAt: yesterday, lastMessageText: "Hi", lastMessageAt: yesterday,
+            mutedBy: ["": true]
+        )
+        return ChatRowView(chat: chat)
+            .environment(AppSession(auth: AuthSession()))
+            .environment(\.dynamicTypeSize, size)
+    }
+
+    /// Row height at the width a row has on an iPhone 17 (402 points minus margins and chevron).
+    private func height(_ title: String, size: DynamicTypeSize) -> CGFloat {
+        UIHostingController(rootView: row(title, size: size))
+            .sizeThatFits(in: CGSize(width: 328, height: 2000)).height
+    }
+
+    func testNameKeepsTheFullWidthAtLargeSizes() {
+        for size in [DynamicTypeSize.accessibility1, .accessibility3, .accessibility5] {
+            // "Garden" fits on one line next to the avatar, so its row is no taller than a one-letter name's.
+            XCTAssertEqual(height("Garden", size: size), height("G", size: size), accuracy: 1, "\(size)")
+        }
+    }
+
+    func testTimeGetsItsOwnLineOnlyAtLargeSizes() {
+        // Moving the time to its own line adds far more height than one text size step does.
+        let step = height("G", size: .xxxLarge) - height("G", size: .xxLarge)
+        let jump = height("G", size: .accessibility1) - height("G", size: .xxxLarge)
+        XCTAssertGreaterThan(jump, step + 20)
     }
 }

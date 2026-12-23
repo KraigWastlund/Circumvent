@@ -5,7 +5,27 @@ final class ReleaseNotesTests: XCTestCase {
     /// Fails when the build number is bumped without adding that build to ReleaseNotes.json.
     func testCurrentBuildIsTheNewestEntry() {
         XCTAssertEqual(ReleaseNotes.all.first.map { String($0.build) }, AppVersion.build)
-        XCTAssertEqual(ReleaseNotes.all.first?.version, AppVersion.version)
+    }
+
+    /// Builds 1 to 15 shipped as 0.1.0 and keep that version. Later builds must match the app's version when added.
+    func testVersions() throws {
+        for note in ReleaseNotes.all where note.build <= 15 {
+            XCTAssertEqual(note.version, "0.1.0", "build \(note.build)")
+        }
+        let newest = try XCTUnwrap(ReleaseNotes.all.first)
+        if newest.build > 15 {
+            XCTAssertEqual(newest.version, AppVersion.version)
+        }
+    }
+
+    /// What's New is for users. Tester steps belong only in TestFlight's "What to Test".
+    func testNotesHaveNoTesterWording() {
+        for note in ReleaseNotes.all {
+            for pattern in [#"\bto test\b"#, #"\bbuilds?\b"#, #"\btestflight\b"#, #"\btesters?\b"#, #"\bolder versions?\b"#] {
+                XCTAssertNil(note.notes.range(of: pattern, options: [.regularExpression, .caseInsensitive]),
+                             "build \(note.build) matches \(pattern)")
+            }
+        }
     }
 
     func testLogCoversEveryBuildNewestFirst() {

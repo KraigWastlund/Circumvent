@@ -72,7 +72,72 @@ final class M2LogicTests: XCTestCase {
             ),
             "Read by Brenda, Logan"
         )
-        XCTAssertEqual(ReadReceiptLogic.unreadChatCount(chats: [chat], currentUid: "cara"), 1)
+        XCTAssertEqual(ReadReceiptLogic.badgeCount(chats: [chat], currentUid: "cara"), 1)
+    }
+
+    func testBadgeCountsUnreadUnmutedChats() {
+        func chat(_ id: String, readAt: TimeInterval? = nil, mutedBy: [String: Bool] = [:]) -> Chat {
+            Chat(
+                id: id,
+                memberIds: ["alice", "bob"],
+                createdBy: "alice",
+                createdAt: Date(timeIntervalSince1970: 1),
+                updatedAt: Date(timeIntervalSince1970: 50),
+                lastMessageSenderId: "bob",
+                lastMessageAt: Date(timeIntervalSince1970: 50),
+                lastReadAt: readAt.map { ["alice": Date(timeIntervalSince1970: $0)] } ?? [:],
+                mutedBy: mutedBy
+            )
+        }
+        let unread = [chat("never"), chat("old", readAt: 40), chat("mutedByBob", mutedBy: ["bob": true])]
+        let quiet = [chat("read", readAt: 60), chat("muted", mutedBy: ["alice": true])]
+        XCTAssertEqual(ReadReceiptLogic.badgeCount(chats: unread + quiet, currentUid: "alice"), 3)
+        XCTAssertEqual(ReadReceiptLogic.badgeCount(chats: quiet, currentUid: "alice"), 0)
+    }
+
+    func testUnsentMessagesShowSendingUntilTheServerHasThem() {
+        let chat = Chat(
+            id: "alice_bob",
+            memberIds: ["alice", "bob"],
+            createdBy: "alice",
+            createdAt: Date(timeIntervalSince1970: 1),
+            updatedAt: Date(timeIntervalSince1970: 1),
+            // Bob is reading right now, even past the unsent messages' estimated times.
+            lastReadAt: ["bob": Date(timeIntervalSince1970: 100)]
+        )
+        func message(_ id: String, at seconds: TimeInterval, from sender: String = "alice", isSending: Bool = false) -> Message {
+            Message(id: id, chatId: chat.id, senderId: sender, type: .text, text: "Hi",
+                    createdAt: Date(timeIntervalSince1970: seconds), isSending: isSending)
+        }
+        func statuses(_ messages: [Message], in chat: Chat) -> [String?] {
+            messages.map {
+                ReadReceiptLogic.statusText(for: $0, messages: messages, chat: chat, currentUid: "alice", names: [:])
+            }
+        }
+        var messages = [message("m1", at: 10), message("m2", at: 20, isSending: true), message("m3", at: 30, isSending: true)]
+        XCTAssertEqual(statuses(messages, in: chat), ["Read", "Sending…", "Sending…"])
+
+        var unread = chat
+        unread.lastReadAt = [:]
+        XCTAssertEqual(statuses(messages, in: unread), ["Delivered", "Sending…", "Sending…"])
+
+        messages[1].isSending = false
+        messages[2].isSending = false
+        XCTAssertEqual(statuses(messages, in: unread), [nil, nil, "Delivered"])
+
+        messages[2].isSending = true
+        messages[2].isDeleted = true
+        XCTAssertEqual(statuses(messages, in: unread), [nil, "Delivered", nil])
+    }
+
+    func testMessageIsAwaitingServerOnlyWhileItsTimeIsUnset() {
+        XCTAssertTrue(FirestoreMapper.isAwaitingServer(rawData: ["createdAt": NSNull()]))
+        // Delivered, with an edit still waiting to be sent.
+        XCTAssertFalse(FirestoreMapper.isAwaitingServer(rawData: ["createdAt": Date(), "editedAt": NSNull()]))
+
+        let data: [String: Any] = ["senderId": "alice", "type": "text", "text": "Hi", "createdAt": Date()]
+        XCTAssertEqual(FirestoreMapper.message(id: "m1", chatId: "c1", data: data)?.isSending, false)
+        XCTAssertEqual(FirestoreMapper.message(id: "m1", chatId: "c1", data: data, isSending: true)?.isSending, true)
     }
 
     func testTapbackToggleAndAggregation() {
@@ -95,6 +160,63 @@ final class M2LogicTests: XCTestCase {
         XCTAssertEqual(aggregates.first?.count, 2)
         XCTAssertEqual(aggregates.last?.includesCurrentUser, true)
         XCTAssertEqual(Tapback.fromWire("❤️"), .heart)
+    }
+
+    func testReactionsKeepTheirStoredValues() {
+        // Builds that only know the first three reactions read these names.
+        XCTAssertEqual(Tapback(rawValue: "👍")?.rawValue, "thumbsUp")
+        XCTAssertEqual(Tapback(rawValue: "❤️")?.rawValue, "heart")
+        XCTAssertEqual(Tapback(rawValue: "😂")?.rawValue, "laugh")
+        XCTAssertEqual(Tapback.party.rawValue, "🎉")
+        for tapback in Tapback.quickPicks {
+            XCTAssertEqual(Tapback.fromWire(tapback.rawValue), tapback)
+            XCTAssertEqual(Tapback.fromWire(tapback.emoji), tapback)
+        }
+    }
+
+    func testAnySingleEmojiIsAReaction() {
+        for value in ["🔥", "👍🏽", "☺️", "✅", "©️", "1️⃣", "🇺🇸", "👨‍👩‍👧‍👦", "👩🏽‍❤️‍💋‍👨🏽", "🏳️‍🌈", "🏴󠁧󠁢󠁥󠁮󠁧󠁿"] {
+            XCTAssertEqual(Tapback.fromWire(value)?.emoji, value)
+        }
+        for value in ["", "fire", "5", "日", "🎉🎉", "🎉 ", "🎉\n", "🇺"] {
+            XCTAssertNil(Tapback.fromWire(value), value)
+        }
+        // Every emoji the system knows that is one code point (flags need two).
+        for code in UInt32(0x80)...0x1FFFF {
+            guard let scalar = Unicode.Scalar(code), scalar.properties.isEmojiPresentation,
+                  !(0x1F1E6...0x1F1FF).contains(code) else { continue }
+            XCTAssertNotNil(Tapback.fromWire(String(scalar)), "U+\(String(code, radix: 16))")
+        }
+    }
+
+    func testMenuAndAggregatesIncludeOtherEmoji() throws {
+        let fire = try XCTUnwrap(Tapback.fromWire("🔥"))
+        XCTAssertEqual(TapbackLogic.menuChoices(current: nil), Tapback.quickPicks)
+        XCTAssertEqual(TapbackLogic.menuChoices(current: .clap), Tapback.quickPicks)
+        XCTAssertEqual(TapbackLogic.menuChoices(current: fire), Tapback.quickPicks + [fire])
+        XCTAssertNil(TapbackLogic.toggled(fire, tapped: fire))
+
+        let aggregates = TapbackLogic.aggregates(
+            from: ["a": fire, "b": .party, "c": fire, "d": .heart],
+            currentUid: "c"
+        )
+        XCTAssertEqual(aggregates.map(\.tapback), [.heart, .party, fire])
+        XCTAssertEqual(aggregates.last?.userIds, ["a", "c"])
+        XCTAssertEqual(aggregates.last?.includesCurrentUser, true)
+    }
+
+    func testFirstReactionInTypedText() {
+        XCTAssertEqual(TapbackLogic.firstReaction(in: "ok 👩🏽‍❤️‍💋‍👨🏽🎉")?.emoji, "👩🏽‍❤️‍💋‍👨🏽")
+        XCTAssertEqual(TapbackLogic.firstReaction(in: "👍"), .thumbsUp)
+        XCTAssertNil(TapbackLogic.firstReaction(in: "ok 5"))
+    }
+
+    func testReactionPillsWrapWhenTheyRunOutOfWidth() {
+        let sizes = Array(repeating: CGSize(width: 30, height: 20), count: 5)
+        XCTAssertEqual(WrappingRow.arrange(sizes, spacing: 4, maxWidth: nil).size, CGSize(width: 166, height: 20))
+        let wrapped = WrappingRow.arrange(sizes, spacing: 4, maxWidth: 70)
+        XCTAssertEqual(wrapped.size, CGSize(width: 64, height: 68))
+        XCTAssertEqual(wrapped.origins.last, CGPoint(x: 0, y: 48))
     }
 
     func testNotificationRouting() {
@@ -203,6 +325,65 @@ final class ComposerInputViewTests: XCTestCase {
         XCTAssertEqual(box.subviews.filter { $0 is UITextView }.count, 1)
         XCTAssertEqual(model.draft, "")
         XCTAssertEqual(box.bounds.height, oneLine, accuracy: 1)
+    }
+
+    // MARK: Pasting photos (#34)
+
+    private func photo(width: CGFloat) -> Data {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        return UIGraphicsImageRenderer(size: CGSize(width: width, height: 20), format: format).pngData {
+            UIColor.red.setFill()
+            $0.fill(CGRect(x: 0, y: 0, width: width, height: 20))
+        }
+    }
+
+    func testPlaceholderSaysMessage() {
+        let (box, _) = makeBox()
+        XCTAssertEqual(box.subviews.compactMap { ($0 as? UILabel)?.text }, ["Message"])
+        XCTAssertEqual(box.textView.accessibilityLabel, "Message")
+    }
+
+    func testPastedPhotosAreHandedOverInOrder() throws {
+        let (box, reported) = makeBox()
+        let pasteboard = UIPasteboard.withUniqueName()
+        defer { UIPasteboard.remove(withName: pasteboard.name) }
+        pasteboard.items = [["public.png": photo(width: 30)], ["public.png": photo(width: 40)]]
+        let pasted = expectation(description: "photos")
+        var photos: [Data?] = []
+        box.onPastePhotos = { photos = $0; pasted.fulfill() }
+        // Also after a send replaced the text view.
+        box.textView.insertText(sent)
+        _ = box.takeText()
+        box.textView.pasteboard = pasteboard
+
+        XCTAssertTrue(box.textView.canPerformAction(#selector(UIResponder.paste(_:)), withSender: nil))
+        box.textView.paste(nil)
+        wait(for: [pasted], timeout: 5)
+        let widths = try photos.map { try ImageProcessor.prepareUpload(from: XCTUnwrap($0)).full.pixelSize.width }
+        XCTAssertEqual(widths, [30, 40])
+        XCTAssertEqual(box.textView.text, "")
+        XCTAssertEqual(reported(), "")
+    }
+
+    func testPhotoHandedOverByTheSystemIsPasted() {
+        let (box, _) = makeBox()
+        let pasted = expectation(description: "photo")
+        let data = photo(width: 30)
+        box.onPastePhotos = { XCTAssertEqual($0, [data]); pasted.fulfill() }
+        let provider = NSItemProvider(item: data as NSData, typeIdentifier: "public.png")
+        XCTAssertTrue(box.textView.canPaste([provider]))
+        box.textView.paste(itemProviders: [provider])
+        wait(for: [pasted], timeout: 5)
+    }
+
+    func testOnlyPhotosWithoutTextArePastedAsPhotos() {
+        XCTAssertTrue(PastedPhotos.shouldPaste(itemTypes: [["public.heic"]]))
+        XCTAssertTrue(PastedPhotos.shouldPaste(itemTypes: [["public.url", "public.jpeg"]]))
+        XCTAssertFalse(PastedPhotos.shouldPaste(itemTypes: [["public.utf8-plain-text"]]))
+        XCTAssertFalse(PastedPhotos.shouldPaste(itemTypes: [["public.utf8-plain-text", "public.png"]]))
+        XCTAssertFalse(PastedPhotos.shouldPaste(itemTypes: [["public.mpeg-4"]]))
+        XCTAssertFalse(PastedPhotos.shouldPaste(itemTypes: []))
     }
 
     func testFailedSendPutsTheTextBack() {

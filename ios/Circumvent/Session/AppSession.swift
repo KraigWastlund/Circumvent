@@ -23,6 +23,8 @@ final class AppSession {
     private(set) var chatListError: String?
     /// True once the chat list listener has delivered a snapshot this sign-in.
     private(set) var chatListLoaded = false
+    /// Groups this person is invited to and hasn't answered yet.
+    private(set) var groupInvites: [GroupInvite] = []
     private(set) var publicProfiles: [String: PublicProfile] = [:]
     var bannerError: String?
     /// Profile problems that should surface on the chat list, after profile setup
@@ -32,9 +34,23 @@ final class AppSession {
     var pendingChatId: String?
     /// Search result being opened. Its chat takes it and scrolls there.
     var messageToOpen: MessageLocation?
+    private(set) var accountDeletion: AccountDeletion = .idle
+    /// People the signed-in user blocked, oldest first.
+    private(set) var blockedUids: [String] = []
+    /// A chat the user can no longer read. The chat list closes it if it's open.
+    var closedChat: ClosedChat?
 
+    struct ClosedChat: Equatable {
+        var chatId: String
+        /// Shown on the chat list; nil when they left by themselves.
+        var notice: String?
+    }
+
+    private let moderation = ModerationRepository()
+    private var blocksListener: ListenerRegistration?
     private var profileListener: ListenerRegistration?
     private var chatsListener: ListenerRegistration?
+    private var invitesListener: ListenerRegistration?
     private var chatListenerUid: String?
     /// Bumped whenever the chat listener is (re)started or stopped, so callbacks
     /// from an older listener are ignored.
@@ -67,6 +83,7 @@ final class AppSession {
         profile = nil
         profileLoaded = false
         chatList = []
+        groupInvites = []
         chatListError = nil
         chatListLoaded = false
         chatListenerUid = nil
@@ -79,6 +96,9 @@ final class AppSession {
         isUpdatingPhoto = false
         didRegisterForPush = false
         messageToOpen = nil
+        accountDeletion = .idle
+        blockedUids = []
+        closedChat = nil
 
         guard let uid = auth.userId else {
             profileLoaded = true
@@ -87,17 +107,22 @@ final class AppSession {
 
         profileListener = users.listenToProfile(uid: uid, onChange: { [weak self] profile in
             guard let self else { return }
+            let hadProfile = self.profile != nil
             self.profile = profile
+            guard profile != nil else {
+                // Loading, not profile setup, until it's known why the profile went away.
+                if hadProfile { self.profileLoaded = false }
+                self.resolveMissingProfile(uid: uid)
+                return
+            }
             self.profileLoaded = true
-            if profile != nil {
-                self.startChatListener(uid: uid)
-                // Register once per sign-in. Doing it on every profile snapshot
-                // rewrote the push token (and updatedAt) each time the profile
-                // document changed, which fed back into this listener.
-                if !self.didRegisterForPush {
-                    self.didRegisterForPush = true
-                    PushNotificationService.shared.registerAfterSignIn()
-                }
+            self.startChatListener(uid: uid)
+            // Register once per sign-in. Doing it on every profile snapshot
+            // rewrote the push token (and updatedAt) each time the profile
+            // document changed, which fed back into this listener.
+            if !self.didRegisterForPush {
+                self.didRegisterForPush = true
+                PushNotificationService.shared.registerAfterSignIn()
             }
         }, onUnresolved: { [weak self] in
             guard let self else { return }
@@ -105,6 +130,30 @@ final class AppSession {
             // we already have, but stop showing the loading screen indefinitely.
             self.profileLoaded = true
         })
+        blocksListener = moderation.listenToBlockedUids(uid: uid) { [weak self] uids in
+            guard let self else { return }
+            self.blockedUids = uids
+            // Names for Settings > Blocked People, also without a shared chat.
+            Task { await self.ensurePublicProfileListeners(for: Set(uids)) }
+        }
+    }
+
+    /// The blocks listener shows the result.
+    func setBlocked(_ blocked: Bool, uid: String) async throws {
+        try await moderation.setBlocked(blocked, uid: uid)
+    }
+
+    /// `title` is the chat's name if it was ever loaded. Pass `notice: false` when the user left.
+    func chatAccessLost(chatId: String, title: String?, notice: Bool = true) {
+        guard auth.userId != nil else { return }
+        // Leaving closes the chat before its listener reports the lost access.
+        if closedChat?.chatId == chatId { return }
+        closedChat = ClosedChat(
+            chatId: chatId,
+            notice: notice
+                ? title.map { "You're no longer in “\($0)”." } ?? "That chat is no longer available."
+                : nil
+        )
     }
 
     /// `pendingPhoto` (an already-processed JPEG) is only used when creating the
@@ -223,8 +272,11 @@ final class AppSession {
     /// Ensures a live listener on each member's public card (one per uid per
     /// sign-in), so name, color, and photo changes are reflected everywhere.
     func prefetchProfiles(for chats: [Chat]) async {
+        await prefetchProfiles(uids: Set(chats.flatMap(\.memberIds)))
+    }
+
+    func prefetchProfiles(uids ids: Set<String>) async {
         guard auth.userId != nil else { return }
-        let ids = Set(chats.flatMap(\.memberIds))
         await ensurePublicProfileListeners(for: ids)
     }
 
@@ -262,6 +314,69 @@ final class AppSession {
         }
     }
 
+    /// Takes a group the user just left off the list without waiting for the list's listener.
+    func removeLeftChat(id: String) {
+        chatList.removeAll { $0.id == id }
+    }
+
+    /// No profile means a new account, or one that was deleted without its sign-in: from
+    /// another device, or by a deletion that stopped partway.
+    private func resolveMissingProfile(uid: String) {
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            let isDeleted = await self.users.isAccountDeleted(uid: uid)
+            guard self.auth.userId == uid, self.profile == nil else { return }
+            if isDeleted, self.accountDeletion == .idle {
+                self.accountDeletion = .unfinished
+            }
+            self.profileLoaded = true
+        }
+    }
+
+    /// Deletes this person's account and signs out. A failure stays on screen with a way to
+    /// try again.
+    @MainActor
+    func deleteAccount() async {
+        guard let uid = auth.userId, accountDeletion != .deleting else { return }
+        accountDeletion = .deleting
+        do {
+            try await users.deleteMyAccount()
+        } catch {
+            guard auth.userId == uid else { return }
+            accountDeletion = .failed(AccountDeletion.message(for: UserRepository.deletionFailure(for: error)))
+            return
+        }
+        guard auth.userId == uid else { return }
+        await PushNotificationService.shared.deleteDeviceToken()
+        try? auth.signOut()
+        refreshForAuthChange()
+        PushNotificationService.shared.updateBadge(count: 0)
+    }
+
+    /// Only while the profile is still there. After that, going back would mean an app
+    /// without a profile.
+    var canCancelAccountDeletion: Bool {
+        if case .failed = accountDeletion { return profile != nil }
+        return false
+    }
+
+    func cancelAccountDeletion() {
+        guard canCancelAccountDeletion else { return }
+        accountDeletion = .idle
+    }
+
+    /// Joins the group or declines. The invites listener also drops the answered invite.
+    @MainActor
+    func answer(_ invite: GroupInvite, accept: Bool) async throws {
+        do {
+            try await MemberDirectoryRepository().answerInvite(chatId: invite.chatId, accept: accept)
+        } catch let error as MemberDirectoryError where error.failure == .inviteGone {
+            groupInvites.removeAll { $0.id == invite.id }
+            throw error
+        }
+        groupInvites.removeAll { $0.id == invite.id }
+    }
+
     func consumePendingChatId() -> String? {
         let chatId = pendingChatId
         pendingChatId = nil
@@ -278,6 +393,12 @@ final class AppSession {
         chatListenerUid = uid
         chatListenerGeneration += 1
         let generation = chatListenerGeneration
+        // With the chat list, so pull to refresh and retries bring this back too.
+        invitesListener?.remove()
+        invitesListener = chats.listenToMyInvites(uid: uid) { [weak self] invites in
+            guard let self, generation == self.chatListenerGeneration else { return }
+            self.groupInvites = invites
+        }
         chatsListener = chats.listenToChats(uid: uid, onChange: { [weak self] chats in
             guard let self, generation == self.chatListenerGeneration else { return }
             self.chatList = chats
@@ -287,10 +408,7 @@ final class AppSession {
             self.chatRetryAttempt = 0
             self.cancelChatRetry()
             self.finishChatRefresh()
-            let uid = self.auth.userId ?? ""
-            PushNotificationService.shared.updateBadge(
-                count: ReadReceiptLogic.unreadChatCount(chats: chats, currentUid: uid)
-            )
+            self.updateBadge()
             Task { await self.prefetchProfiles(for: chats) }
         }, onError: { [weak self] error in
             guard let self, generation == self.chatListenerGeneration else { return }
@@ -332,6 +450,15 @@ final class AppSession {
         attachChatListener(uid: uid)
     }
 
+    /// Sets the app icon badge from the chat list. Also called when the app comes to the
+    /// foreground, because a push may have set the badge after the list last changed.
+    func updateBadge() {
+        guard chatListLoaded, let uid = auth.userId else { return }
+        PushNotificationService.shared.updateBadge(
+            count: ReadReceiptLogic.badgeCount(chats: chatList, currentUid: uid)
+        )
+    }
+
     private func scheduleChatRetry(uid: String) {
         chatRetryTask?.cancel()
         let delay = min(2.0 * pow(2.0, Double(chatRetryAttempt)), 30.0)
@@ -362,6 +489,10 @@ final class AppSession {
     private func stopListeners() {
         profileListener?.remove()
         chatsListener?.remove()
+        blocksListener?.remove()
+        blocksListener = nil
+        invitesListener?.remove()
+        invitesListener = nil
         profileListener = nil
         chatsListener = nil
         chatListenerGeneration += 1

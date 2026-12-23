@@ -58,6 +58,9 @@ private fun SignedInNav(appViewModel: AppViewModel) {
                 session = session,
                 titleFor = appViewModel::titleFor,
                 onOpenChat = { chatId -> navController.navigate("thread/$chatId") },
+                onAnswerInvite = { invite, accept ->
+                    appViewModel.answerInvite(invite, accept) { chatId -> navController.navigate("thread/$chatId") }
+                },
                 onNewChat = { navController.navigate("new") },
                 onSettings = { navController.navigate("settings") },
             )

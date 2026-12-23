@@ -32,11 +32,28 @@ rules_version = '2';
 //   - uid: string (required, immutable)
 //   - displayName: string (required, 1-40 chars)
 //
+// Collection: deletedAccounts
+// Document ID: Firebase Auth uid
+// Fields:
+//   - deletedAt: timestamp
+//   Written only by the deleteMyAccount Cloud Function, which also deletes the three
+//   documents above. Those can't be created again for a uid listed here: another device can
+//   stay signed in for up to an hour, and a phoneNumbers entry it recreated would keep the
+//   person from signing up again with that number.
+//   In a deleted person's 1:1 chats memberIds keeps their uid and their memberPhones entry
+//   becomes "Deleted account".
+//
 // Collection: chats
 // Document ID: dmKey for 1:1 (`{smallerUid}_{largerUid}`), auto-id for groups
+// Clients create only 1:1 chats. Groups are created by the createGroup Cloud Function with the
+// creator as the only member; everyone else gets an invite and is added when they accept it
+// (respondToGroupInvite). Clients can never add anyone to memberIds.
 // Fields:
 //   - memberIds: list of uid strings (required, 2-16 unique members on create)
-//   - memberPhones: map of uid -> E.164 (required, keys match memberIds)
+//   - memberPhones: map of uid -> E.164 (legacy, optional). Phone numbers are private: apps no
+//       longer write or show them, and firebase/scripts/clear-member-phones.mjs removes stored
+//       ones. Only a new 1:1 chat may still carry them, because app builds up to 15 send both
+//       numbers there (whoever starts a 1:1 chat typed the other number). No update can add one.
 //   - isGroup: bool (required)
 //   - dmKey: string (required for 1:1, omitted for groups)
 //   - title: string (optional, 1-80 chars)
@@ -55,6 +72,18 @@ rules_version = '2';
 //   - backgroundPath: string (optional, `chats/{chatId}/background/{objectId}.jpg`); Storage
 //       path of the background image, shared by the whole chat. Any member may set, replace
 //       or remove it, only on its own (updatedAt untouched), never on create.
+//
+// Subcollection: chats/{chatId}/invites
+// Document ID: uid of the invited person
+// Written only by the group invite Cloud Functions; deleted when it is accepted or declined.
+// Fields:
+//   - chatId: string
+//   - uid: uid string (the invited person; equals the document ID)
+//   - invitedBy: uid string
+//   - inviterName: string (optional)
+//   - title: string (optional, the group's name when the invite was made)
+//   - createdAt: timestamp
+//   Readable by the invited person (who can't read the chat yet) and the group's members.
 //
 // Subcollection: chats/{chatId}/messages
 // Document ID: auto-id
@@ -79,9 +108,13 @@ rules_version = '2';
 //   - gif: map (optional, text only, set on create; the text is then 'GIF', which app versions
 //       from before GIFs show): url (https, KLIPY host, max 1000 chars), width, height
 //       (1-20000 pixels), title (optional, max 200 chars). A GIF message can't be edited.
+//   - replyTo: string (optional, any type, set on create and never changed; 1-128 chars of
+//       A-Z a-z 0-9 _ -): ID of the message in this chat that this one replies to. Only the
+//       ID: apps look the original up to show its quote, so once it is deleted no copy of
+//       its content is left in the replies.
 //   - createdAt: timestamp (required, immutable)
 //   - editedAt: timestamp (optional, text only; server time of the sender's last edit)
-//   - reactions: map of uid -> 'thumbsUp' | 'heart' | 'laugh' | '👍' | '❤️' | '😂'
+//   - reactions: map of uid -> 'thumbsUp' | 'heart' | 'laugh' | any single emoji
 //   - tapbacks: legacy alias of reactions (optional)
 //   - readBy: map of uid -> timestamp (optional)
 //   - deleted: bool (tombstone only; true once the sender deleted it for everyone)
@@ -90,7 +123,8 @@ rules_version = '2';
 //   A deleted message ("tombstone") keeps only senderId, type, createdAt, deleted,
 //   deletedAt and deletedBy. All content (text, media paths and metadata, reactions,
 //   read markers) is removed, and a tombstone can never be edited or un-deleted. (App
-//   versions from before editing or formatting may leave editedAt or formatting behind.)
+//   versions from before editing, formatting or replies may leave editedAt, formatting or
+//   replyTo behind.)
 //   Message documents are never hard-deleted so everyone keeps seeing the tombstone.
 //
 //   System messages (type 'memberAdded', e.g. "Kraig added Logan") are written only by the
@@ -98,6 +132,26 @@ rules_version = '2';
 //   not create, react to, edit or delete them: 'memberAdded' is not an allowed type in
 //   isValidMessage, and senderId is 'system', which is nobody's uid.
 //   Fields: senderId ('system'), type, text, addedIds, actorId (optional), createdAt.
+//
+// Collection: blocks
+// Document ID: uid of the person who blocks
+// Fields: uids (list of the uids they blocked, oldest first), updatedAt
+//   Readable by that person only.
+//
+// Collection: blockedBy
+// Document ID: uid of the person who was blocked
+// Fields: uids (list of the uids who blocked them), updatedAt
+//   Not readable by any client, so nobody can look up who blocked them. One document per
+//   person, so the invite functions can check a whole new group with one read.
+//
+//   Both are written only by the setUserBlocked Cloud Function, in one transaction.
+//   While either person in a 1:1 chat has blocked the other, nobody can send, edit or react
+//   there, or change the chat's preview, style or background. Muting, read markers and
+//   deleting your own messages keep working. Someone you blocked can't invite you to a
+//   group (the invite functions check that). Groups you already share are not affected.
+//
+// Collection: reports
+//   Written only by the reportUser Cloud Function. No client access.
 //
 // ===============================================================
 
@@ -140,6 +194,10 @@ service cloud.firestore {
         || request.auth.token.phone_number == phone;
     }
 
+    function isDeletedAccount(uid) {
+      return exists(/databases/$(database)/documents/deletedAccounts/$(uid));
+    }
+
     function chatDoc(chatId) {
       return get(/databases/$(database)/documents/chats/$(chatId));
     }
@@ -148,6 +206,25 @@ service cloud.firestore {
       return isAuthenticated()
         && exists(/databases/$(database)/documents/chats/$(chatId))
         && request.auth.uid in chatDoc(chatId).data.memberIds;
+    }
+
+    // True when the caller was blocked by any of `uids`.
+    function isBlockedByAny(uids) {
+      return exists(/databases/$(database)/documents/blockedBy/$(request.auth.uid))
+        && get(/databases/$(database)/documents/blockedBy/$(request.auth.uid)).data.uids.hasAny(uids);
+    }
+
+    // True when the caller blocked any of `uids`.
+    function hasBlockedAny(uids) {
+      return exists(/databases/$(database)/documents/blocks/$(request.auth.uid))
+        && get(/databases/$(database)/documents/blocks/$(request.auth.uid)).data.uids.hasAny(uids);
+    }
+
+    // Groups are always open. A 1:1 chat is open while neither person blocked the other.
+    // (Nobody can block themselves, so the caller's own uid in memberIds never matches.)
+    function isOpenChat(chat) {
+      return chat.isGroup == true
+        || !(isBlockedByAny(chat.memberIds) || hasBlockedAny(chat.memberIds));
     }
 
     function isValidMemberIds(memberIds, minSize) {
@@ -265,11 +342,10 @@ service cloud.firestore {
           'typingAt', 'lastReadAt', 'mutedBy', 'threadStyle', 'backgroundPath'
         ])
         && data.keys().hasAll([
-          'memberIds', 'memberPhones', 'isGroup', 'createdBy', 'createdAt', 'updatedAt'
+          'memberIds', 'isGroup', 'createdBy', 'createdAt', 'updatedAt'
         ])
         && data.isGroup is bool
         && isValidMemberIds(data.memberIds, minMembers)
-        && isValidMemberPhones(data.memberIds, data.memberPhones)
         && isValidUid(data.createdBy)
         && isValidTimestamp(data.createdAt)
         && isValidTimestamp(data.updatedAt)
@@ -293,7 +369,7 @@ service cloud.firestore {
 
     function membersUnchanged() {
       return request.resource.data.memberIds == resource.data.memberIds
-        && request.resource.data.memberPhones == resource.data.memberPhones;
+        && mapField(request.resource.data, 'memberPhones') == mapField(resource.data, 'memberPhones');
     }
 
     function identityUnchanged() {
@@ -378,28 +454,42 @@ service cloud.firestore {
         ));
     }
 
-    function isAddMemberUpdate() {
-      return resource.data.isGroup == true
-        && identityUnchanged()
-        && request.resource.data.memberIds.size() == resource.data.memberIds.size() + 1
-        && request.resource.data.memberIds.hasAll(resource.data.memberIds)
-        && request.resource.data.diff(resource.data).affectedKeys()
-          .hasOnly(['memberIds', 'memberPhones', 'updatedAt']);
+    // Entries can be removed from the legacy memberPhones, never added or changed.
+    function noPhonesAdded() {
+      let before = mapField(resource.data, 'memberPhones');
+      let after = mapField(request.resource.data, 'memberPhones');
+      return after is map
+        && after.diff(before).addedKeys().size() == 0
+        && after.diff(before).changedKeys().size() == 0;
     }
 
-    function isLeaveGroupUpdate() {
+    // One member fewer: either the caller leaves, or the group's creator removes someone.
+    function isLeaveOrRemoveMemberUpdate() {
       return resource.data.isGroup == true
         && identityUnchanged()
-        && request.auth.uid in resource.data.memberIds
-        && !(request.auth.uid in request.resource.data.memberIds)
+        && (!(request.auth.uid in request.resource.data.memberIds)
+          || request.auth.uid == resource.data.createdBy)
+        && noPhonesAdded()
         && resource.data.memberIds.hasAll(request.resource.data.memberIds)
         && request.resource.data.memberIds.size() == resource.data.memberIds.size() - 1
         && request.resource.data.diff(resource.data).affectedKeys()
           .hasOnly(['memberIds', 'memberPhones', 'updatedAt']);
     }
 
+    // Someone deleting their own latest message in a blocked 1:1 chat still has to clear its
+    // text from the preview. Only this fixed text, so it can't carry a message.
+    function isDeletedPreviewUpdate() {
+      return request.resource.data.lastMessageText == 'Message deleted'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastMessageText', 'updatedAt']);
+    }
+
+    // The three original names, or exactly one emoji: a keycap, a flag, or a symbol with its
+    // skin tone, variation and joined parts. Keep the pattern the same as in the apps
+    // (Tapback.swift, Tapback.kt) and functions/src/push.ts.
     function isValidTapbackValue(value) {
-      return value in ['thumbsUp', 'heart', 'laugh', '👍', '❤️', '😂'];
+      return value in ['thumbsUp', 'heart', 'laugh']
+        || (value is string && value.size() <= 32
+          && value.matches('^([0-9#*]\\x{FE0F}?\\x{20E3}|[\\x{1F1E6}-\\x{1F1FF}]{2}|[\\x{A9}\\x{AE}\\x{203C}-\\x{2BFF}\\x{3030}\\x{303D}\\x{3297}\\x{3299}\\x{1F000}-\\x{1F1E5}\\x{1F200}-\\x{1FAFF}][\\x{FE0F}\\x{1F3FB}-\\x{1F3FF}]{0,2}[\\x{E0020}-\\x{E007F}]*(\\x{200D}[\\x{A9}\\x{AE}\\x{203C}-\\x{2BFF}\\x{3030}\\x{303D}\\x{3297}\\x{3299}\\x{1F000}-\\x{1F1E5}\\x{1F200}-\\x{1FAFF}][\\x{FE0F}\\x{1F3FB}-\\x{1F3FF}]{0,2}[\\x{E0020}-\\x{E007F}]*)*)$'));
     }
 
     function isValidTapbacks(tapbacks) {
@@ -493,7 +583,7 @@ service cloud.firestore {
           'senderId', 'type', 'text', 'mediaPath', 'createdAt',
           'reactions', 'tapbacks', 'readBy',
           'thumbnailPath', 'contentType', 'width', 'height', 'durationSeconds', 'sizeBytes',
-          'waveform', 'editedAt', 'formatting', 'gif'
+          'waveform', 'editedAt', 'formatting', 'gif', 'replyTo'
         ])
         && data.keys().hasAll(['senderId', 'type', 'createdAt'])
         && isValidUid(data.senderId)
@@ -530,6 +620,14 @@ service cloud.firestore {
         && data.formatting is string
         && data.formatting.size() >= 2
         && data.formatting.size() <= 20000
+      );
+    }
+
+    // The message this one replies to. Checked only on create, since no update can change it.
+    function isValidReplyTo(data) {
+      return !('replyTo' in data) || (
+        data.replyTo is string
+        && data.replyTo.matches('^[A-Za-z0-9_-]{1,128}$')
       );
     }
 
@@ -579,14 +677,15 @@ service cloud.firestore {
 
     // Delete for everyone: only the sender, only once, and the result must be a bare
     // tombstone (every content field cleared, server time, deleter = sender). An existing
-    // editedAt or formatting may stay, unchanged: app versions from before those features
-    // don't clear them. (formatting has no words in it.)
+    // editedAt, formatting or replyTo may stay, unchanged: app versions from before those
+    // features don't clear them. (None of them has any words in it.)
     function isSoftDeleteBySender() {
       let after = request.resource.data;
       return resource.data.senderId == request.auth.uid
-        && after.keys().hasOnly(['senderId', 'type', 'createdAt', 'deleted', 'deletedAt', 'deletedBy', 'editedAt', 'formatting'])
+        && after.keys().hasOnly(['senderId', 'type', 'createdAt', 'deleted', 'deletedAt', 'deletedBy', 'editedAt', 'formatting', 'replyTo'])
         && (!('editedAt' in after) || after.editedAt == resource.data.editedAt)
         && (!('formatting' in after) || after.formatting == resource.data.formatting)
+        && (!('replyTo' in after) || after.replyTo == resource.data.replyTo)
         && after.keys().hasAll(['senderId', 'type', 'createdAt', 'deleted', 'deletedAt', 'deletedBy'])
         && after.deleted == true
         && after.deletedAt == request.time
@@ -600,7 +699,8 @@ service cloud.firestore {
         && isValidUser(request.resource.data, uid)
         && authPhoneMatches(request.resource.data.phoneNumber)
         && request.resource.data.createdAt == request.time
-        && request.resource.data.updatedAt == request.time;
+        && request.resource.data.updatedAt == request.time
+        && !isDeletedAccount(uid);
       allow update: if isOwner(uid)
         && isValidUser(request.resource.data, uid)
         && request.resource.data.createdAt == resource.data.createdAt
@@ -615,7 +715,8 @@ service cloud.firestore {
       allow list: if false;
       allow create: if isOwner(uid)
         && isValidPublicProfile(request.resource.data, uid)
-        && request.resource.data.updatedAt == request.time;
+        && request.resource.data.updatedAt == request.time
+        && !isDeletedAccount(uid);
       allow update: if isOwner(uid)
         && isValidPublicProfile(request.resource.data, uid)
         && request.resource.data.uid == resource.data.uid
@@ -630,7 +731,8 @@ service cloud.firestore {
         && isValidE164(e164)
         && isValidPhoneLookup(request.resource.data)
         && request.resource.data.uid == request.auth.uid
-        && authPhoneMatches(e164);
+        && authPhoneMatches(e164)
+        && !isDeletedAccount(request.auth.uid);
       allow update: if isAuthenticated()
         && resource.data.uid == request.auth.uid
         && isValidPhoneLookup(request.resource.data)
@@ -638,30 +740,47 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    match /deletedAccounts/{uid} {
+      allow get: if isOwner(uid);
+      allow list, write: if false;
+    }
+
     match /chats/{chatId} {
       allow get: if isAuthenticated()
         && request.auth.uid in resource.data.memberIds;
       allow list: if isAuthenticated()
         && request.auth.uid in resource.data.memberIds;
+      // 1:1 chats only. The createGroup function creates groups, so nobody is put in one
+      // without accepting an invite.
       allow create: if isAuthenticated()
+        && request.resource.data.isGroup == false
         && isValidChat(request.resource.data, chatId, 2)
+        && (!('memberPhones' in request.resource.data)
+          || isValidMemberPhones(request.resource.data.memberIds, request.resource.data.memberPhones))
         && !('threadStyle' in request.resource.data)
         && !('backgroundPath' in request.resource.data)
         && request.auth.uid in request.resource.data.memberIds
         && request.resource.data.createdBy == request.auth.uid
         && request.resource.data.createdAt == request.time
-        && request.resource.data.updatedAt == request.time;
+        && request.resource.data.updatedAt == request.time
+        && isOpenChat(request.resource.data);
       allow update: if isAuthenticated()
         && request.auth.uid in resource.data.memberIds
         && isValidChat(request.resource.data, chatId, 0)
         && (
           (request.resource.data.updatedAt == request.time
-            && (isChatMetadataUpdate() || isAddMemberUpdate() || isLeaveGroupUpdate()))
+            && ((isChatMetadataUpdate() && (isOpenChat(resource.data) || isDeletedPreviewUpdate()))
+              || isLeaveOrRemoveMemberUpdate()))
           || isPresenceUpdate()
-          || isThreadStyleUpdate()
-          || isBackgroundUpdate(chatId)
+          || (isThreadStyleUpdate() && isOpenChat(resource.data))
+          || (isBackgroundUpdate(chatId) && isOpenChat(resource.data))
         );
       allow delete: if false;
+
+      match /invites/{invitedUid} {
+        allow read: if isChatMember(chatId);
+        allow write: if false;
+      }
 
       match /messages/{messageId} {
         allow read: if isChatMember(chatId);
@@ -672,20 +791,33 @@ service cloud.firestore {
           && request.resource.data.createdAt == request.time
           && !('editedAt' in request.resource.data)
           && isValidFormatting(request.resource.data)
+          && isValidReplyTo(request.resource.data)
           && (!('reactions' in request.resource.data) || request.resource.data.reactions.keys().size() == 0)
           && (!('tapbacks' in request.resource.data) || request.resource.data.tapbacks.keys().size() == 0)
           && (!('readBy' in request.resource.data)
-            || request.resource.data.readBy.keys().hasOnly([request.auth.uid]));
+            || request.resource.data.readBy.keys().hasOnly([request.auth.uid]))
+          && isOpenChat(chatDoc(chatId).data);
         allow update: if isChatMember(chatId)
           && request.resource.data.senderId == resource.data.senderId
           && request.resource.data.createdAt == resource.data.createdAt
           && request.resource.data.type == resource.data.type
           && !isDeletedMessage(resource.data)
-          && (isTapbackOrReadReceiptUpdate() || isTextEditBySender() || isSoftDeleteBySender());
+          && (((isTapbackOrReadReceiptUpdate() || isTextEditBySender()) && isOpenChat(chatDoc(chatId).data))
+            || isSoftDeleteBySender());
         // Hard deletes would erase the "deleted by" tombstone; deletion is the
         // soft-delete update above. (The app never hard-deletes message documents.)
         allow delete: if false;
       }
+    }
+
+    match /blocks/{uid} {
+      allow get: if isOwner(uid);
+      allow list, write: if false;
+    }
+
+    // Someone's own group invites, across all groups (collection group query on uid).
+    match /{path=**}/invites/{invitedUid} {
+      allow read: if isAuthenticated() && resource.data.uid == request.auth.uid;
     }
 
     match /{document=**} {

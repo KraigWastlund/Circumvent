@@ -14,6 +14,13 @@ enum MediaViewerTarget: Identifiable, Equatable {
         }
     }
 
+    var kind: MediaKind {
+        switch self {
+        case .image: return .image
+        case .video: return .video
+        }
+    }
+
     init?(message: Message) {
         guard !message.isDeleted, let path = message.mediaPath, !path.isEmpty else { return nil }
         switch message.type {
@@ -178,7 +185,7 @@ struct PendingMediaBubble: View {
                 } else {
                     Text(statusText)
                         .font(.caption2)
-                        .foregroundStyle(surface.captionStyle(.secondary))
+                        .foregroundStyle(surface.captionStyle)
                         .modifier(PhotoChip())
                 }
             }
@@ -241,6 +248,8 @@ struct MediaViewer: View {
     @Environment(\.dismiss) private var dismiss
     /// How far a swipe down has pulled the photo away from its resting place.
     @State private var swipeOffset: CGSize = .zero
+    @State private var exporter = MediaExporter()
+    @Environment(\.openURL) private var openURL
 
     var body: some View {
         let chromeOpacity = PhotoSwipeDismiss.backgroundOpacity(for: swipeOffset)
@@ -259,21 +268,67 @@ struct MediaViewer: View {
             case .video(let path):
                 StorageVideoPlayer(path: path)
             }
-            Button {
-                dismiss()
-            } label: {
-                Image(systemName: "xmark.circle.fill")
-                    .font(.system(size: 30))
-                    .symbolRenderingMode(.palette)
-                    .foregroundStyle(.white, .white.opacity(0.25))
-                    .padding()
-            }
-            .accessibilityLabel("Close")
-            .opacity(chromeOpacity)
+            controls
+                .opacity(chromeOpacity)
         }
         .statusBarHidden()
+        .sheet(item: $exporter.sharedFile) { file in
+            ShareSheet(file: file.url)
+                .presentationDetents([.medium, .large])
+                .ignoresSafeArea()
+        }
+        .alert(
+            exporter.problem?.title ?? "",
+            isPresented: Binding(
+                get: { exporter.problem != nil },
+                set: { if !$0 { exporter.problem = nil } }
+            ),
+            presenting: exporter.problem
+        ) { problem in
+            if problem == .savingNotAllowed {
+                Button("Open Settings") {
+                    if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
+                }
+                Button("Cancel", role: .cancel) {}
+            } else {
+                Button("OK", role: .cancel) {}
+            }
+        } message: { problem in
+            Text(problem.message)
+        }
+        .sensoryFeedback(.success, trigger: exporter.didSave) { _, saved in saved }
+        .task(id: exporter.didSave) {
+            guard exporter.didSave else { return }
+            AccessibilityNotification.Announcement("Saved to Photos").post()
+            try? await Task.sleep(for: .seconds(2))
+            if !Task.isCancelled { exporter.clearSavedMark() }
+        }
+        .onDisappear { exporter.close() }
         // Lets the chat show through as the black background fades during a swipe.
         .presentationBackground(.clear)
+    }
+
+    private var controls: some View {
+        HStack(spacing: 4) {
+            ViewerButton(
+                title: exporter.didSave ? "Saved" : "Save",
+                systemImage: exporter.didSave ? "checkmark" : "square.and.arrow.down",
+                isBusy: exporter.activity == .saving
+            ) {
+                Task { await exporter.save(target) }
+            }
+            .disabled(exporter.activity != nil)
+            ViewerButton(
+                title: "Share",
+                systemImage: "square.and.arrow.up",
+                isBusy: exporter.activity == .preparingShare
+            ) {
+                Task { await exporter.share(target) }
+            }
+            .disabled(exporter.activity != nil)
+            ViewerButton(title: "Close", systemImage: "xmark") { dismiss() }
+        }
+        .padding(8)
     }
 
     /// The photo has already left the screen, so skip the cover's own slide-down.
@@ -282,6 +337,46 @@ struct MediaViewer: View {
         transaction.disablesAnimations = true
         withTransaction(transaction) { dismiss() }
     }
+}
+
+/// Round button over a full-screen photo or video; dark enough to read on a bright photo.
+private struct ViewerButton: View {
+    let title: String
+    let systemImage: String
+    var isBusy = false
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            ZStack {
+                Circle().fill(Color(white: 0.25).opacity(0.8))
+                if isBusy {
+                    ProgressView().tint(.white)
+                } else {
+                    Image(systemName: systemImage)
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(.white)
+                }
+            }
+            .frame(width: 34, height: 34)
+            .frame(width: 44, height: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(title)
+        .accessibilityValue(isBusy ? "In progress" : "")
+    }
+}
+
+/// The iPhone share sheet.
+private struct ShareSheet: UIViewControllerRepresentable {
+    let file: URL
+
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        UIActivityViewController(activityItems: [file], applicationActivities: nil)
+    }
+
+    func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
 }
 
 /// Decides when a drag on a full-screen photo closes the viewer.

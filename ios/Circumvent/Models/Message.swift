@@ -20,6 +20,8 @@ struct Message: Identifiable, Codable, Equatable, Hashable, Sendable {
     var waveform: [Float]?
     /// GIF messages are text messages ("GIF") that carry this; see `GifMessage`.
     var gif: GifAttachment?
+    /// ID of the message in this chat that this one replies to; see `MessageReply`.
+    var replyToId: String?
     var createdAt: Date
     /// When the sender last changed the text; nil when it was never edited.
     var editedAt: Date?
@@ -30,6 +32,8 @@ struct Message: Identifiable, Codable, Equatable, Hashable, Sendable {
     var isDeleted: Bool
     var deletedAt: Date?
     var deletedBy: String?
+    /// Written on this device but not confirmed by the server yet (offline or on its way).
+    var isSending: Bool
 
     init(
         id: String,
@@ -47,13 +51,15 @@ struct Message: Identifiable, Codable, Equatable, Hashable, Sendable {
         sizeBytes: Int? = nil,
         waveform: [Float]? = nil,
         gif: GifAttachment? = nil,
+        replyToId: String? = nil,
         createdAt: Date,
         editedAt: Date? = nil,
         tapbacks: [String: Tapback] = [:],
         readReceipts: [ReadReceipt] = [],
         isDeleted: Bool = false,
         deletedAt: Date? = nil,
-        deletedBy: String? = nil
+        deletedBy: String? = nil,
+        isSending: Bool = false
     ) {
         self.id = id
         self.chatId = chatId
@@ -70,6 +76,7 @@ struct Message: Identifiable, Codable, Equatable, Hashable, Sendable {
         self.sizeBytes = sizeBytes
         self.waveform = waveform
         self.gif = gif
+        self.replyToId = replyToId
         self.createdAt = createdAt
         self.editedAt = editedAt
         self.tapbacks = tapbacks
@@ -77,6 +84,7 @@ struct Message: Identifiable, Codable, Equatable, Hashable, Sendable {
         self.isDeleted = isDeleted
         self.deletedAt = deletedAt
         self.deletedBy = deletedBy
+        self.isSending = isSending
     }
 
     /// Chat event such as "Kraig added Logan": no sender, reactions, receipts or deletion.

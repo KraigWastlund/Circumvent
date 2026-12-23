@@ -18,7 +18,18 @@ class DomainModelTest {
         assertEquals("👍", Tapback.THUMBS_UP.emoji)
         assertEquals("❤️", Tapback.HEART.emoji)
         assertEquals("😂", Tapback.LAUGH.emoji)
-        assertEquals(3, Tapback.entries.size)
+        assertEquals(
+            listOf("👍", "❤️", "😂", "👎", "😮", "😢", "🙏", "🎉", "👏"),
+            Tapback.quickPicks.map { it.emoji },
+        )
+        Tapback.quickPicks.forEach {
+            assertEquals(it, Tapback.fromWire(it.wireValue))
+            assertEquals(it, Tapback.fromWire(it.emoji))
+        }
+        listOf("🔥", "👍🏽", "☺️", "1️⃣", "🇺🇸", "👨‍👩‍👧‍👦", "👩🏽‍❤️‍💋‍👨🏽", "🏴󠁧󠁢󠁥󠁮󠁧󠁿").forEach {
+            assertEquals(it, Tapback.fromWire(it)?.emoji)
+        }
+        listOf("", "5", "日", "🎉🎉", "🎉 ", "🎉\n", "🇺").forEach { assertNull(it, Tapback.fromWire(it)) }
         assertEquals(Tapback.HEART, Tapback.fromWire("heart"))
         assertNull(Tapback.fromWire("fire"))
     }

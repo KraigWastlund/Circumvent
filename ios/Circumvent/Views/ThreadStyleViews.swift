@@ -51,6 +51,15 @@ enum ThreadStyle: String, CaseIterable, Codable, Identifiable, Sendable {
         case .stickyNote: return 14
         }
     }
+
+    /// Extra space, on top of `rowSpacing`, above a message from someone other than the
+    /// sender of the message before it.
+    var senderChangeSpacing: CGFloat {
+        switch self {
+        case .compact: return 6
+        case .bubbles, .leftAligned, .notes, .stickyNote: return 8
+        }
+    }
 }
 
 /// Reads the per user, per chat styles build 5 saved on this device, from before styles
@@ -84,6 +93,36 @@ enum ThreadGrouping {
                 starts.insert(message.id)
             }
             previous = message
+        }
+        return starts
+    }
+
+    /// Ids of messages from a different person than the message right before them, which get
+    /// `ThreadStyle.senderChangeSpacing` above. Unlike a run start, a time gap doesn't count.
+    static func senderChangeIds(_ messages: [Message]) -> Set<String> {
+        Set(zip(messages, messages.dropFirst()).compactMap { previous, message in
+            !message.isSystem && changesSender(from: previous, to: message.senderId) ? message.id : nil
+        })
+    }
+
+    /// False at the top of the thread and after a system line, which has its own space.
+    static func changesSender(from previous: Message?, to senderId: String) -> Bool {
+        guard let previous, !previous.isSystem else { return false }
+        return previous.senderId != senderId
+    }
+}
+
+enum ThreadDays {
+    /// Ids of rows that get a date line above them: the first row, and every row from a later
+    /// day than all rows before it. A photo that failed to send yesterday and still sits below
+    /// today's messages gets none, so the lines never go back in time.
+    static func startIds(_ rows: [(id: String, date: Date)], calendar: Calendar = .current) -> Set<String> {
+        var starts = Set<String>()
+        var nextDay: Date?
+        for row in rows {
+            if let nextDay, row.date < nextDay { continue }
+            starts.insert(row.id)
+            nextDay = calendar.dateInterval(of: .day, for: row.date)?.end
         }
         return starts
     }
@@ -137,7 +176,7 @@ struct TapbackSummaryRow: View {
     let onInspect: (TapbackAggregate) -> Void
 
     var body: some View {
-        HStack(spacing: 4) {
+        WrappingRow(spacing: 4) {
             ForEach(aggregates) { item in
                 Button {
                     onInspect(item)
@@ -264,12 +303,28 @@ struct SystemMessageRow: View {
     var body: some View {
         Text(text)
             .font(.caption)
-            .foregroundStyle(surface.captionStyle(.secondary))
+            .foregroundStyle(surface.captionStyle)
             .multilineTextAlignment(.center)
             .modifier(PhotoChip())
             .frame(maxWidth: .infinity)
             .padding(.horizontal, 24)
             .padding(.vertical, 6)
+    }
+}
+
+/// Centered date line above the first message of a day. Looks the same in every thread style.
+struct DayDividerRow: View {
+    let title: String
+    @Environment(\.threadSurface) private var surface
+
+    var body: some View {
+        Text(title)
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(surface.captionStyle)
+            .modifier(PhotoChip())
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 6)
+            .accessibilityAddTraits(.isHeader)
     }
 }
 
@@ -285,6 +340,9 @@ struct StyledMessageRow: View {
     var statusText: String? = nil
     var currentUid: String = ""
     var tombstoneText: String? = nil
+    /// The message this one replies to.
+    var replyQuote: ReplyQuote? = nil
+    var onOpenOriginal: () -> Void = {}
     var onLongPress: () -> Void = {}
     var onInspect: (TapbackAggregate) -> Void = { _ in }
     var onOpenMedia: () -> Void = {}
@@ -358,14 +416,21 @@ struct StyledMessageRow: View {
             HStack(spacing: 6) {
                 if message.isEdited {
                     Text(MessageEditing.editedLabel)
-                        .foregroundStyle(surface.captionStyle(.tertiary))
+                        .foregroundStyle(surface.captionStyle)
                 }
                 if let statusText {
                     Text(statusText)
-                        .foregroundStyle(surface.captionStyle(.secondary))
+                        .foregroundStyle(surface.captionStyle)
                 }
             }
             .font(.caption2)
+        }
+    }
+
+    @ViewBuilder
+    private var quote: some View {
+        if let replyQuote {
+            ReplyQuoteView(quote: replyQuote, onTap: onOpenOriginal, onLongPress: onLongPress)
         }
     }
 
@@ -447,17 +512,18 @@ struct StyledMessageRow: View {
                             .lineLimit(1)
                         Text(timeText)
                             .font(.caption2)
-                            .foregroundStyle(surface.captionStyle(.secondary))
+                            .foregroundStyle(surface.captionStyle)
                     }
                     .accessibilityElement(children: .combine)
                 }
+                quote
                 if hasNonTextContent {
                     nonTextContent
                 } else {
                     FormattedMessageText(richText: richText, background: textBackground)
                         .frame(maxWidth: contentMaxWidth, alignment: .leading)
                         .contentShape(Rectangle())
-                        .onLongPressGesture(perform: onLongPress)
+                        .onMessageLongPress(text: richText.text, perform: onLongPress)
                         .accessibilityLabel(startsRun ? bodyText : "\(senderName): \(bodyText), \(timeText)")
                 }
                 reactionsAndStatus
@@ -481,6 +547,7 @@ struct StyledMessageRow: View {
                         .accessibilityHidden(true)
                 }
             }
+            .messageMenuTarget(id: message.id)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(.top, startsRun ? 8 : 0)
@@ -502,19 +569,21 @@ struct StyledMessageRow: View {
                         .font(.footnote.weight(.semibold))
                         .foregroundStyle(nameColor)
                         .lineLimit(1)
+                    quote
                     nonTextContent
                 } else {
+                    quote
                     compactText
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .contentShape(Rectangle())
-                        .onLongPressGesture(perform: onLongPress)
+                        .onMessageLongPress(text: richText.text, perform: onLongPress)
                 }
                 reactionsAndStatus
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             Text(timeText)
                 .font(.caption2)
-                .foregroundStyle(surface.captionStyle(.tertiary))
+                .foregroundStyle(surface.captionStyle)
                 .padding(.top, 2)
         }
         .environment(\.threadSurface, surface.inside)
@@ -525,6 +594,7 @@ struct StyledMessageRow: View {
                 ThreadPanelBackground(tintHex: panelTintHex, edgeWidth: Self.accentBarWidth, cornerRadius: 10)
             }
         }
+        .messageMenuTarget(id: message.id)
     }
 
     /// Name and message on one line. Lists and aligned lines go below the name.
@@ -532,7 +602,7 @@ struct StyledMessageRow: View {
     private var compactText: some View {
         let richText = richText
         let name = Text(senderName).fontWeight(.semibold).foregroundStyle(nameColor)
-        if richText.isPlain {
+        if richText.isPlain, MessageLinks.links(in: richText.text).isEmpty {
             Text("\(name)  \(Text(verbatim: bodyText))")
                 .font(.footnote)
         } else if richText.hasPlainParagraphs {
@@ -575,17 +645,18 @@ struct StyledMessageRow: View {
                 if !message.isDeleted {
                     Text(timeText)
                         .font(.caption2)
-                        .foregroundStyle(surface.captionStyle(.secondary))
+                        .foregroundStyle(surface.captionStyle)
                 }
             }
             .accessibilityElement(children: .combine)
+            quote
             if hasNonTextContent {
                 nonTextContent
             } else {
                 FormattedMessageText(richText: richText, background: textBackground)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(Rectangle())
-                    .onLongPressGesture(perform: onLongPress)
+                    .onMessageLongPress(text: richText.text, perform: onLongPress)
             }
             reactionsAndStatus
         }
@@ -594,6 +665,7 @@ struct StyledMessageRow: View {
         .padding(.leading, 5)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background { noteCard }
+        .messageMenuTarget(id: message.id)
         .rotationEffect(.degrees(tilt))
         .padding(.horizontal, 4)
     }
@@ -636,7 +708,9 @@ struct StyledMessageRow: View {
                 + Self.stickyPadding * 2)
         }
         let hasLargeText = richText.styles.contains { $0.size == .large }
-        return StickyNote.textWidth(characterCount: bodyText.count * (hasLargeText ? 2 : 1)) * stickyTextScale
+        let textWidth = StickyNote.textWidth(characterCount: bodyText.count * (hasLargeText ? 2 : 1))
+        // A quote needs more room than a very short reply.
+        return max(textWidth, replyQuote == nil ? 0 : 210) * stickyTextScale
     }
 
     private var stickyPaper: Color {
@@ -660,6 +734,7 @@ struct StyledMessageRow: View {
         let isPaperSized = message.isDeleted || !hasNonTextContent
         return StickyNoteLayout(note: note, noteWidth: width, minHeight: isPaperSized ? min(width, 200) * 0.75 : 0) {
             stickyPaperNote
+                .messageMenuTarget(id: message.id)
                 .visualEffect { content, geometry in
                     content.rotationEffect(.degrees(note.angle(for: geometry.size)))
                 }
@@ -681,6 +756,7 @@ struct StyledMessageRow: View {
                     .background(accent.fill, in: Capsule())
                     .overlay(Capsule().strokeBorder(.black.opacity(0.12), lineWidth: 0.5))
             }
+            quote
             if hasNonTextContent {
                 nonTextContent
             } else {
@@ -693,7 +769,7 @@ struct StyledMessageRow: View {
             if !message.isDeleted {
                 Text(timeText)
                     .font(.caption2)
-                    .foregroundStyle(.black.opacity(surface.isOverPhoto ? ThreadGlass.captionOpacity : 0.65))
+                    .foregroundStyle(surface.captionStyle)
                     .frame(maxWidth: .infinity, alignment: .trailing)
             }
         }
@@ -737,7 +813,7 @@ struct StyledMessageRow: View {
         } else {
             paperNote
                 .contentShape(Rectangle())
-                .onLongPressGesture(perform: onLongPress)
+                .onMessageLongPress(text: richText.text, perform: onLongPress)
         }
     }
 }
@@ -872,7 +948,7 @@ struct ThreadStylePickerSection: View {
                                 .foregroundStyle(.primary)
                             Text(style.summary)
                                 .font(.caption)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(Color.smallPrint)
                         }
                         Spacer()
                         if style == selection {
@@ -890,6 +966,7 @@ struct ThreadStylePickerSection: View {
             Text("Thread style")
         } footer: {
             Text("Changes how this chat looks for everyone in it.")
+                .foregroundStyle(Color.smallPrint)
         }
     }
 }

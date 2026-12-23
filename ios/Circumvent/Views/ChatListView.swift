@@ -4,93 +4,64 @@ struct ChatListView: View {
     @Environment(AppSession.self) private var appSession
     @State private var showNewChat = false
     @State private var showSettings = false
+    /// Open chat on iPhone.
     @State private var path: [String] = []
+    @State private var closedChatNotice: String?
     @State private var searchText = ""
     @State private var messageSearch = MessageSearch()
+    /// Open chat on iPad.
+    @State private var selectedChatId: String?
+    @State private var columnVisibility: NavigationSplitViewVisibility = .all
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+
+    /// By device, not window width: resizing an iPad window must not swap the layout's root,
+    /// which would drop the open chat's draft, and a large iPhone in landscape keeps the
+    /// one-column layout. The split view collapses to one column by itself.
+    private let usesSplitView = UIDevice.current.userInterfaceIdiom == .pad
 
     var body: some View {
-        NavigationStack(path: $path) {
-            Group {
-                if isSearching {
-                    MessageSearchResultsView(search: messageSearch, text: searchText, onOpen: openResult)
-                } else if appSession.chatList.isEmpty {
-                    // ContentUnavailableView isn't scrollable, so wrap it in a
-                    // ScrollView to make pull to refresh work on the empty screen.
-                    ScrollView {
-                        emptyState
-                            .containerRelativeFrame([.horizontal, .vertical])
-                    }
-                    .scrollBounceBehavior(.always)
-                    .refreshable {
-                        await refreshKeepingSpinnerVisible()
-                    }
-                } else {
-                    List(appSession.chatList) { chat in
-                        NavigationLink(value: chat.id) {
-                            ChatRowView(chat: chat)
-                        }
-                    }
-                    .listStyle(.plain)
-                    .refreshable {
-                        await refreshKeepingSpinnerVisible()
-                    }
-                    .safeAreaInset(edge: .top, spacing: 0) {
-                        if appSession.chatListError != nil {
-                            chatListErrorBanner
-                        }
-                    }
-                }
-            }
-            .searchable(text: $searchText, prompt: "Search messages")
-            .onChange(of: searchText) { updateSearch() }
-            .onChange(of: appSession.chatList.map(\.id)) { updateSearch() }
-            .onChange(of: appSession.chatListLoaded) { updateSearch() }
-            .navigationTitle("Chats")
-            .navigationDestination(for: String.self) { chatId in
-                ChatThreadView(chatId: chatId)
-            }
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button {
-                        showSettings = true
-                    } label: {
-                        Image(systemName: "gearshape")
-                    }
-                    .accessibilityLabel("Settings")
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        showNewChat = true
-                    } label: {
-                        Image(systemName: "square.and.pencil")
-                    }
-                }
-            }
-            .sheet(isPresented: $showNewChat) {
-                NewChatView { chat in
-                    showNewChat = false
-                    path.append(chat.id)
-                }
-            }
-            .sheet(isPresented: $showSettings) {
-                SettingsView()
-            }
-            .alert("Profile", isPresented: Binding(
-                get: { appSession.profileError != nil && !showSettings },
-                set: { if !$0 { appSession.profileError = nil } }
-            )) {
-                Button("OK", role: .cancel) { appSession.profileError = nil }
-            } message: {
-                Text(appSession.profileError ?? "")
-            }
-            .onChange(of: appSession.pendingChatId) { _, chatId in
-                openPendingChat(chatId)
-            }
-            .onAppear {
-                openPendingChat(appSession.pendingChatId)
+        Group {
+            if usesSplitView {
+                splitLayout
+            } else {
+                stackLayout
             }
         }
-        // The whole stack: an open chat doesn't count, only signing out.
+        .sheet(isPresented: $showNewChat) {
+            NewChatView { chat in
+                showNewChat = false
+                open(chat.id)
+            }
+        }
+        .sheet(isPresented: $showSettings) {
+            SettingsView()
+        }
+        .alert("Profile", isPresented: Binding(
+            get: { appSession.profileError != nil && !showSettings },
+            set: { if !$0 { appSession.profileError = nil } }
+        )) {
+            Button("OK", role: .cancel) { appSession.profileError = nil }
+        } message: {
+            Text(appSession.profileError ?? "")
+        }
+        .alert("Chat closed", isPresented: Binding(
+            get: { closedChatNotice != nil },
+            set: { if !$0 { closedChatNotice = nil } }
+        )) {
+            Button("OK", role: .cancel) { closedChatNotice = nil }
+        } message: {
+            Text(closedChatNotice ?? "")
+        }
+        .onChange(of: appSession.closedChat) { _, closed in
+            if let closed { close(closed) }
+        }
+        .onChange(of: appSession.pendingChatId) { _, chatId in
+            openPendingChat(chatId)
+        }
+        .onAppear {
+            openPendingChat(appSession.pendingChatId)
+        }
+        // This whole screen: an open chat doesn't count, only signing out.
         .onDisappear { messageSearch.reset() }
     }
 
@@ -107,8 +78,131 @@ struct ChatListView: View {
     /// Opens the chat at the message. The search stays, to come back to.
     private func openResult(_ result: MessageSearchResult) {
         appSession.messageToOpen = MessageLocation(chatId: result.chatId, messageId: result.message.id)
-        if path.last != result.chatId {
-            path.append(result.chatId)
+        open(result.chatId)
+    }
+
+    private var stackLayout: some View {
+        NavigationStack(path: $path) {
+            listColumn {
+                List { rows }
+            }
+            .navigationDestination(for: String.self) { chatId in
+                ChatThreadView(chatId: chatId) {
+                    path.removeAll { $0 == chatId }
+                }
+            }
+        }
+    }
+
+    private var splitLayout: some View {
+        NavigationSplitView(
+            columnVisibility: $columnVisibility,
+            preferredCompactColumn: compactColumn
+        ) {
+            listColumn {
+                List(selection: $selectedChatId) { rows }
+            }
+            .navigationSplitViewColumnWidth(min: 280, ideal: 340, max: 420)
+        } detail: {
+            if let selectedChatId {
+                ChatThreadView(chatId: selectedChatId) {
+                    self.selectedChatId = nil
+                }
+                // Each chat gets its own draft, listeners, and scroll position.
+                .id(selectedChatId)
+            } else {
+                ContentUnavailableView(
+                    "No chat selected",
+                    systemImage: "bubble.left.and.bubble.right",
+                    description: Text("Choose a chat from the list.")
+                )
+            }
+        }
+        // Side by side in portrait too, instead of the list sliding over the chat.
+        .navigationSplitViewStyle(.balanced)
+        .onChange(of: appSession.chatList.map(\.id)) { old, new in
+            selectedChatId = ChatSplitNavigation.selection(selectedChatId, afterListChangedFrom: old, to: new)
+        }
+    }
+
+    /// The column a narrow iPad window shows: the open chat, or the list when none is open.
+    private var compactColumn: Binding<NavigationSplitViewColumn> {
+        Binding(
+            get: { selectedChatId == nil ? .sidebar : .detail },
+            set: { column in
+                guard column == .sidebar else { return }
+                selectedChatId = ChatSplitNavigation.selection(
+                    afterShowingList: selectedChatId,
+                    isNarrow: horizontalSizeClass == .compact
+                )
+            }
+        )
+    }
+
+    /// Unanswered group invites, then the chats.
+    @ViewBuilder
+    private var rows: some View {
+        ForEach(appSession.groupInvites) { invite in
+            GroupInviteRow(invite: invite) { open(invite.chatId) }
+                .selectionDisabled()
+        }
+        ForEach(appSession.chatList) { chat in
+            NavigationLink(value: chat.id) {
+                ChatRowView(chat: chat)
+            }
+        }
+    }
+
+    /// The chat list screen around `list`: empty state, error banner, title, and buttons.
+    private func listColumn(@ViewBuilder list: () -> some View) -> some View {
+        Group {
+            if isSearching {
+                MessageSearchResultsView(search: messageSearch, text: searchText, onOpen: openResult)
+            } else if appSession.chatList.isEmpty && appSession.groupInvites.isEmpty {
+                // ContentUnavailableView isn't scrollable, so wrap it in a
+                // ScrollView to make pull to refresh work on the empty screen.
+                ScrollView {
+                    emptyState
+                        .containerRelativeFrame([.horizontal, .vertical])
+                }
+                .scrollBounceBehavior(.always)
+                .refreshable {
+                    await refreshKeepingSpinnerVisible()
+                }
+            } else {
+                list()
+                    .listStyle(.plain)
+                    .refreshable {
+                        await refreshKeepingSpinnerVisible()
+                    }
+                    .safeAreaInset(edge: .top, spacing: 0) {
+                        if appSession.chatListError != nil {
+                            chatListErrorBanner
+                        }
+                    }
+            }
+        }
+        .searchable(text: $searchText, prompt: "Search messages")
+        .onChange(of: searchText) { updateSearch() }
+        .onChange(of: appSession.chatList.map(\.id)) { updateSearch() }
+        .onChange(of: appSession.chatListLoaded) { updateSearch() }
+        .navigationTitle("Chats")
+        .toolbar {
+            ToolbarItem(placement: .topBarLeading) {
+                Button {
+                    showSettings = true
+                } label: {
+                    Image(systemName: "gearshape")
+                }
+                .accessibilityLabel("Settings")
+            }
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    showNewChat = true
+                } label: {
+                    Image(systemName: "square.and.pencil")
+                }
+            }
         }
     }
 
@@ -159,23 +253,90 @@ struct ChatListView: View {
                 .font(.footnote)
             Spacer()
         }
-        .foregroundStyle(.secondary)
+        .foregroundStyle(Color.smallPrint)
         .padding(.horizontal)
         .padding(.vertical, 8)
         .background(.bar)
     }
 
+    /// Leaves a chat the user can no longer read.
+    private func close(_ closed: AppSession.ClosedChat) {
+        path.removeAll { $0 == closed.chatId }
+        if selectedChatId == closed.chatId { selectedChatId = nil }
+        Task {
+            // Lets the chat and any sheet on top of it finish closing: an alert can't be
+            // shown while they do. Until then, repeated reports of this chat are ignored.
+            try? await Task.sleep(for: .milliseconds(700))
+            if appSession.closedChat == closed { appSession.closedChat = nil }
+            if let notice = closed.notice { closedChatNotice = notice }
+        }
+    }
+
     private func openPendingChat(_ chatId: String?) {
         guard let chatId, !chatId.isEmpty else { return }
-        if path.last != chatId {
+        open(chatId)
+        _ = appSession.consumePendingChatId()
+    }
+
+    private func open(_ chatId: String) {
+        if usesSplitView {
+            selectedChatId = chatId
+        } else if path.last != chatId {
             path.append(chatId)
         }
-        _ = appSession.consumePendingChatId()
+    }
+}
+
+/// "Kraig invited you to “Family”", with Join and Decline.
+struct GroupInviteRow: View {
+    @Environment(AppSession.self) private var appSession
+    let invite: GroupInvite
+    var onJoined: () -> Void
+
+    @State private var isAnswering = false
+    @State private var errorText: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Label(invite.message, systemImage: "person.2.badge.plus")
+                .font(.headline)
+            HStack(spacing: 12) {
+                Button("Join") { answer(accept: true) }
+                    .buttonStyle(.borderedProminent)
+                    .tint(.accentFill)
+                Button("Decline") { answer(accept: false) }
+                    .buttonStyle(.bordered)
+                if isAnswering { ProgressView() }
+            }
+            .disabled(isAnswering)
+            if let errorText {
+                Text(errorText)
+                    .font(.footnote)
+                    .foregroundStyle(.red)
+            }
+        }
+        .padding(.vertical, 6)
+    }
+
+    private func answer(accept: Bool) {
+        guard !isAnswering else { return }
+        isAnswering = true
+        errorText = nil
+        Task {
+            do {
+                try await appSession.answer(invite, accept: accept)
+                if accept { onJoined() }
+            } catch {
+                errorText = error.localizedDescription
+            }
+            isAnswering = false
+        }
     }
 }
 
 struct ChatRowView: View {
     @Environment(AppSession.self) private var appSession
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let chat: Chat
 
     private static let avatarSize: CGFloat = 54
@@ -185,27 +346,30 @@ struct ChatRowView: View {
         HStack(spacing: Self.spacing) {
             avatar
             VStack(alignment: .leading, spacing: 4) {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text(appSession.title(for: chat))
-                        .font(.headline.weight(isUnread ? .bold : .medium))
-                        .lineLimit(2)
-                    if chat.isMuted(by: currentUid) {
-                        Image(systemName: "bell.slash.fill")
-                            .font(.caption)
-                            .foregroundStyle(.tertiary)
-                            .accessibilityLabel("Muted")
+                if dynamicTypeSize.isAccessibilitySize {
+                    // Large text: the name gets the full width, with the time below it.
+                    title
+                        .lineLimit(4)
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        mutedIcon
+                        time
+                            .lineLimit(2)
                     }
-                    Spacer(minLength: 4)
-                    Text(RelativeTimestamp.string(from: chat.lastMessageAt ?? chat.updatedAt))
-                        .font(.caption.weight(isUnread ? .semibold : .regular))
-                        .foregroundStyle(isUnread ? Color.accentColor : .secondary)
-                        .lineLimit(1)
-                        .fixedSize()
+                } else {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        title
+                            .lineLimit(2)
+                        mutedIcon
+                        Spacer(minLength: 4)
+                        time
+                            .lineLimit(1)
+                            .fixedSize()
+                    }
                 }
                 HStack(spacing: 8) {
                     preview
                         .font(.subheadline.weight(isUnread ? .medium : .regular))
-                        .foregroundStyle(isUnread ? .primary : .secondary)
+                        .foregroundStyle(isUnread ? Color.primary : .smallPrint)
                         .lineLimit(1)
                     Spacer(minLength: 0)
                     if isUnread {
@@ -222,6 +386,27 @@ struct ChatRowView: View {
         // Start the separator at the text, not at the initials inside an avatar.
         .alignmentGuide(.listRowSeparatorLeading) { _ in Self.avatarSize + Self.spacing }
         .accessibilityElement(children: .combine)
+    }
+
+    private var title: some View {
+        Text(appSession.title(for: chat))
+            .font(.headline.weight(isUnread ? .bold : .medium))
+    }
+
+    @ViewBuilder
+    private var mutedIcon: some View {
+        if chat.isMuted(by: currentUid) {
+            Image(systemName: "bell.slash.fill")
+                .font(.caption)
+                .foregroundStyle(Color.smallPrint)
+                .accessibilityLabel("Muted")
+        }
+    }
+
+    private var time: some View {
+        Text(RelativeTimestamp.string(from: chat.lastMessageAt ?? chat.updatedAt))
+            .font(.caption.weight(isUnread ? .semibold : .regular))
+            .foregroundStyle(isUnread ? Color.accentColor : .smallPrint)
     }
 
     @ViewBuilder
@@ -257,7 +442,7 @@ struct ChatRowView: View {
         let hex = chat.lastMessageSenderId.flatMap { appSession.profile(for: $0)?.avatarColor }
         let name = Text(verbatim: "\(sender):")
             .fontWeight(.semibold)
-            .foregroundStyle(hex.map(AvatarPalette.textColor(from:)) ?? .secondary)
+            .foregroundStyle(hex.map(AvatarPalette.textColor(from:)) ?? .smallPrint)
         return Text("\(name) \(Text(verbatim: text))")
     }
 
@@ -305,7 +490,7 @@ struct GroupAvatarView: View {
                         .font(.system(size: diameter * 0.4, weight: .semibold))
                         .minimumScaleFactor(0.6)
                         .lineLimit(1)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color.smallPrint)
                         .frame(width: diameter, height: diameter)
                         .background(Color(.secondarySystemBackground), in: Circle())
                 }

@@ -68,21 +68,21 @@ struct ProfileColorPicker: View {
             ColorPicker("Profile color", selection: color, supportsOpacity: false)
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 12) {
-                    ForEach(Array(AvatarPalette.colors.enumerated()), id: \.element) { index, preset in
-                        let isSelected = preset.caseInsensitiveCompare(hex) == .orderedSame
+                    ForEach(AvatarPalette.presets, id: \.hex) { preset in
+                        let isSelected = preset.hex.caseInsensitiveCompare(hex) == .orderedSame
                         Circle()
-                            .fill(AvatarPalette.color(from: preset))
+                            .fill(AvatarPalette.color(from: preset.hex))
                             .frame(width: 28, height: 28)
                             .overlay {
                                 if isSelected {
                                     Circle().strokeBorder(.primary, lineWidth: 2)
                                 }
                             }
-                            .onTapGesture { hex = preset }
+                            .onTapGesture { hex = preset.hex }
                             .accessibilityElement()
-                            .accessibilityLabel("Preset color \(index + 1)")
+                            .accessibilityLabel(preset.name)
                             .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
-                            .accessibilityAction { hex = preset }
+                            .accessibilityAction { hex = preset.hex }
                     }
                 }
             }

@@ -7,6 +7,7 @@ import com.ktw.circumvent.model.PhoneLookup
 import com.ktw.circumvent.model.Tapback
 import com.ktw.circumvent.util.ChatIdentity
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -38,7 +39,21 @@ class MappingAndRepositoryTest {
         assertEquals(listOf("bob"), chat?.typingUserIds)
         assertEquals(20L, chat?.lastReadAtEpochMs?.get("alice"))
         assertEquals(true, chat?.mutedBy?.get("alice"))
-        assertEquals("+15550100101", chat?.memberPhones?.get("bob"))
+        // Older chats still have numbers stored; none may reach the app's screens.
+        assertFalse(chat.toString().contains("+1555"))
+    }
+
+    @Test
+    fun groupInviteMapping() {
+        val invite = FirestoreMapper.groupInvite(
+            mapOf("chatId" to "g1", "uid" to "bob", "inviterName" to "Alice", "title" to "Family", "createdAt" to 10L),
+        )
+        assertEquals("Alice invited you to “Family”", invite?.message)
+        assertEquals(
+            "Someone invited you to a group",
+            FirestoreMapper.groupInvite(mapOf("chatId" to "g1", "uid" to "bob"))?.message,
+        )
+        assertNull(FirestoreMapper.groupInvite(mapOf("uid" to "bob")))
     }
 
     @Test

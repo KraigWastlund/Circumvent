@@ -9,25 +9,47 @@ struct ChatInfoView: View {
     /// The chat's shared style, kept live by the thread's chat listener (unlike `chat`,
     /// which is a copy from when this screen opened).
     let sharedThreadStyle: ThreadStyle?
+    /// True from confirming Leave until it fails. Stays true once the user has left.
+    @Binding var isLeaving: Bool
+    /// The user left the group; whoever presented this screen closes it and the chat.
+    var onLeft: () -> Void
     /// Saving the group name or background failed when this screen was already swiped away,
     /// so the error has to be shown by whoever presented it.
     var onSaveFailedAfterClose: (String) -> Void = { _ in }
     @State private var title: String = ""
+    @State private var hasLoadedTitle = false
     @State private var phoneInput = ""
     @State private var errorMessage: String?
     @State private var isWorking = false
+    @State private var confirmLeave = false
     @State private var isSavingName = false
     @State private var nameError: String?
     @State private var nameSave = NameSaveState()
     /// Style this device saved before styles were shared; shown until a shared one is set.
     @State private var localThreadStyle: ThreadStyle?
     @State private var chatListener: ListenerRegistration?
+    @State private var invites: [GroupInvite] = []
+    @State private var invitesListener: ListenerRegistration?
+    @State private var inviteStatus: String?
     @State private var backgroundItem: PhotosPickerItem?
     @State private var isSavingBackground = false
     @State private var backgroundError: String?
+    /// Member waiting for the "Remove from the group?" or "Block?" confirmation.
+    @State private var removeTarget: MemberTarget?
+    @State private var blockTarget: MemberTarget?
+    @State private var reportTarget: ReportTarget?
+    /// Member being removed, blocked or unblocked.
+    @State private var workingMemberUid: String?
+    @State private var memberError: String?
+
+    private struct MemberTarget {
+        var uid: String
+        var name: String
+    }
 
     private let users = UserRepository()
     private let chats = ChatRepository()
+    private let directory = MemberDirectoryRepository()
 
     var body: some View {
         NavigationStack {
@@ -42,6 +64,14 @@ struct ChatInfoView: View {
                         if let nameError {
                             Text(nameError).foregroundStyle(.red)
                         }
+                    }
+                }
+
+                Section {
+                    NavigationLink {
+                        ChatAlbumView(chatId: chat.id)
+                    } label: {
+                        Label("Photos & Videos", systemImage: "photo.on.rectangle.angled")
                     }
                 }
 
@@ -76,24 +106,34 @@ struct ChatInfoView: View {
                     onRemove: { saveBackground { try await chats.removeBackground(chatId: chat.id) } }
                 )
 
-                Section("Members") {
+                Section {
                     ForEach(chat.memberIds, id: \.self) { uid in
                         HStack {
-                            AvatarView(
-                                name: appSession.profile(for: uid)?.displayName ?? "Member",
-                                colorHex: appSession.profile(for: uid)?.avatarColor ?? AvatarPalette.colors[0],
-                                photoURL: appSession.profile(for: uid)?.photoURL,
-                                size: 32
-                            )
-                            VStack(alignment: .leading) {
-                                Text(appSession.profile(for: uid)?.displayName ?? "Family member")
-                                if let phone = chat.memberPhones[uid] {
-                                    Text(PhoneNumberNormalizer.prettyE164(phone))
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                }
+                            personRow(uid)
+                            if uid != appSession.auth.userId {
+                                Spacer()
+                                memberMenu(for: uid)
                             }
                         }
+                    }
+                } header: {
+                    Text("Members")
+                } footer: {
+                    if let memberError {
+                        Text(memberError).foregroundStyle(.red)
+                    }
+                }
+
+                if !openInvites.isEmpty {
+                    Section {
+                        ForEach(openInvites) { invite in
+                            personRow(invite.uid)
+                        }
+                    } header: {
+                        Text("Invited")
+                    } footer: {
+                        Text("They can't see this chat until they accept.")
+                            .foregroundStyle(Color.smallPrint)
                     }
                 }
 
@@ -101,16 +141,34 @@ struct ChatInfoView: View {
                     MemberNameSearchSection(
                         chatId: chat.id,
                         memberIds: chat.memberIds,
-                        onAdded: memberAddedByName
+                        invitedIds: openInvites.map(\.uid)
                     )
-                    Section("Add by phone number") {
+                    Section {
                         TextField("Phone number", text: $phoneInput)
                             .keyboardType(.phonePad)
-                        Button("Add by phone number") { addMember() }
+                        Button("Invite by phone number") { inviteByPhone() }
                             .disabled(isWorking)
+                    } header: {
+                        Text("Invite by phone number")
+                    } footer: {
+                        if let inviteStatus {
+                            Text(inviteStatus)
+                                .foregroundStyle(Color.smallPrint)
+                        }
                     }
                     Section {
-                        Button("Leave group", role: .destructive) { leave() }
+                        Button(role: .destructive) {
+                            confirmLeave = true
+                        } label: {
+                            HStack {
+                                Text("Leave group")
+                                if isLeaving {
+                                    Spacer()
+                                    ProgressView()
+                                }
+                            }
+                        }
+                        .disabled(isLeaving || isWorking)
                     }
                 }
 
@@ -127,16 +185,54 @@ struct ChatInfoView: View {
                         ProgressView()
                     } else {
                         Button("Done") { done() }
+                            .disabled(isLeaving)
                     }
                 }
             }
+            .alert("Leave this group?", isPresented: $confirmLeave) {
+                Button("Leave", role: .destructive) { leave() }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("You won't see this chat or get its messages unless someone invites you back.")
+            }
+            .confirmationDialog(
+                "Remove \(removeTarget?.name ?? "this person") from the group?",
+                isPresented: Binding(get: { removeTarget != nil }, set: { if !$0 { removeTarget = nil } }),
+                titleVisibility: .visible,
+                presenting: removeTarget
+            ) { member in
+                Button("Remove", role: .destructive) {
+                    changeMember(member.uid) { try await chats.removeMember(chatId: chat.id, uid: member.uid) }
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: { _ in
+                Text("They will no longer see this chat or its messages.")
+            }
+            .confirmationDialog(
+                "Block \(blockTarget?.name ?? "this person")?",
+                isPresented: Binding(get: { blockTarget != nil }, set: { if !$0 { blockTarget = nil } }),
+                titleVisibility: .visible,
+                presenting: blockTarget
+            ) { member in
+                Button("Block", role: .destructive) {
+                    changeMember(member.uid) { try await appSession.setBlocked(true, uid: member.uid) }
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: { _ in
+                Text("They can't message you one-on-one or invite you to a group. You'll still see each other in groups you share. They aren't told.")
+            }
+            .sheet(item: $reportTarget) { ReportView(target: $0) }
             .onChange(of: backgroundItem) { _, item in
                 guard let item else { return }
                 backgroundItem = nil
                 setBackground(item)
             }
             .onAppear {
-                title = chat.title ?? ""
+                // Also runs when coming back from the album; keep a name being typed.
+                if !hasLoadedTitle {
+                    title = chat.title ?? ""
+                    hasLoadedTitle = true
+                }
                 localThreadStyle = ThreadStyleStore.load(chatId: chat.id, uid: appSession.auth.userId)
                 Task { await appSession.prefetchProfiles(for: [chat]) }
                 startListening()
@@ -144,10 +240,69 @@ struct ChatInfoView: View {
             .onDisappear {
                 chatListener?.remove()
                 chatListener = nil
+                invitesListener?.remove()
+                invitesListener = nil
             }
         }
+        .interactiveDismissDisabled(isLeaving)
         // On the whole sheet, so it runs when the sheet closes (swipe down included).
         .onDisappear(perform: saveNameAfterClose)
+    }
+
+    private func memberMenu(for uid: String) -> some View {
+        let name = appSession.profile(for: uid)?.displayName ?? "this person"
+        return Menu {
+            Button {
+                reportTarget = ReportTarget(chatId: chat.id, uid: uid, name: name)
+            } label: {
+                Label("Report", systemImage: "exclamationmark.bubble")
+            }
+            if appSession.blockedUids.contains(uid) {
+                Button {
+                    changeMember(uid) { try await appSession.setBlocked(false, uid: uid) }
+                } label: {
+                    Label("Unblock", systemImage: "hand.raised.slash")
+                }
+            } else {
+                Button(role: .destructive) {
+                    blockTarget = MemberTarget(uid: uid, name: name)
+                } label: {
+                    Label("Block", systemImage: "hand.raised")
+                }
+            }
+            if GroupMembership.canRemove(uid, from: chat, currentUid: appSession.auth.userId) {
+                Button(role: .destructive) {
+                    removeTarget = MemberTarget(uid: uid, name: name)
+                } label: {
+                    Label("Remove from Group", systemImage: "person.badge.minus")
+                }
+            }
+        } label: {
+            if workingMemberUid == uid {
+                ProgressView()
+            } else {
+                Image(systemName: "ellipsis.circle")
+                    .font(.title3)
+                    .frame(minWidth: 44, minHeight: 32)
+                    .contentShape(Rectangle())
+            }
+        }
+        .disabled(workingMemberUid != nil)
+        .accessibilityLabel("Options for \(name)")
+    }
+
+    /// Runs a member menu action. The chat and blocks listeners show the result.
+    private func changeMember(_ uid: String, _ operation: @escaping () async throws -> Void) {
+        memberError = nil
+        workingMemberUid = uid
+        Task {
+            do {
+                try await operation()
+            } catch {
+                memberError = error.localizedDescription
+            }
+            workingMemberUid = nil
+        }
     }
 
     /// Compares with the shared style, not the shown one, so tapping the checked row still
@@ -198,15 +353,43 @@ struct ChatInfoView: View {
         }
     }
 
-    /// Keeps memberIds / memberPhones current while the sheet is open. Members
-    /// added by name are written server-side, so the local copy only learns their
-    /// memberPhones entry from here; the phone-number add and Leave group build
-    /// on that map. A group name being typed is kept.
+    /// Someone who just joined can be in both lists for a moment.
+    private var openInvites: [GroupInvite] {
+        invites.filter { !chat.memberIds.contains($0.uid) }
+    }
+
+    private func personRow(_ uid: String) -> some View {
+        HStack {
+            AvatarView(
+                name: appSession.profile(for: uid)?.displayName ?? "Member",
+                colorHex: appSession.profile(for: uid)?.avatarColor ?? AvatarPalette.colors[0],
+                photoURL: appSession.profile(for: uid)?.photoURL,
+                size: 32
+            )
+            VStack(alignment: .leading) {
+                Text(appSession.profile(for: uid)?.displayName ?? "Family member")
+                if appSession.blockedUids.contains(uid) {
+                    Text("Blocked")
+                        .font(.caption)
+                        .foregroundStyle(.red)
+                }
+            }
+        }
+    }
+
+    /// Keeps the members and open invites current while the sheet is open. A group name
+    /// being typed is kept.
     private func startListening() {
-        guard chatListener == nil else { return }
-        chatListener = chats.listenToChat(chatId: chat.id) { updated in
-            // nil = gone or no longer readable (e.g. just left); keep the last copy.
-            guard let updated else { return }
+        if chat.isGroup, invitesListener == nil {
+            invitesListener = chats.listenToInvites(chatId: chat.id) { updated in
+                invites = updated
+                Task { await appSession.prefetchProfiles(uids: Set(updated.map(\.uid))) }
+            }
+        }
+        guard chatListener == nil, let uid = appSession.auth.userId else { return }
+        chatListener = chats.listenToChat(chatId: chat.id, uid: uid) { access in
+            // Lost access: keep the last copy. The thread closes this screen.
+            guard case .available(let updated) = access else { return }
             if updated.title != chat.title {
                 title = ChatIdentity.groupTitleField(
                     entered: title,
@@ -217,13 +400,6 @@ struct ChatInfoView: View {
             chat = updated
             Task { await appSession.prefetchProfiles(for: [updated]) }
         }
-    }
-
-    private func memberAddedByName(_ person: DirectoryPerson) {
-        if !chat.memberIds.contains(person.uid) {
-            chat.memberIds.append(person.uid)
-        }
-        Task { await appSession.prefetchProfiles(for: [chat]) }
     }
 
     private var nameChanged: Bool {
@@ -298,8 +474,9 @@ struct ChatInfoView: View {
         return "Couldn't save \(what). \(error.localizedDescription)"
     }
 
-    private func addMember() {
+    private func inviteByPhone() {
         errorMessage = nil
+        inviteStatus = nil
         guard let e164 = PhoneNumberNormalizer.normalize(phoneInput) else {
             errorMessage = "Enter a valid phone number."
             return
@@ -312,11 +489,8 @@ struct ChatInfoView: View {
                     isWorking = false
                     return
                 }
-                try await chats.addMember(chat: chat, lookup: lookup)
-                if !chat.memberIds.contains(lookup.uid) {
-                    chat.memberIds.append(lookup.uid)
-                    chat.memberPhones[lookup.uid] = lookup.e164
-                }
+                try await directory.invite(chatId: chat.id, uid: lookup.uid)
+                inviteStatus = "Invited \(lookup.displayName)."
                 phoneInput = ""
             } catch {
                 errorMessage = error.localizedDescription
@@ -326,18 +500,20 @@ struct ChatInfoView: View {
     }
 
     private func leave() {
-        guard let uid = appSession.auth.userId else { return }
-        isWorking = true
+        guard let uid = appSession.auth.userId, !isLeaving else { return }
+        errorMessage = nil
+        isLeaving = true
         nameSave.isLeaving = true
         Task {
             do {
-                try await chats.leaveGroup(chat: chat, uid: uid)
-                dismiss()
+                try await chats.leaveGroup(chatId: chat.id, uid: uid)
+                appSession.removeLeftChat(id: chat.id)
+                onLeft()
             } catch {
                 nameSave.isLeaving = false
-                errorMessage = error.localizedDescription
+                isLeaving = false
+                errorMessage = "Couldn't leave the group. Check your connection and try again."
             }
-            isWorking = false
         }
     }
 }

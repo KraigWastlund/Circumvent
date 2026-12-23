@@ -15,7 +15,8 @@ rules_version = '2';
 //   get() on the chat and one on the message (a missing document denies).
 // - Write: a current member, only inside their own {uid} folder, with a matching
 //   file extension, content type, and size cap. Overwrites by the owner are allowed
-//   so an interrupted upload can be retried at the same path.
+//   so an interrupted upload can be retried at the same path, but only until the message
+//   exists: a sent photo can't be swapped, also not by someone who was blocked since.
 // - Delete: the uploader only, while still a member.
 //
 // Chat backgrounds:
@@ -50,7 +51,7 @@ service firebase.storage {
     }
 
     // Single get() (no exists()): a missing chat makes get() fail, which denies.
-    function isChatMemberForRead(chatId) {
+    function isChatMemberOneGet(chatId) {
       return isAuthenticated()
         && request.auth.uid in firestore.get(chatPath(chatId)).data.memberIds;
     }
@@ -61,6 +62,10 @@ service firebase.storage {
 
     function isLiveMessageMedia(chatId, fileName) {
       return firestore.get(messagePath(chatId, fileName)).data.get('deleted', false) != true;
+    }
+
+    function isSentMessageMedia(chatId, fileName) {
+      return firestore.exists(messagePath(chatId, fileName));
     }
 
     function isOwnFolder(uid) {
@@ -91,15 +96,16 @@ service firebase.storage {
     }
 
     match /chats/{chatId}/media/{uid}/{fileName} {
-      allow read: if isChatMemberForRead(chatId) && isLiveMessageMedia(chatId, fileName);
+      allow read: if isChatMemberOneGet(chatId) && isLiveMessageMedia(chatId, fileName);
       allow create, update: if isOwnFolder(uid)
-        && isChatMember(chatId)
-        && (isValidJpeg(fileName) || isValidMp4(fileName) || isValidM4a(fileName));
+        && isChatMemberOneGet(chatId)
+        && (isValidJpeg(fileName) || isValidMp4(fileName) || isValidM4a(fileName))
+        && !isSentMessageMedia(chatId, fileName);
       allow delete: if isOwnFolder(uid) && isChatMember(chatId);
     }
 
     match /chats/{chatId}/background/{fileName} {
-      allow read: if isChatMemberForRead(chatId);
+      allow read: if isChatMemberOneGet(chatId);
       allow create: if resource == null && isChatMember(chatId) && isValidJpeg(fileName);
       allow update: if false;
       allow delete: if isChatMember(chatId);

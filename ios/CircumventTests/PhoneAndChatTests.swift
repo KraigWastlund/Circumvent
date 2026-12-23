@@ -1,3 +1,5 @@
+import FirebaseAuth
+import FirebaseFirestore
 import SwiftUI
 import XCTest
 @testable import Circumvent
@@ -20,6 +22,45 @@ final class PhoneAndChatTests: XCTestCase {
         XCTAssertFalse(PhoneNumberNormalizer.isValidE164("5550100123"))
     }
 
+    private func authError(_ code: AuthErrorCode, underlying: Error? = nil) -> NSError {
+        var userInfo: [String: Any] = [NSLocalizedDescriptionKey: "Firebase developer text"]
+        userInfo[NSUnderlyingErrorKey] = underlying
+        return NSError(domain: AuthErrors.domain, code: code.rawValue, userInfo: userInfo)
+    }
+
+    func testSignInErrorsUsePlainMessages() {
+        let expected: [(AuthErrorCode, String)] = [
+            (.invalidVerificationCode, PhoneAuthErrorMessage.wrongCode),
+            (.sessionExpired, PhoneAuthErrorMessage.expiredCode),
+            (.tooManyRequests, PhoneAuthErrorMessage.tooManyTries),
+            (.quotaExceeded, PhoneAuthErrorMessage.tooManyTries),
+            (.networkError, PhoneAuthErrorMessage.noConnection),
+            (.invalidPhoneNumber, PhoneAuthErrorMessage.badPhoneNumber),
+        ]
+        for (code, message) in expected {
+            XCTAssertEqual(PhoneAuthErrorMessage.forVerifyingCode(authError(code)), message)
+            XCTAssertEqual(PhoneAuthErrorMessage.forSendingCode(authError(code)), message)
+        }
+    }
+
+    func testUnknownSignInErrorsHideFirebaseText() {
+        XCTAssertEqual(PhoneAuthErrorMessage.forSendingCode(authError(.internalError)), PhoneAuthErrorMessage.sendFailed)
+        XCTAssertEqual(PhoneAuthErrorMessage.forVerifyingCode(authError(.internalError)), PhoneAuthErrorMessage.verifyFailed)
+    }
+
+    func testSignInConnectionAndLocalErrors() {
+        let offline = URLError(.notConnectedToInternet)
+        XCTAssertEqual(PhoneAuthErrorMessage.forSendingCode(offline), PhoneAuthErrorMessage.noConnection)
+        XCTAssertEqual(
+            PhoneAuthErrorMessage.forVerifyingCode(authError(.internalError, underlying: offline)),
+            PhoneAuthErrorMessage.noConnection
+        )
+        XCTAssertEqual(
+            PhoneAuthErrorMessage.forVerifyingCode(PhoneAuthError.missingVerification),
+            PhoneAuthError.missingVerification.errorDescription
+        )
+    }
+
     func testDeterministicDirectChatIdentity() {
         XCTAssertEqual(ChatIdentity.dmKey("bob", "alice"), "alice_bob")
         XCTAssertEqual(ChatIdentity.dmKey("alice", "bob"), "alice_bob")
@@ -33,7 +74,6 @@ final class PhoneAndChatTests: XCTestCase {
         let older = Chat(
             id: "alice_bob",
             memberIds: ["alice", "bob"],
-            memberPhones: ["alice": "+15550100100", "bob": "+15550100101"],
             isGroup: false,
             dmKey: "alice_bob",
             createdBy: "alice",
@@ -54,6 +94,7 @@ final class PhoneAndChatTests: XCTestCase {
         ]
 
         XCTAssertEqual(ChatIdentity.displayTitle(for: older, currentUid: "alice", profiles: profiles), "Bob")
+        XCTAssertEqual(ChatIdentity.displayTitle(for: older, currentUid: "alice", profiles: [:]), "Chat")
         XCTAssertEqual(ChatIdentity.displayTitle(for: newer, currentUid: "alice", profiles: profiles), "Family")
         XCTAssertEqual(ChatIdentity.sortedChats([older, newer]).map(\.id), ["group-1", "alice_bob"])
         XCTAssertEqual(ChatIdentity.otherMemberId(in: older, currentUid: "alice"), "bob")
@@ -170,6 +211,12 @@ final class PhoneAndChatTests: XCTestCase {
         XCTAssertEqual(AvatarPalette.initials(from: "  "), "?")
     }
 
+    func testPresetColorsHaveTheirOwnNames() {
+        XCTAssertEqual(AvatarPalette.presets.first, AvatarPalette.Preset(hex: "#2E6150", name: "Teal"))
+        XCTAssertEqual(Set(AvatarPalette.presets.map(\.name)).count, AvatarPalette.presets.count)
+        XCTAssertFalse(AvatarPalette.presets.contains { $0.name.isEmpty })
+    }
+
     func testPickedColorsBecomeRRGGBB() throws {
         for preset in AvatarPalette.colors + ["#000000", "#FFFFFF", "#01FE80"] {
             XCTAssertEqual(AvatarPalette.hex(from: AvatarPalette.color(from: preset)), preset)
@@ -204,5 +251,58 @@ final class PhoneAndChatTests: XCTestCase {
             XCTAssertEqual(AvatarPalette.initialsColor(on: preset), .white, preset)
         }
         XCTAssertEqual(AvatarPalette.initialsColor(on: "#FFFFFF"), .black)
+    }
+}
+
+final class ChatAccessTests: XCTestCase {
+    private let denied = NSError(
+        domain: FirestoreErrorDomain,
+        code: FirestoreErrorCode.permissionDenied.rawValue,
+        userInfo: [NSLocalizedDescriptionKey: "Missing or insufficient permissions."]
+    )
+    private let offline = NSError(
+        domain: FirestoreErrorDomain,
+        code: FirestoreErrorCode.unavailable.rawValue,
+        userInfo: [NSLocalizedDescriptionKey: "The service is unavailable."]
+    )
+
+    private func group(_ memberIds: [String]) -> Chat {
+        Chat(
+            id: "g",
+            memberIds: memberIds,
+            isGroup: true,
+            createdBy: "bob",
+            createdAt: Date(timeIntervalSince1970: 1),
+            updatedAt: Date(timeIntervalSince1970: 1)
+        )
+    }
+
+    func testMemberHasAccessEvenFromCache() {
+        let chat = group(["alice", "bob"])
+        for cached in [true, false] {
+            XCTAssertEqual(ChatAccess.resolve(chat: chat, uid: "alice", isFromCache: cached, error: nil), .available(chat))
+        }
+    }
+
+    func testAccessIsLostWhenServerSaysSo() {
+        XCTAssertEqual(ChatAccess.resolve(chat: nil, uid: "alice", isFromCache: true, error: denied), .lost)
+        XCTAssertEqual(ChatAccess.resolve(chat: group(["bob"]), uid: "alice", isFromCache: false, error: nil), .lost)
+    }
+
+    func testOfflineAndOldLocalCopiesAreNotLostAccess() {
+        XCTAssertEqual(ChatAccess.resolve(chat: nil, uid: "alice", isFromCache: true, error: nil), .unknown)
+        XCTAssertEqual(ChatAccess.resolve(chat: nil, uid: "alice", isFromCache: true, error: offline), .unknown)
+        XCTAssertEqual(ChatAccess.resolve(chat: group(["bob"]), uid: "alice", isFromCache: true, error: nil), .unknown)
+    }
+
+    func testSendErrorHidesRawPermissionText() {
+        XCTAssertEqual(
+            ChatAccess.sendErrorText(denied, what: "that message"),
+            "Couldn't send that message. You may no longer be in this chat."
+        )
+        XCTAssertEqual(
+            ChatAccess.sendErrorText(offline, what: "that GIF"),
+            "Couldn't send that GIF. The service is unavailable."
+        )
     }
 }

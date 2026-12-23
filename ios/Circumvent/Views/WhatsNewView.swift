@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Settings > What's New: each build's TestFlight notes, newest first.
+/// Settings > What's New: each build's notes for users, newest first.
 struct WhatsNewView: View {
     var body: some View {
         List {
