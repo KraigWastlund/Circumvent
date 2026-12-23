@@ -26,6 +26,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.PrivacyTip
+import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -63,6 +64,7 @@ import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ktw.circumvent.data.AvatarImages
 import com.ktw.circumvent.data.SavedVoiceSettings
+import com.ktw.circumvent.diagnostics
 import com.ktw.circumvent.model.AvatarPalette
 import com.ktw.circumvent.model.ProfileEdit
 import com.ktw.circumvent.util.AppLinks
@@ -218,6 +220,7 @@ fun SettingsScreen(
                 SettingsLinkRow("Privacy Policy", Icons.Outlined.PrivacyTip, AppLinks.PRIVACY_POLICY_URL)
                 SettingsLinkRow("Terms of Use", Icons.Outlined.Description, AppLinks.TERMS_OF_USE_URL)
             }
+            SettingsSection("Diagnostics") { CrashReportsRow() }
             SettingsSection("Account") { SignOutRow(session.isSigningOut, onSignOut) }
         }
     }
@@ -258,19 +261,47 @@ private fun VoiceSettingsSection() {
                 "and play new voice messages automatically while you're viewing that chat."
         },
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier
-                .fillMaxWidth()
-                .toggleable(isLiveMode, role = Role.Switch) {
-                    isLiveMode = it
-                    settings.isLiveMode = it
-                }
-                .padding(vertical = 8.dp),
-        ) {
-            Text("Live Mode", modifier = Modifier.weight(1f))
-            Switch(checked = isLiveMode, onCheckedChange = null)
+        SettingsSwitchRow("Live Mode", isLiveMode) {
+            isLiveMode = it
+            settings.isLiveMode = it
         }
+    }
+}
+
+@Composable
+private fun CrashReportsRow() {
+    val diagnostics = LocalContext.current.diagnostics
+    var isOn by remember { mutableStateOf(diagnostics.crashReportsEnabled) }
+    SettingsSwitchRow(
+        "Crash Reports",
+        isOn,
+        icon = Icons.Outlined.WarningAmber,
+        subtitle = "Send anonymous crash and diagnostic data to help fix bugs.",
+    ) {
+        isOn = it
+        diagnostics.crashReportsEnabled = it
+    }
+}
+
+@Composable
+private fun SettingsSwitchRow(
+    title: String,
+    isOn: Boolean,
+    icon: ImageVector? = null,
+    subtitle: String? = null,
+    onChange: (Boolean) -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .toggleable(isOn, role = Role.Switch, onValueChange = onChange)
+            .padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        if (icon != null) Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        SettingsRowText(title, subtitle, Modifier.weight(1f))
+        Switch(checked = isOn, onCheckedChange = null)
     }
 }
 
@@ -286,15 +317,20 @@ fun SettingsRow(title: String, icon: ImageVector, subtitle: String? = null, onCl
         horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-        Column {
-            Text(title, style = MaterialTheme.typography.bodyLarge)
-            if (subtitle != null) {
-                Text(
-                    subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+        SettingsRowText(title, subtitle)
+    }
+}
+
+@Composable
+private fun SettingsRowText(title: String, subtitle: String?, modifier: Modifier = Modifier) {
+    Column(modifier) {
+        Text(title, style = MaterialTheme.typography.bodyLarge)
+        if (subtitle != null) {
+            Text(
+                subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }
