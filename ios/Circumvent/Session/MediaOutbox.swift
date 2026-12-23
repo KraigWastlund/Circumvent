@@ -243,44 +243,13 @@ final class MediaOutbox {
             guard let self, self.state.item(id: id)?.isFailed == false else { return }
             self.state.setPhase(.uploading(UploadProgress.combined(thumbnail: thumb, main: main)), for: id)
         }
-        let thumbnailPath = MediaPaths.thumbnailPath(chatId: job.chatId, senderId: job.senderId, objectId: id)
 
         switch payload {
         case .image(let image):
-            try MediaLimits.validate(byteCount: image.full.data.count, kind: .image)
-            try await media.upload(data: image.thumbnail.data, to: thumbnailPath, contentType: "image/jpeg") { report($0, 0) }
-            let draft = MediaMessageDraft(
-                chatId: job.chatId,
-                senderId: job.senderId,
-                objectId: id,
-                kind: .image,
-                width: Int(image.full.pixelSize.width),
-                height: Int(image.full.pixelSize.height),
-                durationSeconds: nil,
-                sizeBytes: image.full.data.count,
-                hasThumbnail: true
-            )
-            try await media.upload(data: image.full.data, to: draft.mediaPath, contentType: "image/jpeg") { report(1, $0) }
-            return draft
+            return try await media.upload(image, objectId: id, chatId: job.chatId, senderId: job.senderId, progress: report)
 
         case .video(let video):
-            try MediaLimits.validate(byteCount: video.sizeBytes, kind: .video)
-            if let poster = video.poster {
-                try await media.upload(data: poster.data, to: thumbnailPath, contentType: "image/jpeg") { report($0, 0) }
-            }
-            let draft = MediaMessageDraft(
-                chatId: job.chatId,
-                senderId: job.senderId,
-                objectId: id,
-                kind: .video,
-                width: video.width,
-                height: video.height,
-                durationSeconds: video.durationSeconds,
-                sizeBytes: video.sizeBytes,
-                hasThumbnail: video.poster != nil
-            )
-            try await media.upload(fileURL: video.fileURL, to: draft.mediaPath, contentType: "video/mp4") { report(1, $0) }
-            return draft
+            return try await media.upload(video, objectId: id, chatId: job.chatId, senderId: job.senderId, progress: report)
 
         case .audio(let recording):
             try MediaLimits.validate(byteCount: recording.sizeBytes, kind: .audio)
