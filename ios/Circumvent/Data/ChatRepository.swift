@@ -274,22 +274,46 @@ final class ChatRepository {
 
     /// Sends a GIF: a text message that says "GIF", with the GIF attached. See `GifMessage`.
     func sendGif(_ gif: GifAttachment, chatId: String, senderId: String, replyToId: String? = nil) async throws {
-        try await sendText(chatId: chatId, senderId: senderId, text: RichText(GifMessage.fallbackText), gif: gif, replyToId: replyToId)
+        try await sendText(
+            chatId: chatId, senderId: senderId, text: RichText(GifMessage.fallbackText),
+            attachment: [GifMessage.field: GifMessage.fields(for: gif)], replyToId: replyToId
+        )
+    }
+
+    /// Sends a poll: a text message that spells it out, with the poll attached. See `PollMessage`.
+    func sendPoll(_ poll: Poll, chatId: String, senderId: String, replyToId: String? = nil) async throws {
+        try await sendText(
+            chatId: chatId, senderId: senderId, text: RichText(PollMessage.fallbackText(for: poll)),
+            attachment: [PollMessage.field: PollMessage.fields(for: poll)],
+            preview: PollMessage.previewText(for: poll), replyToId: replyToId
+        )
+    }
+
+    /// Votes for a choice, or takes the vote back when `option` is nil. Touches only the
+    /// user's own entry; the rules refuse anything else.
+    func setPollVote(chatId: String, messageId: String, uid: String, option: Int?) async throws {
+        let newValue: Any = option ?? FieldValue.delete()
+        try await db.collection("chats").document(chatId).collection("messages").document(messageId)
+            .updateData(["\(PollMessage.votesField).\(uid)": newValue])
     }
 
     func sendText(chatId: String, senderId: String, text: RichText, replyToId: String? = nil) async throws {
-        try await sendText(chatId: chatId, senderId: senderId, text: text, gif: nil, replyToId: replyToId)
+        try await sendText(chatId: chatId, senderId: senderId, text: text, attachment: nil, replyToId: replyToId)
     }
 
+    /// - Parameters:
+    ///   - attachment: Fields that make it more than a text message (a GIF or poll).
+    ///   - preview: Chat-list text, when it isn't the message's own text.
     private func sendText(
-        chatId: String, senderId: String, text: RichText, gif: GifAttachment?, replyToId: String?
+        chatId: String, senderId: String, text: RichText, attachment: [String: Any]?,
+        preview: String? = nil, replyToId: String?
     ) async throws {
         let message = text.trimmed()
         let trimmed = message.text
         guard !trimmed.isEmpty else { return }
         let chatRef = db.collection("chats").document(chatId)
         let messageRef = chatRef.collection("messages").document()
-        let preview = String(trimmed.prefix(280))
+        let preview = String((preview ?? trimmed).prefix(280))
         var fields: [String: Any] = [
             "senderId": senderId,
             "type": MessageType.text.rawValue,
@@ -299,7 +323,7 @@ final class ChatRepository {
         if let formatting = MessageFormatting(message)?.wireString {
             fields["formatting"] = formatting
         }
-        if let gif { fields[GifMessage.field] = GifMessage.fields(for: gif) }
+        if let attachment { fields.merge(attachment) { _, new in new } }
         if let replyToId { fields[MessageReply.field] = replyToId }
         let batch = db.batch()
         batch.setData(fields, forDocument: messageRef)
@@ -309,8 +333,8 @@ final class ChatRepository {
             "lastMessageAt": FieldValue.serverTimestamp(),
             "updatedAt": FieldValue.serverTimestamp()
         ]
-        // A GIF leaves the draft alone, so its sender may still be typing.
-        if gif == nil { chatFields["typingAt.\(senderId)"] = FieldValue.delete() }
+        // A GIF or poll leaves the draft alone, so its sender may still be typing.
+        if attachment == nil { chatFields["typingAt.\(senderId)"] = FieldValue.delete() }
         batch.updateData(chatFields, forDocument: chatRef)
         try await commitMessage(batch)
     }

@@ -112,6 +112,11 @@ rules_version = '2';
 //       A-Z a-z 0-9 _ -): ID of the message in this chat that this one replies to. Only the
 //       ID: apps look the original up to show its quote, so once it is deleted no copy of
 //       its content is left in the replies.
+//   - poll: map (optional, text only, set on create and never changed; the text then spells the
+//       poll out for app versions from before polls): question (1-300 chars), options (list of
+//       2-10 different strings, 1-100 chars each). A poll can't be edited.
+//   - votes: map of uid -> int (polls only, never on create): the index in poll.options each
+//       person picked. Members can set, change or remove only their own entry.
 //   - createdAt: timestamp (required, immutable)
 //   - editedAt: timestamp (optional, text only; server time of the sender's last edit)
 //   - reactions: map of uid -> 'thumbsUp' | 'heart' | 'laugh' | any single emoji
@@ -121,7 +126,7 @@ rules_version = '2';
 //   - deletedAt: timestamp (tombstone only; server time of the deletion)
 //   - deletedBy: uid string (tombstone only; must equal senderId for now)
 //   A deleted message ("tombstone") keeps only senderId, type, createdAt, deleted,
-//   deletedAt and deletedBy. All content (text, media paths and metadata, reactions,
+//   deletedAt and deletedBy. All content (text, media paths and metadata, polls, reactions,
 //   read markers) is removed, and a tombstone can never be edited or un-deleted. (App
 //   versions from before editing, formatting or replies may leave editedAt, formatting or
 //   replyTo behind.)
@@ -583,7 +588,7 @@ service cloud.firestore {
           'senderId', 'type', 'text', 'mediaPath', 'createdAt',
           'reactions', 'tapbacks', 'readBy',
           'thumbnailPath', 'contentType', 'width', 'height', 'durationSeconds', 'sizeBytes',
-          'waveform', 'editedAt', 'formatting', 'gif', 'replyTo'
+          'waveform', 'editedAt', 'formatting', 'gif', 'replyTo', 'poll', 'votes'
         ])
         && data.keys().hasAll(['senderId', 'type', 'createdAt'])
         && isValidUid(data.senderId)
@@ -631,6 +636,42 @@ service cloud.firestore {
       );
     }
 
+    function isValidPollOption(options, index) {
+      return options.size() <= index || (
+        options[index] is string
+        && options[index].size() >= 1
+        && options[index].size() <= 100
+      );
+    }
+
+    // Checked only on create, since no update can change a poll.
+    function isValidOptionalPoll(data) {
+      return !('poll' in data) || (
+        data.type == 'text'
+        && !('gif' in data)
+        && !('formatting' in data)
+        && data.poll is map
+        && data.poll.keys().hasOnly(['question', 'options'])
+        && data.poll.question is string
+        && data.poll.question.size() >= 1
+        && data.poll.question.size() <= 300
+        && data.poll.options is list
+        && data.poll.options.size() >= 2
+        && data.poll.options.size() <= 10
+        && data.poll.options.toSet().size() == data.poll.options.size()
+        && isValidPollOption(data.poll.options, 0)
+        && isValidPollOption(data.poll.options, 1)
+        && isValidPollOption(data.poll.options, 2)
+        && isValidPollOption(data.poll.options, 3)
+        && isValidPollOption(data.poll.options, 4)
+        && isValidPollOption(data.poll.options, 5)
+        && isValidPollOption(data.poll.options, 6)
+        && isValidPollOption(data.poll.options, 7)
+        && isValidPollOption(data.poll.options, 8)
+        && isValidPollOption(data.poll.options, 9)
+      );
+    }
+
     function onlyOwnMessageMapEntryChanged(field) {
       let before = mapField(resource.data, field);
       let after = mapField(request.resource.data, field);
@@ -655,6 +696,21 @@ service cloud.firestore {
         && isValidMessage(request.resource.data);
     }
 
+    // Vote, change a vote or take it back: only the caller's own entry, only for a choice the
+    // poll has, and nothing else in the same write.
+    function isPollVoteUpdate() {
+      let votes = mapField(request.resource.data, 'votes');
+      return 'poll' in resource.data
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['votes'])
+        && votes is map
+        && votes.diff(mapField(resource.data, 'votes')).affectedKeys().hasOnly([request.auth.uid])
+        && (!(request.auth.uid in votes) || (
+          votes[request.auth.uid] is int
+          && votes[request.auth.uid] >= 0
+          && votes[request.auth.uid] < resource.data.poll.options.size()
+        ));
+    }
+
     // Edit: only the sender, only the text and formatting of a text message, always stamped with the
     // server time so an edit can't go unmarked. Checks the new text itself instead of
     // calling isValidMessage: nothing else can change, and a second isValidMessage in the
@@ -663,6 +719,7 @@ service cloud.firestore {
       return resource.data.senderId == request.auth.uid
         && resource.data.type == 'text'
         && !('gif' in resource.data)
+        && !('poll' in resource.data)
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['text', 'formatting', 'editedAt'])
         && request.resource.data.editedAt == request.time
         && request.resource.data.text is string
@@ -792,6 +849,8 @@ service cloud.firestore {
           && !('editedAt' in request.resource.data)
           && isValidFormatting(request.resource.data)
           && isValidReplyTo(request.resource.data)
+          && isValidOptionalPoll(request.resource.data)
+          && !('votes' in request.resource.data)
           && (!('reactions' in request.resource.data) || request.resource.data.reactions.keys().size() == 0)
           && (!('tapbacks' in request.resource.data) || request.resource.data.tapbacks.keys().size() == 0)
           && (!('readBy' in request.resource.data)
@@ -802,7 +861,7 @@ service cloud.firestore {
           && request.resource.data.createdAt == resource.data.createdAt
           && request.resource.data.type == resource.data.type
           && !isDeletedMessage(resource.data)
-          && (((isTapbackOrReadReceiptUpdate() || isTextEditBySender()) && isOpenChat(chatDoc(chatId).data))
+          && (((isPollVoteUpdate() || isTapbackOrReadReceiptUpdate() || isTextEditBySender()) && isOpenChat(chatDoc(chatId).data))
             || isSoftDeleteBySender());
         // Hard deletes would erase the "deleted by" tombstone; deletion is the
         // soft-delete update above. (The app never hard-deletes message documents.)

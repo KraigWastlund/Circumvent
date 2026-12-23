@@ -53,6 +53,15 @@ describe("notificationBody", () => {
     assert.equal(notificationBody({type: "audio"}), "Sent a voice message");
   });
 
+  it("shows only the question of a poll", () => {
+    const text = "Poll: Pizza or tacos?\n• Pizza\n• Tacos";
+    const options = ["Pizza", "Tacos"];
+    assert.equal(notificationBody({type: "text", text, poll: {question: "Pizza or tacos?", options}}), "Poll: Pizza or tacos?");
+    assert.equal(notificationBody({type: "text", text, poll: {question: "a".repeat(300), options}}).length, 120);
+    assert.equal(notificationBody({type: "text", text, poll: null}), text);
+    assert.equal(notificationBody({type: "text", text, poll: {question: 5}}), text);
+  });
+
   it("summarizes GIF messages, which are text messages with a gif map", () => {
     const gif = {url: "https://static.klipy.com/a.gif", width: 10, height: 10};
     assert.equal(notificationBody({type: "text", text: "GIF", gif}), "Sent a GIF");

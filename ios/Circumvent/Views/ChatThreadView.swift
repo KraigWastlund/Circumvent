@@ -51,6 +51,11 @@ struct ChatThreadView: View {
     /// Originals that replies quote but that aren't in the loaded part of the chat.
     @State private var quotedOriginals = QuotedOriginals()
     @State private var inspector: TapbackAggregate?
+    @State private var showPollComposer = false
+    /// What the poll composer opens with: empty, or a poll that couldn't be sent.
+    @State private var pollDraft = PollDraft()
+    /// Poll whose voters are listed.
+    @State private var pollVotesTargetId: String?
     @State private var reportTarget: ReportTarget?
     @State private var showCamera = false
     @State private var viewerTarget: MediaViewerTarget?
@@ -319,6 +324,22 @@ struct ChatThreadView: View {
         .sheet(item: $editDraft) { draft in
             MessageEditView(draft: draft) { saveEdit(of: draft.message, newText: $0) }
         }
+        .sheet(isPresented: $showPollComposer) {
+            PollComposerView(draft: pollDraft, onSend: sendPoll, onCancel: { pollDraft = PollDraft() })
+        }
+        .sheet(isPresented: Binding(
+            get: { pollVotesTargetId != nil },
+            set: { if !$0 { pollVotesTargetId = nil } }
+        )) {
+            if let poll = messages.first(where: { $0.id == pollVotesTargetId }),
+               let results = PollMessage.results(for: poll, currentUid: appSession.auth.userId ?? "") {
+                PollVotesView(results: results) { appSession.profile(for: $0)?.displayName ?? "Family" }
+                    // Voters who left the group aren't in memberIds.
+                    .task(id: poll.pollVotes.count) {
+                        await appSession.prefetchProfiles(uids: Set(poll.pollVotes.keys))
+                    }
+            }
+        }
         .sheet(item: $advancedDraft) { advanced in
             AdvancedComposerView(
                 draft: advanced.text,
@@ -342,7 +363,7 @@ struct ChatThreadView: View {
             }
             Button("Cancel", role: .cancel) { deleteTarget = nil }
         } message: { message in
-            Text(message.isMedia || message.isVoice || message.isGif
+            Text(message.isMedia || message.isVoice || message.isGif || message.isPoll
                  ? "This removes the \(deletionNoun(for: message)) for everyone in this chat."
                  : "This removes the message for everyone in this chat.")
         }
@@ -481,6 +502,7 @@ struct ChatThreadView: View {
                             onPicked: sendPicked,
                             onCaptured: sendCaptured,
                             onGif: sendGif,
+                            onPoll: { showPollComposer = true },
                             onFormat: openAdvancedComposer,
                             onError: { errorMessage = $0 }
                         )
@@ -654,6 +676,11 @@ struct ChatThreadView: View {
             VoicePlayer.shared.pause()
             viewerTarget = MediaViewerTarget(message: message)
         }
+        let pollResults = message.isPoll
+            ? PollMessage.results(for: message, currentUid: appSession.auth.userId ?? "")
+            : nil
+        let canVote = !accessLost && blockedUid == nil
+        let onVote: (Int) -> Void = { vote(for: $0, in: message) }
         if message.isSystem {
             SystemMessageRow(text: MessageHelpers.previewText(for: message))
         } else if threadStyle == .bubbles {
@@ -670,6 +697,10 @@ struct ChatThreadView: View {
                 bubbleColorHex: bubbleColorHex(for: message),
                 replyQuote: message.replyToId.map(replyQuote(ofId:)),
                 onOpenOriginal: onOpenOriginal,
+                pollResults: pollResults,
+                canVote: canVote,
+                onVote: onVote,
+                onShowVotes: { pollVotesTargetId = message.id },
                 onLongPress: onLongPress,
                 onInspect: onInspect,
                 onOpenMedia: onOpenMedia
@@ -686,6 +717,10 @@ struct ChatThreadView: View {
                 tombstoneText: tombstoneText,
                 replyQuote: message.replyToId.map(replyQuote(ofId:)),
                 onOpenOriginal: onOpenOriginal,
+                pollResults: pollResults,
+                canVote: canVote,
+                onVote: onVote,
+                onShowVotes: { pollVotesTargetId = message.id },
                 onLongPress: onLongPress,
                 onInspect: onInspect,
                 onOpenMedia: onOpenMedia
@@ -974,6 +1009,7 @@ struct ChatThreadView: View {
 
     private func deletionNoun(for message: Message) -> String {
         if message.isGif { return "GIF" }
+        if message.isPoll { return "poll" }
         switch message.type {
         case .video: return "video"
         case .audio: return "voice message"
@@ -1139,6 +1175,39 @@ struct ChatThreadView: View {
         }
     }
 
+    private func sendPoll(_ poll: Poll) {
+        guard let uid = appSession.auth.userId else { return }
+        pollDraft = PollDraft()
+        errorMessage = nil
+        let replyToId = takeReplyTarget()
+        Task {
+            do {
+                try await repository.sendPoll(poll, chatId: chatId, senderId: uid, replyToId: replyToId)
+            } catch {
+                // Back in the composer the next time it opens.
+                pollDraft = PollDraft(poll)
+                restoreReplyTarget(replyToId)
+                errorMessage = ChatAccess.sendErrorText(error, what: "that poll")
+            }
+        }
+    }
+
+    private func vote(for option: Int, in message: Message) {
+        guard let uid = appSession.auth.userId,
+              // As it is now, not as it was when the row was drawn.
+              let live = messages.first(where: { $0.id == message.id }), live.isPoll else { return }
+        let next = PollMessage.vote(afterTapping: option, current: live.pollVotes[uid])
+        errorMessage = nil
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        Task {
+            do {
+                try await repository.setPollVote(chatId: chatId, messageId: message.id, uid: uid, option: next)
+            } catch {
+                errorMessage = ChatAccess.sendErrorText(error, what: "your vote")
+            }
+        }
+    }
+
     private func sendCaptured(_ capture: CameraCapture) {
         guard let uid = appSession.auth.userId else {
             capture.removeFile()
@@ -1239,6 +1308,8 @@ struct ChatThreadView: View {
         deleteTarget = nil
         replyTargetId = nil
         advancedDraft = nil
+        showPollComposer = false
+        pollVotesTargetId = nil
         reportTarget = nil
         inspector = nil
         viewerTarget = nil
@@ -1281,7 +1352,7 @@ struct ChatThreadView: View {
     }
 
     /// A message deleted (by its sender, maybe on another device) while its reaction picker,
-    /// text selection or edit sheet, delete confirmation, or full-screen viewer is open, or while
+    /// text selection, edit or poll votes sheet, delete confirmation, or full-screen viewer is open, or while
     /// a reply to it is being written: close them.
     private func dropTargetsDeletedRemotely(_ messages: [Message]) {
         let deletedIds = Set(messages.filter(\.isDeleted).map(\.id))
@@ -1291,6 +1362,7 @@ struct ChatThreadView: View {
         if let target = selectTextTarget, deletedIds.contains(target.id) { selectTextTarget = nil }
         if let target = editDraft, deletedIds.contains(target.id) { editDraft = nil }
         if let target = deleteTarget, deletedIds.contains(target.id) { deleteTarget = nil }
+        if let pollVotesTargetId, deletedIds.contains(pollVotesTargetId) { self.pollVotesTargetId = nil }
         if let replyTargetId, deletedIds.contains(replyTargetId) { self.replyTargetId = nil }
         if let viewerTarget {
             let livePaths = Set(messages.filter { !$0.isDeleted }.compactMap(\.mediaPath))
@@ -1316,7 +1388,8 @@ struct ChatThreadView: View {
                 if let current = messages.first(where: { $0.id == message.id }),
                    MessageEditing.canEdit(current, currentUid: uid),
                    editDraft == nil, advancedDraft == nil, selectTextTarget == nil, reactionTarget == nil,
-                   emojiReactionTarget == nil, reportTarget == nil, deleteTarget == nil, viewerTarget == nil, !showInfo {
+                   emojiReactionTarget == nil, reportTarget == nil, deleteTarget == nil, viewerTarget == nil, !showInfo,
+                   !showPollComposer, pollVotesTargetId == nil {
                     editDraft = MessageEditDraft(message: current, text: newText, errorText: failure)
                 } else {
                     errorMessage = failure
@@ -1560,6 +1633,11 @@ struct MessageBubbleView: View {
     /// The message this one replies to.
     var replyQuote: ReplyQuote? = nil
     var onOpenOriginal: () -> Void = {}
+    /// Results to show when the message is a poll.
+    var pollResults: PollResults? = nil
+    var canVote = true
+    var onVote: (Int) -> Void = { _ in }
+    var onShowVotes: () -> Void = {}
     var onLongPress: () -> Void = {}
     var onInspect: (TapbackAggregate) -> Void = { _ in }
     var onOpenMedia: () -> Void = {}
@@ -1643,6 +1721,19 @@ struct MessageBubbleView: View {
                     GifBubbleContent(gif: gif, onLongPress: onLongPress)
                         .overlay { mediaFrame }
                         .messageMenuTarget(id: message.id)
+                } else if let pollResults {
+                    let look = look
+                    PollBubbleContent(
+                        results: pollResults,
+                        canVote: canVote,
+                        onVote: onVote,
+                        onShowVotes: onShowVotes,
+                        onLongPress: onLongPress
+                    )
+                    .foregroundStyle(look.text)
+                    .messageMenuTarget(id: message.id)
+                    .background(look.fill, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    .overlay { bubbleEdge(look.edge, lineWidth: 1.5) }
                 } else if message.isVoice {
                     let look = look
                     VoiceMessageBubble(

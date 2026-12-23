@@ -1216,6 +1216,137 @@ describe("replies", () => {
   });
 });
 
+describe("polls", () => {
+  const groupId = "poll-group";
+  const OUTSIDER = "dave";
+  const OUTSIDER_PHONE = "+15555550103";
+
+  async function seed() {
+    await seedFamily();
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      await setDoc(doc(context.firestore(), "chats", groupId), {
+        ...groupChat(), createdAt: new Date(), updatedAt: new Date(),
+      });
+    });
+  }
+
+  function pollMessage(poll = {}, extra = {}) {
+    return {
+      senderId: ALICE,
+      type: "text",
+      text: "Poll: Pizza or tacos?\n• Pizza\n• Tacos",
+      poll: {question: "Pizza or tacos?", options: ["Pizza", "Tacos"], ...poll},
+      createdAt: serverTimestamp(),
+      ...extra,
+    };
+  }
+
+  const pollRef = (db, id = "p1") => doc(db, "chats", groupId, "messages", id);
+  const alice = () => authed(ALICE, ALICE_PHONE);
+  const bob = () => authed(BOB, BOB_PHONE);
+
+  async function seedPoll(votes) {
+    await seed();
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      await setDoc(pollRef(context.firestore()), {
+        ...pollMessage(), createdAt: new Date(), ...(votes ? {votes} : {}),
+      });
+    });
+  }
+
+  it("lets members post a poll, vote, change their vote and take it back", async () => {
+    await seed();
+    await assertSucceeds(setDoc(pollRef(alice()), pollMessage()));
+    await assertSucceeds(updateDoc(pollRef(alice()), {[`votes.${ALICE}`]: 0}));
+    await assertSucceeds(updateDoc(pollRef(bob()), {[`votes.${BOB}`]: 0}));
+    await assertSucceeds(updateDoc(pollRef(bob()), {[`votes.${BOB}`]: 1}));
+    const snapshot = await assertSucceeds(getDoc(pollRef(bob())));
+    assert.deepEqual(snapshot.data().votes, {[ALICE]: 0, [BOB]: 1});
+    await assertSucceeds(updateDoc(pollRef(bob()), {[`votes.${BOB}`]: deleteField()}));
+  });
+
+  it("denies changing, adding or removing someone else's vote", async () => {
+    await seedPoll({[ALICE]: 0});
+    // Bob, and Alice as the sender of the poll.
+    await assertFails(updateDoc(pollRef(bob()), {[`votes.${ALICE}`]: 1}));
+    await assertFails(updateDoc(pollRef(bob()), {[`votes.${ALICE}`]: deleteField()}));
+    await assertFails(updateDoc(pollRef(bob()), {votes: {[BOB]: 1}}));
+    await assertFails(updateDoc(pollRef(bob()), {votes: deleteField()}));
+    await assertFails(updateDoc(pollRef(bob()), {[`votes.${BOB}`]: 1, [`votes.${CARA}`]: 1}));
+    await assertFails(updateDoc(pollRef(alice()), {[`votes.${BOB}`]: 1}));
+  });
+
+  it("denies votes for choices that don't exist, from outsiders, and on other messages", async () => {
+    await seedPoll();
+    for (const value of [2, -1, 0.5, "0", true, null]) {
+      await assertFails(updateDoc(pollRef(bob()), {[`votes.${BOB}`]: value}));
+    }
+    await assertFails(updateDoc(pollRef(bob()), {votes: 0}));
+    await assertFails(updateDoc(pollRef(authed(OUTSIDER, OUTSIDER_PHONE)), {[`votes.${OUTSIDER}`]: 0}));
+    await assertSucceeds(setDoc(pollRef(alice(), "t1"), {
+      senderId: ALICE, type: "text", text: "Hi", createdAt: serverTimestamp(),
+    }));
+    await assertFails(updateDoc(pollRef(bob(), "t1"), {[`votes.${BOB}`]: 0}));
+    await assertFails(updateDoc(pollRef(alice(), "t1"), {poll: pollMessage().poll}));
+  });
+
+  it("denies changing a sent poll", async () => {
+    await seedPoll({[BOB]: 0});
+    await assertFails(updateDoc(pollRef(alice()), {"poll.question": "Changed?"}));
+    await assertFails(updateDoc(pollRef(alice()), {"poll.options": ["Tacos", "Pizza"]}));
+    await assertFails(updateDoc(pollRef(alice()), {text: "Changed", editedAt: serverTimestamp()}));
+    await assertFails(updateDoc(pollRef(bob()), {[`votes.${BOB}`]: 1, "poll.question": "Changed?"}));
+  });
+
+  it("denies malformed polls and polls that start with votes", async () => {
+    await seed();
+    const options = (count) => Array.from({length: count}, (_, index) => `Choice ${index}`);
+    const bad = [
+      pollMessage({question: ""}),
+      pollMessage({question: "a".repeat(301)}),
+      pollMessage({question: 5}),
+      pollMessage({options: ["Pizza"]}),
+      pollMessage({options: options(11)}),
+      pollMessage({options: ["Pizza", "Pizza"]}),
+      pollMessage({options: ["Pizza", ""]}),
+      pollMessage({options: ["Pizza", 5]}),
+      pollMessage({options: [...options(9), "a".repeat(101)]}),
+      pollMessage({options: "Pizza"}),
+      pollMessage({closed: true}),
+      pollMessage({}, {poll: "Pizza?"}),
+      pollMessage({}, {votes: {[BOB]: 0}}),
+      pollMessage({}, {votes: {}}),
+      pollMessage({}, {formatting: "{}"}),
+      pollMessage({}, {type: "image", mediaPath: `chats/${groupId}/media/${ALICE}/x.jpg`}),
+    ];
+    for (const [index, message] of bad.entries()) {
+      await assertFails(setDoc(pollRef(alice(), `bad${index}`), message));
+    }
+  });
+
+  it("allows the largest poll, and votes, reactions and deletion on it (expression limit)", async () => {
+    await seed();
+    const options = Array.from({length: 10}, (_, index) => String(index).repeat(100));
+    const message = pollMessage({question: "q".repeat(300), options}, {
+      text: "t".repeat(4000), reactions: {}, tapbacks: {}, readBy: {[ALICE]: serverTimestamp()},
+    });
+    await assertSucceeds(setDoc(pollRef(alice()), message));
+    await assertSucceeds(updateDoc(pollRef(alice()), {[`votes.${ALICE}`]: 9}));
+    await assertSucceeds(updateDoc(pollRef(bob()), {[`votes.${BOB}`]: 9}));
+    await assertSucceeds(updateDoc(pollRef(bob()), {
+      [`reactions.${BOB}`]: "laugh", [`tapbacks.${BOB}`]: "laugh", [`readBy.${BOB}`]: serverTimestamp(),
+    }));
+    const tombstone = {
+      text: deleteField(), reactions: deleteField(), tapbacks: deleteField(), readBy: deleteField(),
+      deleted: true, deletedAt: serverTimestamp(), deletedBy: ALICE,
+    };
+    await assertFails(updateDoc(pollRef(alice()), tombstone));
+    await assertFails(updateDoc(pollRef(alice()), {...tombstone, poll: deleteField()}));
+    await assertSucceeds(updateDoc(pollRef(alice()), {...tombstone, poll: deleteField(), votes: deleteField()}));
+    await assertFails(updateDoc(pollRef(bob()), {[`votes.${BOB}`]: 0}));
+  });
+});
+
 describe("delete for everyone (soft delete)", () => {
   const chatId = `${ALICE}_${BOB}`;
   const groupId = "group-1";
