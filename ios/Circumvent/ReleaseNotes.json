@@ -1,5 +1,11 @@
 [
   {
+    "build": 27,
+    "version": "1.0",
+    "date": "2026-12-23",
+    "notes": "Fixed: in chats with a background photo, the bar behind the message box looked solid. The photo now shows through it clearly, down to the bottom of the screen, in light and dark mode.\nThe message box and the buttons next to it stay more solid so they are easy to read."
+  },
+  {
     "build": 26,
     "version": "1.0",
     "date": "2026-12-23",
