@@ -24,6 +24,8 @@ struct ChatThreadView: View {
     @State private var reactionTarget: Message?
     /// Message open in the "Select Text" sheet.
     @State private var selectTextTarget: Message?
+    /// Own message open in the "Edit Message" sheet.
+    @State private var editDraft: MessageEditDraft?
     /// Own message waiting for the "Delete for everyone?" confirmation.
     @State private var deleteTarget: Message?
     @State private var inspector: TapbackAggregate?
@@ -285,6 +287,12 @@ struct ChatThreadView: View {
                             selectTextTarget = reactionTarget
                         }
                     },
+                    onEdit: MessageEditing.canEdit(reactionTarget, currentUid: appSession.auth.userId)
+                        ? {
+                            self.reactionTarget = nil
+                            editDraft = MessageEditDraft(message: reactionTarget, text: copyableText ?? "")
+                        }
+                        : nil,
                     onDelete: MessageDeletion.canDelete(reactionTarget, currentUid: appSession.auth.userId)
                         ? {
                             self.reactionTarget = nil
@@ -297,6 +305,9 @@ struct ChatThreadView: View {
         }
         .sheet(item: $selectTextTarget) { message in
             MessageTextSelectionView(text: MessageHelpers.copyableText(for: message) ?? "")
+        }
+        .sheet(item: $editDraft) { draft in
+            MessageEditView(draft: draft) { saveEdit(of: draft.message, newText: $0) }
         }
         .confirmationDialog(
             "Delete for everyone?",
@@ -807,12 +818,13 @@ struct ChatThreadView: View {
     }
 
     /// A message deleted (by its sender, maybe on another device) while its reaction picker,
-    /// text selection sheet, delete confirmation, or full-screen viewer is open: close them.
+    /// text selection or edit sheet, delete confirmation, or full-screen viewer is open: close them.
     private func dropTargetsDeletedRemotely(_ messages: [Message]) {
         let deletedIds = Set(messages.filter(\.isDeleted).map(\.id))
         guard !deletedIds.isEmpty else { return }
         if let target = reactionTarget, deletedIds.contains(target.id) { reactionTarget = nil }
         if let target = selectTextTarget, deletedIds.contains(target.id) { selectTextTarget = nil }
+        if let target = editDraft, deletedIds.contains(target.id) { editDraft = nil }
         if let target = deleteTarget, deletedIds.contains(target.id) { deleteTarget = nil }
         if let viewerTarget {
             let livePaths = Set(messages.filter { !$0.isDeleted }.compactMap(\.mediaPath))
@@ -822,6 +834,28 @@ struct ChatThreadView: View {
             case .video(let videoPath): path = videoPath
             }
             if !livePaths.contains(path) { self.viewerTarget = nil }
+        }
+    }
+
+    private func saveEdit(of message: Message, newText: String) {
+        guard let uid = appSession.auth.userId else { return }
+        let preview = MessageEditing.chatPreviewAfterEditing(message, newText: newText, messages: messages)
+        errorMessage = nil
+        Task {
+            do {
+                try await repository.editText(message, uid: uid, newText: newText, chatPreview: preview)
+            } catch {
+                let failure = "Couldn't save your edit. \(error.localizedDescription)"
+                // Reopen with what was typed, unless the message is gone or something else is open.
+                if let current = messages.first(where: { $0.id == message.id }),
+                   MessageEditing.canEdit(current, currentUid: uid),
+                   editDraft == nil, selectTextTarget == nil, reactionTarget == nil,
+                   deleteTarget == nil, viewerTarget == nil, !showInfo {
+                    editDraft = MessageEditDraft(message: current, text: newText, errorText: failure)
+                } else {
+                    errorMessage = failure
+                }
+            }
         }
     }
 
@@ -1090,6 +1124,11 @@ struct MessageBubbleView: View {
                         Text(RelativeTimestamp.messageTime(from: message.createdAt))
                             .font(.caption2)
                             .foregroundStyle(.tertiary)
+                        if message.isEdited {
+                            Text(MessageEditing.editedLabel)
+                                .font(.caption2)
+                                .foregroundStyle(.tertiary)
+                        }
                         if let statusText {
                             Text(statusText)
                                 .font(.caption2)
@@ -1145,6 +1184,8 @@ struct TapbackPickerOverlay: View {
     /// Only for text messages.
     var onCopy: (() -> Void)? = nil
     var onSelectText: (() -> Void)? = nil
+    /// Only for the current user's own text messages.
+    var onEdit: (() -> Void)? = nil
     /// Only for the current user's own messages: shows a destructive Delete under the reactions.
     var onDelete: (() -> Void)? = nil
     let onDismiss: () -> Void
@@ -1178,6 +1219,10 @@ struct TapbackPickerOverlay: View {
                 if let onSelectText {
                     actionButton("Select Text", systemImage: "text.cursor", action: onSelectText)
                         .accessibilityHint("Opens the message so you can copy part of it")
+                }
+                if let onEdit {
+                    actionButton("Edit", systemImage: "pencil", action: onEdit)
+                        .accessibilityHint("Changes this message for everyone")
                 }
                 if let onDelete {
                     actionButton("Delete", systemImage: "trash", role: .destructive, action: onDelete)
