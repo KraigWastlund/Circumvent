@@ -357,3 +357,32 @@ describe("profile photos", () => {
     await assertFails(getBytes(ref(testEnv.unauthenticatedContext().storage(), alicePhoto)));
   });
 });
+
+describe("chat backgrounds", () => {
+  const path = `chats/${DM}/background/bg-1.jpg`;
+
+  it("lets any member upload, read and delete, whoever set it", async () => {
+    await assertSucceeds(uploadBytes(ref(storageFor(ALICE), path), bytes(1024), JPEG));
+    await assertSucceeds(getBytes(ref(storageFor(BOB), path)));
+    await assertSucceeds(deleteObject(ref(storageFor(BOB), path)));
+  });
+
+  it("denies non-members and signed-out users", async () => {
+    await seedObject(path, bytes(1024), JPEG);
+    for (const storage of [storageFor(CARA), testEnv.unauthenticatedContext().storage()]) {
+      await assertFails(getBytes(ref(storage, path)));
+      await assertFails(deleteObject(ref(storage, path)));
+      await assertFails(uploadBytes(ref(storage, `chats/${DM}/background/bg-2.jpg`), bytes(1024), JPEG));
+    }
+  });
+
+  it("denies overwriting, other file types, empty and oversized files", async () => {
+    await seedObject(path, bytes(1024), JPEG);
+    const alice = storageFor(ALICE);
+    await assertFails(uploadBytes(ref(alice, path), bytes(1024), JPEG));
+    await assertFails(uploadBytes(ref(alice, `chats/${DM}/background/a.jpg`), bytes(1024), MP4));
+    await assertFails(uploadBytes(ref(alice, `chats/${DM}/background/a.mp4`), bytes(1024), MP4));
+    await assertFails(uploadBytes(ref(alice, `chats/${DM}/background/a.jpg`), bytes(0), JPEG));
+    await assertFails(uploadBytes(ref(alice, `chats/${DM}/background/a.jpg`), bytes(15 * MB), JPEG));
+  });
+});

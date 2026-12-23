@@ -119,13 +119,21 @@ struct PendingMediaBubble: View {
     /// nil: right-aligned like an outgoing bubble (Bubbles style).
     /// Otherwise left-aligned, indented by this much (every other style).
     var leadingInset: CGFloat? = nil
+    @Environment(\.threadSurface) private var surface
 
     var body: some View {
         HStack {
             if leadingInset == nil { Spacer(minLength: 48) }
             VStack(alignment: leadingInset == nil ? .trailing : .leading, spacing: 4) {
                 if item.kind == .audio {
-                    if leadingInset == nil {
+                    if surface.isOverPhoto {
+                        PendingVoiceContent(
+                            item: item,
+                            background: Color(.systemBackground),
+                            fill: ThreadGlass.panel(),
+                            foreground: .primary
+                        )
+                    } else if leadingInset == nil {
                         PendingVoiceContent(item: item)
                     } else {
                         PendingVoiceContent(item: item, background: Color(.secondarySystemBackground), foreground: .primary)
@@ -143,24 +151,35 @@ struct PendingMediaBubble: View {
                 }
 
                 if item.isFailed {
-                    Text(item.failureMessage ?? "Not delivered")
-                        .font(.caption2)
-                        .foregroundStyle(.red)
-                        .multilineTextAlignment(leadingInset == nil ? .trailing : .leading)
-                        .frame(maxWidth: 240, alignment: leadingInset == nil ? .trailing : .leading)
-                    HStack(spacing: 12) {
-                        Button("Discard", role: .destructive, action: onDiscard)
-                        if item.canRetry {
-                            Button("Retry", action: onRetry)
-                                .fontWeight(.semibold)
+                    VStack(alignment: leadingInset == nil ? .trailing : .leading, spacing: 4) {
+                        Text(item.failureMessage ?? "Not delivered")
+                            .font(.caption2)
+                            .foregroundStyle(.red)
+                            .multilineTextAlignment(leadingInset == nil ? .trailing : .leading)
+                            .frame(maxWidth: 240, alignment: leadingInset == nil ? .trailing : .leading)
+                        HStack(spacing: 12) {
+                            Button("Discard", role: .destructive, action: onDiscard)
+                            if item.canRetry {
+                                Button("Retry", action: onRetry)
+                                    .fontWeight(.semibold)
+                            }
+                        }
+                        .font(.caption)
+                        .buttonStyle(.borderless)
+                    }
+                    .padding(surface.isOverPhoto ? 8 : 0)
+                    .background {
+                        // Nearly solid: red text needs it over a photo.
+                        if surface.isOverPhoto {
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .fill(Color(.systemBackground).opacity(0.92))
                         }
                     }
-                    .font(.caption)
-                    .buttonStyle(.borderless)
                 } else {
                     Text(statusText)
                         .font(.caption2)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(surface.captionStyle(.secondary))
+                        .modifier(PhotoChip())
                 }
             }
             .padding(.leading, leadingInset ?? 0)

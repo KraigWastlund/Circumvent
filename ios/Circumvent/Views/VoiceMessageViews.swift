@@ -36,6 +36,9 @@ struct VoiceMessageBubble: View {
     let message: Message
     var currentUid: String = ""
     var background: Color = Color(.secondarySystemBackground)
+    /// See-through pill over a chat background image; nil uses `background`, which always
+    /// colors the icons cut out of `foreground`.
+    var fill: Color? = nil
     var foreground: Color = .primary
     /// Compact thread style: a smaller pill.
     var compact = false
@@ -46,6 +49,8 @@ struct VoiceMessageBubble: View {
     @GestureState private var isDragging = false
 
     private var player: VoicePlayer { .shared }
+    /// Full strength when a photo shows through the pill.
+    private var captionColor: Color { fill == nil ? foreground.opacity(0.8) : foreground }
     private var waveformWidth: CGFloat { compact ? 120 : 150 }
 
     var body: some View {
@@ -79,7 +84,7 @@ struct VoiceMessageBubble: View {
                 HStack(spacing: 6) {
                     Text(MediaDuration.label(seconds: (isCurrent || scrubFraction != nil) ? position : duration))
                         .font(.caption2.monospacedDigit())
-                        .foregroundStyle(foreground.opacity(0.8))
+                        .foregroundStyle(captionColor)
                     if player.isUnplayed(message, currentUid: currentUid) {
                         Circle()
                             .fill(foreground)
@@ -89,7 +94,7 @@ struct VoiceMessageBubble: View {
                     if player.failedId == message.id {
                         Text("Couldn't play")
                             .font(.caption2)
-                            .foregroundStyle(foreground.opacity(0.8))
+                            .foregroundStyle(captionColor)
                     }
                     Spacer(minLength: 0)
                     if isCurrent {
@@ -116,7 +121,7 @@ struct VoiceMessageBubble: View {
         .padding(.leading, compact ? 6 : 8)
         .padding(.trailing, compact ? 10 : 12)
         .padding(.vertical, compact ? 5 : 8)
-        .background(background, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .background(fill ?? background, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
         .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
         .onLongPressGesture(perform: onLongPress)
         .onChange(of: isDragging) { _, dragging in
@@ -188,6 +193,8 @@ struct VoiceMessageBubble: View {
 struct PendingVoiceContent: View {
     let item: PendingMedia
     var background: Color = .accentColor
+    /// See-through pill over a chat background image; nil uses `background`.
+    var fill: Color? = nil
     var foreground: Color = .white
 
     var body: some View {
@@ -222,8 +229,8 @@ struct PendingVoiceContent: View {
         .padding(.leading, 8)
         .padding(.trailing, 12)
         .padding(.vertical, 8)
-        .background(background, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .opacity(item.isFailed ? 0.6 : 0.8)
+        .background(fill ?? background, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .opacity(fill != nil ? 1 : (item.isFailed ? 0.6 : 0.8))
         .accessibilityElement()
         .accessibilityLabel(item.isFailed ? "Voice message, not delivered" : "Sending voice message")
     }

@@ -242,6 +242,46 @@ final class ChatRepository {
         ])
     }
 
+    /// Uploads `jpeg` and makes it the background for everyone in the chat.
+    func setBackground(chatId: String, jpeg: Data) async throws {
+        let media = MediaRepository()
+        let path = ChatBackgroundPaths.newPath(chatId: chatId)
+        try await media.upload(data: jpeg, to: path, contentType: "image/jpeg") { _ in }
+        // Before the chat points at it, so this device doesn't download it again.
+        await ChatBackgroundStore.shared.store(jpeg, path: path, chatId: chatId)
+        do {
+            try await replaceBackground(chatId: chatId, with: path)
+        } catch {
+            await media.deleteIfPresent(path: path)
+            throw error
+        }
+    }
+
+    func removeBackground(chatId: String) async throws {
+        try await replaceBackground(chatId: chatId, with: nil)
+    }
+
+    /// Changes the chat's background and deletes the image it replaced (best effort). A
+    /// transaction, so when two members change it at once each deletes a different old image
+    /// and none is left behind. Like the thread style, it leaves `updatedAt` alone.
+    private func replaceBackground(chatId: String, with path: String?) async throws {
+        let ref = db.collection("chats").document(chatId)
+        let newValue: Any = path ?? FieldValue.delete()
+        let previous = try await db.runTransaction { transaction, errorPointer -> Any? in
+            do {
+                let snapshot = try transaction.getDocument(ref)
+                transaction.updateData(["backgroundPath": newValue], forDocument: ref)
+                return snapshot.data()?["backgroundPath"]
+            } catch {
+                errorPointer?.pointee = error as NSError
+                return nil
+            }
+        }
+        if let previous = ChatBackgroundPaths.validated(previous, chatId: chatId), previous != path {
+            await MediaRepository().deleteIfPresent(path: previous)
+        }
+    }
+
     func setReaction(chatId: String, messageId: String, uid: String, tapback: Tapback?) async throws {
         let messageRef = db.collection("chats").document(chatId).collection("messages").document(messageId)
         if let tapback {

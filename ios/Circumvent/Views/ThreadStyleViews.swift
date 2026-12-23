@@ -132,6 +132,7 @@ struct ProfileBubbleColors: Equatable {
 
 /// Reaction counts under a message; tap one to see who reacted.
 struct TapbackSummaryRow: View {
+    @Environment(\.threadSurface) private var surface
     let aggregates: [TapbackAggregate]
     let onInspect: (TapbackAggregate) -> Void
 
@@ -145,11 +146,21 @@ struct TapbackSummaryRow: View {
                         .font(.caption2)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 3)
-                        .background(item.includesCurrentUser ? Color.accentColor.opacity(0.18) : Color(.tertiarySystemBackground), in: Capsule())
+                        .background(pillFill(item), in: Capsule())
+                        .overlay {
+                            if surface.isOverPhoto, item.includesCurrentUser {
+                                Capsule().strokeBorder(Color.accentColor, lineWidth: 1.5)
+                            }
+                        }
                 }
                 .buttonStyle(.plain)
             }
         }
+    }
+
+    private func pillFill(_ item: TapbackAggregate) -> Color {
+        if surface.isOverPhoto { return ThreadGlass.panel() }
+        return item.includesCurrentUser ? Color.accentColor.opacity(0.18) : Color(.tertiarySystemBackground)
     }
 }
 
@@ -206,7 +217,7 @@ enum ProfileAccent {
         ProfileBubbleColors.rgb(hex) ?? (0.18, 0.38, 0.31)
     }
 
-    private static func mix(_ a: RGB, _ b: RGB, _ amount: Double) -> RGB {
+    static func mix(_ a: RGB, _ b: RGB, _ amount: Double) -> RGB {
         (a.r + (b.r - a.r) * amount, a.g + (b.g - a.g) * amount, a.b + (b.b - a.b) * amount)
     }
 
@@ -222,12 +233,14 @@ enum ProfileAccent {
 /// thread style and has no actions.
 struct SystemMessageRow: View {
     let text: String
+    @Environment(\.threadSurface) private var surface
 
     var body: some View {
         Text(text)
             .font(.caption)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(surface.captionStyle(.secondary))
             .multilineTextAlignment(.center)
+            .modifier(PhotoChip())
             .frame(maxWidth: .infinity)
             .padding(.horizontal, 24)
             .padding(.vertical, 6)
@@ -250,12 +263,16 @@ struct StyledMessageRow: View {
     var onInspect: (TapbackAggregate) -> Void = { _ in }
     var onOpenMedia: () -> Void = {}
 
+    @Environment(\.threadSurface) private var surface
+
     /// Sticky Note: paper grows with the reader's text size.
     @ScaledMetric(relativeTo: .body) private var stickyTextScale: CGFloat = 1
 
     static let leftAlignedAvatarSize: CGFloat = 36
     static let leftAlignedGutter: CGFloat = 8
     static let accentBarWidth: CGFloat = 3
+    /// Compact, over a background image: from the row's edge to the avatar.
+    static let compactPanelInset: CGFloat = 8
     /// From the avatar column to the text: the sender's color bar and the space after it.
     static let leftAlignedBarInset: CGFloat = 10
 
@@ -278,9 +295,10 @@ struct StyledMessageRow: View {
         RelativeTimestamp.messageTime(from: message.createdAt)
     }
 
-    /// The sender's name in their profile color. Deleted messages stay neutral.
+    /// The sender's name in their profile color. Deleted messages stay neutral, and over a
+    /// background image the panel's tint and edge carry the color instead.
     private var nameColor: Color {
-        if message.isDeleted { return .primary }
+        if message.isDeleted || surface.isOverPhoto { return .primary }
         return style == .notes
             ? ProfileAccent.onNote(senderAvatar.colorHex)
             : ProfileAccent.onThread(senderAvatar.colorHex)
@@ -314,11 +332,11 @@ struct StyledMessageRow: View {
             HStack(spacing: 6) {
                 if message.isEdited {
                     Text(MessageEditing.editedLabel)
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(surface.captionStyle(.tertiary))
                 }
                 if let statusText {
                     Text(statusText)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(surface.captionStyle(.secondary))
                 }
             }
             .font(.caption2)
@@ -337,6 +355,7 @@ struct StyledMessageRow: View {
                 message: message,
                 currentUid: currentUid,
                 background: voiceBackground,
+                fill: surface.isOverPhoto ? voiceBackground.opacity(0.4) : nil,
                 compact: style == .compact,
                 onLongPress: onLongPress
             )
@@ -347,6 +366,7 @@ struct StyledMessageRow: View {
 
     /// Notes and Sticky Note are already colored, so the voice pill is lighter there.
     private var voiceBackground: Color {
+        if surface.isOverPhoto { return Color(.systemBackground) }
         switch style {
         case .notes, .stickyNote: return Color(.systemBackground).opacity(0.7)
         default: return Color(.secondarySystemBackground)
@@ -356,6 +376,11 @@ struct StyledMessageRow: View {
     /// Rows whose content is not plain text: tombstones, photos/videos, voice messages.
     private var hasNonTextContent: Bool {
         message.isDeleted || message.isMedia || message.isVoice
+    }
+
+    /// Over a background image, the profile color for this message's panel.
+    private var panelTintHex: String? {
+        message.isDeleted ? nil : senderAvatar.colorHex
     }
 
     private var bodyText: String {
@@ -380,7 +405,7 @@ struct StyledMessageRow: View {
                             .lineLimit(1)
                         Text(timeText)
                             .font(.caption2)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(surface.captionStyle(.secondary))
                     }
                     .accessibilityElement(children: .combine)
                 }
@@ -388,26 +413,40 @@ struct StyledMessageRow: View {
                     nonTextContent
                 } else {
                     Text(bodyText)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .frame(maxWidth: contentMaxWidth, alignment: .leading)
                         .contentShape(Rectangle())
                         .onLongPressGesture(perform: onLongPress)
                         .accessibilityLabel(startsRun ? bodyText : "\(senderName): \(bodyText), \(timeText)")
                 }
                 reactionsAndStatus
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .environment(\.threadSurface, surface.inside)
+            .frame(maxWidth: contentMaxWidth, alignment: .leading)
             .padding(.leading, Self.leftAlignedBarInset)
+            .padding(.trailing, surface.isOverPhoto ? 10 : 0)
+            .padding(.vertical, surface.isOverPhoto ? 6 : 0)
+            .background {
+                if surface.isOverPhoto {
+                    ThreadPanelBackground(tintHex: panelTintHex, edgeWidth: Self.accentBarWidth)
+                }
+            }
             .overlay(alignment: .leading) {
                 // On every message, since only the first of a run shows the name.
-                if !message.isDeleted {
+                if !message.isDeleted, !surface.isOverPhoto {
                     Capsule()
                         .fill(ProfileAccent.onThread(senderAvatar.colorHex))
                         .frame(width: Self.accentBarWidth)
                         .accessibilityHidden(true)
                 }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(.top, startsRun ? 8 : 0)
+    }
+
+    /// Left Aligned: panels over a background image hug their message to show more of it.
+    private var contentMaxWidth: CGFloat? {
+        surface.isOverPhoto ? nil : .infinity
     }
 
     // MARK: Compact
@@ -434,10 +473,17 @@ struct StyledMessageRow: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             Text(timeText)
                 .font(.caption2)
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(surface.captionStyle(.tertiary))
                 .padding(.top, 2)
         }
-        .padding(.vertical, 1)
+        .environment(\.threadSurface, surface.inside)
+        .padding(.vertical, surface.isOverPhoto ? 5 : 1)
+        .padding(.horizontal, surface.isOverPhoto ? Self.compactPanelInset : 0)
+        .background {
+            if surface.isOverPhoto {
+                ThreadPanelBackground(tintHex: panelTintHex, edgeWidth: Self.accentBarWidth, cornerRadius: 10)
+            }
+        }
     }
 
     // MARK: Notes
@@ -465,7 +511,7 @@ struct StyledMessageRow: View {
                 if !message.isDeleted {
                     Text(timeText)
                         .font(.caption2)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(surface.captionStyle(.secondary))
                 }
             }
             .accessibilityElement(children: .combine)
@@ -479,10 +525,21 @@ struct StyledMessageRow: View {
             }
             reactionsAndStatus
         }
+        .environment(\.threadSurface, surface.inside)
         .padding(12)
         .padding(.leading, 5)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background {
+        .background { noteCard }
+        .rotationEffect(.degrees(tilt))
+        .padding(.horizontal, 4)
+    }
+
+    @ViewBuilder
+    private var noteCard: some View {
+        if surface.isOverPhoto {
+            ThreadPanelBackground(tintHex: panelTintHex, edgeWidth: 5, cornerRadius: 16)
+                .background { OuterShadow(cornerRadius: 16, opacity: 0.25, radius: 3, y: 2) }
+        } else {
             let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
             ZStack {
                 shape.fill(Color(.secondarySystemBackground))
@@ -497,8 +554,6 @@ struct StyledMessageRow: View {
             }
             .shadow(color: .black.opacity(message.isDeleted ? 0 : 0.12), radius: 3, x: 0, y: 2)
         }
-        .rotationEffect(.degrees(tilt))
-        .padding(.horizontal, 4)
     }
 
     // MARK: Sticky Note
@@ -518,7 +573,8 @@ struct StyledMessageRow: View {
     }
 
     private var stickyPaper: Color {
-        message.isDeleted ? Color(white: 0.92) : StickyNote.paper(for: message.id).color
+        let rgb = message.isDeleted ? (0.92, 0.92, 0.92) : StickyNote.paper(for: message.id).rgb
+        return surface.isOverPhoto ? ThreadGlass.paper(rgb) : Color(red: rgb.0, green: rgb.1, blue: rgb.2)
     }
 
     /// The sender's profile color, on the tape and behind their name. Deleted notes stay gray.
@@ -571,11 +627,12 @@ struct StyledMessageRow: View {
             if !message.isDeleted {
                 Text(timeText)
                     .font(.caption2)
-                    .foregroundStyle(.black.opacity(0.65))
+                    .foregroundStyle(.black.opacity(surface.isOverPhoto ? ThreadGlass.captionOpacity : 0.65))
                     .frame(maxWidth: .infinity, alignment: .trailing)
             }
         }
         .foregroundStyle(.black)
+        .environment(\.threadSurface, surface.inside)
         .padding(Self.stickyPadding)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background {
@@ -589,7 +646,12 @@ struct StyledMessageRow: View {
                         endPoint: .bottom
                     )
                 }
-                .shadow(color: .black.opacity(0.25), radius: 4, x: 1, y: 4)
+                .shadow(color: .black.opacity(surface.isOverPhoto ? 0 : 0.25), radius: 4, x: 1, y: 4)
+                .background {
+                    if surface.isOverPhoto {
+                        OuterShadow(cornerRadius: 3, opacity: 0.35, radius: 4, x: 1, y: 4)
+                    }
+                }
         }
         .overlay(alignment: .top) {
             Rectangle()
@@ -620,13 +682,13 @@ struct StickyNote: Equatable, Sendable {
     enum Paper: CaseIterable {
         case yellow, pink, blue, green, orange
 
-        var color: Color {
+        var rgb: ProfileAccent.RGB {
             switch self {
-            case .yellow: return Color(red: 1.00, green: 0.93, blue: 0.54)
-            case .pink: return Color(red: 1.00, green: 0.76, blue: 0.84)
-            case .blue: return Color(red: 0.69, green: 0.87, blue: 0.98)
-            case .green: return Color(red: 0.77, green: 0.92, blue: 0.66)
-            case .orange: return Color(red: 1.00, green: 0.81, blue: 0.58)
+            case .yellow: return (1.00, 0.93, 0.54)
+            case .pink: return (1.00, 0.76, 0.84)
+            case .blue: return (0.69, 0.87, 0.98)
+            case .green: return (0.77, 0.92, 0.66)
+            case .orange: return (1.00, 0.81, 0.58)
             }
         }
     }

@@ -1,5 +1,6 @@
 import SwiftUI
 import FirebaseFirestore
+import PhotosUI
 
 struct ChatInfoView: View {
     @Environment(AppSession.self) private var appSession
@@ -8,9 +9,9 @@ struct ChatInfoView: View {
     /// The chat's shared style, kept live by the thread's chat listener (unlike `chat`,
     /// which is a copy from when this screen opened).
     let sharedThreadStyle: ThreadStyle?
-    /// Saving the group name failed when this screen was already swiped away, so the
-    /// error has to be shown by whoever presented it.
-    var onSaveNameFailedAfterClose: (String) -> Void = { _ in }
+    /// Saving the group name or background failed when this screen was already swiped away,
+    /// so the error has to be shown by whoever presented it.
+    var onSaveFailedAfterClose: (String) -> Void = { _ in }
     @State private var title: String = ""
     @State private var phoneInput = ""
     @State private var errorMessage: String?
@@ -21,6 +22,9 @@ struct ChatInfoView: View {
     /// Style this device saved before styles were shared; shown until a shared one is set.
     @State private var localThreadStyle: ThreadStyle?
     @State private var chatListener: ListenerRegistration?
+    @State private var backgroundItem: PhotosPickerItem?
+    @State private var isSavingBackground = false
+    @State private var backgroundError: String?
 
     private let users = UserRepository()
     private let chats = ChatRepository()
@@ -62,6 +66,15 @@ struct ChatInfoView: View {
                     get: { ThreadStyle.resolved(shared: sharedThreadStyle, local: localThreadStyle) },
                     set: { setThreadStyle($0) }
                 ))
+
+                ChatBackgroundSection(
+                    chatId: chat.id,
+                    backgroundPath: chat.backgroundPath,
+                    isSaving: isSavingBackground,
+                    errorMessage: backgroundError,
+                    pickerItem: $backgroundItem,
+                    onRemove: { saveBackground { try await chats.removeBackground(chatId: chat.id) } }
+                )
 
                 Section("Members") {
                     ForEach(chat.memberIds, id: \.self) { uid in
@@ -117,6 +130,11 @@ struct ChatInfoView: View {
                     }
                 }
             }
+            .onChange(of: backgroundItem) { _, item in
+                guard let item else { return }
+                backgroundItem = nil
+                setBackground(item)
+            }
             .onAppear {
                 title = chat.title ?? ""
                 localThreadStyle = ThreadStyleStore.load(chatId: chat.id, uid: appSession.auth.userId)
@@ -144,6 +162,39 @@ struct ChatInfoView: View {
             } catch {
                 errorMessage = error.localizedDescription
             }
+        }
+    }
+
+    private func setBackground(_ item: PhotosPickerItem) {
+        let chatId = chat.id
+        saveBackground {
+            guard let data = try await item.loadTransferable(type: Data.self) else {
+                throw MediaError.unreadable
+            }
+            let jpeg = try await Task.detached(priority: .userInitiated) {
+                try ImageProcessor.prepareUpload(from: data).full.data
+            }.value
+            try await chats.setBackground(chatId: chatId, jpeg: jpeg)
+        }
+    }
+
+    /// Keeps going if the screen closes. The chat listener shows the result.
+    private func saveBackground(_ operation: @escaping () async throws -> Void) {
+        backgroundError = nil
+        isSavingBackground = true
+        let state = nameSave
+        Task {
+            do {
+                try await operation()
+            } catch {
+                let message = "Couldn't change the background. \(error.localizedDescription)"
+                if state.isClosed {
+                    onSaveFailedAfterClose(message)
+                } else {
+                    backgroundError = message
+                }
+            }
+            isSavingBackground = false
         }
     }
 
@@ -203,7 +254,7 @@ struct ChatInfoView: View {
                 isSavingName = false
                 let message = Self.saveNameErrorText(error, entered: entered)
                 if state.isClosed {
-                    onSaveNameFailedAfterClose(message)
+                    onSaveFailedAfterClose(message)
                 } else {
                     nameError = message
                 }
@@ -218,7 +269,7 @@ struct ChatInfoView: View {
         guard nameChanged, !nameSave.isHandled, !nameSave.isLeaving else { return }
         nameSave.isHandled = true
         let save = renameOperation()
-        let onFailure = onSaveNameFailedAfterClose
+        let onFailure = onSaveFailedAfterClose
         let entered = title
         Task {
             do {

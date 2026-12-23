@@ -19,6 +19,8 @@ struct Chat: Identifiable, Codable, Equatable, Hashable, Sendable {
     var mutedBy: [String: Bool]
     /// Shared by every member; nil until someone picks a style.
     var threadStyle: ThreadStyle?
+    /// Storage path of the background image every member sees; nil for none.
+    var backgroundPath: String?
 
     init(
         id: String,
@@ -37,7 +39,8 @@ struct Chat: Identifiable, Codable, Equatable, Hashable, Sendable {
         typingAt: [String: Date] = [:],
         lastReadAt: [String: Date] = [:],
         mutedBy: [String: Bool] = [:],
-        threadStyle: ThreadStyle? = nil
+        threadStyle: ThreadStyle? = nil,
+        backgroundPath: String? = nil
     ) {
         self.id = id
         self.memberIds = memberIds
@@ -56,6 +59,7 @@ struct Chat: Identifiable, Codable, Equatable, Hashable, Sendable {
         self.lastReadAt = lastReadAt
         self.mutedBy = mutedBy
         self.threadStyle = threadStyle
+        self.backgroundPath = backgroundPath
     }
 
     func isMuted(by userId: String) -> Bool {

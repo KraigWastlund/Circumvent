@@ -18,6 +18,12 @@ rules_version = '2';
 //   so an interrupted upload can be retried at the same path.
 // - Delete: the uploader only, while still a member.
 //
+// Chat backgrounds:
+//   chats/{chatId}/background/{objectId}.jpg   image/jpeg, < 15 MB
+// - Read, create, delete: any current member (the background is shared by the chat).
+//   A new object name is used per image, so nothing is ever overwritten; whoever
+//   replaces or removes the background deletes the old object, no matter who set it.
+//
 // Profile photos:
 //   profilePhotos/{uid}/{objectId}.jpg   image/jpeg, < 2 MB
 // - Read: any signed-in user.
@@ -90,6 +96,13 @@ service firebase.storage {
         && isChatMember(chatId)
         && (isValidJpeg(fileName) || isValidMp4(fileName) || isValidM4a(fileName));
       allow delete: if isOwnFolder(uid) && isChatMember(chatId);
+    }
+
+    match /chats/{chatId}/background/{fileName} {
+      allow read: if isChatMemberForRead(chatId);
+      allow create: if resource == null && isChatMember(chatId) && isValidJpeg(fileName);
+      allow update: if false;
+      allow delete: if isChatMember(chatId);
     }
 
     match /profilePhotos/{uid}/{fileName} {
