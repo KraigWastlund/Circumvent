@@ -1,5 +1,11 @@
 [
   {
+    "build": 22,
+    "version": "1.0",
+    "date": "2026-12-23",
+    "notes": "Links in messages now show a preview card with the page's picture, title, and site name. Tap the card to open the link.\nSome pages, including many Facebook links, don't offer a preview. Those still show as a plain link."
+  },
+  {
     "build": 21,
     "version": "1.0",
     "date": "2026-12-23",
