@@ -34,6 +34,7 @@ struct ChatThreadView: View {
     /// Own message waiting for the "Delete for everyone?" confirmation.
     @State private var deleteTarget: Message?
     @State private var inspector: TapbackAggregate?
+    @State private var reportTarget: ReportTarget?
     @State private var showCamera = false
     @State private var viewerTarget: MediaViewerTarget?
     /// Per-frame scroll bookkeeping. A plain class so scrolling does not re-render the view.
@@ -66,6 +67,13 @@ struct ChatThreadView: View {
     /// listener's first snapshot.
     private var currentChat: Chat? {
         chat ?? appSession.chatList.first { $0.id == chatId }
+    }
+
+    /// The other person in this 1:1 chat, when the current user has blocked them.
+    private var blockedUid: String? {
+        ModerationLogic.blockedPerson(
+            in: currentChat, currentUid: appSession.auth.userId, blockedUids: appSession.blockedUids
+        )
     }
 
     private var threadStyle: ThreadStyle {
@@ -162,8 +170,14 @@ struct ChatThreadView: View {
                 }
             }
 
-            bottomBar
-                .layoutPriority(1)
+            Group {
+                if let blockedUid {
+                    blockedBar(for: blockedUid)
+                } else {
+                    bottomBar
+                }
+            }
+            .layoutPriority(1)
         }
         .modifier(ChatBackgroundLayer(isSet: backgroundPath != nil, image: backgroundImage))
         .task(id: backgroundPath) { await loadBackground() }
@@ -204,6 +218,7 @@ struct ChatThreadView: View {
                 let copyableText = MessageHelpers.copyableText(for: reactionTarget)
                 TapbackPickerOverlay(
                     current: reactionTarget.tapbacks[appSession.auth.userId ?? ""],
+                    canReact: blockedUid == nil,
                     onPick: { tapback in
                         applyReaction(tapback, to: reactionTarget)
                         self.reactionTarget = nil
@@ -220,7 +235,7 @@ struct ChatThreadView: View {
                             selectTextTarget = reactionTarget
                         }
                     },
-                    onEdit: MessageEditing.canEdit(reactionTarget, currentUid: appSession.auth.userId)
+                    onEdit: blockedUid == nil && MessageEditing.canEdit(reactionTarget, currentUid: appSession.auth.userId)
                         ? {
                             self.reactionTarget = nil
                             editDraft = MessageEditDraft(
@@ -235,9 +250,25 @@ struct ChatThreadView: View {
                             deleteTarget = reactionTarget
                         }
                         : nil,
+                    onReport: ModerationLogic.canReport(reactionTarget, currentUid: appSession.auth.userId)
+                        ? {
+                            self.reactionTarget = nil
+                            reportTarget = ReportTarget(
+                                chatId: chatId,
+                                uid: reactionTarget.senderId,
+                                name: appSession.profile(for: reactionTarget.senderId)?.displayName ?? "this person",
+                                messageId: reactionTarget.id
+                            )
+                        }
+                        : nil,
                     onDismiss: { self.reactionTarget = nil }
                 )
             }
+        }
+        .sheet(item: $reportTarget) { ReportView(target: $0) }
+        .onChange(of: blockedUid) { _, blocked in
+            // The message box is gone, so a recording can't be sent or cancelled.
+            if blocked != nil { cancelRecording() }
         }
         .sheet(item: $selectTextTarget) { message in
             MessageTextSelectionView(text: MessageHelpers.copyableText(for: message) ?? "")
@@ -317,6 +348,26 @@ struct ChatThreadView: View {
         .onReceive(typingTicker) { date in
             typingNow = date
         }
+    }
+
+    private func blockedBar(for uid: String) -> some View {
+        VStack(spacing: 0) {
+            if let errorMessage {
+                Text(errorMessage)
+                    .font(.footnote)
+                    .foregroundStyle(.red)
+                    .padding([.horizontal, .top])
+            }
+            BlockedChatBar(name: appSession.profile(for: uid)?.displayName ?? "this person") {
+                errorMessage = nil
+                do {
+                    try await appSession.setBlocked(false, uid: uid)
+                } catch {
+                    errorMessage = error.localizedDescription
+                }
+            }
+        }
+        .background { Rectangle().fill(.bar).ignoresSafeArea(edges: .bottom) }
     }
 
     /// Typing and error lines and the composer. Over a background image they get a bar behind them.
@@ -852,9 +903,13 @@ struct ChatThreadView: View {
     }
 
     private func startListening() {
-        chatListener = repository.listenToChat(chatId: chatId) { chat in
-            self.chat = chat
+        chatListener = repository.listenToChat(chatId: chatId, onAccessLost: {
+            showInfo = false
+            appSession.chatAccessLost(chatId: chatId, title: chat.map { appSession.title(for: $0) })
+        }) { chat in
+            // nil = no longer readable; the thread is closing, so keep the last copy.
             if let chat {
+                self.chat = chat
                 Task { await appSession.prefetchProfiles(for: [chat]) }
             }
         }
@@ -1318,6 +1373,8 @@ struct DeletedMessageBubble: View {
 
 struct TapbackPickerOverlay: View {
     let current: Tapback?
+    /// False in a 1:1 chat with someone you blocked.
+    var canReact = true
     let onPick: (Tapback) -> Void
     /// Only for text messages.
     var onCopy: (() -> Void)? = nil
@@ -1326,6 +1383,8 @@ struct TapbackPickerOverlay: View {
     var onEdit: (() -> Void)? = nil
     /// Only for the current user's own messages: shows a destructive Delete under the reactions.
     var onDelete: (() -> Void)? = nil
+    /// Only for other people's messages.
+    var onReport: (() -> Void)? = nil
     let onDismiss: () -> Void
 
     var body: some View {
@@ -1334,23 +1393,25 @@ struct TapbackPickerOverlay: View {
                 .ignoresSafeArea()
                 .onTapGesture(perform: onDismiss)
             VStack(spacing: 12) {
-                HStack(spacing: 18) {
-                    ForEach(Tapback.allCases, id: \.self) { tapback in
-                        Button {
-                            onPick(tapback)
-                        } label: {
-                            Text(tapback.emoji)
-                                .font(.system(size: 30))
-                                .padding(8)
-                                .background(current == tapback ? Color.accentColor.opacity(0.2) : Color.clear, in: Circle())
+                if canReact {
+                    HStack(spacing: 18) {
+                        ForEach(Tapback.allCases, id: \.self) { tapback in
+                            Button {
+                                onPick(tapback)
+                            } label: {
+                                Text(tapback.emoji)
+                                    .font(.system(size: 30))
+                                    .padding(8)
+                                    .background(current == tapback ? Color.accentColor.opacity(0.2) : Color.clear, in: Circle())
+                            }
+                            .buttonStyle(.plain)
                         }
-                        .buttonStyle(.plain)
                     }
+                    .padding(.horizontal, 18)
+                    .padding(.vertical, 10)
+                    .background(.ultraThinMaterial, in: Capsule())
+                    .shadow(radius: 12)
                 }
-                .padding(.horizontal, 18)
-                .padding(.vertical, 10)
-                .background(.ultraThinMaterial, in: Capsule())
-                .shadow(radius: 12)
                 if let onCopy {
                     actionButton("Copy", systemImage: "doc.on.doc", action: onCopy)
                 }
@@ -1365,6 +1426,10 @@ struct TapbackPickerOverlay: View {
                 if let onDelete {
                     actionButton("Delete", systemImage: "trash", role: .destructive, action: onDelete)
                         .accessibilityHint("Deletes this message for everyone")
+                }
+                if let onReport {
+                    actionButton("Report", systemImage: "exclamationmark.bubble", role: .destructive, action: onReport)
+                        .accessibilityHint("Sends this message to the Yak Yak team")
                 }
             }
         }

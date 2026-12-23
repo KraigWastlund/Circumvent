@@ -4,12 +4,25 @@ import {getMessaging} from "firebase-admin/messaging";
 import {logger} from "firebase-functions";
 import {onDocumentCreated, onDocumentUpdatedWithAuthContext} from "firebase-functions/firestore";
 import {onCall} from "firebase-functions/https";
+import {getStorage} from "firebase-admin/storage";
 import {
   applyRateLimit,
   handleAddGroupMemberByUid,
   handleSearchUsersByName,
+  SEARCH_RATE_LIMIT,
+  SEARCH_RATE_WINDOW_MS,
   type ProfileRecord,
 } from "./members";
+import {
+  handleReportUser,
+  handleSetUserBlocked,
+  REPORT_RATE_LIMIT,
+  REPORT_RATE_WINDOW_MS,
+  reportMediaPaths,
+  reportNotification,
+  reportNotifyUids,
+  type ReportDocument,
+} from "./moderation";
 import {
   buildMulticastPayload,
   groupTokensByUid,
@@ -239,12 +252,17 @@ export const onChatMemberAdded = onDocumentUpdatedWithAuthContext(
  */
 const SEARCH_RATE_LIMIT_COLLECTION = "searchRateLimits";
 
-async function consumeSearchQuota(uid: string): Promise<boolean> {
+async function consumeQuota(
+  collection: string,
+  uid: string,
+  limit = SEARCH_RATE_LIMIT,
+  windowMs = SEARCH_RATE_WINDOW_MS,
+): Promise<boolean> {
   const db = getFirestore();
-  const ref = db.collection(SEARCH_RATE_LIMIT_COLLECTION).doc(uid);
+  const ref = db.collection(collection).doc(uid);
   return db.runTransaction(async (tx) => {
     const snap = await tx.get(ref);
-    const decision = applyRateLimit(snap.data(), Date.now());
+    const decision = applyRateLimit(snap.data(), Date.now(), limit, windowMs);
     if (decision.allowed) {
       tx.set(ref, {
         windowStartMs: decision.next.windowStartMs,
@@ -273,7 +291,7 @@ async function listDirectoryProfiles(): Promise<ProfileRecord[]> {
  */
 export const searchUsersByName = onCall(async (request) => {
   const response = await handleSearchUsersByName(request, {
-    consumeSearchQuota,
+    consumeSearchQuota: (uid) => consumeQuota(SEARCH_RATE_LIMIT_COLLECTION, uid),
     listProfiles: listDirectoryProfiles,
   });
   logger.info("searchUsersByName", {
@@ -294,6 +312,7 @@ export const addGroupMemberByUid = onCall(async (request) => {
     runTransaction: (fn) => db.runTransaction((tx) => fn({
       getChat: async (chatId) => (await tx.get(db.collection("chats").doc(chatId))).data(),
       getUser: async (uid) => (await tx.get(db.collection("users").doc(uid))).data(),
+      getBlockedBy: async (uid) => (await tx.get(db.collection("blockedBy").doc(uid))).data(),
       updateChatMembers: (chatId, plan) => {
         tx.update(db.collection("chats").doc(chatId), {
           memberIds: plan.memberIds,
@@ -312,5 +331,113 @@ export const addGroupMemberByUid = onCall(async (request) => {
     chatId: (request.data as {chatId?: unknown} | undefined)?.chatId,
     added: response.uid,
   });
+  return response;
+});
+
+/**
+ * Blocks or unblocks a person for the caller. Writes both directions in one transaction:
+ * blocks/{caller} (the caller's own list, which the app shows) and blockedBy/{target}
+ * (which the rules check, and no client can read).
+ */
+export const setUserBlocked = onCall(async (request) => {
+  const db = getFirestore();
+  const response = await handleSetUserBlocked(request, {
+    runTransaction: (fn) => db.runTransaction((tx) => fn({
+      userExists: async (uid) => (await tx.get(db.collection("users").doc(uid))).exists,
+      getList: async (collection, uid) => (await tx.get(db.collection(collection).doc(uid))).data(),
+      setList: (collection, uid, uids) => {
+        tx.set(db.collection(collection).doc(uid), {uids, updatedAt: FieldValue.serverTimestamp()});
+      },
+    })),
+  });
+  logger.info("setUserBlocked", {uid: request.auth?.uid, target: response.uid, blocked: response.blocked});
+  return response;
+});
+
+/** Server-only per-uid report counters, like searchRateLimits. */
+const REPORT_RATE_LIMIT_COLLECTION = "reportRateLimits";
+
+/**
+ * Keeps a copy of a reported photo, video or voice message, because deleting the message
+ * deletes the original. No Storage rule matches reports/, so no client can read it.
+ */
+async function copyReportedMedia(reportId: string, report: ReportDocument): Promise<void> {
+  const paths = reportMediaPaths(report);
+  if (paths.length === 0) {
+    return;
+  }
+  const bucket = getStorage().bucket();
+  const copies: string[] = [];
+  for (const path of paths) {
+    const copy = `reports/${reportId}/${path.slice(path.lastIndexOf("/") + 1)}`;
+    await bucket.file(path).copy(bucket.file(copy));
+    copies.push(copy);
+  }
+  await getFirestore().collection("reports").doc(reportId).update({mediaCopies: copies});
+}
+
+/**
+ * Pushes "New report" to the people listed in the server-only document config/reports
+ * ({notifyUids: [uid]}). Without that document the report is still saved.
+ */
+async function notifyReportReviewers(report: ReportDocument): Promise<void> {
+  const db = getFirestore();
+  const uids = reportNotifyUids((await db.collection("config").doc("reports").get()).data());
+  if (uids.length === 0) {
+    logger.warn("reportUser: nobody to notify, config/reports has no notifyUids");
+    return;
+  }
+  const snaps = await db.getAll(...uids.map((uid) => db.collection("users").doc(uid)));
+  const devices = uniqueTokens(snaps.flatMap((snap) => tokenEntries(snap.id, snap.get("fcmTokens"))));
+  if (devices.length === 0) {
+    logger.warn("reportUser: the people to notify have no registered devices");
+    return;
+  }
+  const notification = reportNotification(report);
+  const result = await getMessaging().sendEachForMulticast({
+    tokens: devices.map((device) => device.token),
+    notification,
+    android: {priority: "high", notification: {channelId: "messages", sound: "default"}},
+    apns: {payload: {aps: {alert: notification, sound: "default"}}},
+  });
+  await pruneStaleTokens(staleTokensFromResponses(devices, result.responses));
+}
+
+/**
+ * Saves a report about a person, or one of their messages, in the server-only `reports`
+ * collection. The names, numbers and message are read here, not taken from the app, so a
+ * report can't be made up, and editing or deleting the message later doesn't change it.
+ */
+export const reportUser = onCall(async (request) => {
+  const db = getFirestore();
+  const response = await handleReportUser(request, {
+    consumeReportQuota: (uid) => consumeQuota(
+      REPORT_RATE_LIMIT_COLLECTION, uid, REPORT_RATE_LIMIT, REPORT_RATE_WINDOW_MS,
+    ),
+    getChat: async (chatId) => (await db.collection("chats").doc(chatId).get()).data(),
+    getMessage: async (chatId, messageId) => (
+      await db.collection("chats").doc(chatId).collection("messages").doc(messageId).get()
+    ).data(),
+    getUser: async (uid) => (await db.collection("users").doc(uid).get()).data(),
+    saveReport: async (report) => {
+      const ref = await db.collection("reports").add({...report, createdAt: FieldValue.serverTimestamp()});
+      // The report is saved. Failing here would only make the person send it again.
+      for (const [step, run] of [
+        ["copy media", () => copyReportedMedia(ref.id, report)],
+        ["notify", () => notifyReportReviewers(report)],
+      ] as const) {
+        try {
+          await run();
+        } catch (error) {
+          logger.error(`reportUser: could not ${step}`, {
+            reportId: ref.id,
+            error: error instanceof Error ? error.message : String(error),
+          });
+        }
+      }
+      return ref.id;
+    },
+  });
+  logger.info("reportUser", {uid: request.auth?.uid, reportId: response.reportId});
   return response;
 });

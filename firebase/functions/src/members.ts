@@ -57,14 +57,14 @@ export function requireAuthUid(request: CallableRequestLike): string {
   return uid;
 }
 
-function requestObject(data: unknown): Record<string, unknown> {
+export function requestObject(data: unknown): Record<string, unknown> {
   if (!data || typeof data !== "object" || Array.isArray(data)) {
     throw new HttpsError("invalid-argument", "Missing request data.");
   }
   return data as Record<string, unknown>;
 }
 
-function isValidDocId(value: unknown, maxLength: number): value is string {
+export function isValidDocId(value: unknown, maxLength: number): value is string {
   return typeof value === "string"
     && value.length >= 1
     && value.length <= maxLength
@@ -269,8 +269,10 @@ export function planAddMember(input: {
   targetUid: string;
   chat: Record<string, unknown> | undefined;
   targetUser: Record<string, unknown> | undefined;
+  /** The caller's blockedBy document: who has blocked them. */
+  callerBlockedBy?: Record<string, unknown>;
 }): AddMemberPlan {
-  const {callerUid, targetUid, chat, targetUser} = input;
+  const {callerUid, targetUid, chat, targetUser, callerBlockedBy} = input;
   // A missing chat and a chat the caller is not in look the same, so the
   // callable can't be used to probe which chat ids exist.
   const memberIds = chat && Array.isArray(chat.memberIds)
@@ -295,7 +297,10 @@ export function planAddMember(input: {
     throw new HttpsError("not-found", "That person is not on Yak Yak.");
   }
   const phone = targetUser.phoneNumber;
-  if (typeof phone !== "string" || !E164_PATTERN.test(phone)) {
+  // Being blocked gets the same answer as any other person who can't be added, so the
+  // caller isn't told about the block.
+  const isBlocked = Array.isArray(callerBlockedBy?.uids) && callerBlockedBy.uids.includes(targetUid);
+  if (isBlocked || typeof phone !== "string" || !E164_PATTERN.test(phone)) {
     throw new HttpsError("failed-precondition", "That person can't be added right now.");
   }
 
@@ -317,6 +322,7 @@ export function planAddMember(input: {
 export interface AddMemberTransaction {
   getChat(chatId: string): Promise<Record<string, unknown> | undefined>;
   getUser(uid: string): Promise<Record<string, unknown> | undefined>;
+  getBlockedBy(uid: string): Promise<Record<string, unknown> | undefined>;
   /** Writes memberIds, memberPhones and a server updatedAt. */
   updateChatMembers(chatId: string, plan: AddMemberPlan): void;
   /** Notes who made this add, for the "Kraig added Logan" thread line. */
@@ -337,7 +343,8 @@ export async function handleAddGroupMemberByUid(
     // Transactions require all reads before writes.
     const chat = await tx.getChat(chatId);
     const targetUser = await tx.getUser(uid);
-    const plan = planAddMember({callerUid, targetUid: uid, chat, targetUser});
+    const callerBlockedBy = await tx.getBlockedBy(callerUid);
+    const plan = planAddMember({callerUid, targetUid: uid, chat, targetUser, callerBlockedBy});
     tx.updateChatMembers(chatId, plan);
     tx.recordAdder(chatId, uid, callerUid);
   });

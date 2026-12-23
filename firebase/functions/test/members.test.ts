@@ -262,6 +262,7 @@ function groupChat(memberIds: string[], extra: Record<string, unknown> = {}): Re
 function fakeStore(
   chats: Record<string, Record<string, unknown>>,
   users: Record<string, Record<string, unknown>>,
+  blockedBy: Record<string, Record<string, unknown>> = {},
 ) {
   const writes: Array<{chatId: string; plan: AddMemberPlan}> = [];
   const adders: Array<{chatId: string; addedUid: string; actorId: string}> = [];
@@ -272,11 +273,13 @@ function fakeStore(
       runTransaction: async <T>(fn: (tx: {
         getChat(chatId: string): Promise<Record<string, unknown> | undefined>;
         getUser(uid: string): Promise<Record<string, unknown> | undefined>;
+        getBlockedBy(uid: string): Promise<Record<string, unknown> | undefined>;
         updateChatMembers(chatId: string, plan: AddMemberPlan): void;
         recordAdder(chatId: string, addedUid: string, actorId: string): void;
       }) => Promise<T>) => fn({
         getChat: async (chatId) => chats[chatId],
         getUser: async (uid) => users[uid],
+        getBlockedBy: async (uid) => blockedBy[uid],
         updateChatMembers: (chatId, plan) => {
           writes.push({chatId, plan});
         },
@@ -404,6 +407,23 @@ describe("addGroupMemberByUid handler", () => {
       "not-found",
     );
     assert.deepEqual(writes, []);
+  });
+
+  it("rejects adding someone who blocked the caller, without saying why", async () => {
+    const request = {auth: {uid: "me"}, data: {chatId: "c", uid: "newbie"}};
+    const {writes, deps} = fakeStore({c: groupChat(["me", "b"])}, users, {me: {uids: ["x", "newbie"]}});
+    await assert.rejects(handleAddGroupMemberByUid(request, deps), (error: unknown) => {
+      assert.ok(error instanceof HttpsError);
+      assert.equal(error.code, "failed-precondition");
+      assert.doesNotMatch(error.message, /block/i);
+      return true;
+    });
+    assert.deepEqual(writes, []);
+
+    // Blocks by other people, or of other people, don't matter.
+    const other = fakeStore({c: groupChat(["me", "b"])}, users, {me: {uids: ["x"]}, b: {uids: ["newbie"]}});
+    await handleAddGroupMemberByUid(request, other.deps);
+    assert.equal(other.writes.length, 1);
   });
 
   it("rejects a target without a valid phone number", async () => {

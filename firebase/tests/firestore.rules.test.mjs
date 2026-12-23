@@ -294,17 +294,6 @@ describe("chats/{chatId}", () => {
       updatedAt: serverTimestamp(),
     }));
   });
-
-  it("denies removing someone else from a group", async () => {
-    await seedFamily();
-    const alice = authed(ALICE, ALICE_PHONE);
-    await assertSucceeds(setDoc(doc(alice, "chats", "group-1"), groupChat()));
-    await assertFails(updateDoc(doc(alice, "chats", "group-1"), {
-      memberIds: [ALICE, BOB],
-      memberPhones: {[ALICE]: ALICE_PHONE, [BOB]: BOB_PHONE},
-      updatedAt: serverTimestamp(),
-    }));
-  });
 });
 
 describe("chats/{chatId}/messages/{messageId}", () => {
@@ -1564,5 +1553,240 @@ describe("system messages (member added)", () => {
       deletedBy: ALICE,
     }));
     await assertFails(deleteDoc(ref));
+  });
+});
+
+describe("removing a group member", () => {
+  const groupId = "group-remove";
+  const without = (...gone) => {
+    const phones = {[ALICE]: ALICE_PHONE, [BOB]: BOB_PHONE, [CARA]: CARA_PHONE};
+    for (const uid of gone) delete phones[uid];
+    return {memberIds: Object.keys(phones), memberPhones: phones, updatedAt: serverTimestamp()};
+  };
+  const group = (db) => doc(db, "chats", groupId);
+
+  beforeEach(async () => {
+    await seedFamily();
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      await setDoc(group(context.firestore()), {...groupChat(), createdAt: new Date(), updatedAt: new Date()});
+      await setDoc(doc(context.firestore(), "chats", groupId, "messages", "m1"), {
+        senderId: ALICE, type: "text", text: "Hi", createdAt: new Date(),
+      });
+    });
+  });
+
+  it("lets the creator remove a member, who then loses access", async () => {
+    const bob = authed(BOB, BOB_PHONE);
+    await assertSucceeds(getDoc(doc(bob, "chats", groupId, "messages", "m1")));
+    await assertSucceeds(updateDoc(group(authed(ALICE, ALICE_PHONE)), without(BOB)));
+    await assertFails(getDoc(group(bob)));
+    await assertFails(getDoc(doc(bob, "chats", groupId, "messages", "m1")));
+    await assertFails(updateDoc(group(bob), {title: "Back", updatedAt: serverTimestamp()}));
+    await assertSucceeds(getDoc(group(authed(CARA, CARA_PHONE))));
+  });
+
+  it("ends the removed member's live listener with permission-denied", async () => {
+    const bob = authed(BOB, BOB_PHONE);
+    let ready;
+    const first = new Promise((resolve) => { ready = resolve; });
+    const lost = new Promise((resolve) => {
+      onSnapshot(group(bob), () => ready(), (error) => resolve(error.code));
+    });
+    await first;
+    await updateDoc(group(authed(ALICE, ALICE_PHONE)), without(BOB));
+    if (await lost !== "permission-denied") throw new Error("expected permission-denied");
+  });
+
+  it("denies everyone else, also once the creator has left", async () => {
+    const bob = authed(BOB, BOB_PHONE);
+    await assertFails(updateDoc(group(bob), without(CARA)));
+    await assertFails(updateDoc(group(bob), without(ALICE)));
+    await assertFails(updateDoc(group(authed("dana", "+15555550103")), without(CARA)));
+    await assertSucceeds(updateDoc(group(authed(ALICE, ALICE_PHONE)), without(ALICE)));
+    await assertFails(updateDoc(group(bob), without(ALICE, CARA)));
+    await assertFails(updateDoc(group(authed(ALICE, ALICE_PHONE)), without(ALICE, CARA)));
+  });
+
+  it("denies removing two at once, swapping, or changing anything else", async () => {
+    const alice = authed(ALICE, ALICE_PHONE);
+    await assertFails(updateDoc(group(alice), without(BOB, CARA)));
+    await assertFails(updateDoc(group(alice), {...without(BOB), title: "New"}));
+    await assertFails(updateDoc(group(alice), {...without(BOB), createdBy: CARA}));
+    const phones = without(BOB);
+    phones.memberPhones[CARA] = "+15555559999";
+    await assertFails(updateDoc(group(alice), phones));
+    await assertFails(updateDoc(group(alice), {...without(BOB), memberIds: [ALICE, "dana"]}));
+  });
+});
+
+describe("blocking", () => {
+  const dmId = `${ALICE}_${BOB}`;
+  const groupId = "group-block";
+  const dm = (db) => doc(db, "chats", dmId);
+  const dmMessage = (db, id) => doc(db, "chats", dmId, "messages", id);
+  const hello = (uid) => ({senderId: uid, type: "text", text: "Hello", createdAt: serverTimestamp()});
+  let alice;
+  let bob;
+
+  async function block(blocker, blocked) {
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      await setDoc(doc(context.firestore(), "blocks", blocker), {uids: [blocked], updatedAt: new Date()});
+      await setDoc(doc(context.firestore(), "blockedBy", blocked), {uids: [blocker], updatedAt: new Date()});
+    });
+  }
+
+  function send(db, uid, chatId = dmId) {
+    const batch = writeBatch(db);
+    batch.set(doc(db, "chats", chatId, "messages", `new-${uid}`), hello(uid));
+    batch.update(doc(db, "chats", chatId), {
+      lastMessageText: "Hello",
+      lastMessageSenderId: uid,
+      lastMessageAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+      [`typingAt.${uid}`]: deleteField(),
+    });
+    return batch.commit();
+  }
+
+  beforeEach(async () => {
+    await seedFamily();
+    alice = authed(ALICE, ALICE_PHONE);
+    bob = authed(BOB, BOB_PHONE);
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      const db = context.firestore();
+      const now = {createdAt: new Date(), updatedAt: new Date()};
+      await setDoc(dm(db), {...dmChat(), ...now, lastMessageText: "Rude"});
+      await setDoc(doc(db, "chats", groupId), {...groupChat(), ...now});
+      await setDoc(dmMessage(db, "a1"), {senderId: ALICE, type: "text", text: "Hi", createdAt: new Date()});
+      await setDoc(dmMessage(db, "b1"), {senderId: BOB, type: "text", text: "Rude", createdAt: new Date()});
+    });
+  });
+
+  it("stops 1:1 messages in both directions until unblocked", async () => {
+    await block(ALICE, BOB);
+    await assertFails(send(bob, BOB));
+    await assertFails(setDoc(dmMessage(bob, "x"), hello(BOB)));
+    await assertFails(send(alice, ALICE));
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      await setDoc(doc(context.firestore(), "blocks", ALICE), {uids: [], updatedAt: new Date()});
+      await setDoc(doc(context.firestore(), "blockedBy", BOB), {uids: [], updatedAt: new Date()});
+    });
+    await assertSucceeds(send(bob, BOB));
+    await assertSucceeds(send(alice, ALICE));
+  });
+
+  it("closes the other ways to put words or pictures in the 1:1 chat", async () => {
+    await block(ALICE, BOB);
+    await assertFails(updateDoc(dmMessage(bob, "b1"), {text: "Ruder", editedAt: serverTimestamp()}));
+    await assertFails(updateDoc(dmMessage(bob, "a1"), {[`reactions.${BOB}`]: "laugh"}));
+    await assertFails(updateDoc(dm(bob), {lastMessageText: "Ruder", updatedAt: serverTimestamp()}));
+    await assertFails(updateDoc(dm(bob), {backgroundPath: `chats/${dmId}/background/x.jpg`}));
+    await assertFails(updateDoc(dm(bob), {threadStyle: "notes"}));
+  });
+
+  it("keeps reading, muting, read markers and deleting your own message", async () => {
+    await block(ALICE, BOB);
+    await assertSucceeds(getDoc(dmMessage(bob, "a1")));
+    await assertSucceeds(updateDoc(dm(bob), {[`lastReadAt.${BOB}`]: serverTimestamp()}));
+    await assertSucceeds(updateDoc(dm(alice), {[`mutedBy.${ALICE}`]: true}));
+    const remove = (preview) => {
+      const batch = writeBatch(bob);
+      batch.update(dmMessage(bob, "b1"), {
+        text: deleteField(), deleted: true, deletedAt: serverTimestamp(), deletedBy: BOB,
+      });
+      batch.update(dm(bob), {lastMessageText: preview, updatedAt: serverTimestamp()});
+      return batch.commit();
+    };
+    await assertFails(remove("Message deleted by you know who"));
+    await assertSucceeds(remove("Message deleted"));
+  });
+
+  it("stops a blocked person adding you to a group or starting a chat with you", async () => {
+    await block(CARA, BOB);
+    const cara = authed(CARA, CARA_PHONE);
+    await assertFails(setDoc(doc(bob, "chats", "new-group"), {...groupChat(), createdBy: BOB}));
+    const bobCara = {
+      ...dmChat(),
+      memberIds: [BOB, CARA],
+      memberPhones: {[BOB]: BOB_PHONE, [CARA]: CARA_PHONE},
+      dmKey: `${BOB}_${CARA}`,
+    };
+    await assertFails(setDoc(doc(bob, "chats", `${BOB}_${CARA}`), {...bobCara, createdBy: BOB}));
+    await assertFails(setDoc(doc(cara, "chats", `${BOB}_${CARA}`), {...bobCara, createdBy: CARA}));
+
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      await updateDoc(doc(context.firestore(), "chats", groupId), {
+        memberIds: [ALICE, BOB],
+        memberPhones: {[ALICE]: ALICE_PHONE, [BOB]: BOB_PHONE},
+      });
+    });
+    const addCara = {
+      memberIds: [ALICE, BOB, CARA],
+      memberPhones: groupChat().memberPhones,
+      updatedAt: serverTimestamp(),
+    };
+    await assertFails(updateDoc(doc(bob, "chats", groupId), addCara));
+    await assertSucceeds(updateDoc(doc(alice, "chats", groupId), addCara));
+  });
+
+  it("leaves shared groups and other people's chats alone", async () => {
+    await block(ALICE, BOB);
+    await assertSucceeds(send(bob, BOB, groupId));
+    await assertSucceeds(send(alice, ALICE, groupId));
+    await assertSucceeds(setDoc(doc(authed(CARA, CARA_PHONE), "chats", "caras"), {...groupChat(), createdBy: CARA}));
+  });
+
+  it("shows only your own list, and lets no client write any of it", async () => {
+    await block(ALICE, BOB);
+    await assertSucceeds(getDoc(doc(alice, "blocks", ALICE)));
+    await assertSucceeds(getDoc(doc(bob, "blocks", BOB)));
+    await assertFails(getDoc(doc(bob, "blocks", ALICE)));
+    await assertFails(getDoc(doc(bob, "blockedBy", BOB)));
+    for (const [collection, uid] of [["blocks", BOB], ["blockedBy", BOB], ["reports", "r1"], ["config", "reports"]]) {
+      await assertFails(setDoc(doc(bob, collection, uid), {uids: []}));
+      await assertFails(deleteDoc(doc(bob, collection, uid)));
+    }
+    await assertFails(getDoc(doc(bob, "reports", "r1")));
+    await assertFails(getDoc(doc(bob, "config", "reports")));
+  });
+
+  it("fits the rule limits in a full 16-member group, for people with block lists", async () => {
+    const ids = [ALICE, ...Array.from({length: 15}, (_, i) => `member${i}`)];
+    const mapOf = (list, value) => Object.fromEntries(list.map((id) => [id, value]));
+    const full = {
+      ...groupChat(),
+      createdAt: new Date(),
+      updatedAt: new Date(),
+      memberIds: ids,
+      memberPhones: mapOf(ids, ALICE_PHONE),
+      threadStyle: "notes",
+      backgroundPath: "chats/full/background/x.jpg",
+      lastMessageText: "Hi",
+      lastMessageSenderId: ALICE,
+      lastMessageAt: new Date(),
+      typingAt: mapOf(ids, new Date()),
+      lastReadAt: mapOf(ids, new Date()),
+      mutedBy: mapOf(ids, false),
+    };
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      await setDoc(doc(context.firestore(), "chats", "full"), full);
+    });
+    await block(ALICE, "stranger");
+    await block("stranger", ALICE);
+    const fullChat = doc(alice, "chats", "full");
+    await assertSucceeds(send(alice, ALICE, "full"));
+    await assertSucceeds(updateDoc(fullChat, {[`mutedBy.${ALICE}`]: true}));
+    await assertSucceeds(updateDoc(fullChat, {threadStyle: "compact"}));
+    await assertSucceeds(updateDoc(fullChat, {backgroundPath: deleteField()}));
+    const fewer = ids.slice(0, 15);
+    await assertSucceeds(updateDoc(fullChat, {
+      memberIds: fewer, memberPhones: mapOf(fewer, ALICE_PHONE), updatedAt: serverTimestamp(),
+    }));
+    await assertSucceeds(updateDoc(fullChat, {
+      memberIds: ids, memberPhones: mapOf(ids, ALICE_PHONE), updatedAt: serverTimestamp(),
+    }));
+    await assertSucceeds(setDoc(doc(alice, "chats", "full-new"), {
+      ...groupChat(), memberIds: ids, memberPhones: mapOf(ids, ALICE_PHONE),
+    }));
   });
 });

@@ -24,7 +24,19 @@ final class AppSession {
     var profileError: String?
     private(set) var isUpdatingPhoto = false
     var pendingChatId: String?
+    /// People the signed-in user blocked, oldest first.
+    private(set) var blockedUids: [String] = []
+    /// A chat the user can no longer read. The chat list closes it if it's open.
+    var closedChat: ClosedChat?
 
+    struct ClosedChat: Equatable {
+        var chatId: String
+        /// Shown on the chat list; nil when they left by themselves.
+        var notice: String?
+    }
+
+    private let moderation = ModerationRepository()
+    private var blocksListener: ListenerRegistration?
     private var profileListener: ListenerRegistration?
     private var chatsListener: ListenerRegistration?
     private var chatListenerUid: String?
@@ -70,6 +82,8 @@ final class AppSession {
         profileError = nil
         isUpdatingPhoto = false
         didRegisterForPush = false
+        blockedUids = []
+        closedChat = nil
 
         guard let uid = auth.userId else {
             profileLoaded = true
@@ -96,6 +110,30 @@ final class AppSession {
             // we already have, but stop showing the loading screen indefinitely.
             self.profileLoaded = true
         })
+        blocksListener = moderation.listenToBlockedUids(uid: uid) { [weak self] uids in
+            guard let self else { return }
+            self.blockedUids = uids
+            // Names for Settings > Blocked People, also without a shared chat.
+            Task { await self.ensurePublicProfileListeners(for: Set(uids)) }
+        }
+    }
+
+    /// The blocks listener shows the result.
+    func setBlocked(_ blocked: Bool, uid: String) async throws {
+        try await moderation.setBlocked(blocked, uid: uid)
+    }
+
+    /// `title` is the chat's name if it was ever loaded. Pass `notice: false` when the user left.
+    func chatAccessLost(chatId: String, title: String?, notice: Bool = true) {
+        guard auth.userId != nil else { return }
+        // Leaving closes the chat before its listener reports the lost access.
+        if closedChat?.chatId == chatId { return }
+        closedChat = ClosedChat(
+            chatId: chatId,
+            notice: notice
+                ? title.map { "You're no longer in “\($0)”." } ?? "That chat is no longer available."
+                : nil
+        )
     }
 
     /// `pendingPhoto` (an already-processed JPEG) is only used when creating the
@@ -353,6 +391,8 @@ final class AppSession {
     private func stopListeners() {
         profileListener?.remove()
         chatsListener?.remove()
+        blocksListener?.remove()
+        blocksListener = nil
         profileListener = nil
         chatsListener = nil
         chatListenerGeneration += 1

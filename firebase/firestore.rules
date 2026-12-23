@@ -99,6 +99,26 @@ rules_version = '2';
 //   isValidMessage, and senderId is 'system', which is nobody's uid.
 //   Fields: senderId ('system'), type, text, addedIds, actorId (optional), createdAt.
 //
+// Collection: blocks
+// Document ID: uid of the person who blocks
+// Fields: uids (list of the uids they blocked, oldest first), updatedAt
+//   Readable by that person only.
+//
+// Collection: blockedBy
+// Document ID: uid of the person who was blocked
+// Fields: uids (list of the uids who blocked them), updatedAt
+//   Not readable by any client, so nobody can look up who blocked them. One document per
+//   person, so the rules can check a whole new group with one read.
+//
+//   Both are written only by the setUserBlocked Cloud Function, in one transaction.
+//   While either person in a 1:1 chat has blocked the other, nobody can send, edit or react
+//   there, or change the chat's preview, style or background. Muting, read markers and
+//   deleting your own messages keep working. Someone you blocked can't add you to a group
+//   or start one with you. Groups you already share are not affected.
+//
+// Collection: reports
+//   Written only by the reportUser Cloud Function. No client access.
+//
 // ===============================================================
 
 service cloud.firestore {
@@ -148,6 +168,25 @@ service cloud.firestore {
       return isAuthenticated()
         && exists(/databases/$(database)/documents/chats/$(chatId))
         && request.auth.uid in chatDoc(chatId).data.memberIds;
+    }
+
+    // True when the caller was blocked by any of `uids`.
+    function isBlockedByAny(uids) {
+      return exists(/databases/$(database)/documents/blockedBy/$(request.auth.uid))
+        && get(/databases/$(database)/documents/blockedBy/$(request.auth.uid)).data.uids.hasAny(uids);
+    }
+
+    // True when the caller blocked any of `uids`.
+    function hasBlockedAny(uids) {
+      return exists(/databases/$(database)/documents/blocks/$(request.auth.uid))
+        && get(/databases/$(database)/documents/blocks/$(request.auth.uid)).data.uids.hasAny(uids);
+    }
+
+    // Groups are always open. A 1:1 chat is open while neither person blocked the other.
+    // (Nobody can block themselves, so the caller's own uid in memberIds never matches.)
+    function isOpenChat(chat) {
+      return chat.isGroup == true
+        || !(isBlockedByAny(chat.memberIds) || hasBlockedAny(chat.memberIds));
     }
 
     function isValidMemberIds(memberIds, minSize) {
@@ -384,18 +423,30 @@ service cloud.firestore {
         && request.resource.data.memberIds.size() == resource.data.memberIds.size() + 1
         && request.resource.data.memberIds.hasAll(resource.data.memberIds)
         && request.resource.data.diff(resource.data).affectedKeys()
-          .hasOnly(['memberIds', 'memberPhones', 'updatedAt']);
+          .hasOnly(['memberIds', 'memberPhones', 'updatedAt'])
+        && !isBlockedByAny(request.resource.data.memberIds.removeAll(resource.data.memberIds));
     }
 
-    function isLeaveGroupUpdate() {
+    // One member fewer: either the caller leaves, or the group's creator removes someone.
+    // isValidChat makes the memberPhones keys match memberIds, so the one phone that changes
+    // is the removed member's and nobody else's number can be rewritten.
+    function isLeaveOrRemoveMemberUpdate() {
       return resource.data.isGroup == true
         && identityUnchanged()
-        && request.auth.uid in resource.data.memberIds
-        && !(request.auth.uid in request.resource.data.memberIds)
+        && (!(request.auth.uid in request.resource.data.memberIds)
+          || request.auth.uid == resource.data.createdBy)
+        && request.resource.data.memberPhones.diff(resource.data.memberPhones).affectedKeys().size() == 1
         && resource.data.memberIds.hasAll(request.resource.data.memberIds)
         && request.resource.data.memberIds.size() == resource.data.memberIds.size() - 1
         && request.resource.data.diff(resource.data).affectedKeys()
           .hasOnly(['memberIds', 'memberPhones', 'updatedAt']);
+    }
+
+    // Someone deleting their own latest message in a blocked 1:1 chat still has to clear its
+    // text from the preview. Only this fixed text, so it can't carry a message.
+    function isDeletedPreviewUpdate() {
+      return request.resource.data.lastMessageText == 'Message deleted'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastMessageText', 'updatedAt']);
     }
 
     function isValidTapbackValue(value) {
@@ -650,16 +701,20 @@ service cloud.firestore {
         && request.auth.uid in request.resource.data.memberIds
         && request.resource.data.createdBy == request.auth.uid
         && request.resource.data.createdAt == request.time
-        && request.resource.data.updatedAt == request.time;
+        && request.resource.data.updatedAt == request.time
+        && !isBlockedByAny(request.resource.data.memberIds)
+        && isOpenChat(request.resource.data);
       allow update: if isAuthenticated()
         && request.auth.uid in resource.data.memberIds
         && isValidChat(request.resource.data, chatId, 0)
         && (
           (request.resource.data.updatedAt == request.time
-            && (isChatMetadataUpdate() || isAddMemberUpdate() || isLeaveGroupUpdate()))
+            && ((isChatMetadataUpdate() && (isOpenChat(resource.data) || isDeletedPreviewUpdate()))
+              || isAddMemberUpdate()
+              || isLeaveOrRemoveMemberUpdate()))
           || isPresenceUpdate()
-          || isThreadStyleUpdate()
-          || isBackgroundUpdate(chatId)
+          || (isThreadStyleUpdate() && isOpenChat(resource.data))
+          || (isBackgroundUpdate(chatId) && isOpenChat(resource.data))
         );
       allow delete: if false;
 
@@ -675,17 +730,24 @@ service cloud.firestore {
           && (!('reactions' in request.resource.data) || request.resource.data.reactions.keys().size() == 0)
           && (!('tapbacks' in request.resource.data) || request.resource.data.tapbacks.keys().size() == 0)
           && (!('readBy' in request.resource.data)
-            || request.resource.data.readBy.keys().hasOnly([request.auth.uid]));
+            || request.resource.data.readBy.keys().hasOnly([request.auth.uid]))
+          && isOpenChat(chatDoc(chatId).data);
         allow update: if isChatMember(chatId)
           && request.resource.data.senderId == resource.data.senderId
           && request.resource.data.createdAt == resource.data.createdAt
           && request.resource.data.type == resource.data.type
           && !isDeletedMessage(resource.data)
-          && (isTapbackOrReadReceiptUpdate() || isTextEditBySender() || isSoftDeleteBySender());
+          && (((isTapbackOrReadReceiptUpdate() || isTextEditBySender()) && isOpenChat(chatDoc(chatId).data))
+            || isSoftDeleteBySender());
         // Hard deletes would erase the "deleted by" tombstone; deletion is the
         // soft-delete update above. (The app never hard-deletes message documents.)
         allow delete: if false;
       }
+    }
+
+    match /blocks/{uid} {
+      allow get: if isOwner(uid);
+      allow list, write: if false;
     }
 
     match /{document=**} {

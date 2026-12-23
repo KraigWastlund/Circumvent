@@ -105,6 +105,15 @@ struct SettingsView: View {
 
                 Section {
                     NavigationLink {
+                        BlockedPeopleView()
+                    } label: {
+                        Label("Blocked People", systemImage: "hand.raised.slash")
+                    }
+                    .accessibilityIdentifier("blockedPeople")
+                }
+
+                Section {
+                    NavigationLink {
                         WhatsNewView()
                     } label: {
                         VStack(alignment: .leading, spacing: 2) {

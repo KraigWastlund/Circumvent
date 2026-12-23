@@ -5,6 +5,7 @@ struct ChatListView: View {
     @State private var showNewChat = false
     @State private var showSettings = false
     @State private var path: [String] = []
+    @State private var closedChatNotice: String?
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -75,6 +76,17 @@ struct ChatListView: View {
             } message: {
                 Text(appSession.profileError ?? "")
             }
+            .alert("Chat closed", isPresented: Binding(
+                get: { closedChatNotice != nil },
+                set: { if !$0 { closedChatNotice = nil } }
+            )) {
+                Button("OK", role: .cancel) { closedChatNotice = nil }
+            } message: {
+                Text(closedChatNotice ?? "")
+            }
+            .onChange(of: appSession.closedChat) { _, closed in
+                if let closed { close(closed) }
+            }
             .onChange(of: appSession.pendingChatId) { _, chatId in
                 openPendingChat(chatId)
             }
@@ -135,6 +147,18 @@ struct ChatListView: View {
         .padding(.horizontal)
         .padding(.vertical, 8)
         .background(.bar)
+    }
+
+    /// Leaves a chat the user was removed from, or left.
+    private func close(_ closed: AppSession.ClosedChat) {
+        path.removeAll { $0 == closed.chatId }
+        Task {
+            // Lets the chat and any sheet on top of it finish closing: an alert can't be
+            // shown while they do. Until then, repeated reports of this chat are ignored.
+            try? await Task.sleep(for: .milliseconds(700))
+            if appSession.closedChat == closed { appSession.closedChat = nil }
+            if let notice = closed.notice { closedChatNotice = notice }
+        }
     }
 
     private func openPendingChat(_ chatId: String?) {

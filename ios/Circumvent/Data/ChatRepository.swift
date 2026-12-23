@@ -6,6 +6,9 @@ enum ChatRepositoryError: LocalizedError {
     case selfOnly
     case chatMissing
     case chatListUnavailable
+    case messagingUnavailable
+    case cannotStartChat
+    case cannotAddMember
 
     var errorDescription: String? {
         switch self {
@@ -17,7 +20,22 @@ enum ChatRepositoryError: LocalizedError {
             return "That conversation is no longer available."
         case .chatListUnavailable:
             return "Your chats couldn't be loaded."
+        // Said the same way whoever blocked whom, so nobody is told they were blocked.
+        case .messagingUnavailable:
+            return "You can't send messages in this chat right now."
+        case .cannotStartChat:
+            return "You can't start this chat right now."
+        case .cannotAddMember:
+            return "That person can't be added right now."
         }
+    }
+}
+
+extension Error {
+    /// The Firestore rules refused it.
+    var isFirestorePermissionDenied: Bool {
+        let error = self as NSError
+        return error.domain == FirestoreErrorDomain && error.code == FirestoreErrorCode.permissionDenied.rawValue
     }
 }
 
@@ -51,8 +69,18 @@ final class ChatRepository {
             }
     }
 
-    func listenToChat(chatId: String, onChange: @escaping (Chat?) -> Void) -> ListenerRegistration {
-        db.collection("chats").document(chatId).addSnapshotListener { snapshot, _ in
+    /// `onAccessLost` runs when the server says this person can't read the chat: they were
+    /// removed from the group, left it, or the chat is gone. Being offline doesn't count.
+    func listenToChat(
+        chatId: String,
+        onAccessLost: @escaping () -> Void = {},
+        onChange: @escaping (Chat?) -> Void
+    ) -> ListenerRegistration {
+        db.collection("chats").document(chatId).addSnapshotListener { snapshot, error in
+            if error?.isFirestorePermissionDenied == true
+                || (snapshot.map { !$0.exists && !$0.metadata.isFromCache } ?? false) {
+                onAccessLost()
+            }
             guard let snapshot, snapshot.exists, let data = snapshot.data(with: .estimate) else {
                 onChange(nil)
                 return
@@ -102,9 +130,13 @@ final class ChatRepository {
             memberIds = ChatIdentity.sortedMemberIds(memberIds)
             let chatId = ChatIdentity.dmKey(memberIds[0], memberIds[1])
             let ref = db.collection("chats").document(chatId)
-            let existing = try await ref.getDocument()
-            if existing.exists, let data = existing.data(), let chat = FirestoreMapper.chat(id: chatId, data: data) {
-                return chat
+            do {
+                let existing = try await ref.getDocument()
+                if existing.exists, let data = existing.data(), let chat = FirestoreMapper.chat(id: chatId, data: data) {
+                    return chat
+                }
+            } catch where error.isFirestorePermissionDenied {
+                // The rules also refuse reading a chat that doesn't exist yet: create it.
             }
             do {
                 try await ref.setData([
@@ -117,11 +149,11 @@ final class ChatRepository {
                     "updatedAt": FieldValue.serverTimestamp()
                 ])
             } catch {
-                let raced = try await ref.getDocument()
-                if raced.exists, let data = raced.data(), let chat = FirestoreMapper.chat(id: chatId, data: data) {
+                if let raced = try? await ref.getDocument(), raced.exists,
+                   let data = raced.data(), let chat = FirestoreMapper.chat(id: chatId, data: data) {
                     return chat
                 }
-                throw error
+                throw error.isFirestorePermissionDenied ? ChatRepositoryError.cannotStartChat : error
             }
             let created = try await ref.getDocument()
             guard let data = created.data(), let chat = FirestoreMapper.chat(id: chatId, data: data) else {
@@ -155,7 +187,11 @@ final class ChatRepository {
             memberNames: [currentDisplayName] + unique.map { Optional($0.displayName) }
         )
         payload["title"] = title
-        try await ref.setData(payload)
+        do {
+            try await ref.setData(payload)
+        } catch where error.isFirestorePermissionDenied {
+            throw ChatRepositoryError.cannotStartChat
+        }
         return Chat(
             id: ref.documentID,
             memberIds: memberIds,
@@ -205,7 +241,7 @@ final class ChatRepository {
         // A GIF leaves the draft alone, so its sender may still be typing.
         if gif == nil { chatFields["typingAt.\(senderId)"] = FieldValue.delete() }
         batch.updateData(chatFields, forDocument: chatRef)
-        try await batch.commit()
+        try await commitMessage(batch)
     }
 
     /// Pre-allocates a message ID so Storage objects and the message share one key.
@@ -227,7 +263,15 @@ final class ChatRepository {
             "lastMessageAt": FieldValue.serverTimestamp(),
             "updatedAt": FieldValue.serverTimestamp()
         ], forDocument: chatRef)
-        try await batch.commit()
+        try await commitMessage(batch)
+    }
+
+    private func commitMessage(_ batch: WriteBatch) async throws {
+        do {
+            try await batch.commit()
+        } catch where error.isFirestorePermissionDenied {
+            throw ChatRepositoryError.messagingUnavailable
+        }
     }
 
     func setTyping(chatId: String, uid: String, isTyping: Bool) async throws {
@@ -351,15 +395,23 @@ final class ChatRepository {
         for field in MessageDeletion.clearedFields {
             fields[field] = FieldValue.delete()
         }
-        let batch = db.batch()
-        batch.updateData(fields, forDocument: messageRef)
-        if let chatPreview {
-            batch.updateData([
-                "lastMessageText": chatPreview,
-                "updatedAt": FieldValue.serverTimestamp()
-            ], forDocument: chatRef)
+        func commit(preview: String?) async throws {
+            let batch = db.batch()
+            batch.updateData(fields, forDocument: messageRef)
+            if let preview {
+                batch.updateData([
+                    "lastMessageText": preview,
+                    "updatedAt": FieldValue.serverTimestamp()
+                ], forDocument: chatRef)
+            }
+            try await batch.commit()
         }
-        try await batch.commit()
+        do {
+            try await commit(preview: chatPreview)
+        } catch where error.isFirestorePermissionDenied && chatPreview != nil {
+            // In a 1:1 chat where someone is blocked, the rules allow only this fixed preview.
+            try await commit(preview: MessageDeletion.deletedLabel)
+        }
         if message.type == .audio {
             VoiceAudioCache.remove(chatId: message.chatId, messageId: message.id)
         }
@@ -391,11 +443,41 @@ final class ChatRepository {
         let memberIds = chat.memberIds + [lookup.uid]
         var memberPhones = chat.memberPhones
         memberPhones[lookup.uid] = lookup.e164
-        try await db.collection("chats").document(chat.id).updateData([
-            "memberIds": memberIds,
-            "memberPhones": memberPhones,
-            "updatedAt": FieldValue.serverTimestamp()
-        ])
+        do {
+            try await db.collection("chats").document(chat.id).updateData([
+                "memberIds": memberIds,
+                "memberPhones": memberPhones,
+                "updatedAt": FieldValue.serverTimestamp()
+            ])
+        } catch where error.isFirestorePermissionDenied {
+            throw ChatRepositoryError.cannotAddMember
+        }
+    }
+
+    /// Removes someone else from a group. The rules allow it only for the group's creator.
+    /// A transaction, so a member who joined or left meanwhile isn't undone; does nothing if
+    /// the person is already gone.
+    func removeMember(chatId: String, uid: String) async throws {
+        let ref = db.collection("chats").document(chatId)
+        _ = try await db.runTransaction { transaction, errorPointer -> Any? in
+            do {
+                let snapshot = try transaction.getDocument(ref)
+                guard let data = snapshot.data(),
+                      let change = GroupMembership.removing(
+                          uid,
+                          memberIds: data["memberIds"] as? [String] ?? [],
+                          memberPhones: data["memberPhones"] as? [String: String] ?? [:]
+                      ) else { return nil }
+                transaction.updateData([
+                    "memberIds": change.memberIds,
+                    "memberPhones": change.memberPhones,
+                    "updatedAt": FieldValue.serverTimestamp()
+                ], forDocument: ref)
+            } catch {
+                errorPointer?.pointee = error as NSError
+            }
+            return nil
+        }
     }
 
     func leaveGroup(chat: Chat, uid: String) async throws {
