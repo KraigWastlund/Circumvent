@@ -16,6 +16,12 @@ data class Chat(
     val typingAtEpochMs: Map<String, Long> = emptyMap(),
     val lastReadAtEpochMs: Map<String, Long> = emptyMap(),
     val mutedBy: Map<String, Boolean> = emptyMap(),
+    /** The style everyone in the chat sees; null when nobody picked one this version knows. */
+    val threadStyle: ThreadStyle? = null,
+    /** Storage path of the background photo everyone in the chat sees. */
+    val backgroundPath: String? = null,
+    /** The part of that photo to keep in view; null shows its center. */
+    val backgroundArea: BackgroundArea? = null,
 ) {
     fun isMember(userId: String): Boolean = memberIds.contains(userId)
 
