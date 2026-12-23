@@ -119,5 +119,5 @@ class UserRepository(
     }
 
     fun notRegisteredMessage(phone: String): String =
-        "${PhoneNumberNormalizer.prettyE164(phone)} is not on Circumvent yet."
+        "${PhoneNumberNormalizer.prettyE164(phone)} is not on Yak Yak yet."
 }

@@ -25,4 +25,13 @@ final class PrivacyManifestTests: XCTestCase {
             XCTAssertEqual(entry["NSPrivacyCollectedDataTypeTracking"] as? Bool, false)
         }
     }
+
+    /// iOS can label notifications with any of these, so none may keep an old app name.
+    func testEveryAppNameIsYakYak() {
+        for key in ["CFBundleDisplayName", "CFBundleName", "CFBundleExecutable"] {
+            XCTAssertEqual(Bundle.main.object(forInfoDictionaryKey: key) as? String, "Yak Yak", key)
+        }
+        XCTAssertEqual(Bundle.main.bundleURL.lastPathComponent, "Yak Yak.app")
+        XCTAssertEqual(Bundle.main.bundleIdentifier, "com.ktw.circumvent")
+    }
 }

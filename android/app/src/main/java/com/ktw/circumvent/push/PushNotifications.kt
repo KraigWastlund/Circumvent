@@ -132,7 +132,7 @@ class CircumventMessagingService : FirebaseMessagingService() {
         if (NotificationRouting.shouldSuppressForegroundBanner(ActiveChatTracker.viewingChatId, chatId)) {
             return
         }
-        val title = message.notification?.title ?: message.data["title"] ?: "Circumvent"
+        val title = NotificationRouting.title(message.notification?.title, message.data["title"])
         val body = message.notification?.body ?: message.data["body"] ?: "New message"
         PushNotifications.showMessageNotification(applicationContext, title, body, chatId)
     }

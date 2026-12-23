@@ -294,7 +294,7 @@
 		7C1A00000000000000000180 /* AppDiagnostics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDiagnostics.swift; sourceTree = "<group>"; };
 		7C1A00000000000000000182 /* AppLinks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppLinks.swift; sourceTree = "<group>"; };
 		7C1A00000000000000000184 /* ChatterificKitSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatterificKitSettings.swift; sourceTree = "<group>"; };
-		7C1A00000000000000000012 /* Circumvent.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Circumvent.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		7C1A00000000000000000012 /* Yak Yak.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "Yak Yak.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 		7C1A00000000000000000013 /* CircumventTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = CircumventTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		7C1A00000000000000000101 /* CircumventApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CircumventApp.swift; sourceTree = "<group>"; };
 		7C1A00000000000000000102 /* AuthSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AuthSession.swift; sourceTree = "<group>"; };
@@ -544,7 +544,7 @@
 		7C1A00000000000000000003 /* Products */ = {
 			isa = PBXGroup;
 			children = (
-				7C1A00000000000000000012 /* Circumvent.app */,
+				7C1A00000000000000000012 /* Yak Yak.app */,
 				7C1A00000000000000000013 /* CircumventTests.xctest */,
 				7D1E0000000000000073F053 /* ShareExtension.appex */,
 			);
@@ -891,7 +891,7 @@
 				7C1A00000000000000000047 /* FirebaseFunctions */,
 			);
 			productName = Circumvent;
-			productReference = 7C1A00000000000000000012 /* Circumvent.app */;
+			productReference = 7C1A00000000000000000012 /* Yak Yak.app */;
 			productType = "com.apple.product-type.application";
 		};
 		7C1A00000000000000000011 /* CircumventTests */ = {
@@ -1355,7 +1355,8 @@
 					"-ObjC",
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.ktw.circumvent;
-				PRODUCT_NAME = "$(TARGET_NAME)";
+				PRODUCT_MODULE_NAME = Circumvent;
+				PRODUCT_NAME = "Yak Yak";
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_STRICT_CONCURRENCY = targeted;
 				SWIFT_VERSION = 5.0;
@@ -1388,7 +1389,8 @@
 					"-ObjC",
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.ktw.circumvent;
-				PRODUCT_NAME = "$(TARGET_NAME)";
+				PRODUCT_MODULE_NAME = Circumvent;
+				PRODUCT_NAME = "Yak Yak";
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_STRICT_CONCURRENCY = targeted;
 				SWIFT_VERSION = 5.0;
@@ -1409,7 +1411,7 @@
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
-				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Circumvent.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Circumvent";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Yak Yak.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Yak Yak";
 			};
 			name = Debug;
 		};
@@ -1426,7 +1428,7 @@
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
-				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Circumvent.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Circumvent";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Yak Yak.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Yak Yak";
 			};
 			name = Release;
 		};

@@ -15,7 +15,7 @@
             <BuildableReference
                BuildableIdentifier = "primary"
                BlueprintIdentifier = "7C1A00000000000000000010"
-               BuildableName = "Circumvent.app"
+               BuildableName = "Yak Yak.app"
                BlueprintName = "Circumvent"
                ReferencedContainer = "container:Circumvent.xcodeproj">
             </BuildableReference>
@@ -57,7 +57,7 @@
          <BuildableReference
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "7C1A00000000000000000010"
-            BuildableName = "Circumvent.app"
+            BuildableName = "Yak Yak.app"
             BlueprintName = "Circumvent"
             ReferencedContainer = "container:Circumvent.xcodeproj">
          </BuildableReference>
@@ -77,7 +77,7 @@
          <BuildableReference
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "7C1A00000000000000000010"
-            BuildableName = "Circumvent.app"
+            BuildableName = "Yak Yak.app"
             BlueprintName = "Circumvent"
             ReferencedContainer = "container:Circumvent.xcodeproj">
          </BuildableReference>
