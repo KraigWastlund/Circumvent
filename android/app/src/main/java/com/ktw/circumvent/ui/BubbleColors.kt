@@ -22,5 +22,5 @@ fun profileBubbleColors(hex: String?): BubbleColors? {
 /** For a sender whose color isn't known. */
 @Composable
 fun defaultBubbleColors(outgoing: Boolean): BubbleColors = with(MaterialTheme.colorScheme) {
-    if (outgoing) BubbleColors(primary, onPrimary) else BubbleColors(surfaceVariant, onSurface)
+    if (outgoing) BubbleColors(primaryContainer, onPrimaryContainer) else BubbleColors(surfaceVariant, onSurface)
 }
