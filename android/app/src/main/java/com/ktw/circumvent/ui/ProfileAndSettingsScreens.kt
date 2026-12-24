@@ -19,6 +19,8 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
@@ -27,6 +29,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.Cake
+import androidx.compose.material.icons.outlined.Contrast
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.PrivacyTip
 import androidx.compose.material.icons.outlined.WarningAmber
@@ -37,6 +40,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -66,6 +70,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.ktw.circumvent.data.AppAppearance
+import com.ktw.circumvent.data.AppearanceSetting
 import com.ktw.circumvent.data.AvatarImages
 import com.ktw.circumvent.data.SavedVoiceSettings
 import com.ktw.circumvent.diagnostics
@@ -219,6 +225,7 @@ fun SettingsScreen(
                     )
                 }
             }
+            AppearanceRow()
             VoiceSettingsSection()
             SettingsRow("My Birthday", Icons.Outlined.Cake, onClick = onMyBirthday)
             SettingsRow("Blocked People", Icons.Outlined.Block, onClick = onBlockedPeople)
@@ -281,6 +288,53 @@ internal fun SettingsSection(title: String, footer: String? = null, rows: @Compo
             )
         }
     }
+}
+
+@Composable
+private fun AppearanceRow() {
+    val context = LocalContext.current
+    val activity = LocalActivity.current
+    val setting = remember { AppearanceSetting(context.applicationContext) }
+    var appearance by remember { mutableStateOf(setting.current) }
+    var isOpen by rememberSaveable { mutableStateOf(false) }
+    SettingsRow("Appearance", Icons.Outlined.Contrast, subtitle = appearance.title) { isOpen = true }
+    if (isOpen) {
+        AppearanceDialog(
+            selection = appearance,
+            onSelect = {
+                isOpen = false
+                appearance = it
+                setting.change(it, activity)
+            },
+            onDismiss = { isOpen = false },
+        )
+    }
+}
+
+@Composable
+internal fun AppearanceDialog(selection: AppAppearance, onSelect: (AppAppearance) -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Appearance") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()).selectableGroup()) {
+                AppAppearance.entries.forEach { choice ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .selectable(choice == selection, role = Role.RadioButton) { onSelect(choice) }
+                            .heightIn(min = 48.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    ) {
+                        RadioButton(selected = choice == selection, onClick = null)
+                        Text(choice.title, style = MaterialTheme.typography.bodyLarge)
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
 }
 
 @Composable

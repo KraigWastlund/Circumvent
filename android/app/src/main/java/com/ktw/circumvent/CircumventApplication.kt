@@ -3,6 +3,7 @@ package com.ktw.circumvent
 import android.app.Application
 import android.content.Context
 import com.ktw.circumvent.data.AppDiagnostics
+import com.ktw.circumvent.data.AppearanceSetting
 
 class CircumventApplication : Application() {
     lateinit var diagnostics: AppDiagnostics
@@ -13,6 +14,7 @@ class CircumventApplication : Application() {
         super.onCreate()
         diagnostics = AppDiagnostics.create(this)
         diagnostics.start()
+        AppearanceSetting(this).applyToApp()
     }
 }
 
