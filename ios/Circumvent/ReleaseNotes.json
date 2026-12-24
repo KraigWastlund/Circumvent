@@ -1,5 +1,11 @@
 [
   {
+    "build": 41,
+    "version": "1.0",
+    "date": "2026-12-23",
+    "notes": "Fixed: the Last read button now shows up when you open a chat and the messages you missed start above the top of the screen. The button has moved to the bottom center, just above the message box. Tap it to jump to where you left off."
+  },
+  {
     "build": 40,
     "version": "1.0",
     "date": "2026-12-23",
