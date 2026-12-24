@@ -1,0 +1,363 @@
+// Runs the real game functions against the Firestore emulator, with sending replaced. See
+// "npm run test:games" in the README. The emulator can hold a lock for up to 30 seconds, so
+// tests where two calls meet get a generous time limit.
+import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
+import {createRequire} from "node:module";
+import {beforeEach, describe, it} from "node:test";
+
+// Never let this reach a real project.
+assert.ok(process.env.FIRESTORE_EMULATOR_HOST, "Run this through emulators:exec.");
+assert.match(process.env.GCLOUD_PROJECT ?? "", /^demo-/, "Use a demo- project.");
+process.env.MESSAGE_KEY = Buffer.alloc(32, 7).toString("base64");
+
+const functionsRequire = createRequire(new URL("../functions/package.json", import.meta.url));
+const functions = functionsRequire("./lib/index.js");
+const {deleteIdentity, leaveChats, leaveGames} = functionsRequire("./lib/accountDeletion.js");
+const {chatKey, isSealed, unseal} = functionsRequire("./lib/messageCrypto.js");
+const {FieldValue, getFirestore, Timestamp} = functionsRequire("firebase-admin/firestore");
+const contract = JSON.parse(readFileSync(new URL("gameContract.json", import.meta.url), "utf8"));
+const db = getFirestore();
+
+let sent = [];
+let failSending = false;
+functionsRequire("firebase-admin/messaging").getMessaging().sendEach = async (messages) => {
+  if (failSending) {
+    throw new Error("no push today");
+  }
+  sent.push(...messages);
+  return {successCount: messages.length, failureCount: 0, responses: messages.map(() => ({success: true}))};
+};
+
+const RACE = {timeout: 120_000};
+const DAY = 24 * 3_600_000;
+const call = (name, uid, data) => functions[name].run({auth: {uid}, data: {chatId: "family", ...data}});
+const start = async (uid = "ann") => (await call("startGame", uid, {kind: "trivia"})).gameId;
+const join = (uid, gameId) => call("joinGame", uid, {gameId});
+const submit = (uid, gameId, answers = Array(10).fill(0)) => call("submitGame", uid, {gameId, answers});
+const play = async (uid, gameId, answers) => {
+  await join(uid, gameId);
+  return (await submit(uid, gameId, answers)).result;
+};
+const runJob = () => functions.finishGames.run({scheduleTime: new Date().toISOString()});
+
+const chat = db.doc("chats/family");
+const card = (gameId) => chat.collection("messages").doc(gameId);
+const game = (gameId) => chat.collection("games").doc(gameId);
+const results = (gameId) => game(gameId).collection("results").doc("current");
+const secrets = (gameId) => db.doc(`gameSecrets/family_${gameId}`);
+const read = async (ref) => (await ref.get()).data();
+const makeDue = (gameId) => game(gameId).update({finishBy: Timestamp.fromMillis(Date.now() - 1000)});
+const deleteCard = (gameId) => card(gameId).update({deleted: true, text: FieldValue.delete()});
+const setMembers = (memberIds, extra = {}) => chat.set({memberIds, isGroup: true, title: "Family", ...extra});
+const reasonOf = (promise) => promise.then(() => "done", (error) => error.details?.reason ?? error.code);
+const deleteAccount = async (uid) => {
+  await deleteIdentity(db, uid);
+  await leaveChats(db, uid);
+  await leaveGames(db, uid);
+};
+
+/** The same with every value replaced by its type, so documents can be compared with the examples. */
+function shape(value) {
+  if (Array.isArray(value)) return value.map(shape);
+  if (value instanceof Timestamp || (typeof value === "string" && /^\d{4}-\d\d-\d\dT/.test(value))) return "time";
+  if (Number.isInteger(value)) return "whole number";
+  if (value === null || typeof value !== "object") return typeof value;
+  return Object.fromEntries(Object.entries(value).map(([key, inner]) => [key, shape(inner)]));
+}
+
+async function setQuestions(count) {
+  const batch = db.batch();
+  const questionIds = Array.from({length: count}, (_, index) => `placeholder-${index}`);
+  questionIds.forEach((id, index) => batch.set(db.doc(`triviaQuestions/${id}`), {
+    text: `Placeholder question ${index}`, choices: ["Choice A", "Choice B", "Choice C", "Choice D"], answer: index % 4,
+  }));
+  batch.set(db.doc("config/trivia"), {questionIds});
+  await batch.commit();
+}
+
+beforeEach(async () => {
+  await fetch(
+    `http://${process.env.FIRESTORE_EMULATOR_HOST}/emulator/v1/projects/${process.env.GCLOUD_PROJECT}/databases/(default)/documents`,
+    {method: "DELETE"},
+  );
+  sent = [];
+  failSending = false;
+  for (const uid of ["ann", "ben", "cat", "dan"]) {
+    await db.doc(`users/${uid}`).set({fcmTokens: {d: `token-${uid}`}});
+    await db.doc(`publicProfiles/${uid}`).set({displayName: uid[0].toUpperCase() + uid.slice(1)});
+  }
+  await setMembers(["ann", "ben", "cat"]);
+  await setQuestions(30);
+});
+
+describe("a game", () => {
+  it("runs from the card to the result, in the agreed shapes", async () => {
+    await setMembers(["ann", "ben"]);
+    const gameId = await start();
+
+    assert.deepEqual(shape(await read(card(gameId))), shape(contract.card));
+    assert.deepEqual(await read(card(gameId)).then(({createdAt, ...rest}) => rest), {
+      senderId: "ann", type: "text", text: "Ann started Trivia. Update Yak Yak to play.", game: {id: gameId, kind: "trivia"},
+    });
+    const {lastMessageText, lastMessageSenderId, lastMessageAt, updatedAt} = await read(chat);
+    assert.deepEqual([lastMessageText, lastMessageSenderId], ["Trivia", "ann"]);
+    assert.ok(lastMessageAt.isEqual(updatedAt));
+    const {finishBy, createdAt, ...opened} = await read(game(gameId));
+    assert.deepEqual(opened, {kind: "trivia", status: "open", playerIds: [], playedIds: []});
+    assert.ok(Math.abs(finishBy.toMillis() - createdAt.toMillis() - DAY) < 60_000);
+    assert.deepEqual(shape(await read(results(gameId))), shape(contract.newResults));
+
+    const joined = await join("ann", gameId);
+    assert.deepEqual(shape(joined), shape(contract.joinGame.replyBeforePlaying));
+    assert.deepEqual(await join("ben", gameId), joined);
+    const {questions} = await read(results(gameId));
+    const right = questions.map(({answer}) => answer);
+    const {result} = await submit("ann", gameId, right.map((answer, index) => (index < 8 ? answer : (answer + 1) % 4)));
+    assert.equal(result.score, 8);
+    assert.deepEqual(result.questions, questions);
+    assert.deepEqual(shape(result), shape(contract.submitGame.reply.result));
+    assert.deepEqual(shape(await read(game(gameId))), shape(contract.openGame));
+    assert.deepEqual(shape(await read(secrets(gameId))), shape(contract.secrets));
+
+    const before = await read(chat);
+    await play("ben", gameId, right.map((answer) => (answer + 1) % 4));
+    assert.deepEqual(shape(await read(game(gameId))), shape(contract.finishedGame));
+    assert.deepEqual(shape(await read(results(gameId))), shape(contract.results));
+    assert.deepEqual((await read(results(gameId))).scores, {ann: 8, ben: 0});
+    assert.deepEqual(shape(await join("ann", gameId)), shape(contract.joinGame.replyAfterPlaying));
+
+    assert.equal(sent.length, 1);
+    const [{token, notification, data, apns}] = sent;
+    assert.deepEqual([token, notification], ["token-ann", {title: "Family", body: "Ann won Trivia with 8 out of 10"}]);
+    assert.deepEqual(data, {type: "gameResult", chatId: "family"});
+    assert.deepEqual(apns.payload.aps, {alert: notification, sound: "default"});
+    // The result isn't a message: the chat list stays as it was.
+    assert.deepEqual(await read(chat), before);
+  });
+
+  it("encrypts the card and the preview from the first write", async () => {
+    await db.doc("config/messageEncryption").set({enabled: true});
+    const gameId = await start();
+    const key = chatKey(process.env.MESSAGE_KEY, "family");
+    const {text, game: map} = await read(card(gameId));
+    const {lastMessageText} = await read(chat);
+    assert.ok(isSealed(text) && isSealed(lastMessageText));
+    assert.equal(unseal(text, key), "Ann started Trivia. Update Yak Yak to play.");
+    assert.equal(unseal(lastMessageText, key), "Trivia");
+    assert.deepEqual(map, {id: gameId, kind: "trivia"});
+  });
+
+  it("tells every unmuted member but the starter that it started", async () => {
+    await setMembers(["ann", "ben", "cat", "dan"], {mutedBy: {dan: true}});
+    const gameId = await start();
+    await functions.onMessageCreated.run({params: {chatId: "family", messageId: gameId}, data: await card(gameId).get()});
+    assert.deepEqual(sent.map(({token, notification}) => [token, notification.title, notification.body]).sort(), [
+      ["token-ben", "Family", "Ann: Started a game of Trivia"],
+      ["token-cat", "Family", "Ann: Started a game of Trivia"],
+    ]);
+  });
+
+  it("writes nothing when it can't start", async () => {
+    await setQuestions(9);
+    assert.equal(await reasonOf(start()), "notReady");
+    await setMembers(["ann"]);
+    await setQuestions(30);
+    assert.equal(await reasonOf(start()), "nobodyToPlay");
+    assert.equal(await reasonOf(start("eve")), "permission-denied");
+    for (const collection of ["gameSecrets", "triviaHistory", "gameRateLimits", "chats/family/messages", "chats/family/games"]) {
+      assert.equal((await db.collection(collection).get()).size, 0, collection);
+    }
+  });
+
+  it("doesn't repeat a question until the chat has had them all", async () => {
+    const asked = [];
+    for (let count = 0; count < 4; count += 1) {
+      asked.push((await read(results(await start()))).questions.map(({text}) => text).sort());
+    }
+    assert.equal(new Set(asked.slice(0, 3).flat()).size, 30);
+    assert.deepEqual(asked[3], asked[0]);
+  });
+});
+
+describe("calls that meet", () => {
+  const eight = Array.from({length: 9}, (_, index) => `p${index}`);
+
+  it("gives the last place to one of two people", RACE, async () => {
+    await setMembers(["ann", ...eight]);
+    const gameId = await start();
+    for (const uid of eight.slice(0, 7)) {
+      await join(uid, gameId);
+    }
+    const outcomes = await Promise.all(["p7", "p8"].map((uid) => reasonOf(join(uid, gameId))));
+    assert.deepEqual(outcomes.sort(), ["done", "full"]);
+    assert.equal((await read(game(gameId))).playerIds.length, 8);
+  });
+
+  it("ends once when the last two people send answers together", RACE, async () => {
+    const gameId = await start();
+    await play("ann", gameId);
+    await Promise.all(["ben", "cat"].map((uid) => join(uid, gameId)));
+    const replies = await Promise.all(["ben", "cat"].map((uid) => submit(uid, gameId)));
+    assert.deepEqual(replies.map(({result}) => result.finished).sort(), [false, true]);
+    assert.equal((await read(game(gameId))).status, "finished");
+    assert.deepEqual(Object.keys((await read(results(gameId))).scores).sort(), ["ann", "ben", "cat"]);
+    assert.equal(sent.length, 2);
+  });
+
+  it("counts the same person's answers once", RACE, async () => {
+    const gameId = await start();
+    await join("ann", gameId);
+    const [first, second] = await Promise.all([submit("ann", gameId, Array(10).fill(1)), submit("ann", gameId, Array(10).fill(2))]);
+    assert.deepEqual(first, second);
+    assert.deepEqual((await read(secrets(gameId))).picks.ann, first.result.picks);
+    assert.deepEqual((await read(game(gameId))).playedIds, ["ann"]);
+  });
+
+  it("either counts an answer before the time is up or says the game has ended", RACE, async () => {
+    const gameId = await start();
+    await play("ann", gameId);
+    await join("ben", gameId);
+    await makeDue(gameId);
+    const [outcome] = await Promise.all([reasonOf(submit("ben", gameId)), runJob(), runJob()]);
+    const {status, playedIds} = await read(game(gameId));
+    assert.equal(status, "finished");
+    assert.ok(["done", "ended"].includes(outcome), outcome);
+    assert.deepEqual(playedIds, outcome === "done" ? ["ann", "ben"] : ["ann"]);
+    assert.deepEqual(sent.map(({token}) => token).sort(), playedIds.map((uid) => `token-${uid}`));
+  });
+
+  it("either counts an answer before the card is deleted or refuses it", RACE, async () => {
+    const gameId = await start();
+    await join("ann", gameId);
+    const [outcome] = await Promise.all([reasonOf(submit("ann", gameId)), deleteCard(gameId)]);
+    assert.ok(["done", "deleted"].includes(outcome), outcome);
+    assert.deepEqual((await read(game(gameId))).playedIds, outcome === "done" ? ["ann"] : []);
+    assert.equal(await reasonOf(join("ann", gameId)), "deleted");
+    assert.equal(await reasonOf(submit("ann", gameId)), "deleted");
+  });
+
+  it("keeps every score when someone leaves during the last answers", RACE, async () => {
+    const gameId = await start();
+    await play("ann", gameId);
+    await join("ben", gameId);
+    await Promise.all([submit("ben", gameId), chat.update({memberIds: FieldValue.arrayRemove("cat")})]);
+    const {status, playedIds} = await read(game(gameId));
+    assert.deepEqual(playedIds, ["ann", "ben"]);
+    if (status === "open") {
+      await makeDue(gameId);
+      await runJob();
+    }
+    assert.equal((await read(game(gameId))).status, "finished");
+    assert.deepEqual(Object.keys((await read(results(gameId))).scores).sort(), ["ann", "ben"]);
+  });
+
+  it("leaves nothing of someone who deletes their account while joining or answering", RACE, async () => {
+    for (const action of [join, submit]) {
+      const gameId = await start();
+      if (action === submit) {
+        await join("ben", gameId);
+      }
+      await Promise.all([reasonOf(action("ben", gameId)), deleteAccount("ben")]);
+      for (const ref of [game(gameId), results(gameId), secrets(gameId)]) {
+        assert.doesNotMatch(JSON.stringify(await read(ref)), /"ben"/, ref.path);
+      }
+      await db.doc("deletedAccounts/ben").delete();
+      await setMembers(["ann", "ben", "cat"]);
+    }
+  });
+});
+
+describe("the job that ends games", () => {
+  it("ends only what is due, once", async () => {
+    const [due, later] = [await start(), await start()];
+    await play("ann", due);
+    await play("ann", later);
+    await makeDue(due);
+    await game(later).update({finishBy: Timestamp.fromMillis(Date.now() + 60_000)});
+    await runJob();
+    await runJob();
+    assert.equal((await read(game(due))).status, "finished");
+    assert.equal((await read(game(due))).finishBy, undefined);
+    assert.equal((await read(game(later))).status, "open");
+    assert.deepEqual(sent.map(({token}) => token), ["token-ann"]);
+  });
+
+  it("ends a game with a deleted card without telling anyone", async () => {
+    const gameId = await start();
+    await play("ann", gameId);
+    await deleteCard(gameId);
+    await makeDue(gameId);
+    await runJob();
+    assert.equal((await read(game(gameId))).status, "finished");
+    assert.equal((await db.collectionGroup("games").where("finishBy", "<=", Timestamp.now()).get()).size, 0);
+    assert.deepEqual(sent, []);
+  });
+
+  it("goes on with the other games when one can't be ended", async () => {
+    // Not in any chat, so ending it fails. Due longest, so it comes first.
+    const broken = db.doc("games/broken");
+    await broken.set({status: "open", finishBy: Timestamp.fromMillis(0)});
+    const fine = await start();
+    await makeDue(fine);
+    await runJob();
+    assert.equal((await read(broken)).status, "open");
+    assert.equal((await read(game(fine))).status, "finished");
+  });
+});
+
+describe("a push that fails", () => {
+  it("doesn't undo the answers", async () => {
+    await setMembers(["ann", "ben"]);
+    const gameId = await start();
+    await play("ann", gameId);
+    failSending = true;
+    assert.equal((await play("ben", gameId)).finished, true);
+    assert.equal((await read(game(gameId))).status, "finished");
+  });
+});
+
+describe("deleting an account", () => {
+  it("removes the person from every game and nobody else", async () => {
+    await setMembers(["ann", "ben", "cat"]);
+    const open = await start();
+    await play("ben", open);
+    const finished = await start();
+    for (const uid of ["ann", "ben", "cat"]) {
+      await play(uid, finished);
+    }
+    const deleted = await start();
+    await play("ben", deleted);
+    await deleteCard(deleted);
+    const refs = [open, finished, deleted].flatMap((id) => [game(id), results(id), secrets(id)]);
+    const annBefore = [(await read(results(finished))).scores.ann, (await read(secrets(finished))).picks.ann];
+    // From a chat they had left before.
+    await setMembers(["ann", "cat"]);
+
+    await deleteAccount("ben");
+    const after = await Promise.all(refs.map(read));
+    assert.doesNotMatch(JSON.stringify(after), /"ben"/);
+    assert.deepEqual((await read(game(finished))).playedIds, ["ann", "cat"]);
+    assert.deepEqual([(await read(results(finished))).scores.ann, (await read(secrets(finished))).picks.ann], annBefore);
+    await deleteAccount("ben");
+    assert.deepEqual(await Promise.all(refs.map(read)), after);
+  });
+
+  it("frees the place in a full game", async () => {
+    const eight = Array.from({length: 8}, (_, index) => `p${index}`);
+    await setMembers(["ann", ...eight]);
+    const gameId = await start();
+    for (const uid of eight) {
+      await join(uid, gameId);
+    }
+    assert.equal(await reasonOf(join("ann", gameId)), "full");
+    await deleteAccount("p3");
+    assert.equal(await reasonOf(join("ann", gameId)), "done");
+  });
+
+  it("deletes how many games they started", async () => {
+    await start("ben");
+    await deleteAccount("ben");
+    assert.equal(await read(db.doc("gameRateLimits/ben")), undefined);
+  });
+});

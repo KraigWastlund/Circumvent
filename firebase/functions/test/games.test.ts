@@ -1,0 +1,426 @@
+import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
+import {resolve} from "node:path";
+import {describe, it} from "node:test";
+import {HttpsError} from "firebase-functions/https";
+import {
+  canSomeoneStillPlay,
+  cardText,
+  finishDueGame,
+  GAME_LENGTH_MS,
+  handleJoinGame,
+  handleStartGame,
+  handleSubmitGame,
+  pickQuestions,
+  resultText,
+  winnersOf,
+  withShuffledChoices,
+  type GameEnding,
+  type GameTransaction,
+  type Question,
+} from "../src/games";
+
+type Data = Record<string, unknown>;
+
+/** Made-up examples the iOS tests decode too. Compiled tests run from lib-test/test. */
+const contract = JSON.parse(readFileSync(resolve(__dirname, "../../../tests/gameContract.json"), "utf8"));
+const QUESTIONS: Question[] = contract.results.questions;
+const RIGHT = QUESTIONS.map((question) => question.answer);
+const START = Date.parse("2026-01-01T12:00:00Z");
+/** Leaves `shuffled` in order. */
+const IN_ORDER = () => 0.999;
+
+const as = (uid: string, data: Data = {}) => ({auth: {uid}, data: {chatId: "chat1", gameId: "game1", ...data}});
+const answers = (right: number) => RIGHT.map((answer, index) => (index < right ? answer : (answer + 1) % 4));
+
+/** In-memory store. Like Firestore, a transaction that throws writes nothing, and reads after writes fail. */
+function fakeStore(options: {
+  members?: string[]; chat?: Data; deleted?: string[]; blocks?: Record<string, string[]>; bankSize?: number;
+} = {}) {
+  const bank = Array.from({length: options.bankSize ?? 100}, (_, index) => `q${index}`);
+  const state = {
+    now: START,
+    chat: {isGroup: true, title: "Family", memberIds: options.members ?? ["ann", "ben", "cat"], ...options.chat} as Data,
+    deleted: options.deleted ?? [],
+    blocks: options.blocks ?? {},
+    bank,
+    history: [] as string[],
+    startCounts: {} as Record<string, Data>,
+    asked: [] as string[][],
+    card: undefined as Data | undefined,
+    game: undefined as Data | undefined,
+    results: undefined as Data | undefined,
+    secrets: undefined as Data | undefined,
+    announced: [] as GameEnding[],
+  };
+  const deps = {
+    now: () => new Date(state.now),
+    random: IN_ORDER,
+    announce: async (ending: GameEnding) => { state.announced.push(ending); },
+    runTransaction: async <T>(fn: (tx: GameTransaction) => Promise<T>): Promise<T> => {
+      const writes: Array<() => void> = [];
+      const read = async <V>(value: V): Promise<V> => {
+        assert.equal(writes.length, 0, "read after write");
+        return structuredClone(value);
+      };
+      const change = (key: "game" | "results" | "secrets", fields: (old: Data) => Data) => {
+        writes.push(() => { state[key] = {...state[key], ...fields(state[key]!)}; });
+      };
+      const result = await fn({
+        getChat: () => read(state.chat),
+        deletedAmong: (uids) => read(uids.filter((uid) => state.deleted.includes(uid))),
+        getBlocked: (uid) => read(state.blocks[uid] ?? []),
+        getCard: () => read(state.card),
+        getGame: async () => {
+          const game = await read({...state.game, finishBy: undefined} as Data);
+          const finishBy = state.game?.finishBy as number | undefined;
+          return state.game && {...game, ...(finishBy ? {finishBy: {toMillis: () => finishBy}} : {})};
+        },
+        getResults: () => read(state.results),
+        getSecrets: () => read(state.secrets),
+        getQuestionIds: () => read(state.bank),
+        getQuestions: (ids) => read(ids.map((_, index) => ({...QUESTIONS[index]}))),
+        getHistory: () => read(state.history),
+        getStartCount: (uid) => read(state.startCounts[uid]),
+        createGame: ({starterUid, questions, finishBy}) => {
+          writes.push(() => {
+            state.card = {senderId: starterUid};
+            state.game = {status: "open", playerIds: [], playedIds: [], finishBy: finishBy.getTime()};
+            state.results = {questions, scores: {}};
+            state.secrets = {questions, picks: {}};
+          });
+          return "game1";
+        },
+        setHistory: (_, ids) => writes.push(() => {
+          state.asked.push(ids.slice(-10));
+          state.history = ids;
+        }),
+        setStartCount: (uid, count) => writes.push(() => { state.startCounts[uid] = {...count}; }),
+        addPlayer: (_chat, _game, uid) => change("game", (game) => ({playerIds: [...game.playerIds as string[], uid]})),
+        saveAnswers: (_chat, _game, uid, picks, score) => {
+          change("game", (game) => ({playedIds: [...game.playedIds as string[], uid]}));
+          change("results", (results) => ({scores: {...results.scores as Data, [uid]: score}}));
+          change("secrets", (secrets) => ({picks: {...secrets.picks as Data, [uid]: picks}}));
+        },
+        finishGame: () => change("game", () => ({status: "finished", finishBy: undefined})),
+      });
+      writes.forEach((write) => write());
+      return result;
+    },
+  };
+  const start = (uid = "ann") => handleStartGame(as(uid, {kind: "trivia"}), deps);
+  const join = (uid: string) => handleJoinGame(as(uid), deps);
+  const submit = (uid: string, right = 10) => handleSubmitGame(as(uid, {answers: answers(right)}), deps);
+  const play = async (uid: string, right = 10) => {
+    await join(uid);
+    return submit(uid, right);
+  };
+  return {state, deps, start, join, submit, play};
+}
+
+async function started(options: Parameters<typeof fakeStore>[0] = {}) {
+  const store = fakeStore(options);
+  await store.start((options.members ?? ["ann"])[0]);
+  return store;
+}
+
+async function refused(promise: Promise<unknown>, reason: string): Promise<void> {
+  await assert.rejects(promise, (error: unknown) => {
+    assert.ok(error instanceof HttpsError, String(error));
+    assert.equal(error.code, "failed-precondition");
+    assert.deepEqual(error.details, {reason});
+    assert.equal(error.message, contract.refusals[reason]);
+    return true;
+  });
+}
+
+const rejectsWith = (promise: Promise<unknown>, code: string) => assert.rejects(promise, (error: unknown) => (
+  error instanceof HttpsError && error.code === code
+));
+
+const people = (count: number) => Array.from({length: count}, (_, index) => `p${index}`);
+
+describe("picking questions", () => {
+  const bank = (size: number) => Array.from({length: size}, (_, index) => `q${index}`);
+
+  it("asks 100 questions once each over 10 games, then the ones used longest ago", () => {
+    let history: string[] = [];
+    const games = Array.from({length: 11}, () => {
+      const picked = pickQuestions(bank(100), history, Math.random)!;
+      history = picked.history;
+      return picked.ids;
+    });
+    assert.equal(new Set(games.slice(0, 10).flat()).size, 100);
+    assert.deepEqual(games[10], games[0]);
+  });
+
+  it("finishes what is left before repeating", () => {
+    let history: string[] = [];
+    const games = Array.from({length: 4}, () => {
+      const picked = pickQuestions(bank(25), history, Math.random)!;
+      history = picked.history;
+      return picked.ids;
+    });
+    assert.equal(new Set(games.slice(0, 3).flatMap((ids, index) => ids.slice(0, index === 2 ? 5 : 10))).size, 25);
+    assert.deepEqual(games[2].slice(5), games[0].slice(0, 5));
+    // The next round goes on with what it hasn't had yet.
+    assert.deepEqual(games[3], [...games[0].slice(5), ...games[1].slice(0, 5)]);
+  });
+
+  it("forgets questions that were taken out of the bank, and needs 10", () => {
+    const picked = pickQuestions(bank(10), ["gone", "q3"], Math.random)!;
+    assert.deepEqual([...picked.ids].sort(), bank(10).sort());
+    assert.equal(picked.ids[9], "q3");
+    assert.ok(!picked.history.includes("gone"));
+    assert.equal(pickQuestions(bank(9), [], Math.random), undefined);
+  });
+
+  it("keeps the right answer right when the choices are shuffled", () => {
+    for (let tries = 0; tries < 50; tries += 1) {
+      const question = withShuffledChoices({text: "Placeholder", choices: ["A", "B", "C", "D"], answer: 2}, Math.random);
+      assert.equal(question.choices[question.answer], "C");
+      assert.deepEqual([...question.choices].sort(), ["A", "B", "C", "D"]);
+    }
+  });
+});
+
+describe("winners and wording", () => {
+  it("gives the win to the most right answers, and shares a tie", () => {
+    const scores = {ann: 7, ben: 9, cat: 9, dan: 0};
+    assert.deepEqual(winnersOf(["cat", "ann", "ben", "dan"], scores), ["cat", "ben"]);
+    assert.deepEqual(winnersOf(["ann"], scores), ["ann"]);
+    assert.deepEqual(winnersOf(["dan"], scores), ["dan"]);
+    assert.deepEqual(winnersOf([], {}), []);
+  });
+
+  it("uses the exact words", () => {
+    assert.equal(resultText(["Logan"], 8), "Logan won Trivia with 8 out of 10");
+    assert.equal(resultText(["Logan", "Brenda"], 8), "Logan and Brenda tied at Trivia with 8 out of 10");
+    assert.equal(resultText(["Logan", "Brenda", "Kraig"], 8), "Logan, Brenda and Kraig tied at Trivia with 8 out of 10");
+    assert.equal(resultText([""], 8), "Someone won Trivia with 8 out of 10");
+    assert.equal(cardText("Logan"), "Logan started Trivia. Update Yak Yak to play.");
+  });
+});
+
+describe("startGame", () => {
+  it("gives the starter no place, and a day to play", async () => {
+    const {state, start} = fakeStore();
+    assert.deepEqual(await start(), contract.startGame.reply);
+    assert.deepEqual(state.game?.playerIds, []);
+    assert.equal(state.game?.finishBy, START + GAME_LENGTH_MS);
+  });
+
+  it("is refused without someone to play with", async () => {
+    await refused(fakeStore({members: ["ann"]}).start(), "nobodyToPlay");
+    await refused(fakeStore({members: ["ann", "ben"], chat: {isGroup: false}, deleted: ["ben"]}).start(), "nobodyToPlay");
+  });
+
+  it("is refused in a 1:1 chat with a block either way, but not in a group", async () => {
+    for (const blocks of [{ann: ["ben"]}, {ben: ["ann"]}] as Array<Record<string, string[]>>) {
+      await refused(fakeStore({members: ["ann", "ben"], chat: {isGroup: false}, blocks}).start(), "unavailable");
+      await fakeStore({members: ["ann", "ben"], blocks}).start();
+    }
+    assert.doesNotMatch(contract.refusals.unavailable, /block/i);
+  });
+
+  it("is refused for outsiders, deleted accounts and signed-out callers", async () => {
+    await rejectsWith(fakeStore().start("eve"), "permission-denied");
+    await rejectsWith(fakeStore({deleted: ["ann"]}).start(), "permission-denied");
+    await rejectsWith(handleStartGame({auth: null, data: {}}, fakeStore().deps), "unauthenticated");
+    await rejectsWith(handleStartGame(as("ann", {kind: "chess"}), fakeStore().deps), "invalid-argument");
+  });
+
+  it("needs 10 questions", async () => {
+    const {state, start} = fakeStore({bankSize: 9});
+    await refused(start(), "notReady");
+    assert.equal(state.game, undefined);
+  });
+
+  it("allows 10 an hour, counting only games that started", async () => {
+    const {state, start} = fakeStore({members: ["ann"]});
+    await refused(start(), "nobodyToPlay");
+    state.chat.memberIds = ["ann", "ben"];
+    for (let count = 0; count < 10; count += 1) {
+      await start();
+    }
+    await rejectsWith(start(), "resource-exhausted");
+    await start("ben");
+    state.now += 60 * 60 * 1000;
+    await start();
+    assert.equal(new Set(state.asked.slice(0, 10).flat()).size, 100);
+  });
+});
+
+describe("joinGame", () => {
+  it("gives everyone the same questions without the answers, and the 9th nothing", async () => {
+    const store = await started({members: people(10)});
+    for (const uid of people(8)) {
+      assert.deepEqual(await store.join(uid), contract.joinGame.replyBeforePlaying);
+    }
+    await refused(store.join("p8"), "full");
+    // Someone with a place isn't told it's full, and takes no second one.
+    assert.deepEqual(await store.join("p0"), contract.joinGame.replyBeforePlaying);
+    assert.deepEqual(store.state.game?.playerIds, people(8));
+  });
+
+  it("gives the first result to someone who has played", async () => {
+    const store = await started({members: ["ann", "ben"]});
+    await store.play("ann", 8);
+    await store.play("ben", 6);
+    assert.deepEqual(await store.join("ann"), contract.joinGame.replyAfterPlaying);
+  });
+
+  it("is refused for outsiders, former members and deleted accounts", async () => {
+    const store = await started();
+    await store.play("cat");
+    store.state.chat.memberIds = ["ann", "ben"];
+    store.state.deleted = ["ben"];
+    for (const uid of ["eve", "cat", "ben"]) {
+      await rejectsWith(store.join(uid), "permission-denied");
+      await rejectsWith(store.submit(uid), "permission-denied");
+    }
+  });
+
+  it("is refused once the card is deleted or the 1:1 chat is blocked", async () => {
+    const store = await started({members: ["ann", "ben"], chat: {isGroup: false}});
+    await store.join("ann");
+    store.state.blocks = {ben: ["ann"]};
+    await refused(store.join("ann"), "unavailable");
+    await refused(store.submit("ann"), "unavailable");
+    store.state.blocks = {};
+    await store.submit("ann");
+    store.state.card!.deleted = true;
+    await refused(store.join("ann"), "deleted");
+    await refused(store.submit("ann"), "deleted");
+    store.state.card = undefined;
+    await refused(store.join("ben"), "deleted");
+  });
+});
+
+describe("submitGame", () => {
+  it("scores the answers once", async () => {
+    const store = await started();
+    await store.join("ann");
+    await store.join("ben");
+    assert.deepEqual(
+      await handleSubmitGame({auth: {uid: "ann"}, data: contract.submitGame.request}, store.deps),
+      contract.submitGame.reply,
+    );
+    const again = await store.submit("ann", 10);
+    assert.equal(again.result.score, 8);
+    assert.deepEqual(again.result.picks, contract.submitGame.request.answers);
+  });
+
+  it("needs a place and 10 whole numbers from 0 to 3", async () => {
+    const store = await started();
+    await refused(store.submit("ann"), "notJoined");
+    await store.join("ann");
+    for (const bad of [answers(10).slice(1), [...answers(9).slice(1), 4], [...answers(9).slice(1), 0.5], "0123012301", undefined]) {
+      await rejectsWith(handleSubmitGame(as("ann", {answers: bad}), store.deps), "invalid-argument");
+    }
+    assert.deepEqual(store.state.game?.playedIds, []);
+  });
+
+  it("still counts after 24 hours until the game is ended, and not after", async () => {
+    const store = await started();
+    await store.join("ann");
+    await store.join("ben");
+    store.state.now += GAME_LENGTH_MS + 60_000;
+    await store.submit("ann");
+    await finishDueGame("chat1", "game1", store.deps);
+    await refused(store.submit("ben"), "ended");
+    await refused(store.join("cat"), "ended");
+    assert.deepEqual(store.state.game?.playedIds, ["ann"]);
+  });
+});
+
+describe("ending a game", () => {
+  it("ends with the last member of a small chat, who isn't notified", async () => {
+    const store = await started();
+    assert.equal((await store.play("ann", 8)).result.finished, false);
+    await store.play("ben", 8);
+    assert.deepEqual(store.state.announced, []);
+    const last = await store.play("cat", 5);
+    assert.equal(last.result.finished, true);
+    assert.equal(store.state.game?.finishBy, undefined);
+    assert.deepEqual(store.state.announced, [{
+      chatId: "chat1", gameId: "game1", title: "Family", recipients: ["ann", "ben"], winners: ["ann", "ben"], score: 8,
+    }]);
+    // The reply may have been lost, so the player who ended it gets the result again, quietly.
+    assert.deepEqual(await store.submit("cat"), last);
+    assert.equal(store.state.announced.length, 1);
+  });
+
+  it("waits for 8 players in a bigger chat", async () => {
+    const store = await started({members: people(10)});
+    for (const uid of people(7)) {
+      assert.equal((await store.play(uid)).result.finished, false);
+    }
+    assert.equal((await store.play("p7")).result.finished, true);
+  });
+
+  it("follows people who come and go", () => {
+    const all = people(10);
+    // One of the 8 players left without playing: the rest have played, and no place is free.
+    assert.equal(canSomeoneStillPlay(all.slice(1), people(8), people(8).slice(1)), false);
+    // A chat that shrank to people who have all played, and one that grew by someone who can still join.
+    assert.equal(canSomeoneStillPlay(people(7), people(7), people(7)), false);
+    assert.equal(canSomeoneStillPlay(people(9), people(6), people(6)), true);
+    assert.equal(canSomeoneStillPlay(people(9), people(8), people(8)), false);
+  });
+
+  it("stops waiting for a 1:1 partner who deleted their account", async () => {
+    const store = await started({members: ["ann", "ben"], chat: {isGroup: false, title: undefined}});
+    store.state.deleted = ["ben"];
+    assert.equal((await store.play("ann")).result.finished, true);
+    assert.deepEqual(store.state.announced[0].recipients, []);
+  });
+
+  it("tells those who played, are still there and didn't mute the chat", async () => {
+    const store = await started({members: ["ann", "ben", "cat", "dan", "eve"], chat: {mutedBy: {ben: true}}});
+    for (const uid of ["ann", "ben", "cat"]) {
+      await store.play(uid);
+    }
+    await store.join("dan");
+    store.state.chat.memberIds = ["ann", "ben", "dan", "eve"];
+    store.state.now += GAME_LENGTH_MS;
+    const ending = await finishDueGame("chat1", "game1", store.deps);
+    assert.deepEqual(ending?.recipients, ["ann"]);
+    // Someone who left can still have won.
+    assert.deepEqual(ending?.winners, ["ann", "ben", "cat"]);
+    assert.equal(await finishDueGame("chat1", "game1", store.deps), undefined);
+  });
+
+  it("leaves a game alone until its time is up", async () => {
+    const store = await started();
+    await store.play("ann");
+    store.state.now += GAME_LENGTH_MS - 60_000;
+    assert.equal(await finishDueGame("chat1", "game1", store.deps), undefined);
+    assert.equal(store.state.game?.status, "open");
+  });
+
+  it("ends quietly when nobody played, the card is deleted or the 1:1 chat is blocked", async () => {
+    const cases: Array<[boolean, (state: ReturnType<typeof fakeStore>["state"]) => void]> = [
+      [false, () => {}],
+      [true, (state) => { state.card!.deleted = true; }],
+      [true, (state) => { state.blocks = {ben: ["ann"]}; }],
+    ];
+    for (const [someonePlayed, change] of cases) {
+      const store = await started({members: ["ann", "ben"], chat: {isGroup: false}});
+      if (someonePlayed) {
+        await store.play("ann");
+      }
+      change(store.state);
+      store.state.now += GAME_LENGTH_MS;
+      assert.equal(await finishDueGame("chat1", "game1", store.deps), undefined);
+      assert.equal(store.state.game?.status, "finished");
+    }
+  });
+
+  it("calls the result of a 1:1 chat Trivia", async () => {
+    const store = await started({members: ["ann", "ben"], chat: {isGroup: false, title: undefined}});
+    await store.play("ann");
+    await store.play("ben");
+    assert.equal(store.state.announced[0].title, "Trivia");
+  });
+});

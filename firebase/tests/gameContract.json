@@ -1,0 +1,142 @@
+{
+  "about": "Made-up examples of what the game functions and the iOS app exchange. firebase/functions/test/games.test.ts and firebase/tests/games.emulator.test.mjs check the functions against them, and ios/CircumventTests/ChatGameTests.swift checks the app. Times are Firestore timestamps, written as text here.",
+  "startGame": {"request": {"chatId": "chat1", "kind": "trivia"}, "reply": {"gameId": "game1"}},
+  "joinGame": {
+    "request": {"chatId": "chat1", "gameId": "game1"},
+    "replyBeforePlaying": {
+      "questions": [
+        {"text": "Placeholder question 1", "choices": ["Choice A", "Choice B", "Choice C", "Choice D"]},
+        {"text": "Placeholder question 2", "choices": ["Choice A", "Choice B", "Choice C", "Choice D"]},
+        {"text": "Placeholder question 3", "choices": ["Choice A", "Choice B", "Choice C", "Choice D"]},
+        {"text": "Placeholder question 4", "choices": ["Choice A", "Choice B", "Choice C", "Choice D"]},
+        {"text": "Placeholder question 5", "choices": ["Choice A", "Choice B", "Choice C", "Choice D"]},
+        {"text": "Placeholder question 6", "choices": ["Choice A", "Choice B", "Choice C", "Choice D"]},
+        {"text": "Placeholder question 7", "choices": ["Choice A", "Choice B", "Choice C", "Choice D"]},
+        {"text": "Placeholder question 8", "choices": ["Choice A", "Choice B", "Choice C", "Choice D"]},
+        {"text": "Placeholder question 9", "choices": ["Choice A", "Choice B", "Choice C", "Choice D"]},
+        {"text": "Placeholder question 10", "choices": ["Choice A", "Choice B", "Choice C", "Choice D"]}
+      ]
+    },
+    "replyAfterPlaying": {
+      "result": {
+        "score": 8,
+        "picks": [0, 1, 2, 3, 0, 1, 2, 3, 1, 2],
+        "questions": [
+          {"text": "Placeholder question 1", "choices": ["Choice A", "Choice B", "Choice C", "Choice D"], "answer": 0},
+          {"text": "Placeholder question 2", "choices": ["Choice A", "Choice B", "Choice C", "Choice D"], "answer": 1},
+          {"text": "Placeholder question 3", "choices": ["Choice A", "Choice B", "Choice C", "Choice D"], "answer": 2},
+          {"text": "Placeholder question 4", "choices": ["Choice A", "Choice B", "Choice C", "Choice D"], "answer": 3},
+          {"text": "Placeholder question 5", "choices": ["Choice A", "Choice B", "Choice C", "Choice D"], "answer": 0},
+          {"text": "Placeholder question 6", "choices": ["Choice A", "Choice B", "Choice C", "Choice D"], "answer": 1},
+          {"text": "Placeholder question 7", "choices": ["Choice A", "Choice B", "Choice C", "Choice D"], "answer": 2},
+          {"text": "Placeholder question 8", "choices": ["Choice A", "Choice B", "Choice C", "Choice D"], "answer": 3},
+          {"text": "Placeholder question 9", "choices": ["Choice A", "Choice B", "Choice C", "Choice D"], "answer": 0},
+          {"text": "Placeholder question 10", "choices": ["Choice A", "Choice B", "Choice C", "Choice D"], "answer": 1}
+        ],
+        "scores": {"ann": 8, "ben": 6},
+        "finished": true
+      }
+    }
+  },
+  "submitGame": {
+    "request": {"chatId": "chat1", "gameId": "game1", "answers": [0, 1, 2, 3, 0, 1, 2, 3, 1, 2]},
+    "reply": {
+      "result": {
+        "score": 8,
+        "picks": [0, 1, 2, 3, 0, 1, 2, 3, 1, 2],
+        "questions": [
+          {"text": "Placeholder question 1", "choices": ["Choice A", "Choice B", "Choice C", "Choice D"], "answer": 0},
+          {"text": "Placeholder question 2", "choices": ["Choice A", "Choice B", "Choice C", "Choice D"], "answer": 1},
+          {"text": "Placeholder question 3", "choices": ["Choice A", "Choice B", "Choice C", "Choice D"], "answer": 2},
+          {"text": "Placeholder question 4", "choices": ["Choice A", "Choice B", "Choice C", "Choice D"], "answer": 3},
+          {"text": "Placeholder question 5", "choices": ["Choice A", "Choice B", "Choice C", "Choice D"], "answer": 0},
+          {"text": "Placeholder question 6", "choices": ["Choice A", "Choice B", "Choice C", "Choice D"], "answer": 1},
+          {"text": "Placeholder question 7", "choices": ["Choice A", "Choice B", "Choice C", "Choice D"], "answer": 2},
+          {"text": "Placeholder question 8", "choices": ["Choice A", "Choice B", "Choice C", "Choice D"], "answer": 3},
+          {"text": "Placeholder question 9", "choices": ["Choice A", "Choice B", "Choice C", "Choice D"], "answer": 0},
+          {"text": "Placeholder question 10", "choices": ["Choice A", "Choice B", "Choice C", "Choice D"], "answer": 1}
+        ],
+        "scores": {"ann": 8},
+        "finished": false
+      }
+    }
+  },
+  "card": {
+    "senderId": "ann",
+    "type": "text",
+    "text": "Ann started Trivia. Update Yak Yak to play.",
+    "game": {"id": "game1", "kind": "trivia"},
+    "createdAt": "2026-01-01T12:00:00Z"
+  },
+  "openGame": {
+    "kind": "trivia",
+    "status": "open",
+    "playerIds": ["ann", "ben"],
+    "playedIds": ["ann"],
+    "createdAt": "2026-01-01T12:00:00Z",
+    "finishBy": "2026-01-02T12:00:00Z"
+  },
+  "finishedGame": {
+    "kind": "trivia",
+    "status": "finished",
+    "playerIds": ["ann", "ben"],
+    "playedIds": ["ann", "ben"],
+    "createdAt": "2026-01-01T12:00:00Z"
+  },
+  "newResults": {
+    "questions": [
+      {"text": "Placeholder question 1", "choices": ["Choice A", "Choice B", "Choice C", "Choice D"], "answer": 0},
+      {"text": "Placeholder question 2", "choices": ["Choice A", "Choice B", "Choice C", "Choice D"], "answer": 1},
+      {"text": "Placeholder question 3", "choices": ["Choice A", "Choice B", "Choice C", "Choice D"], "answer": 2},
+      {"text": "Placeholder question 4", "choices": ["Choice A", "Choice B", "Choice C", "Choice D"], "answer": 3},
+      {"text": "Placeholder question 5", "choices": ["Choice A", "Choice B", "Choice C", "Choice D"], "answer": 0},
+      {"text": "Placeholder question 6", "choices": ["Choice A", "Choice B", "Choice C", "Choice D"], "answer": 1},
+      {"text": "Placeholder question 7", "choices": ["Choice A", "Choice B", "Choice C", "Choice D"], "answer": 2},
+      {"text": "Placeholder question 8", "choices": ["Choice A", "Choice B", "Choice C", "Choice D"], "answer": 3},
+      {"text": "Placeholder question 9", "choices": ["Choice A", "Choice B", "Choice C", "Choice D"], "answer": 0},
+      {"text": "Placeholder question 10", "choices": ["Choice A", "Choice B", "Choice C", "Choice D"], "answer": 1}
+    ],
+    "scores": {}
+  },
+  "results": {
+    "questions": [
+      {"text": "Placeholder question 1", "choices": ["Choice A", "Choice B", "Choice C", "Choice D"], "answer": 0},
+      {"text": "Placeholder question 2", "choices": ["Choice A", "Choice B", "Choice C", "Choice D"], "answer": 1},
+      {"text": "Placeholder question 3", "choices": ["Choice A", "Choice B", "Choice C", "Choice D"], "answer": 2},
+      {"text": "Placeholder question 4", "choices": ["Choice A", "Choice B", "Choice C", "Choice D"], "answer": 3},
+      {"text": "Placeholder question 5", "choices": ["Choice A", "Choice B", "Choice C", "Choice D"], "answer": 0},
+      {"text": "Placeholder question 6", "choices": ["Choice A", "Choice B", "Choice C", "Choice D"], "answer": 1},
+      {"text": "Placeholder question 7", "choices": ["Choice A", "Choice B", "Choice C", "Choice D"], "answer": 2},
+      {"text": "Placeholder question 8", "choices": ["Choice A", "Choice B", "Choice C", "Choice D"], "answer": 3},
+      {"text": "Placeholder question 9", "choices": ["Choice A", "Choice B", "Choice C", "Choice D"], "answer": 0},
+      {"text": "Placeholder question 10", "choices": ["Choice A", "Choice B", "Choice C", "Choice D"], "answer": 1}
+    ],
+    "scores": {"ann": 8, "ben": 6}
+  },
+  "secrets": {
+    "chatId": "chat1",
+    "gameId": "game1",
+    "questions": [
+      {"text": "Placeholder question 1", "choices": ["Choice A", "Choice B", "Choice C", "Choice D"], "answer": 0},
+      {"text": "Placeholder question 2", "choices": ["Choice A", "Choice B", "Choice C", "Choice D"], "answer": 1},
+      {"text": "Placeholder question 3", "choices": ["Choice A", "Choice B", "Choice C", "Choice D"], "answer": 2},
+      {"text": "Placeholder question 4", "choices": ["Choice A", "Choice B", "Choice C", "Choice D"], "answer": 3},
+      {"text": "Placeholder question 5", "choices": ["Choice A", "Choice B", "Choice C", "Choice D"], "answer": 0},
+      {"text": "Placeholder question 6", "choices": ["Choice A", "Choice B", "Choice C", "Choice D"], "answer": 1},
+      {"text": "Placeholder question 7", "choices": ["Choice A", "Choice B", "Choice C", "Choice D"], "answer": 2},
+      {"text": "Placeholder question 8", "choices": ["Choice A", "Choice B", "Choice C", "Choice D"], "answer": 3},
+      {"text": "Placeholder question 9", "choices": ["Choice A", "Choice B", "Choice C", "Choice D"], "answer": 0},
+      {"text": "Placeholder question 10", "choices": ["Choice A", "Choice B", "Choice C", "Choice D"], "answer": 1}
+    ],
+    "picks": {"ann": [0, 1, 2, 3, 0, 1, 2, 3, 1, 2]}
+  },
+  "refusals": {
+    "full": "This game is full.",
+    "ended": "This game has ended.",
+    "deleted": "This game was deleted.",
+    "notReady": "Games aren't ready yet.",
+    "nobodyToPlay": "There's nobody else in this chat to play with.",
+    "unavailable": "Games aren't available in this chat right now.",
+    "notJoined": "Tap Play first to take a place in this game."
+  }
+}
