@@ -1,4 +1,5 @@
 import Foundation
+import Intents
 import UIKit
 import UserNotifications
 import FirebaseAuth
@@ -71,6 +72,7 @@ final class PushNotificationService: NSObject, UNUserNotificationCenterDelegate,
     }
 
     func removeTokenForSignOut() async {
+        forgetSenders()
         guard let uid = Auth.auth().currentUser?.uid else { return }
         try? await users.removeFcmToken(uid: uid, deviceId: deviceId)
         try? await Messaging.messaging().deleteToken()
@@ -78,7 +80,13 @@ final class PushNotificationService: NSObject, UNUserNotificationCenterDelegate,
 
     /// Stops pushes to this device after the account, and the token stored in it, is gone.
     func deleteDeviceToken() async {
+        forgetSenders()
         try? await Messaging.messaging().deleteToken()
+    }
+
+    /// iOS remembers who sent the messages the notification extension showed.
+    private func forgetSenders() {
+        INInteraction.deleteAll()
     }
 
     func updateBadge(count: Int) {

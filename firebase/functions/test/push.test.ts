@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import {describe, it} from "node:test";
 import {
   buildPushMessages,
+  isDirectChat,
   isMessageType,
   isStaleTokenError,
   isTapback,
@@ -9,6 +10,7 @@ import {
   notificationCopy,
   notificationTitle,
   recipientIds,
+  senderPicture,
   staleTokensFromResponses,
   stringList,
   tapbackEmoji,
@@ -165,6 +167,60 @@ describe("FCM fan-out payload", () => {
     // Count unknown: no badge key, so the icon keeps the number it has.
     assert.equal("badge" in messages[2].apns.payload.aps, false);
     assert.equal(payload.apns.payload.aps.alert.body, "Dinner at 6");
+  });
+});
+
+describe("sender picture on direct messages", () => {
+  const photoURL = "https://firebasestorage.googleapis.com:443/v0/b/x/o/profilePhotos%2Falice%2F1.jpg?alt=media&token=t";
+  const build = (directSender?: {photoURL?: string; color?: string}) => buildPushMessages({
+    devices: [{uid: "bob", deviceId: "ios-1", token: "tok-a"}],
+    badges: new Map(),
+    title: "Alice",
+    body: "Hi",
+    chatId: "alice_bob",
+    messageId: "m1",
+    senderId: "alice",
+    type: "text",
+    directSender,
+  })[0];
+
+  it("marks direct messages for the iOS notification extension", () => {
+    const push = build({photoURL, color: "#2E6150"});
+    assert.equal(push.apns.payload.aps.mutableContent, true);
+    assert.equal(push.apns.payload.aps.threadId, "alice_bob");
+    assert.deepEqual(push.data, {
+      chatId: "alice_bob", messageId: "m1", senderId: "alice", type: "text",
+      directMessage: "true", senderPhotoURL: photoURL, senderColor: "#2E6150",
+    });
+  });
+
+  it("still marks them when the sender has no photo, without undefined values FCM rejects", () => {
+    const push = build({});
+    assert.equal(push.data.directMessage, "true");
+    assert.ok(Object.values(push.data).every((value) => typeof value === "string"));
+  });
+
+  it("leaves group messages as they were", () => {
+    const push = build();
+    assert.equal("directMessage" in push.data, false);
+    assert.equal("mutableContent" in push.apns.payload.aps, false);
+    assert.equal("threadId" in push.apns.payload.aps, false);
+  });
+
+  it("tells direct chats from groups, also groups without a name", () => {
+    assert.equal(isDirectChat({isGroup: false}), true);
+    assert.equal(isDirectChat({}), true);
+    assert.equal(isDirectChat({isGroup: true}), false);
+    assert.equal(isDirectChat({title: "Family"}), false);
+  });
+
+  it("only passes on photos in the app's own storage and valid colors", () => {
+    assert.deepEqual(senderPicture({photoURL, avatarColor: "#2E6150"}), {photoURL, color: "#2E6150"});
+    for (const other of ["https://example.com/a.jpg", "http://firebasestorage.googleapis.com/a.jpg",
+      "https://firebasestorage.googleapis.com.example.com/a.jpg", "not a url", 7]) {
+      assert.deepEqual(senderPicture({photoURL: other, avatarColor: "red"}), {});
+    }
+    assert.deepEqual(senderPicture(undefined), {});
   });
 });
 

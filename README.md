@@ -155,6 +155,13 @@ It needs `gcloud auth login` with access to the project. By hand in the Firebase
 
 The chat list shows photos sent in the user's chats on today's date in earlier years, and nothing when there are none. For each chat and earlier year since the chat was created, `OnThisDayPhotos` listens to that one day's messages (a `createdAt` range, so no composite index is needed). Only photos the server has confirmed are shown, so a photo deleted while the phone was offline never comes back. Photos from blocked people are left out.
 
+## Direct message notifications (iOS)
+
+- Messages in 1:1 chats arrive as iOS communication notifications: the sender's profile photo (or colored initials) with a small app icon on it. Group messages and reminders look as before.
+- `onMessageCreated` marks these pushes with `directMessage`, `senderPhotoURL` and `senderColor`, and sets `mutable-content` so iOS runs the target `NotificationExtension` (bundle ID `com.ktw.circumvent.notifications`) first. It downloads the photo for up to 8 seconds and falls back to the initials. Only photos in this project's storage are put in a push.
+- The extension gives iOS the sender and chat ID, not the message text, as an `INSendMessageIntent`. Signing out deletes what iOS kept.
+- The app needs the Communication Notifications capability. The extension's version numbers must match the app's; `DirectMessageNotificationTests` checks that.
+
 ## Share extension (iOS)
 
 - Yak Yak is in the iPhone share sheet for photos, videos, links and text (target `ShareExtension`, bundle ID `com.ktw.circumvent.share`). You pick a chat, can add a message, and it is sent from the sheet; the app isn't opened. Up to 10 photos and 10 videos at a time, with the same resizing and size caps as in the app.
