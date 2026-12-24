@@ -23,6 +23,14 @@ struct RootView: View {
             }
         }
         .onAppear { appSession.start() }
+        .task(id: IMLinkTrigger(
+            linkId: appSession.openedIMLink?.id,
+            canOpenChats: appSession.canOpenChats,
+            isActive: scenePhase == .active
+        )) {
+            // Not while the app is still opening or in the background: iOS may refuse to open Messages.
+            if scenePhase == .active { await appSession.handleOpenedIMLink() }
+        }
         .onChange(of: scenePhase) { _, phase in
             // A chat list listener that failed stays stopped; retry it when the
             // app comes back to the foreground.
@@ -52,6 +60,13 @@ struct RootView: View {
             appSession.refreshForAuthChange()
         }
     }
+}
+
+/// What handling an opened `im:` link waits for.
+private struct IMLinkTrigger: Equatable {
+    var linkId: UUID?
+    var canOpenChats: Bool
+    var isActive: Bool
 }
 
 #Preview {
