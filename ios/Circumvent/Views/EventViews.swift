@@ -261,9 +261,16 @@ struct EventEditorView: View {
                 }
 
                 Section {
-                    if draft.kind == .birthday { birthdayPickers } else { eventPickers }
+                    if draft.kind == .birthday {
+                        DatePicker("Date", selection: $draft.birthdayDate, displayedComponents: .date)
+                    } else {
+                        eventPickers
+                    }
                 } footer: {
-                    if needsLaterDate {
+                    if draft.kind == .birthday {
+                        Text("Any year works. Only the month and day are saved.")
+                            .foregroundStyle(Color.smallPrint)
+                    } else if needsLaterDate {
                         Text("This date has passed. Pick a later one.").foregroundStyle(.red)
                     }
                 }
@@ -373,24 +380,6 @@ struct EventEditorView: View {
                  ? "Everyone in these chats can see it, but only you can change it. They get the reminder too, unless they muted the chat."
                  : "Only you see it and get the reminder. Turn on a chat to share it there.")
                 .foregroundStyle(Color.smallPrint)
-        }
-    }
-
-    /// Month and day only; the year isn't asked for.
-    @ViewBuilder
-    private var birthdayPickers: some View {
-        Picker("Month", selection: $draft.month) {
-            ForEach(1...12, id: \.self) { month in
-                Text(Calendar.gregorianCurrent.standaloneMonthSymbols[month - 1]).tag(month)
-            }
-        }
-        .onChange(of: draft.month) { _, month in
-            draft.day = min(draft.day, FamilyEvent.daysIn(month: month))
-        }
-        Picker("Day", selection: $draft.day) {
-            ForEach(1...FamilyEvent.daysIn(month: draft.month), id: \.self) { day in
-                Text(day.formatted()).tag(day)
-            }
         }
     }
 
