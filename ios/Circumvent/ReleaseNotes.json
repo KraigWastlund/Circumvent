@@ -3,7 +3,7 @@
     "build": 54,
     "version": "1.1",
     "date": "2026-12-24",
-    "notes": "New: messages with an effect now show a small symbol for that effect, such as 🎈 for Balloons, so you know you can tap them to play it. It's in the bottom right corner of the message, or right after the text in Left Aligned and Compact. Invisible Ink messages show it too, both hidden and revealed."
+    "notes": "New: messages with an effect now show a small symbol for that effect, such as a balloon for Balloons, so you know you can tap them to play it. It's in the bottom right corner of the message, or right after the text in Left Aligned and Compact. Invisible Ink messages show it too, both hidden and revealed."
   },
   {
     "build": 53,
