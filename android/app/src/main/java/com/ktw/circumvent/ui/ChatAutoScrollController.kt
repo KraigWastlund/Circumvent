@@ -49,7 +49,7 @@ class ChatAutoScrollController(
     private val geometry = ChatListGeometry()
     private var chat: Chat? = null
     private var delayedScroll: Job? = null
-    private var scrollScheduled = false
+    private var scrollScheduled by mutableStateOf(false)
     private var isTouching by mutableStateOf(false)
     private var ownScrolls by mutableIntStateOf(0)
 
@@ -60,6 +60,10 @@ class ChatAutoScrollController(
     /** Touching, dragging or flinging; not our own scrolls. */
     val isUserManipulating: Boolean
         get() = isTouching || (listState.isScrollInProgress && ownScrolls == 0)
+
+    /** On the way to the bottom, or going there with the next frame. */
+    val isScrollingToBottom: Boolean
+        get() = scrollScheduled || ownScrolls > 0
 
     init {
         // Row 0 may be scrolled a little; the first layout settles that.

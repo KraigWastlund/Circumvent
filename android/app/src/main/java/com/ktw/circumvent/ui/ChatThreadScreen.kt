@@ -548,7 +548,7 @@ fun ChatThreadScreen(
                 pendingCount = pendingMedia.size,
                 onLoadOlder = viewModel::loadOlderMessages,
                 onVisited = viewModel::unreadVisited,
-                modifier = Modifier.align(Alignment.TopCenter).padding(horizontal = 12.dp, vertical = 4.dp),
+                modifier = Modifier.align(Alignment.BottomCenter).padding(horizontal = 12.dp, vertical = 8.dp),
             )
             }
             if (state.accessLost) {

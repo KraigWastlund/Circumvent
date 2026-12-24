@@ -59,6 +59,7 @@ internal class UnreadJumpController(
         val messages: List<Message>,
         val rows: Map<String, UnreadJump.Row>,
         val height: Int,
+        /** Or about to: the scroll to new messages waits until they are laid out. */
         val isMoving: Boolean,
         val isUserManipulating: Boolean,
     )
@@ -75,23 +76,14 @@ internal class UnreadJumpController(
 
     /** Runs while the list is on screen. */
     suspend fun followLayout(state: () -> ThreadState, onVisited: () -> Unit) {
-        snapshotFlow {
-            val current = state()
-            Look(
-                current.unread,
-                current.messages,
-                if (current.unread.isWaiting) rows() else emptyMap(),
-                height,
-                listState.isScrollInProgress,
-                autoScroll.isUserManipulating,
-            )
-        }.collectLatest { look ->
+        snapshotFlow { look(state()) }.collectLatest { look ->
             if (!look.unread.isWaiting) {
                 isAbove = false
                 return@collectLatest
             }
-            // Scrolled up to it, maybe just past it.
-            if (look.isUserManipulating && look.unread.isOnScreen(look.rows, look.height)) {
+            // Scrolled up to it, maybe just past it. A finger that is on the list while the missed
+            // messages come in, where the last read one still is, doesn't count.
+            if (isAbove && look.isUserManipulating && look.unread.isOnScreen(look.rows, look.height)) {
                 onVisited()
                 return@collectLatest
             }
@@ -100,11 +92,25 @@ internal class UnreadJumpController(
             if (position == UnreadJump.Position.ABOVE) isAbove = true
             // Other than that only where the list comes to rest counts: when messages come in,
             // the old ones are still there for a moment before it scrolls to the bottom.
+            // New messages also wait for the finger to lift before the list scrolls to them.
+            if (look.isUserManipulating) return@collectLatest
             delay(SETTLE_MS)
+            // A slow phone can take longer than that to draw the new messages. Whatever is
+            // different by now comes in as the next look.
+            if (look(state()) != look) return@collectLatest
             if (position == UnreadJump.Position.ON_SCREEN) onVisited()
             if (position == UnreadJump.Position.BELOW) isAbove = false
         }
     }
+
+    private fun look(state: ThreadState) = Look(
+        state.unread,
+        state.messages,
+        if (state.unread.isWaiting) rows() else emptyMap(),
+        height,
+        isMoving = listState.isScrollInProgress || autoScroll.isScrollingToBottom,
+        isUserManipulating = autoScroll.isUserManipulating,
+    )
 
     /**
      * Scrolls to where the user left off, loading back to it first.
