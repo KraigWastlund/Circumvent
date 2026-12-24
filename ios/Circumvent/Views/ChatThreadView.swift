@@ -498,7 +498,7 @@ struct ChatThreadView: View {
         }
         .task {
             loadLocalThreadStyle()
-            VoicePlayer.shared.setThread(chatId: chatId, messages: messages, currentUid: appSession.auth.userId ?? "")
+            VoicePlayer.shared.setThread(chatId: chatId, currentUid: appSession.auth.userId ?? "")
             // First: marking the chat read moves on what was read.
             noteUnread()
             startListening()
@@ -1524,12 +1524,12 @@ struct ChatThreadView: View {
         }
     }
 
-    /// Keeps the player's queue current, stops and forgets deleted voice messages, and
+    /// Keeps the player's open thread current, stops and forgets deleted voice messages, and
     /// auto-plays a newly arrived one when Live Mode is on.
     private func voiceMessagesChanged(old: [Message], new: [Message]) {
         let uid = appSession.auth.userId ?? ""
         let player = VoicePlayer.shared
-        player.setThread(chatId: chatId, messages: new, currentUid: uid)
+        player.setThread(chatId: chatId, currentUid: uid)
 
         let wasDeleted = Set(old.lazy.filter(\.isDeleted).map(\.id))
         let newlyDeleted = Set(new.lazy.filter { $0.isDeleted && $0.type == .audio && !wasDeleted.contains($0.id) }.map(\.id))

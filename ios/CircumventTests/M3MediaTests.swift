@@ -466,7 +466,7 @@ final class VoiceMessageTests: XCTestCase {
         XCTAssertNil(dead?.mediaPath)
     }
 
-    func testNextUnplayedSkipsOwnPlayedDeletedAndText() {
+    func testUnplayedSkipsOwnPlayedDeletedAndText() {
         let messages = [
             voice("v1", from: "bob"),
             text("t1", from: "bob"),
@@ -475,10 +475,8 @@ final class VoiceMessageTests: XCTestCase {
             voice("v4", from: "bob"),
             voice("v5", from: "bob")
         ]
-        XCTAssertEqual(VoiceQueue.nextUnplayed(after: "v1", in: messages, currentUid: "alice", playedIds: ["v1"])?.id, "v4")
-        XCTAssertEqual(VoiceQueue.nextUnplayed(after: "v1", in: messages, currentUid: "alice", playedIds: ["v4"])?.id, "v5")
-        XCTAssertNil(VoiceQueue.nextUnplayed(after: "v5", in: messages, currentUid: "alice", playedIds: []))
-        XCTAssertNil(VoiceQueue.nextUnplayed(after: "missing", in: messages, currentUid: "alice", playedIds: []))
+        let unplayed = messages.filter { VoiceQueue.isUnplayed($0, currentUid: "alice", playedIds: ["v1"]) }
+        XCTAssertEqual(unplayed.map(\.id), ["v4", "v5"])
     }
 
     func testNewArrivalsOnlyIncludesFreshIncomingVoice() {
