@@ -600,6 +600,7 @@ struct StyledMessageRow: View {
                         .accessibilityLabel(startsRun ? bodyText : "\(senderName): \(bodyText)")
                         .invisibleInk(message, player: effects)
                         .linkPreview(for: linkPreviewText)
+                        .messageEffectMarkerBeside(message, player: effects)
                         .frame(maxWidth: contentMaxWidth, alignment: .leading)
                         .contentShape(Rectangle())
                         .onMessageLongPress(text: richText.text, perform: onLongPress)
@@ -655,6 +656,7 @@ struct StyledMessageRow: View {
                     quote
                     compactText
                         .linkPreview(for: linkPreviewText)
+                        .messageEffectMarkerBeside(message, player: effects)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .contentShape(Rectangle())
                         .onMessageLongPress(text: richText.text, perform: onLongPress)
@@ -746,6 +748,7 @@ struct StyledMessageRow: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background { noteCard }
         .messageMenuTarget(id: message.id)
+        .messageEffectBadge(message, player: effects, onLongPress: onLongPress)
         .messageEffect(message, player: effects)
         .rotationEffect(.degrees(tilt))
         .padding(.horizontal, 4)
@@ -819,6 +822,7 @@ struct StyledMessageRow: View {
         return StickyNoteLayout(note: note, noteWidth: width, minHeight: isPaperSized ? min(width, 200) * 0.75 : 0) {
             stickyPaperNote
                 .messageMenuTarget(id: message.id)
+                .messageEffectBadge(message, player: effects, onLongPress: onLongPress)
                 .messageEffect(message, player: effects)
                 .visualEffect { content, geometry in
                     content.rotationEffect(.degrees(note.angle(for: geometry.size)))

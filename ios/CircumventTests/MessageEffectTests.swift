@@ -34,6 +34,14 @@ final class MessageEffectTests: XCTestCase {
         XCTAssertTrue(MessageDeletion.clearedFields.contains(MessageEffect.field))
     }
 
+    func testEveryEffectHasItsOwnSymbolAndHint() {
+        XCTAssertEqual(Set(MessageEffect.allCases.map(\.emoji)).count, MessageEffect.allCases.count)
+        XCTAssertEqual(MessageEffect.balloons.spokenHint, "Has Balloons effect, double tap to play")
+        XCTAssertEqual(
+            MessageEffect.invisibleInk.spokenHint, "Has Invisible Ink effect, double tap to show or hide the message"
+        )
+    }
+
     func testPreviewsUseThePlainText() throws {
         let message = try XCTUnwrap(mapped(["celebration": "confetti"]))
         XCTAssertEqual(MessageHelpers.previewText(for: message), "Hi")

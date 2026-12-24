@@ -103,6 +103,86 @@ extension View {
             self
         }
     }
+
+    /// Badge with the effect's symbol on the bottom right corner of a bubble or card, so people
+    /// know there is something to tap. It stays inside the margin around the text and sticks out
+    /// of the corner for the rest. Goes inside `messageEffect`, to move along with the message.
+    /// - Parameter makesRoom: Moves what is below the bubble down by as much as the badge sticks out.
+    @ViewBuilder
+    func messageEffectBadge(
+        _ message: Message, player: MessageEffectPlayer?, makesRoom: Bool = false, onLongPress: @escaping () -> Void
+    ) -> some View {
+        if let player, let effect = message.effect {
+            modifier(MessageEffectBadge(
+                message: message, effect: effect, player: player, makesRoom: makesRoom, onLongPress: onLongPress
+            ))
+        } else {
+            self
+        }
+    }
+
+    /// The same symbol for messages without a bubble: right after the end of the text, which
+    /// makes room for it. Goes inside `messageEffectTap`.
+    @ViewBuilder
+    func messageEffectMarkerBeside(_ message: Message, player: MessageEffectPlayer?) -> some View {
+        if player != nil, let effect = message.effect {
+            HStack(alignment: .bottom, spacing: 6) {
+                self
+                MessageEffectMarker(effect: effect)
+            }
+        } else {
+            self
+        }
+    }
+}
+
+/// The effect's symbol in a small circle, which keeps it visible on every bubble color and photo.
+private struct MessageEffectMarker: View {
+    static let baseSize: CGFloat = 18
+    /// Larger would get in the way of what is around the bubble.
+    static let maxSize: CGFloat = 22
+
+    let effect: MessageEffect
+    @ScaledMetric(relativeTo: .caption2) private var scaledSize = baseSize
+
+    var body: some View {
+        let size = min(max(scaledSize, Self.baseSize), Self.maxSize)
+        Text(effect.emoji)
+            .font(.system(size: size * 0.6))
+            .fixedSize()
+            .frame(width: size, height: size)
+            // Light in dark mode too: Invisible Ink's dotted face hardly shows on black.
+            .background(Color(white: 0.95), in: Circle())
+            .overlay { Circle().strokeBorder(.black.opacity(0.2), lineWidth: 0.5) }
+            // The message's hint names the effect.
+            .accessibilityHidden(true)
+    }
+}
+
+private struct MessageEffectBadge: ViewModifier {
+    /// Least space between the edge of a bubble or card and its text, at the sides.
+    private static let textMargin: CGFloat = 12
+    private static let overhang = MessageEffectMarker.baseSize - textMargin
+
+    let message: Message
+    let effect: MessageEffect
+    let player: MessageEffectPlayer
+    let makesRoom: Bool
+    let onLongPress: () -> Void
+
+    func body(content: Content) -> some View {
+        content
+            .overlay(alignment: .bottomTrailing) {
+                MessageEffectMarker(effect: effect)
+                    .contentShape(Circle())
+                    .onLongPressGesture(perform: onLongPress)
+                    .messageEffectTap(message, player: player)
+                    // Its inner edge stays at the text's margin when it is larger.
+                    .alignmentGuide(.trailing) { _ in Self.textMargin }
+                    .alignmentGuide(.bottom) { _ in Self.textMargin }
+            }
+            .padding(.bottom, makesRoom ? Self.overhang : 0)
+    }
 }
 
 private struct MessageEffectBody: ViewModifier {
@@ -225,7 +305,7 @@ private struct MessageEffectTap: ViewModifier {
                 guard menuTargetId == nil else { return }
                 player.tapped(id, effect: effect)
             }
-            .accessibilityHint(effect == .invisibleInk ? "Shows or hides the message" : "Plays \(effect.title)")
+            .accessibilityHint(effect.spokenHint)
     }
 }
 
