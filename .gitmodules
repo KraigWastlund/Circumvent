@@ -1,0 +1,3 @@
+[submodule "android/kraigkit"]
+	path = android/kraigkit
+	url = https://github.com/KraigWastlund/kraigkit-android.git
