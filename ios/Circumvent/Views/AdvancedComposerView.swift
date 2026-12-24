@@ -4,27 +4,30 @@ import SwiftUI
 /// formatting tools. Closing it any way other than Send gives the draft back.
 struct AdvancedComposerView: View {
     let mentionCandidates: [MentionCandidate]
-    let onChange: (RichText) -> Void
-    let onSend: (RichText) -> Void
+    let onChange: (RichText, MessageEffect?) -> Void
+    let onSend: (RichText, MessageEffect?) -> Void
     /// Closed without sending.
-    let onClose: (RichText) -> Void
+    let onClose: (RichText, MessageEffect?) -> Void
 
     @Environment(\.dismiss) private var dismiss
     @State private var controller: RichTextEditorController
+    @State private var effect: MessageEffect?
     @State private var didSend = false
 
     init(
         draft: RichText,
+        effect: MessageEffect? = nil,
         mentionCandidates: [MentionCandidate] = [],
-        onChange: @escaping (RichText) -> Void,
-        onSend: @escaping (RichText) -> Void,
-        onClose: @escaping (RichText) -> Void
+        onChange: @escaping (RichText, MessageEffect?) -> Void,
+        onSend: @escaping (RichText, MessageEffect?) -> Void,
+        onClose: @escaping (RichText, MessageEffect?) -> Void
     ) {
         self.mentionCandidates = mentionCandidates
         self.onChange = onChange
         self.onSend = onSend
         self.onClose = onClose
         _controller = State(initialValue: RichTextEditorController(draft))
+        _effect = State(initialValue: effect)
     }
 
     var body: some View {
@@ -35,6 +38,7 @@ struct AdvancedComposerView: View {
                     EditorNote(text: limitText)
                 }
                 RichTextEditor(controller: controller, mentionCandidates: mentionCandidates)
+                MessageEffectBar(selection: $effect)
             }
             .appScreenBackground()
             .navigationTitle("Format Message")
@@ -52,10 +56,13 @@ struct AdvancedComposerView: View {
         }
         .presentationDetents([.large])
         .onChange(of: controller.richText) { _, value in
-            if !didSend { onChange(value) }
+            if !didSend { onChange(value, effect) }
+        }
+        .onChange(of: effect) { _, value in
+            if !didSend { onChange(controller.richText, value) }
         }
         .onDisappear {
-            if !didSend { onClose(controller.finish()) }
+            if !didSend { onClose(controller.finish(), effect) }
         }
     }
 
@@ -65,7 +72,7 @@ struct AdvancedComposerView: View {
         // Ending dictation may have added words.
         guard !message.isBlank, MessageEditing.limitText(for: message) == nil else { return }
         didSend = true
-        onSend(message)
+        onSend(message, effect)
         dismiss()
     }
 }

@@ -114,6 +114,9 @@ rules_version = '2';
 //   - text: string (optional, max 4000 chars; required for type == text)
 //   - formatting: string (optional, text only, max 20000 chars; JSON written by the app with
 //       the bold, colors, lists etc. of `text`, which stays the plain words)
+//   - celebration: string (optional, text only, not on GIFs or polls; one of the names in
+//       isValidCelebration): the effect that plays with the message. The sender can change or
+//       remove it with an edit. Apps that don't know it show the plain message.
 //   - mediaPath: string (required for image/video/audio, forbidden for text)
 //       `chats/{chatId}/media/{senderId}/{objectId}.jpg` (image; `.gif` if animated), `.mp4` (video)
 //       or `.m4a` (audio = voice message)
@@ -154,8 +157,8 @@ rules_version = '2';
 //   A deleted message ("tombstone") keeps only senderId, type, createdAt, deleted,
 //   deletedAt and deletedBy. All content (text, media paths and metadata, polls, reactions,
 //   read markers) is removed, and a tombstone can never be edited or un-deleted. (App
-//   versions from before editing, formatting, replies or mentions may leave editedAt,
-//   formatting, replyTo or mentions behind.)
+//   versions from before editing, formatting, celebrations, replies or mentions may leave
+//   editedAt, formatting, celebration, replyTo or mentions behind.)
 //   Message documents are never hard-deleted so everyone keeps seeing the tombstone.
 //
 //   System messages (type 'memberAdded', e.g. "Kraig added Logan") are written only by the
@@ -744,7 +747,8 @@ service cloud.firestore {
           'senderId', 'type', 'text', 'mediaPath', 'createdAt',
           'reactions', 'tapbacks', 'readBy',
           'thumbnailPath', 'contentType', 'width', 'height', 'durationSeconds', 'sizeBytes',
-          'waveform', 'editedAt', 'formatting', 'gif', 'replyTo', 'poll', 'votes', 'mentions'
+          'waveform', 'editedAt', 'formatting', 'gif', 'replyTo', 'poll', 'votes', 'mentions',
+          'celebration'
         ])
         && data.keys().hasAll(['senderId', 'type', 'createdAt'])
         && isValidUid(data.senderId)
@@ -779,6 +783,19 @@ service cloud.firestore {
         && data.formatting is string
         && data.formatting.size() >= 2
         && data.formatting.size() <= 20000
+      );
+    }
+
+    // The effect that plays with a text message. Checked on create and edit, like formatting.
+    function isValidCelebration(data) {
+      return !('celebration' in data) || (
+        data.type == 'text'
+        && !('gif' in data)
+        && !('poll' in data)
+        && data.celebration in [
+          'confetti', 'balloons', 'fireworks', 'boom', 'hearts', 'kiss', 'lasers', 'disco',
+          'shout', 'slam', 'snow', 'stars', 'spotlight', 'invisibleInk'
+        ]
       );
     }
 
@@ -878,8 +895,8 @@ service cloud.firestore {
         ));
     }
 
-    // Edit: only the sender, only the text and formatting of a text message, always stamped with the
-    // server time so an edit can't go unmarked. Checks the new text itself instead of
+    // Edit: only the sender, only the text, formatting and celebration of a text message, always
+    // stamped with the server time so an edit can't go unmarked. Checks the new text itself instead of
     // calling isValidMessage: nothing else can change, and a second isValidMessage in the
     // update rule goes over the 1000-expression limit.
     function isTextEditBySender() {
@@ -887,10 +904,11 @@ service cloud.firestore {
         && resource.data.type == 'text'
         && !('gif' in resource.data)
         && !('poll' in resource.data)
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['text', 'formatting', 'editedAt'])
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['text', 'formatting', 'celebration', 'editedAt'])
         && request.resource.data.editedAt == request.time
         && isValidMessageText(request.resource.data.text)
-        && isValidFormatting(request.resource.data);
+        && isValidFormatting(request.resource.data)
+        && isValidCelebration(request.resource.data);
     }
 
     function isDeletedMessage(data) {
@@ -899,14 +917,15 @@ service cloud.firestore {
 
     // Delete for everyone: only the sender, only once, and the result must be a bare
     // tombstone (every content field cleared, server time, deleter = sender). An existing
-    // editedAt, formatting, replyTo or mentions may stay, unchanged: app versions from before
+    // editedAt, formatting, celebration, replyTo or mentions may stay, unchanged: app versions from before
     // those features don't clear them. (None of them has the message's words in it.)
     function isSoftDeleteBySender() {
       let after = request.resource.data;
       return resource.data.senderId == request.auth.uid
-        && after.keys().hasOnly(['senderId', 'type', 'createdAt', 'deleted', 'deletedAt', 'deletedBy', 'editedAt', 'formatting', 'replyTo', 'mentions'])
+        && after.keys().hasOnly(['senderId', 'type', 'createdAt', 'deleted', 'deletedAt', 'deletedBy', 'editedAt', 'formatting', 'celebration', 'replyTo', 'mentions'])
         && (!('editedAt' in after) || after.editedAt == resource.data.editedAt)
         && (!('formatting' in after) || after.formatting == resource.data.formatting)
+        && (!('celebration' in after) || after.celebration == resource.data.celebration)
         && (!('replyTo' in after) || after.replyTo == resource.data.replyTo)
         && (!('mentions' in after) || after.mentions == resource.data.mentions)
         && after.keys().hasAll(['senderId', 'type', 'createdAt', 'deleted', 'deletedAt', 'deletedBy'])
@@ -1131,6 +1150,7 @@ service cloud.firestore {
           && request.resource.data.createdAt == request.time
           && !('editedAt' in request.resource.data)
           && isValidFormatting(request.resource.data)
+          && isValidCelebration(request.resource.data)
           && isValidReplyTo(request.resource.data)
           && isValidOptionalPoll(request.resource.data)
           && !('votes' in request.resource.data)

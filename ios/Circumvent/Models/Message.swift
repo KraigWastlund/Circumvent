@@ -8,6 +8,8 @@ struct Message: Identifiable, Codable, Equatable, Hashable, Sendable {
     var text: String?
     /// Bold, colors, lists etc. of a text message; nil when it is plain.
     var formatting: MessageFormatting?
+    /// What plays when a text message arrives; see `MessageEffect`.
+    var effect: MessageEffect?
     var mediaPath: String?
     /// M3: downscaled JPEG (photo thumbnail or video poster frame) in Storage.
     var thumbnailPath: String?
@@ -51,6 +53,7 @@ struct Message: Identifiable, Codable, Equatable, Hashable, Sendable {
         type: MessageType,
         text: String? = nil,
         formatting: MessageFormatting? = nil,
+        effect: MessageEffect? = nil,
         mediaPath: String? = nil,
         thumbnailPath: String? = nil,
         contentType: String? = nil,
@@ -80,6 +83,7 @@ struct Message: Identifiable, Codable, Equatable, Hashable, Sendable {
         self.type = type
         self.text = text
         self.formatting = formatting
+        self.effect = effect
         self.mediaPath = mediaPath
         self.thumbnailPath = thumbnailPath
         self.contentType = contentType

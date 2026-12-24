@@ -166,14 +166,14 @@ final class RichTextTests: XCTestCase {
     func testChangingOnlyTheFormattingCanBeSaved() {
         let message = Message(id: "m1", chatId: "c1", senderId: "alice", type: .text, text: "Hello", createdAt: Date())
         var text = RichText("Hello")
-        XCTAssertNil(MessageEditing.textToSave(text, for: message))
+        XCTAssertNil(MessageEditing.textToSave(text, effect: nil, for: message))
         text.updateStyle(in: range(0, 1)) { $0.bold = true }
-        XCTAssertEqual(MessageEditing.textToSave(text, for: message), text)
+        XCTAssertEqual(MessageEditing.textToSave(text, effect: nil, for: message), text)
 
         var formatted = message
         formatted.formatting = MessageFormatting(text)
-        XCTAssertNil(MessageEditing.textToSave(text, for: formatted))
-        XCTAssertEqual(MessageEditing.textToSave(RichText("Hello"), for: formatted)?.isPlain, true)
+        XCTAssertNil(MessageEditing.textToSave(text, effect: nil, for: formatted))
+        XCTAssertEqual(MessageEditing.textToSave(RichText("Hello"), effect: nil, for: formatted)?.isPlain, true)
     }
 
     // MARK: Colors and layout

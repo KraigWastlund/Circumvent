@@ -170,6 +170,7 @@ enum FirestoreMapper {
             type: type,
             text: (data["text"] as? String).flatMap { keys.open($0, chatId: chatId) },
             formatting: type == .text ? MessageFormatting(wire: data["formatting"]) : nil,
+            effect: type == .text ? MessageEffect(wire: data[MessageEffect.field]) : nil,
             mediaPath: data["mediaPath"] as? String,
             thumbnailPath: data["thumbnailPath"] as? String,
             contentType: data["contentType"] as? String,

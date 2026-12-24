@@ -412,6 +412,7 @@ struct StyledMessageRow: View {
     var onLongPress: () -> Void = {}
     var onInspect: (TapbackAggregate) -> Void = { _ in }
     var onOpenMedia: () -> Void = {}
+    var effects: MessageEffectPlayer? = nil
 
     @Environment(\.threadSurface) private var surface
 
@@ -558,6 +559,11 @@ struct StyledMessageRow: View {
         MessageHelpers.richText(for: message)
     }
 
+    /// A link's card would give away what Invisible Ink hides.
+    private var linkPreviewText: String {
+        effects?.isHidden(message) == true ? "" : richText.text
+    }
+
     private var mentionedNames: [String] { Array(message.mentions.values) }
 
     /// Roughly what is behind the text, to keep the text colors people pick visible on it.
@@ -592,10 +598,12 @@ struct StyledMessageRow: View {
                 } else {
                     FormattedMessageText(richText: richText, background: textBackground, mentionedNames: mentionedNames)
                         .accessibilityLabel(startsRun ? bodyText : "\(senderName): \(bodyText)")
-                        .linkPreview(for: richText.text)
+                        .invisibleInk(message, player: effects)
+                        .linkPreview(for: linkPreviewText)
                         .frame(maxWidth: contentMaxWidth, alignment: .leading)
                         .contentShape(Rectangle())
                         .onMessageLongPress(text: richText.text, perform: onLongPress)
+                        .messageEffectTap(message, player: effects)
                 }
                 reactionsAndStatus
             }
@@ -619,6 +627,7 @@ struct StyledMessageRow: View {
                 }
             }
             .messageMenuTarget(id: message.id)
+            .messageEffect(message, player: effects)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(.top, startsRun ? 8 : 0)
@@ -645,10 +654,11 @@ struct StyledMessageRow: View {
                 } else {
                     quote
                     compactText
-                        .linkPreview(for: richText.text)
+                        .linkPreview(for: linkPreviewText)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .contentShape(Rectangle())
                         .onMessageLongPress(text: richText.text, perform: onLongPress)
+                        .messageEffectTap(message, player: effects)
                 }
                 reactionsAndStatus
             }
@@ -663,18 +673,20 @@ struct StyledMessageRow: View {
             }
         }
         .messageMenuTarget(id: message.id)
+        .messageEffect(message, player: effects)
     }
 
-    /// Name and message on one line. Lists and aligned lines go below the name.
+    /// Name and message on one line. Lists, aligned lines and Invisible Ink (which
+    /// leaves the name uncovered) go below the name.
     @ViewBuilder
     private var compactText: some View {
         let richText = richText
         let name = Text(senderName).fontWeight(.semibold).foregroundStyle(nameColor)
-        if richText.isPlain, MessageLinks.links(in: richText.text).isEmpty,
+        if message.effect != .invisibleInk, richText.isPlain, MessageLinks.links(in: richText.text).isEmpty,
            MessageMentions.ranges(in: richText.text, names: mentionedNames).isEmpty {
             Text("\(name)  \(Text(verbatim: bodyText))")
                 .font(.footnote)
-        } else if richText.hasPlainParagraphs {
+        } else if message.effect != .invisibleInk, richText.hasPlainParagraphs {
             FormattedMessageText(
                 richText: richText, font: .footnote, prefix: Text("\(name)  "), background: textBackground,
                 mentionedNames: mentionedNames
@@ -685,6 +697,7 @@ struct StyledMessageRow: View {
                     .font(.footnote)
                     .lineLimit(1)
                 FormattedMessageText(richText: richText, font: .footnote, background: textBackground, mentionedNames: mentionedNames)
+                    .invisibleInk(message, player: effects)
             }
             .accessibilityElement(children: .combine)
         }
@@ -718,10 +731,12 @@ struct StyledMessageRow: View {
                 nonTextContent
             } else {
                 FormattedMessageText(richText: richText, background: textBackground, mentionedNames: mentionedNames)
-                    .linkPreview(for: richText.text)
+                    .invisibleInk(message, player: effects)
+                    .linkPreview(for: linkPreviewText)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(Rectangle())
                     .onMessageLongPress(text: richText.text, perform: onLongPress)
+                    .messageEffectTap(message, player: effects)
             }
             reactionsAndStatus
         }
@@ -731,6 +746,7 @@ struct StyledMessageRow: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background { noteCard }
         .messageMenuTarget(id: message.id)
+        .messageEffect(message, player: effects)
         .rotationEffect(.degrees(tilt))
         .padding(.horizontal, 4)
     }
@@ -803,6 +819,7 @@ struct StyledMessageRow: View {
         return StickyNoteLayout(note: note, noteWidth: width, minHeight: isPaperSized ? min(width, 200) * 0.75 : 0) {
             stickyPaperNote
                 .messageMenuTarget(id: message.id)
+                .messageEffect(message, player: effects)
                 .visualEffect { content, geometry in
                     content.rotationEffect(.degrees(note.angle(for: geometry.size)))
                 }
@@ -830,7 +847,8 @@ struct StyledMessageRow: View {
             } else {
                 FormattedMessageText(richText: richText, font: .handwriting, background: textBackground, mentionedNames: mentionedNames)
                     .fixedSize(horizontal: false, vertical: true)
-                    .linkPreview(for: richText.text)
+                    .invisibleInk(message, player: effects)
+                    .linkPreview(for: linkPreviewText)
             }
             Spacer(minLength: 0)
             reactionsAndStatus
@@ -876,6 +894,7 @@ struct StyledMessageRow: View {
             paperNote
                 .contentShape(Rectangle())
                 .onMessageLongPress(text: richText.text, perform: onLongPress)
+                .messageEffectTap(message, player: effects)
         }
     }
 }
