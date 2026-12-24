@@ -1,5 +1,11 @@
 [
   {
+    "build": 46,
+    "version": "1.0",
+    "date": "2026-12-23",
+    "notes": "New: when you are in a chat, the back button now shows a number if other chats have unread messages, so you know when someone else has written to you. Muted chats don't count, the same as the number on the app icon."
+  },
+  {
     "build": 45,
     "version": "1.0",
     "date": "2026-12-23",
