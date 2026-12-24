@@ -329,6 +329,37 @@ final class M2LogicTests: XCTestCase {
         XCTAssertNil(TapbackLogic.firstReaction(in: "ok 5"))
     }
 
+    @MainActor
+    func testEmojiFieldReportsOnlyTheFirstEmojiHoweverItArrives() {
+        let start = NSRange(location: 0, length: 0)
+        let inserts: [(EmojiTextField, String) -> Void] = [
+            { $0.insertText($1) },
+            { XCTAssertFalse($0.textField($0, shouldChangeCharactersIn: start, replacementString: $1)) }
+        ]
+        for insert in inserts {
+            let field = EmojiTextField()
+            var picked: [String] = []
+            field.onPick = { picked.append($0.emoji) }
+            insert(field, "a")
+            XCTAssertEqual(picked, [])
+            insert(field, "👍🏽")
+            insert(field, "🎉")
+            XCTAssertEqual(picked, ["👍🏽"])
+            XCTAssertEqual(field.text, "")
+        }
+    }
+
+    @MainActor
+    func testEmojiFieldHasNoEditMenu() {
+        let field = EmojiTextField()
+        let menu = field.delegate?.textField?(
+            field,
+            editMenuForCharactersIn: NSRange(location: 0, length: 0),
+            suggestedActions: [UIAction(title: "AutoFill") { _ in }]
+        )
+        XCTAssertEqual(menu?.children.count, 0)
+    }
+
     func testReactionPillsWrapWhenTheyRunOutOfWidth() {
         let sizes = Array(repeating: CGSize(width: 30, height: 20), count: 5)
         XCTAssertEqual(WrappingRow.arrange(sizes, spacing: 4, maxWidth: nil).size, CGSize(width: 166, height: 20))
