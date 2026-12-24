@@ -247,7 +247,6 @@ struct VoiceRecordingBar: View {
     let onCancel: () -> Void
     let onResume: () -> Void
 
-    @State private var blink = false
     @Environment(\.threadSurface) private var surface
 
     var body: some View {
@@ -285,7 +284,7 @@ struct VoiceRecordingBar: View {
                 VoiceWaveformView(levels: recorder.liveLevels, progress: 1, color: .red, barWidth: 2, spacing: 1.5)
                     .frame(width: 56, height: 22)
                 Spacer(minLength: 4)
-                slideHint
+                SlideToCancelHint(offset: slideOffset, threshold: slideThreshold)
             } else {
                 VoiceWaveformView(levels: recorder.liveLevels, progress: 1, color: .red, barWidth: 2, spacing: 1.5)
                     .frame(maxWidth: .infinity)
@@ -295,7 +294,6 @@ struct VoiceRecordingBar: View {
         .padding(.horizontal, 10)
         .frame(minHeight: 36)
         .background(ThreadGlass.composerFill(on: surface), in: Capsule())
-        .onAppear { blink = true }
         .accessibilityElement(children: .contain)
     }
 
@@ -306,35 +304,83 @@ struct VoiceRecordingBar: View {
                 .foregroundStyle(.secondary)
                 .accessibilityLabel("Paused")
         } else {
-            Circle()
-                .fill(.red)
-                .frame(width: 9, height: 9)
-                .opacity(blink ? 0.25 : 1)
-                .animation(.easeInOut(duration: 0.6).repeatForever(autoreverses: true), value: blink)
-                .accessibilityLabel("Recording")
+            RecordingDot()
         }
     }
+}
 
-    private var slideHint: some View {
-        let progress = min(1, max(0, -slideOffset / slideThreshold))
+/// Blinks while something is being recorded.
+struct RecordingDot: View {
+    @State private var blink = false
+
+    var body: some View {
+        Circle()
+            .fill(.red)
+            .frame(width: 9, height: 9)
+            .opacity(blink ? 0.25 : 1)
+            .animation(.easeInOut(duration: 0.6).repeatForever(autoreverses: true), value: blink)
+            .onAppear { blink = true }
+            .accessibilityLabel("Recording")
+    }
+}
+
+/// Follows the finger and fades as a held recording button is slid left (negative `offset`).
+struct SlideToCancelHint: View {
+    let offset: CGFloat
+    let threshold: CGFloat
+
+    var body: some View {
+        let progress = min(1, max(0, -offset / threshold))
         return HStack(spacing: 2) {
             Image(systemName: "chevron.left")
             Text("Slide to cancel")
         }
         .font(.footnote)
         .foregroundStyle(Color.smallPrint)
-        .offset(x: min(0, slideOffset) * 0.5)
+        .offset(x: min(0, offset) * 0.5)
         .opacity(1 - progress * 0.7)
         .lineLimit(1)
     }
 }
 
-/// Mic button next to Send. Tap mode: a plain button. Hold mode: press to start,
-/// drag left to cancel, release to send. A hold the system cancels (incoming call,
-/// app switch, Control Center…) reports `onHoldInterrupted`.
+/// Mic button next to Send. Tap mode: a plain button. Hold mode: `HoldToRecordButton`.
 struct VoiceMicButton: View {
     let mode: VoiceRecordingMode
     let isHolding: Bool
+    let onTap: () -> Void
+    let onHoldBegan: () -> Void
+    let onHoldChanged: (CGFloat) -> Void
+    let onHoldEnded: () -> Void
+    let onHoldInterrupted: () -> Void
+
+    var body: some View {
+        switch mode {
+        case .tapToggle:
+            Button(action: onTap) { RecordButtonIcon(systemImage: "mic.fill") }
+                .accessibilityLabel("Record voice message")
+        case .holdToRecord:
+            HoldToRecordButton(
+                systemImage: "mic.fill",
+                label: "Record voice message",
+                isHolding: isHolding,
+                onTap: onTap,
+                onHoldBegan: onHoldBegan,
+                onHoldChanged: onHoldChanged,
+                onHoldEnded: onHoldEnded,
+                onHoldInterrupted: onHoldInterrupted
+            )
+        }
+    }
+}
+
+/// Composer button to press to start, drag left to cancel, release to send. A hold the system
+/// cancels (incoming call, app switch, Control Center…) reports `onHoldInterrupted`.
+struct HoldToRecordButton: View {
+    let systemImage: String
+    var iconSize: CGFloat = 20
+    let label: String
+    let isHolding: Bool
+    /// VoiceOver, which can't hold.
     let onTap: () -> Void
     let onHoldBegan: () -> Void
     let onHoldChanged: (CGFloat) -> Void
@@ -345,59 +391,59 @@ struct VoiceMicButton: View {
     @State private var began = false
 
     var body: some View {
-        switch mode {
-        case .tapToggle:
-            Button(action: onTap) { icon }
-                .accessibilityLabel("Record voice message")
-        case .holdToRecord:
-            icon
-                .foregroundStyle(isHolding ? Color.white : Color.accentColor)
-                .background {
-                    Circle()
-                        .fill(isHolding ? Color.red : Color.clear)
-                        .frame(width: 44, height: 44)
-                }
-                .scaleEffect(isHolding ? 1.2 : 1)
-                .animation(.easeOut(duration: 0.15), value: isHolding)
-                .contentShape(Rectangle())
-                .gesture(
-                    // Global space: the composer can move while the finger is down.
-                    DragGesture(minimumDistance: 0, coordinateSpace: .global)
-                        .updating($pressing) { _, state, _ in state = true }
-                        .onChanged { value in
-                            if !began {
-                                began = true
-                                onHoldBegan()
-                            }
-                            onHoldChanged(value.translation.width)
+        // Not while holding: the backing would cover the red circle.
+        RecordButtonIcon(systemImage: systemImage, size: iconSize, hasBacking: !isHolding)
+            .foregroundStyle(isHolding ? Color.white : Color.accentColor)
+            .background {
+                Circle()
+                    .fill(isHolding ? Color.red : Color.clear)
+                    .frame(width: 44, height: 44)
+            }
+            .scaleEffect(isHolding ? 1.2 : 1)
+            .animation(.easeOut(duration: 0.15), value: isHolding)
+            .contentShape(Rectangle())
+            .gesture(
+                // Global space: the composer can move while the finger is down.
+                DragGesture(minimumDistance: 0, coordinateSpace: .global)
+                    .updating($pressing) { _, state, _ in state = true }
+                    .onChanged { value in
+                        if !began {
+                            began = true
+                            onHoldBegan()
                         }
-                        .onEnded { _ in
-                            began = false
-                            onHoldEnded()
-                        }
-                )
-                .onChange(of: pressing) { _, isPressing in
-                    guard !isPressing else { return }
-                    // onEnded (a normal release) runs first; if it didn't, the system
-                    // cancelled the gesture. The thread ignores this after a release.
-                    DispatchQueue.main.async {
-                        began = false
-                        onHoldInterrupted()
+                        onHoldChanged(value.translation.width)
                     }
+                    .onEnded { _ in
+                        began = false
+                        onHoldEnded()
+                    }
+            )
+            .onChange(of: pressing) { _, isPressing in
+                guard !isPressing else { return }
+                // onEnded (a normal release) runs first; if it didn't, the system
+                // cancelled the gesture. The thread ignores this after a release.
+                DispatchQueue.main.async {
+                    began = false
+                    onHoldInterrupted()
                 }
-                .accessibilityElement()
-                .accessibilityLabel("Record voice message")
-                .accessibilityHint("Hold to record, release to send")
-                .accessibilityAddTraits(.isButton)
-                .accessibilityAction { onTap() }
-        }
+            }
+            .accessibilityElement()
+            .accessibilityLabel(label)
+            .accessibilityHint("Hold to record, release to send")
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction { onTap() }
     }
+}
 
-    private var icon: some View {
-        Image(systemName: "mic.fill")
-            .font(.system(size: 20))
+private struct RecordButtonIcon: View {
+    let systemImage: String
+    var size: CGFloat = 20
+    var hasBacking = true
+
+    var body: some View {
+        Image(systemName: systemImage)
+            .font(.system(size: size))
             .frame(width: 32, height: 36)
-            // Not while holding: it would cover the red circle.
-            .modifier(ComposerButtonBacking(isOn: !isHolding))
+            .modifier(ComposerButtonBacking(isOn: hasBacking))
     }
 }
