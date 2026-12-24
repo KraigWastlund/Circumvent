@@ -1,24 +1,17 @@
 package com.ktw.circumvent.ui
 
 import android.Manifest
-import android.content.Context
-import android.content.Intent
 import android.content.pm.PackageManager
-import android.net.Uri
-import android.provider.Settings
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -31,16 +24,13 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -54,22 +44,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.onClick
-import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.ktw.circumvent.data.SavedVoiceSettings
@@ -78,18 +60,17 @@ import com.ktw.circumvent.data.VoiceRecording
 import com.ktw.circumvent.util.MediaDuration
 import kotlinx.coroutines.delay
 
-private val SLIDE_TO_CANCEL = 110.dp
 private const val HOLD_HINT = "Hold the mic to record, release to send."
 
 /** What the microphone button, the recording bar and Send do in the open chat. */
 @Stable
-class VoiceControls(val recorder: VoiceRecorder, val isLiveMode: Boolean) {
+class VoiceControls(val recorder: VoiceRecorder, val isLiveMode: Boolean) : HoldToRecord {
     /** Shown above the message box for a moment. */
     var hint by mutableStateOf<String?>(null)
     var needsPermission by mutableStateOf(false)
 
     /** How far the finger slid from the microphone towards Cancel, in pixels. */
-    var slid by mutableFloatStateOf(0f)
+    override var slid by mutableFloatStateOf(0f)
         private set
 
     internal var hasPermission: () -> Boolean = { false }
@@ -98,7 +79,7 @@ class VoiceControls(val recorder: VoiceRecorder, val isLiveMode: Boolean) {
     internal var onRecorded: (VoiceRecording) -> Unit = {}
     internal var onError: (String) -> Unit = {}
 
-    fun start(held: Boolean) {
+    override fun start(held: Boolean) {
         if (recorder.isActive) return
         hint = null
         slid = 0f
@@ -116,7 +97,7 @@ class VoiceControls(val recorder: VoiceRecorder, val isLiveMode: Boolean) {
         else -> start(held = false)
     }
 
-    fun slide(distance: Float, cancelDistance: Float) {
+    override fun slide(distance: Float, cancelDistance: Float) {
         if (!recorder.isHeld) return
         slid = distance.coerceAtLeast(0f)
         if (slid < cancelDistance) return
@@ -126,12 +107,11 @@ class VoiceControls(val recorder: VoiceRecorder, val isLiveMode: Boolean) {
     }
 
     /** The finger was lifted. Does nothing if the recording was cancelled or paused meanwhile. */
-    fun release() {
+    override fun release() {
         if (recorder.isHeld) send()
     }
 
-    /** The phone ended the touch, not the finger. */
-    fun loseTouch() {
+    override fun loseTouch() {
         if (recorder.isHeld) recorder.interrupt()
     }
 
@@ -160,9 +140,7 @@ fun rememberVoiceControls(
         ActivityResultContracts.RequestPermission(),
         controls::onPermissionAnswer,
     )
-    controls.hasPermission = {
-        ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
-    }
+    controls.hasPermission = { context.isAllowed(Manifest.permission.RECORD_AUDIO) }
     // Once it was refused for good, Android answers no by itself.
     controls.askPermission = { permission.launch(Manifest.permission.RECORD_AUDIO) }
     controls.vibrate = { haptics.performHapticFeedback(HapticFeedbackType.LongPress) }
@@ -182,121 +160,40 @@ fun rememberVoiceControls(
 /** The hint above the message box, and how to turn on the microphone. */
 @Composable
 fun VoiceNotices(controls: VoiceControls) {
-    val context = LocalContext.current
-    controls.hint?.let { hint ->
-        LaunchedEffect(hint) {
-            delay(2_500)
-            controls.hint = null
-        }
-        Text(
-            hint,
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier
-                .padding(horizontal = 16.dp, vertical = 4.dp)
-                .photoChip()
-                .semantics { liveRegion = LiveRegionMode.Polite },
-        )
-    }
+    RecordingHint(controls.hint, onShown = { controls.hint = null })
     if (controls.needsPermission) {
-        AlertDialog(
-            onDismissRequest = { controls.needsPermission = false },
-            title = { Text("Microphone Access Needed") },
-            text = {
-                Text(
-                    "To record voice messages, allow Yak Yak to use the microphone. " +
-                        "In Settings, tap Permissions, then Microphone.",
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    controls.needsPermission = false
-                    openAppSettings(context)
-                }) { Text("Open Settings") }
-            },
-            dismissButton = {
-                TextButton(onClick = { controls.needsPermission = false }) { Text("Cancel") }
-            },
+        AccessDialog(
+            title = "Microphone Access Needed",
+            text = "To record voice messages, allow Yak Yak to use the microphone. " +
+                "In Settings, tap Permissions, then Microphone.",
+            onClose = { controls.needsPermission = false },
         )
     }
 }
 
-private fun openAppSettings(context: Context) {
-    val app = Uri.fromParts("package", context.packageName, null)
-    runCatching { context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, app)) }
+/** Shows [hint] for a moment. */
+@Composable
+internal fun RecordingHint(hint: String?, onShown: () -> Unit) {
+    if (hint == null) return
+    LaunchedEffect(hint) {
+        delay(2_500)
+        onShown()
+    }
+    Text(
+        hint,
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier
+            .padding(horizontal = 16.dp, vertical = 4.dp)
+            .photoChip()
+            .semantics { liveRegion = LiveRegionMode.Polite },
+    )
 }
 
 /** Tap to start; in Live Mode hold to record, lift to send and slide away to cancel. */
 @Composable
-fun VoiceMicButton(controls: VoiceControls) {
-    if (!controls.isLiveMode) {
-        IconButton(onClick = { controls.start(held = false) }, modifier = Modifier.composerButtonBacking()) {
-            Icon(
-                Icons.Filled.Mic,
-                contentDescription = "Record voice message",
-                tint = MaterialTheme.colorScheme.primary,
-            )
-        }
-        return
-    }
-    val isHeld = controls.recorder.isHeld
-    val scale by animateFloatAsState(if (isHeld) 1.2f else 1f, label = "mic")
-    val cancelDistance = with(LocalDensity.current) { SLIDE_TO_CANCEL.toPx() }
-    // Towards the start of the row.
-    val direction = if (LocalLayoutDirection.current == LayoutDirection.Rtl) 1 else -1
-    Box(
-        contentAlignment = Alignment.Center,
-        modifier = Modifier
-            .size(48.dp)
-            .composerButtonBacking()
-            .semantics {
-                contentDescription = "Record voice message"
-                role = Role.Button
-                // TalkBack can't hold; there it's a tap, and Send.
-                onClick("record") {
-                    controls.start(held = false)
-                    true
-                }
-            }
-            .pointerInput(controls, cancelDistance, direction) {
-                awaitEachGesture {
-                    val down = awaitFirstDown()
-                    down.consume()
-                    controls.start(held = true)
-                    var isLifted = false
-                    try {
-                        while (true) {
-                            val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
-                            if (!change.pressed) {
-                                // A touch that the phone takes away ends already consumed.
-                                isLifted = !change.isConsumed
-                                change.consume()
-                                break
-                            }
-                            change.consume()
-                            controls.slide((change.position.x - down.position.x) * direction, cancelDistance)
-                        }
-                    } finally {
-                        if (isLifted) controls.release() else controls.loseTouch()
-                    }
-                }
-            }
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
-            .background(
-                if (isHeld) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.error.copy(alpha = 0f),
-                CircleShape,
-            ),
-    ) {
-        Icon(
-            Icons.Filled.Mic,
-            contentDescription = null,
-            tint = if (isHeld) MaterialTheme.colorScheme.onError else MaterialTheme.colorScheme.primary,
-        )
-    }
-}
+fun VoiceMicButton(controls: VoiceControls) =
+    RecordButton(controls, controls.isLiveMode, controls.recorder.isHeld, Icons.Filled.Mic, "Record voice message")
 
 /** In place of the message box while recording: Cancel, the time and the live waveform. */
 @Composable
@@ -367,7 +264,7 @@ fun VoiceRecordingBar(controls: VoiceControls, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun RecordingDot() {
+internal fun RecordingDot() {
     val alpha by rememberInfiniteTransition(label = "recording").animateFloat(
         initialValue = 1f,
         targetValue = 0.25f,
@@ -392,29 +289,5 @@ private fun LiveWaveform(levels: List<Float>, modifier: Modifier = Modifier) {
             val newest = levels.takeLast(count)
             List(count - newest.size) { 0f } + newest
         }
-    }
-}
-
-@Composable
-private fun SlideHint(controls: VoiceControls, modifier: Modifier = Modifier) {
-    val cancelDistance = with(LocalDensity.current) { SLIDE_TO_CANCEL.toPx() }
-    val color = MaterialTheme.colorScheme.onSurfaceVariant
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = modifier.graphicsLayer { alpha = 1f - 0.7f * (controls.slid / cancelDistance).coerceIn(0f, 1f) },
-    ) {
-        Icon(
-            Icons.AutoMirrored.Filled.KeyboardArrowLeft,
-            contentDescription = null,
-            tint = color,
-            modifier = Modifier.size(18.dp),
-        )
-        Text(
-            "Slide to cancel",
-            style = MaterialTheme.typography.labelMedium,
-            color = color,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
     }
 }
