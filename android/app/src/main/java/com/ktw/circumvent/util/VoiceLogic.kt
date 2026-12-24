@@ -84,23 +84,11 @@ enum class VoicePlaybackRate(val speed: Float, val label: String) {
     }
 }
 
-/** Which voice messages are new to the user, and which one plays next. */
+/** Which voice messages are new to the user, and which new arrival plays by itself in Live Mode. */
 object VoiceQueue {
     /** Never true for the user's own. */
     fun isUnplayed(message: Message, currentUid: String, playedIds: Set<String>): Boolean =
         message.isVoice && message.senderId != currentUid && message.id !in playedIds
-
-    /** The first unplayed voice message below [finishedId] in the chat. */
-    fun nextUnplayed(
-        finishedId: String,
-        messages: List<Message>,
-        currentUid: String,
-        playedIds: Set<String>,
-    ): Message? {
-        val index = messages.indexOfFirst { it.id == finishedId }
-        if (index < 0) return null
-        return messages.drop(index + 1).firstOrNull { isUnplayed(it, currentUid, playedIds) }
-    }
 
     /**
      * The first unplayed voice message that is in [new] but not in [old] and was sent after

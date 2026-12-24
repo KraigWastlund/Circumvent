@@ -9,7 +9,6 @@ import com.ktw.circumvent.data.VoiceSound
 import com.ktw.circumvent.model.Message
 import com.ktw.circumvent.model.MessageType
 import com.ktw.circumvent.util.VoicePlaybackRate
-import com.ktw.circumvent.util.VoiceQueue
 import com.ktw.circumvent.util.VoiceWaveform
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -85,17 +84,6 @@ class VoicePlaybackTest {
         assertEquals("0f", message.waveform)
         assertEquals(3.5, message.durationSeconds!!, 0.0)
         assertFalse(FirestoreMapper.message("m", "chat", data - "mediaPath")!!.isVoice)
-    }
-
-    // Play next
-
-    @Test
-    fun nextIsTheFirstUnplayedFromSomeoneElseBelow() {
-        val messages = listOf(voice("a"), voice("b"), text("t"), voice("mine", "me"), voice("c"), voice("gone", path = null), voice("d"))
-        assertEquals("d", VoiceQueue.nextUnplayed("b", messages, "me", setOf("b", "c"))?.id)
-        assertEquals("c", VoiceQueue.nextUnplayed("b", messages, "me", setOf("b"))?.id)
-        assertNull(VoiceQueue.nextUnplayed("d", messages, "me", setOf("d")))
-        assertNull(VoiceQueue.nextUnplayed("unknown", messages, "me", emptySet()))
     }
 
     // Player
@@ -196,23 +184,24 @@ class VoicePlaybackTest {
     }
 
     @Test
-    fun endingPlaysTheNextWithoutLettingGoOfTheSound() = runTest {
+    fun endingStopsWithoutPlayingAnother() = runTest {
         val a = voice("a")
-        val b = voice("b")
-        val player = player(a, voice("mine", "me"), b)
+        val messages = listOf(a, voice("mine", "me"), voice("b"))
+        val player = player(*messages.toTypedArray())
         player.togglePlay(a)
         becomeReady()
         val releases = sound.releases
         sound.listener!!.onEnded()
-        assertEquals("b", player.currentId)
-        becomeReady()
-        assertTrue(player.isPlaying)
-        assertEquals(releases, sound.releases)
-
-        sound.listener!!.onEnded()
+        runCurrent()
         assertNull(player.currentId)
+        assertFalse(sound.isPlaying)
         assertEquals(releases + 1, sound.releases)
-        assertEquals(setOf("a", "b"), player.playedIds)
+        assertEquals(setOf("a"), player.playedIds)
+
+        // Nor when the chat's messages change afterwards, also in Live Mode.
+        player.setThread("chat", messages + text("t"), "me", playNew = true)
+        assertNull(player.currentId)
+        assertEquals(listOf("a.m4a"), downloads)
     }
 
     @Test
@@ -240,7 +229,7 @@ class VoicePlaybackTest {
         sound.listener!!.onEnded()
         assertEquals("a", player.currentId)
         player.togglePlay(a)
-        assertEquals("b", player.currentId)
+        assertNull(player.currentId)
     }
 
     @Test

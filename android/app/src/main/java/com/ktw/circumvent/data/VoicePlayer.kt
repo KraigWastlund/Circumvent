@@ -48,7 +48,7 @@ interface VoiceSound {
 
 /**
  * Plays one voice message at a time for the whole app, like `VoicePlayer.swift` on the iPhone.
- * When one ends, the next unplayed one in the open chat plays. Use it on the main thread.
+ * When one ends, playback stops; it never goes on to another one (#177). Use it on the main thread.
  */
 class VoicePlayer(
     private val sound: VoiceSound,
@@ -184,17 +184,21 @@ class VoicePlayer(
     }
 
     fun stop() {
-        unload()
+        loadJob?.cancel()
+        progressJob?.cancel()
+        current = null
+        currentId = null
+        isPlaying = false
+        isLoading = false
+        isAtEnd = false
+        progress = 0f
+        durationSeconds = 0.0
         sound.release()
     }
 
     private fun play(message: Message, fraction: Float = 0f) {
         if (!message.isVoice || isRecording) return
         stop()
-        load(message, fraction)
-    }
-
-    private fun load(message: Message, fraction: Float) {
         current = message
         currentId = message.id
         failedId = null
@@ -218,7 +222,7 @@ class VoicePlayer(
     private fun resume() {
         if (current == null || isLoading || isPlaying || isRecording) return
         if (isAtEnd) {
-            finish()
+            stop()
             return
         }
         if (!sound.play(rate)) return
@@ -233,34 +237,6 @@ class VoicePlayer(
 
     private fun updateProgress() {
         if (durationSeconds > 0) progress = (sound.positionSeconds / durationSeconds).toFloat().coerceIn(0f, 1f)
-    }
-
-    private fun unload() {
-        loadJob?.cancel()
-        progressJob?.cancel()
-        current = null
-        currentId = null
-        isPlaying = false
-        isLoading = false
-        isAtEnd = false
-        progress = 0f
-        durationSeconds = 0.0
-    }
-
-    private fun finish() {
-        val finished = current ?: return
-        val next = if (finished.chatId == threadChatId) {
-            VoiceQueue.nextUnplayed(finished.id, threadMessages, uid, playedIds)
-        } else {
-            null
-        }
-        if (next == null) {
-            stop()
-        } else {
-            // Without letting go of the sound, so it stays in the earpiece while held to the ear.
-            unload()
-            load(next, 0f)
-        }
     }
 
     private fun fail() {
@@ -291,7 +267,7 @@ class VoicePlayer(
     }
 
     override fun onEnded() {
-        if (isPlaying) finish() else isAtEnd = true
+        if (isPlaying) stop() else isAtEnd = true
     }
 
     override fun onFailed() {
