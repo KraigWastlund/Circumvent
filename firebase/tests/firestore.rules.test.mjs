@@ -1984,6 +1984,78 @@ describe("formatted text messages", () => {
   });
 });
 
+describe("message celebrations", () => {
+  const chatId = `${ALICE}_${BOB}`;
+  const EFFECTS = [
+    "confetti", "balloons", "fireworks", "boom", "hearts", "kiss", "lasers", "disco",
+    "shout", "slam", "snow", "stars", "spotlight", "invisibleInk",
+  ];
+  const message = (db, id) => doc(db, "chats", chatId, "messages", id);
+  const text = (extra = {}) => ({senderId: ALICE, type: "text", text: "Hi", ...extra});
+
+  async function seed(messages = {}) {
+    await seedFamily();
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      const db = context.firestore();
+      await setDoc(doc(db, "chats", chatId), {...dmChat(), createdAt: new Date(), updatedAt: new Date()});
+      for (const [id, data] of Object.entries(messages)) {
+        await setDoc(message(db, id), {createdAt: new Date(), ...data});
+      }
+    });
+  }
+
+  it("allows sending every effect, only known ones and only on text", async () => {
+    await seed();
+    const alice = authed(ALICE, ALICE_PHONE);
+    const send = (id, data) => setDoc(message(alice, id), {createdAt: serverTimestamp(), ...data});
+    for (const celebration of EFFECTS) await assertSucceeds(send(celebration, text({celebration})));
+    await assertSucceeds(send("formatted", text({celebration: "boom", formatting: "{}"})));
+    for (const [index, celebration] of ["", "tornado", 1, null, ["boom"], {boom: true}].entries()) {
+      await assertFails(send(`bad${index}`, text({celebration})));
+    }
+    await assertFails(send("img", {
+      senderId: ALICE, type: "image", mediaPath: `chats/${chatId}/media/${ALICE}/img.jpg`, celebration: "boom",
+    }));
+    await assertFails(send("poll", text({
+      poll: {question: "Pizza?", options: ["Yes", "No"]}, celebration: "boom",
+    })));
+  });
+
+  it("lets only the sender change or remove it, as a marked edit", async () => {
+    await seed({m1: text({celebration: "confetti"}), m2: text()});
+    const alice = authed(ALICE, ALICE_PHONE);
+    const bob = authed(BOB, BOB_PHONE);
+    const editedAt = serverTimestamp();
+    await assertSucceeds(updateDoc(message(alice, "m1"), {celebration: "snow", editedAt}));
+    // App versions from before celebrations change only the text.
+    await assertSucceeds(updateDoc(message(alice, "m1"), {text: "Old app", editedAt}));
+    await assertSucceeds(updateDoc(message(alice, "m1"), {celebration: deleteField(), editedAt}));
+    await assertSucceeds(updateDoc(message(alice, "m2"), {text: "Hello", celebration: "boom", editedAt}));
+    await assertFails(updateDoc(message(alice, "m2"), {celebration: "snow"}));
+    await assertFails(updateDoc(message(alice, "m2"), {celebration: "tornado", editedAt}));
+    await assertFails(updateDoc(message(bob, "m2"), {celebration: "snow", editedAt}));
+  });
+
+  it("keeps reactions, read receipts and deleting working", async () => {
+    const festive = text({celebration: "hearts"});
+    await seed({m1: festive, m2: festive, m3: festive});
+    const bob = authed(BOB, BOB_PHONE);
+    await assertSucceeds(updateDoc(message(bob, "m1"), {[`reactions.${BOB}`]: "laugh"}));
+    await assertSucceeds(updateDoc(message(bob, "m1"), {[`readBy.${BOB}`]: serverTimestamp()}));
+    await assertFails(updateDoc(message(bob, "m1"), {[`reactions.${BOB}`]: "heart", celebration: "boom"}));
+
+    const alice = authed(ALICE, ALICE_PHONE);
+    const remove = {
+      text: deleteField(), reactions: deleteField(), readBy: deleteField(),
+      deleted: true, deletedAt: serverTimestamp(), deletedBy: ALICE,
+    };
+    await assertSucceeds(updateDoc(message(alice, "m1"), {...remove, celebration: deleteField()}));
+    // App versions from before celebrations leave it behind.
+    await assertSucceeds(updateDoc(message(alice, "m2"), remove));
+    await assertFails(updateDoc(message(alice, "m3"), {...remove, celebration: "boom"}));
+  });
+});
+
 describe("shared thread style", () => {
   const dmId = `${ALICE}_${BOB}`;
   const groupId = "group1";
@@ -2952,7 +3024,7 @@ describe("encrypted message text", () => {
     const db = alice();
     const send = writeBatch(db);
     send.set(message(db), text(sealed(4000), {
-      formatting: "f".repeat(20000), replyTo: "r1", mentions: mapOf("Name"),
+      formatting: "f".repeat(20000), celebration: "invisibleInk", replyTo: "r1", mentions: mapOf("Name"),
     }));
     send.update(chat(db), {
       lastMessageText: sealed(280), lastMessageSenderId: ALICE,
@@ -2967,7 +3039,8 @@ describe("encrypted message text", () => {
     await assertSucceeds(updateDoc(chat(bob()), {[`lastReadAt.${BOB}`]: serverTimestamp()}));
     await assertSucceeds(updateDoc(chat(bob()), {title: "Renamed", updatedAt: serverTimestamp()}));
     await assertSucceeds(updateDoc(message(alice()), {
-      text: deleteField(), formatting: deleteField(), mentions: deleteField(), replyTo: deleteField(),
+      text: deleteField(), formatting: deleteField(), celebration: deleteField(),
+      mentions: deleteField(), replyTo: deleteField(),
       reactions: deleteField(), tapbacks: deleteField(), readBy: deleteField(), editedAt: deleteField(),
       deleted: true, deletedAt: serverTimestamp(), deletedBy: ALICE,
     }));

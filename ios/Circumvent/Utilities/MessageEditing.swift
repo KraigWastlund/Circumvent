@@ -3,8 +3,8 @@ import Foundation
 /// Editing your own text message: who may edit what, and what an edit changes. Pure logic
 /// (no Firebase / SwiftUI) so it can be unit tested.
 ///
-/// Mirrors `firebase/firestore.rules`: only the sender may edit, only the text (and its
-/// formatting) of a live text message, and every edit stamps `editedAt` so everyone sees it marked as edited.
+/// Mirrors `firebase/firestore.rules`: only the sender may edit, only the text (with its
+/// formatting and effect) of a live text message, and every edit stamps `editedAt` so everyone sees it marked as edited.
 enum MessageEditing {
     static let editedLabel = "Edited"
     /// Same limit as `isValidMessage` in the rules.
@@ -29,11 +29,11 @@ enum MessageEditing {
     }
 
     /// The text to save, or nil when there is nothing to save: blank, too long, or the
-    /// same words and formatting the message already has.
-    static func textToSave(_ entered: RichText, for message: Message) -> RichText? {
+    /// same words, formatting and effect the message already has.
+    static func textToSave(_ entered: RichText, effect: MessageEffect?, for message: Message) -> RichText? {
         let trimmed = entered.trimmed()
         guard trimmed.length > 0, limitText(for: trimmed) == nil,
-              trimmed != MessageHelpers.richText(for: message) else { return nil }
+              trimmed != MessageHelpers.richText(for: message) || effect != message.effect else { return nil }
         return trimmed
     }
 
@@ -49,6 +49,7 @@ enum MessageEditing {
 struct MessageEditDraft: Identifiable, Equatable {
     var message: Message
     var text: RichText
+    var effect: MessageEffect?
     /// Why the previous attempt to save this text failed.
     var errorText: String?
 

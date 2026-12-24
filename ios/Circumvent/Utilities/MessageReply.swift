@@ -28,13 +28,17 @@ extension MessageReply {
         Set(messages.compactMap(\.replyToId)).subtracting(messages.map(\.id))
     }
 
-    /// - Parameter original: The message replied to, or nil if it doesn't exist.
-    static func quote(of original: Message?, senderName: String, senderColorHex: String?) -> ReplyQuote {
+    /// - Parameters:
+    ///   - original: The message replied to, or nil if it doesn't exist.
+    ///   - isHidden: It is in Invisible Ink and wasn't tapped yet.
+    static func quote(
+        of original: Message?, senderName: String, senderColorHex: String?, isHidden: Bool = false
+    ) -> ReplyQuote {
         guard let original else { return ReplyQuote(text: unavailableLabel) }
         guard !original.isDeleted else {
             return ReplyQuote(originalId: original.id, text: MessageDeletion.deletedLabel)
         }
-        let oneLine = MessageHelpers.previewText(for: original)
+        let oneLine = (isHidden ? MessageEffect.hiddenLabel : MessageHelpers.previewText(for: original))
             .prefix(maxQuoteLength)
             .split(whereSeparator: \.isWhitespace)
             .joined(separator: " ")

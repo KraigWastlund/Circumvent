@@ -4,14 +4,18 @@ import Foundation
 struct MessageDraft: Codable, Equatable {
     var text: String
     var formatting: MessageFormatting?
+    var effect: MessageEffect?
     /// The message it replies to.
     var replyToId: String?
     /// Notification replies that weren't sent and are part of the text, so they aren't added again.
     var restoredReplyIds: Set<String> = []
 
-    init(_ richText: RichText, replyToId: String? = nil, restoredReplyIds: Set<String> = []) {
+    init(
+        _ richText: RichText, effect: MessageEffect? = nil, replyToId: String? = nil, restoredReplyIds: Set<String> = []
+    ) {
         text = richText.text
         formatting = MessageFormatting(richText)
+        self.effect = effect
         self.replyToId = replyToId
         self.restoredReplyIds = restoredReplyIds
     }

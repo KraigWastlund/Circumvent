@@ -25,6 +25,11 @@ struct ChatThreadView: View {
     /// Formatting of the draft after the advanced composer was closed without sending. The
     /// message box shows and edits only the words.
     @State private var formattedDraft: RichText?
+    /// Effect picked for the draft in the advanced composer.
+    @State private var draftEffect: MessageEffect?
+    /// Draft open in the effect picker, from holding Send.
+    @State private var effectPickerDraft: AdvancedDraft?
+    @State private var effects = MessageEffectPlayer()
     /// The draft kept from an earlier visit was put back.
     @State private var hasRestoredDraft = false
     /// That draft's text, until the message box has it.
@@ -255,6 +260,7 @@ struct ChatThreadView: View {
                 .coordinateSpace(name: Self.scrollSpace)
                 .environment(\.messageMenuTargetId, reactionTarget?.id)
                 .messageMenuViewport()
+                .modifier(MessageEffectShake(player: effects))
                 .onChange(of: reactionTarget != nil) { _, isOpen in
                     perform(autoScroll.state.setMenuOpen(isOpen, now: Date()), proxy: proxy)
                 }
@@ -321,6 +327,7 @@ struct ChatThreadView: View {
                 }
                 // The list ends where the composer and the bars above it begin.
                 .overlay(alignment: .bottom) {
+                    MessageEffectOverlay(player: effects)
                     ZStack {
                         if showsJumpToLastRead {
                             JumpToLastReadButton(isLoading: isFindingLastRead) { jumpToLastRead(proxy: proxy) }
@@ -449,7 +456,7 @@ struct ChatThreadView: View {
             MessageTextSelectionView(text: MessageHelpers.copyableText(for: message) ?? "")
         }
         .sheet(item: $editDraft) { draft in
-            MessageEditView(draft: draft) { saveEdit(of: draft.message, newText: $0) }
+            MessageEditView(draft: draft) { saveEdit(of: draft.message, newText: $0, effect: $1) }
         }
         .sheet(isPresented: $showPollComposer) {
             PollComposerView(draft: pollDraft, onSend: sendPoll, onCancel: { pollDraft = PollDraft() })
@@ -471,6 +478,7 @@ struct ChatThreadView: View {
         .sheet(item: $advancedDraft) { advanced in
             AdvancedComposerView(
                 draft: advanced.text,
+                effect: advanced.effect,
                 mentionCandidates: mentionCandidates,
                 onChange: advancedDraftChanged,
                 onSend: sendAdvanced,
@@ -530,6 +538,7 @@ struct ChatThreadView: View {
             markRead()
         }
         .onChange(of: scenePhase) { _, phase in
+            effects.isPaused = phase != .active
             guard phase == .active else { return }
             noteUnread()
             markRead()
@@ -544,6 +553,7 @@ struct ChatThreadView: View {
             joinRequestsListener?.remove()
             messagePager?.stop()
             quotedOriginals.stop()
+            effects.stop()
             // On iPad, switching chats can show the next one before this one goes away.
             if ActiveChatTracker.shared.viewingChatId == chatId {
                 ActiveChatTracker.shared.viewingChatId = nil
@@ -630,6 +640,13 @@ struct ChatThreadView: View {
                 ReplyComposerBar(quote: replyQuote(ofId: replyTargetId)) { self.replyTargetId = nil }
             }
 
+            if let draftEffect {
+                MessageEffectDraftBar(effect: draftEffect) {
+                    self.draftEffect = nil
+                    saveDraft()
+                }
+            }
+
             let suggestions = recorder.isActive
                 ? []
                 : MessageMentions.suggestions(for: composer.mentionQuery, people: mentionCandidates)
@@ -683,13 +700,15 @@ struct ChatThreadView: View {
                         onHoldInterrupted: holdInterrupted
                     )
                 }
-                Button(action: recorder.isActive ? sendRecording : send) {
+                Button(action: sendTapped) {
                     SendIcon()
                         .modifier(ComposerButtonBacking(diameter: 30))
                         // Same height as the + and mic icons, so all three line up
                         // with the last line of a tall field.
                         .frame(height: 36)
                 }
+                .simultaneousGesture(LongPressGesture(minimumDuration: 0.4).onEnded { _ in openEffectPicker() })
+                .accessibilityAction(named: "Send with effect", openEffectPicker)
                 .disabled(recorder.isActive
                           ? holdActive
                           : draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
@@ -705,6 +724,12 @@ struct ChatThreadView: View {
             restoreFailedReplies()
         }
         .onChange(of: replyTargetId) { _, _ in saveDraft() }
+        .sheet(item: $effectPickerDraft) { picked in
+            MessageEffectPicker(
+                text: picked.text, effect: picked.effect, bubbleColorHex: appSession.profile?.avatarColor,
+                onSend: sendWithEffect
+            )
+        }
         .onReceive(NotificationCenter.default.publisher(for: .notificationReplyFailed)) { _ in
             restoreFailedReplies()
         }
@@ -763,7 +788,8 @@ struct ChatThreadView: View {
                     self.reactionTarget = nil
                     editDraft = MessageEditDraft(
                         message: reactionTarget,
-                        text: MessageHelpers.richText(for: reactionTarget)
+                        text: MessageHelpers.richText(for: reactionTarget),
+                        effect: reactionTarget.effect
                     )
                 }
                 : nil,
@@ -880,7 +906,8 @@ struct ChatThreadView: View {
                 onShowVotes: { pollVotesTargetId = message.id },
                 onLongPress: onLongPress,
                 onInspect: onInspect,
-                onOpenMedia: onOpenMedia
+                onOpenMedia: onOpenMedia,
+                effects: effects
             )
         } else {
             StyledMessageRow(
@@ -901,7 +928,8 @@ struct ChatThreadView: View {
                 onShowVotes: { pollVotesTargetId = message.id },
                 onLongPress: onLongPress,
                 onInspect: onInspect,
-                onOpenMedia: onOpenMedia
+                onOpenMedia: onOpenMedia,
+                effects: effects
             )
         }
     }
@@ -1138,7 +1166,8 @@ struct ChatThreadView: View {
         return MessageReply.quote(
             of: original,
             senderName: profile?.displayName ?? "Family",
-            senderColorHex: profile?.avatarColor
+            senderColorHex: profile?.avatarColor,
+            isHidden: original.map(effects.isHidden) ?? false
         )
     }
 
@@ -1292,6 +1321,7 @@ struct ChatThreadView: View {
         let marked = [currentChat, listed].compactMap { $0?.lastReadAt[uid] }.max()
         let readAt = [marked, appSession.unfinishedReadAt[chatId]].compactMap { $0 }.min()
         hasNotedUnread = true
+        effects.opened(readAt: marked)
         unreadJump.cameBack(readAt: readAt, now: Date())
         // The loaded messages can be from before the app was in the background.
         updateUnreadJump(isConfirmed: false)
@@ -1771,6 +1801,7 @@ struct ChatThreadView: View {
         deleteTarget = nil
         replyTargetId = nil
         advancedDraft = nil
+        effectPickerDraft = nil
         showPollComposer = false
         pollVotesTargetId = nil
         openList = nil
@@ -1807,6 +1838,7 @@ struct ChatThreadView: View {
         guard draft.isEmpty, let saved = MessageDraftStore().load(chatId: chatId, uid: uid) else { return }
         restoredText = saved.text
         keepDraft(saved.richText)
+        draftEffect = saved.effect
         replyTargetId = saved.replyToId
         let failedIds = NotificationReplySender.shared.failedReplies(chatId: chatId, uid: uid).map(\.id)
         restoredReplyIds = saved.restoredReplyIds.intersection(failedIds)
@@ -1820,6 +1852,7 @@ struct ChatThreadView: View {
         MessageDraftStore().save(
             MessageDraft(
                 text ?? formattedDraft ?? RichText(draft),
+                effect: draftEffect,
                 replyToId: replyTargetId,
                 restoredReplyIds: restoredReplyIds
             ),
@@ -1890,13 +1923,13 @@ struct ChatThreadView: View {
         }
     }
 
-    private func saveEdit(of message: Message, newText: RichText) {
+    private func saveEdit(of message: Message, newText: RichText, effect: MessageEffect?) {
         guard let uid = appSession.auth.userId else { return }
         let preview = MessageEditing.chatPreviewAfterEditing(message, newText: newText.text, messages: messages)
         errorMessage = nil
         Task {
             do {
-                try await repository.editText(message, uid: uid, newText: newText, chatPreview: preview)
+                try await repository.editText(message, uid: uid, newText: newText, effect: effect, chatPreview: preview)
             } catch {
                 let failure = "Couldn't save your edit. \(error.localizedDescription)"
                 // Reopen with what was typed, unless the message is gone or something else is open.
@@ -1905,7 +1938,7 @@ struct ChatThreadView: View {
                    editDraft == nil, advancedDraft == nil, selectTextTarget == nil, reactionTarget == nil,
                    emojiReactionTarget == nil, reportTarget == nil, deleteTarget == nil, viewerTarget == nil, !showInfo,
                    !showPollComposer, pollVotesTargetId == nil {
-                    editDraft = MessageEditDraft(message: current, text: newText, errorText: failure)
+                    editDraft = MessageEditDraft(message: current, text: newText, effect: effect, errorText: failure)
                 } else {
                     errorMessage = failure
                 }
@@ -1942,15 +1975,47 @@ struct ChatThreadView: View {
         if let next { appSession.countReaction(next) }
     }
 
+    /// Holding Send opens the effect picker, and lifting the finger after that is not a tap.
+    private func sendTapped() {
+        guard effectPickerDraft == nil else { return }
+        if recorder.isActive { sendRecording() } else { send() }
+    }
+
+    /// Send was held down.
+    private func openEffectPicker() {
+        guard !recorder.isActive, appSession.auth.userId != nil, effectPickerDraft == nil else { return }
+        let text = currentDraft()
+        guard !text.isBlank else { return }
+        effectPickerDraft = AdvancedDraft(text: text, effect: draftEffect)
+    }
+
+    private func sendWithEffect(_ effect: MessageEffect?) {
+        effectPickerDraft = nil
+        effects.hold()
+        draftEffect = effect
+        send()
+    }
+
+    /// What is in the message box, with its formatting. Ends dictation.
+    private func currentDraft() -> RichText {
+        // Before reading the text: ending dictation can still add its last words.
+        _ = KeyboardDictation.endIfActive()
+        var text = formattedDraft ?? RichText()
+        text.sync(to: composer.currentText() ?? draft)
+        return text
+    }
+
     private func send() {
         guard let uid = appSession.auth.userId else { return }
         // Ending dictation can still add its last words, so the box itself has the final text.
         let text = composer.takeText() ?? draft
         var message = formattedDraft ?? RichText()
         message.sync(to: text)
+        let effect = draftEffect
         formattedDraft = nil
+        draftEffect = nil
         draft = ""
-        sendText(message, uid: uid)
+        sendText(message, effect: effect, uid: uid)
     }
 
     /// Opens the advanced composer with what is in the message box, or the paywall.
@@ -1959,20 +2024,18 @@ struct ChatThreadView: View {
             showPaywall = true
             return
         }
-        // Before reading the text: ending dictation can still add its last words.
-        _ = KeyboardDictation.endIfActive()
-        var text = formattedDraft ?? RichText()
-        text.sync(to: composer.currentText() ?? draft)
-        advancedDraft = AdvancedDraft(text: text)
+        advancedDraft = AdvancedDraft(text: currentDraft(), effect: draftEffect)
     }
 
-    private func advancedDraftChanged(_ text: RichText) {
+    private func advancedDraftChanged(_ text: RichText, effect: MessageEffect?) {
+        draftEffect = effect
         publishTyping(text.text)
         saveDraft(text)
     }
 
     /// The advanced composer was closed without sending.
-    private func advancedComposerClosed(_ text: RichText) {
+    private func advancedComposerClosed(_ text: RichText, effect: MessageEffect?) {
+        draftEffect = effect
         keepDraft(text)
         saveDraft(text)
     }
@@ -1983,20 +2046,23 @@ struct ChatThreadView: View {
         draft = text.text
     }
 
-    private func sendAdvanced(_ message: RichText) {
+    private func sendAdvanced(_ message: RichText, effect: MessageEffect?) {
         guard let uid = appSession.auth.userId else {
             keepDraft(message)
+            draftEffect = effect
             return
         }
+        effects.hold()
         _ = composer.takeText()
         formattedDraft = nil
+        draftEffect = nil
         draft = ""
         // The message box may have been empty all along, so its text doesn't change.
         saveDraft(RichText())
-        sendText(message, uid: uid)
+        sendText(message, effect: effect, uid: uid)
     }
 
-    private func sendText(_ message: RichText, uid: String) {
+    private func sendText(_ message: RichText, effect: MessageEffect?, uid: String) {
         guard !message.isBlank else { return }
         lastTypingPublish = nil
         let replyToId = takeReplyTarget()
@@ -2005,15 +2071,17 @@ struct ChatThreadView: View {
         Task {
             do {
                 try await repository.sendText(
-                    chatId: chatId, senderId: uid, text: message, replyToId: replyToId, mentions: mentions
+                    chatId: chatId, senderId: uid, text: message, effect: effect, replyToId: replyToId,
+                    mentions: mentions
                 )
             } catch {
                 // For when this chat was left in the meantime. Never over something typed since.
                 let store = MessageDraftStore()
                 if auth.userId == uid, store.load(chatId: chatId, uid: uid) == nil {
-                    store.save(MessageDraft(message, replyToId: replyToId), chatId: chatId, uid: uid)
+                    store.save(MessageDraft(message, effect: effect, replyToId: replyToId), chatId: chatId, uid: uid)
                 }
                 keepDraft(message)
+                draftEffect = effect
                 restoreReplyTarget(replyToId)
                 errorMessage = ChatAccess.sendErrorText(error, what: "that message")
             }
@@ -2021,10 +2089,11 @@ struct ChatThreadView: View {
     }
 }
 
-/// What the advanced composer opens with.
+/// What the advanced composer and the effect picker open with.
 private struct AdvancedDraft: Identifiable {
     let id = UUID()
     let text: RichText
+    let effect: MessageEffect?
 }
 
 /// Mutable scroll bookkeeping for `ChatThreadView`. Not observable on purpose:
@@ -2345,6 +2414,7 @@ struct MessageBubbleView: View {
     var onLongPress: () -> Void = {}
     var onInspect: (TapbackAggregate) -> Void = { _ in }
     var onOpenMedia: () -> Void = {}
+    var effects: MessageEffectPlayer? = nil
     @Environment(\.threadSurface) private var surface
 
     /// Bubble colors: solid normally, see-through with an edge in the exact profile color
@@ -2458,7 +2528,9 @@ struct MessageBubbleView: View {
                         textColor: look.text,
                         mentionedNames: Array(message.mentions.values)
                     )
-                        .linkPreview(for: richText.text)
+                        .invisibleInk(message, player: effects)
+                        // The card would give away what Invisible Ink hides.
+                        .linkPreview(for: effects?.isHidden(message) == true ? "" : richText.text)
                         .padding(.horizontal, 12)
                         .padding(.vertical, 8)
                         .foregroundStyle(look.text)
@@ -2466,6 +2538,8 @@ struct MessageBubbleView: View {
                         .background(look.fill, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                         .overlay { bubbleEdge(look.edge, lineWidth: 1.5) }
                         .onMessageLongPress(text: richText.text, perform: onLongPress)
+                        .messageEffectTap(message, player: effects)
+                        .messageEffect(message, player: effects, growth: 1.35, anchor: isOutgoing ? .trailing : .leading)
                 }
                 let aggregates = message.isDeleted
                     ? []

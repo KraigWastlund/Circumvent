@@ -368,11 +368,11 @@ final class ChatRepository {
     /// - Parameter mentions: uid -> name for the members mentioned in `text`; see `MessageMentions`.
     /// - Parameter messageId: One from `newMessageId`, for callers that need to find the message again.
     func sendText(
-        chatId: String, senderId: String, text: RichText, replyToId: String? = nil, mentions: [String: String] = [:],
-        messageId: String? = nil
+        chatId: String, senderId: String, text: RichText, effect: MessageEffect? = nil, replyToId: String? = nil,
+        mentions: [String: String] = [:], messageId: String? = nil
     ) async throws {
         try await sendText(
-            chatId: chatId, senderId: senderId, text: text, attachment: nil, replyToId: replyToId, mentions: mentions,
+            chatId: chatId, senderId: senderId, text: text, effect: effect, attachment: nil, replyToId: replyToId, mentions: mentions,
             messageId: messageId
         )
     }
@@ -382,8 +382,8 @@ final class ChatRepository {
     ///   - isEncrypted: False for a GIF, whose text the server checks.
     ///   - preview: Chat-list text, when it isn't the message's own text.
     private func sendText(
-        chatId: String, senderId: String, text: RichText, attachment: [String: Any]?, isEncrypted: Bool = true,
-        preview: String? = nil, replyToId: String?, mentions: [String: String] = [:],
+        chatId: String, senderId: String, text: RichText, effect: MessageEffect? = nil, attachment: [String: Any]?,
+        isEncrypted: Bool = true, preview: String? = nil, replyToId: String?, mentions: [String: String] = [:],
         messageId: String? = nil
     ) async throws {
         let message = text.trimmed()
@@ -405,6 +405,7 @@ final class ChatRepository {
         if let formatting = MessageFormatting(message)?.wireString {
             fields["formatting"] = formatting
         }
+        if let effect { fields[MessageEffect.field] = effect.rawValue }
         if let attachment { fields.merge(attachment) { _, new in new } }
         if let replyToId { fields[MessageReply.field] = replyToId }
         if !mentions.isEmpty { fields[MessageMentions.field] = mentions }
@@ -558,10 +559,10 @@ final class ChatRepository {
         }
     }
 
-    /// Replaces the text and formatting of the sender's own message and stamps `editedAt`; when it was the
+    /// Replaces the text, formatting and effect of the sender's own message and stamps `editedAt`; when it was the
     /// chat's latest message, the same batch replaces the chat-list preview. Every member's
     /// snapshot listener picks up the change. No push is sent (pushes are for new messages).
-    func editText(_ message: Message, uid: String, newText: RichText, chatPreview: String?) async throws {
+    func editText(_ message: Message, uid: String, newText: RichText, effect: MessageEffect?, chatPreview: String?) async throws {
         guard MessageEditing.canEdit(message, currentUid: uid) else { return }
         let chatRef = db.collection("chats").document(message.chatId)
         await keys.prepare(chatId: message.chatId)
@@ -573,6 +574,11 @@ final class ChatRepository {
             fields["formatting"] = formatting
         } else if message.formatting != nil {
             fields["formatting"] = FieldValue.delete()
+        }
+        if let effect {
+            fields[MessageEffect.field] = effect.rawValue
+        } else if message.effect != nil {
+            fields[MessageEffect.field] = FieldValue.delete()
         }
         let batch = db.batch()
         batch.updateData(fields, forDocument: chatRef.collection("messages").document(message.id))

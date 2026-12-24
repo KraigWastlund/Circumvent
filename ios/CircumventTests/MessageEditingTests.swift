@@ -31,7 +31,7 @@ final class MessageEditingTests: XCTestCase {
 
     func testTextToSaveTrimsAndSkipsBlankUnchangedOrTooLong() {
         let original = message(text: "Hello")
-        func save(_ text: String) -> String? { MessageEditing.textToSave(RichText(text), for: original)?.text }
+        func save(_ text: String) -> String? { MessageEditing.textToSave(RichText(text), effect: nil, for: original)?.text }
         XCTAssertEqual(save("  Hello there\n"), "Hello there")
         XCTAssertNil(save(" \n "))
         XCTAssertNil(save("Hello "))
