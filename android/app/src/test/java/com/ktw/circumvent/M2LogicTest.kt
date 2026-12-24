@@ -85,6 +85,39 @@ class M2LogicTest {
     }
 
     @Test
+    fun sendingStatusUntilTheServerHasTheMessage() {
+        val chat = Chat(
+            id = "alice_bob",
+            memberIds = listOf("alice", "bob"),
+            createdBy = "alice",
+            createdAtEpochMs = 1L,
+            updatedAtEpochMs = 40L,
+        )
+        fun message(id: String, at: Long, sending: Boolean) = Message(
+            id = id,
+            chatId = chat.id,
+            senderId = "alice",
+            type = MessageType.TEXT,
+            text = id,
+            createdAtEpochMs = at,
+            isSending = sending,
+        )
+        fun texts(messages: List<Message>, chat: Chat) =
+            messages.map { ReadReceiptLogic.statusText(it, messages, chat, "alice", emptyMap()) }
+
+        val first = message("m1", 40L, sending = false)
+        val offline = listOf(first, message("m2", 50L, sending = true), message("m3", 60L, sending = true))
+        // Every unsent message says so; the last one the server has keeps its own status.
+        assertEquals(listOf("Delivered", "Sending…", "Sending…"), texts(offline, chat))
+        // This phone's clock may be behind the reader's: an unsent message is never "Read".
+        val readLater = chat.copy(lastReadAtEpochMs = mapOf("bob" to 70L))
+        assertEquals(listOf("Read", "Sending…", "Sending…"), texts(offline, readLater))
+
+        val sent = offline.map { it.copy(isSending = false) }
+        assertEquals(listOf(null, null, "Delivered"), texts(sent, chat))
+    }
+
+    @Test
     fun tapbackToggleAndAggregation() {
         assertEquals(Tapback.HEART, TapbackLogic.toggled(null, Tapback.HEART))
         assertNull(TapbackLogic.toggled(Tapback.HEART, Tapback.HEART))
@@ -114,6 +147,28 @@ class M2LogicTest {
         assertTrue(NotificationRouting.shouldSuppressForegroundBanner("c1", "c1"))
         assertFalse(NotificationRouting.shouldSuppressForegroundBanner("c1", "c2"))
         assertFalse(NotificationRouting.shouldSuppressForegroundBanner(null, "c1"))
+    }
+
+    @Test
+    fun quickReactionsShowTheMostUsedFirst() {
+        fun emoji(value: String) = requireNotNull(Tapback.fromWire(value))
+        assertEquals(Tapback.quickPicks, TapbackLogic.quickPicks(emptyMap()))
+        // The defaults fill the row, without repeating what is already there.
+        assertEquals(
+            listOf("🔥", "❤️", "🎉", "👍", "😂", "👎", "😮", "😢", "🙏"),
+            TapbackLogic.quickPicks(
+                mapOf(Tapback.PARTY to 2, emoji("🔥") to 5, Tapback.HEART to 2, emoji("✅") to 0),
+            ).map { it.emoji },
+        )
+
+        // More different ones than there are spots: the least used are left out.
+        val animals = listOf("🐶", "🐱", "🐭", "🐹", "🐰", "🦊", "🐻", "🐼", "🐨", "🐯").map(::emoji)
+        val counts = animals.withIndex().associate { (index, animal) -> animal to 20 - index }
+        assertEquals(animals.take(9), TapbackLogic.quickPicks(counts))
+        // The user's own reaction is still offered, so it can be removed.
+        assertEquals(animals.take(9) + Tapback.HEART, TapbackLogic.menuChoices(Tapback.HEART, counts))
+        assertEquals(animals.take(9), TapbackLogic.menuChoices(animals[0], counts))
+        assertEquals(animals.take(9), TapbackLogic.menuChoices(null, counts))
     }
 
     @Test
