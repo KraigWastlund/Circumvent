@@ -81,6 +81,7 @@ import com.ktw.circumvent.model.MessageType
 import com.ktw.circumvent.model.Tapback
 import com.ktw.circumvent.model.ThreadStyle
 import com.ktw.circumvent.push.ActiveChatTracker
+import com.ktw.circumvent.push.PushNotifications
 import com.ktw.circumvent.util.ChatIdentity
 import com.ktw.circumvent.util.MediaLimits
 import com.ktw.circumvent.util.MediaViewerTarget
@@ -205,6 +206,12 @@ fun ChatThreadScreen(
                 viewModel.closeInfo(currentProfiles)
             }
         }
+    }
+    val context = LocalContext.current
+    // Again for a new message: its push can come in while the app is on its way to the screen.
+    LifecycleResumeEffect(chatId, state.messages.lastOrNull()?.id) {
+        PushNotifications.clearChat(context, chatId)
+        onPauseOrDispose {}
     }
 
     VoicePlaybackInThread(

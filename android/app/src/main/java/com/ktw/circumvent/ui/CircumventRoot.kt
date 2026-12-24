@@ -7,11 +7,13 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavType
@@ -20,6 +22,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.ktw.circumvent.push.PushNotifications
 import com.ktw.circumvent.util.AccountDeletion
 import com.ktw.circumvent.util.ChatSplitLayout
 
@@ -86,6 +89,18 @@ private fun SignedInNav(appViewModel: AppViewModel) {
         val chatId = session.pendingChatId ?: return@LaunchedEffect
         openChat(chatId)
         appViewModel.consumePendingChatId()
+    }
+
+    // Also on return to the app: a chat may have been read on another device meanwhile.
+    // Not on every change to a chat, such as someone typing.
+    val appContext = LocalContext.current
+    val myUid = session.uid.orEmpty()
+    val readAndMuted = remember(session.chats, myUid) {
+        session.chats.map { Triple(it.id, it.lastReadAtEpochMs[myUid], it.isMutedBy(myUid)) }
+    }
+    LifecycleResumeEffect(myUid, readAndMuted) {
+        PushNotifications.clearStale(appContext, session.chats, myUid)
+        onPauseOrDispose {}
     }
 
     val chatList = @Composable {

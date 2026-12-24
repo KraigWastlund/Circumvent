@@ -63,6 +63,7 @@ The submodule is built with `android/kraigkit.gradle.kts` instead of its own bui
 - On iOS the same long-press menu has Copy and Select Text for text messages (Select Text opens the message with the iOS selection handles), and Delete on your own messages.
 - Chat Info includes Mute/Unmute via `mutedBy.{uid}`. Muted chats show a bell-slash icon and skip push fan-out.
 - After sign-in, iOS and Android register FCM tokens on `users/{uid}.fcmTokens` and remove the device token on Sign Out. Notification taps deep-link to `chatId`.
+- Opening a chat on Android clears its notifications, and messages read on another device clear theirs. The functions name each one with a tag (`chatNotificationTag` in `push.ts`, `ChatNotificationTag.kt`), because Android shows pushes itself while the app is closed. Event reminders have no tag and stay.
 - The `onMessageCreated` Cloud Function sends APNs/FCM payloads, excludes the sender and muted members, and prunes invalid tokens.
 
 ## Encrypted messages
