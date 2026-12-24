@@ -1,5 +1,11 @@
 [
   {
+    "build": 48,
+    "version": "1.0",
+    "date": "2026-12-23",
+    "notes": "New: reactions now pop in when they're added to a message, and the chat scrolls smoothly along with them instead of jumping. Reacting to a message you sent no longer makes it briefly say Sending again. Birthdays are now picked with a date picker instead of separate month and day menus. Any year works; only the month and day are saved."
+  },
+  {
     "build": 47,
     "version": "1.0",
     "date": "2026-12-23",
