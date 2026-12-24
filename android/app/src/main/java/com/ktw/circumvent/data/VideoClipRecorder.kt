@@ -16,9 +16,9 @@ import java.io.IOException
 interface ClipCamera {
     /** Called later, never from within [open] or a function of [Session]. */
     interface Listener {
-        fun onStarted(canFlip: Boolean)
+        fun onStarted()
 
-        /** How much is recorded, without the time it takes to switch cameras. */
+        /** How much is recorded. */
         fun onProgress(seconds: Double)
 
         /** After [Session.stop], at the maximum length, or when it broke off. Nothing comes after it. */
@@ -29,8 +29,6 @@ interface ClipCamera {
     }
 
     interface Session {
-        fun flip()
-
         /** Completes the file. [Listener.onFinished] follows. */
         fun stop()
 
@@ -38,13 +36,13 @@ interface ClipCamera {
         fun discard()
     }
 
-    /** Starts with the front camera. Null when the phone won't let us record now, for example during a call. */
+    /** Null when the phone won't let us record now, for example during a call. */
     fun open(file: File, withSound: Boolean, listener: Listener): Session?
 }
 
 /**
  * Records one short video at a time for the composer's video button. Unlike a voice message it can't
- * be paused: whatever interrupts it discards it. Use it on the main thread.
+ * be paused: whatever interrupts it discards it, unless it is [Phase.READY]. Use it on the main thread.
  */
 class VideoClipRecorder(
     private val camera: ClipCamera,
@@ -53,10 +51,18 @@ class VideoClipRecorder(
     private val sourceOf: (File) -> String,
     private val scope: CoroutineScope,
     private val now: () -> Long,
-    /** True while the camera and microphone are recording, or about to. */
+    /** True from the start until the video is sent or cancelled. */
     private val onActiveChange: (Boolean) -> Unit,
 ) {
-    enum class Phase { IDLE, STARTING, RECORDING, FINISHING }
+    enum class Phase {
+        IDLE,
+        STARTING,
+        RECORDING,
+
+        /** Stopped at the maximum length, and waits to be sent or cancelled. */
+        READY,
+        FINISHING,
+    }
 
     sealed interface Outcome {
         data class Recorded(val source: String) : Outcome
@@ -74,14 +80,15 @@ class VideoClipRecorder(
         private set
     var hasSound by mutableStateOf(true)
         private set
-    var canFlip by mutableStateOf(false)
-        private set
 
     /** Can still be cancelled. */
-    val isActive: Boolean get() = phase == Phase.STARTING || phase == Phase.RECORDING
+    val isActive: Boolean get() = phase != Phase.IDLE && phase != Phase.FINISHING
 
     /** Really recording now, so not yet while the camera starts. */
     var onStarted: () -> Unit = {}
+
+    /** Whether a video that reached the maximum length goes out right away, instead of being [Phase.READY]. */
+    var sendsAtLimit: () -> Boolean = { false }
     var onOutcome: (Outcome) -> Unit = {}
 
     private var session: ClipCamera.Session? = null
@@ -125,15 +132,13 @@ class VideoClipRecorder(
         return true
     }
 
-    fun flip() {
-        if (phase != Phase.RECORDING || !canFlip) return
-        lastSignAt = now()
-        session?.flip()
-    }
-
     /** Stops; [onOutcome] gets the video. False when it was too short, and is deleted. */
     fun finish(): Boolean {
         if (!isActive) return true
+        if (phase == Phase.READY) {
+            deliver()
+            return true
+        }
         if (elapsedSeconds < MediaLimits.MIN_CLIP_SECONDS) {
             cancel()
             return false
@@ -151,10 +156,21 @@ class VideoClipRecorder(
         if (isActive) discard()
     }
 
+    /** A finished video stays, but lifting the finger no longer sends it. */
     fun interrupt() {
         if (!isActive) return
+        if (phase == Phase.READY) {
+            isHeld = false
+            return
+        }
         discard()
         onOutcome(Outcome.Interrupted)
+    }
+
+    private fun deliver() {
+        val source = source ?: return
+        reset()
+        onOutcome(Outcome.Recorded(source))
     }
 
     private fun fail() {
@@ -176,16 +192,14 @@ class VideoClipRecorder(
         file = null
         elapsedSeconds = 0.0
         isHeld = false
-        canFlip = false
         phase = Phase.IDLE
         if (wasActive) onActiveChange(false)
     }
 
     private inner class Listener : ClipCamera.Listener {
-        override fun onStarted(canFlip: Boolean) {
+        override fun onStarted() {
             if (phase != Phase.STARTING) return
             lastSignAt = now()
-            this@VideoClipRecorder.canFlip = canFlip
             phase = Phase.RECORDING
             onStarted()
         }
@@ -196,11 +210,13 @@ class VideoClipRecorder(
         }
 
         override fun onFinished(isComplete: Boolean) {
-            val source = source ?: return
+            if (source == null) return
             val isUsable = isComplete && (file?.length() ?: 0) > 0
             if (!isUsable) return fail()
-            reset()
-            onOutcome(Outcome.Recorded(source))
+            // Send was tapped, or the finger lifted.
+            if (phase == Phase.FINISHING || sendsAtLimit()) return deliver()
+            watchdog?.cancel()
+            phase = Phase.READY
         }
 
         override fun onInterrupted() = interrupt()
@@ -209,7 +225,7 @@ class VideoClipRecorder(
     private companion object {
         const val WATCH_MS = 500L
 
-        /** Starting or switching a camera takes at most a second or two. */
+        /** Starting the camera takes at most a second or two. */
         const val STALLED_MS = 6_000L
     }
 }

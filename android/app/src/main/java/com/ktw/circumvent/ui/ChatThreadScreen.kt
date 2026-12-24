@@ -148,11 +148,12 @@ fun ChatThreadScreen(
         onError = onError,
     )
     val video = rememberVideoClipControls(
+        chat = recorder,
         // From here on it is like a video from the camera app.
         onRecorded = { MediaOutbox.shared.send(it, chatId, session.uid.orEmpty()) },
         onError = onError,
     )
-    // Something opens over the chat. A voice message waits; a video is discarded.
+    // Something opens over the chat. A voice message waits; an unfinished video is discarded.
     val stopRecording = {
         recorder.interrupt()
         video?.recorder?.interrupt()

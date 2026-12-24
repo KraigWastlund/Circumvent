@@ -2,14 +2,11 @@ package com.ktw.circumvent.data
 
 import android.annotation.SuppressLint
 import android.content.Context
-import androidx.annotation.OptIn
 import androidx.camera.core.CameraSelector
-import androidx.camera.core.CameraState
 import androidx.camera.core.Preview
 import androidx.camera.core.resolutionselector.AspectRatioStrategy
 import androidx.camera.core.resolutionselector.ResolutionSelector
 import androidx.camera.lifecycle.ProcessCameraProvider
-import androidx.camera.video.ExperimentalPersistentRecording
 import androidx.camera.video.FallbackStrategy
 import androidx.camera.video.FileOutputOptions
 import androidx.camera.video.Quality
@@ -20,12 +17,10 @@ import androidx.camera.video.VideoCapture
 import androidx.camera.video.VideoRecordEvent
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.LifecycleOwner
-import androidx.lifecycle.LiveData
-import androidx.lifecycle.Observer
 import com.ktw.circumvent.util.MediaLimits
 import java.io.File
 
-/** Films with CameraX, which can switch cameras during a recording. */
+/** Films with CameraX, only ever with the front camera. */
 class PhoneClipCamera(private val context: Context, private val screen: LifecycleOwner) : ClipCamera {
     private var session: PhoneClipSession? = null
 
@@ -74,9 +69,6 @@ private class PhoneClipSession(
 
     private var provider: ProcessCameraProvider? = null
     private var recording: Recording? = null
-    private var isFront = true
-    private var canFlip = false
-    private var isFlipping = false
 
     /** Finished or discarded. */
     private var isOver = false
@@ -92,28 +84,16 @@ private class PhoneClipSession(
 
     // The caller has asked for the permission.
     @SuppressLint("MissingPermission")
-    @OptIn(ExperimentalPersistentRecording::class)
     private fun begin(provider: ProcessCameraProvider) {
         this.provider = provider
-        isFront = provider.hasCamera(CameraSelector.DEFAULT_FRONT_CAMERA)
-        canFlip = isFront && provider.hasCamera(CameraSelector.DEFAULT_BACK_CAMERA)
-        bind(provider)
+        provider.bindToLifecycle(screen, CameraSelector.DEFAULT_FRONT_CAMERA, preview, video)
         val options = FileOutputOptions.Builder(file)
             .setDurationLimitMillis(MediaLimits.MAX_CLIP_SECONDS * 1000L)
             .build()
         recording = recorder.prepareRecording(context, options)
             .run { if (withSound) withAudioEnabled() else this }
-            // Goes on when the camera is switched.
-            .asPersistentRecording()
             .start(mainThread, ::onEvent)
     }
-
-    private fun bind(provider: ProcessCameraProvider) = provider.bindToLifecycle(
-        screen,
-        if (isFront) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA,
-        preview,
-        video,
-    )
 
     private fun onEvent(event: VideoRecordEvent) {
         when (event) {
@@ -122,41 +102,10 @@ private class PhoneClipSession(
                     event.error == VideoRecordEvent.Finalize.ERROR_DURATION_LIMIT_REACHED
                 if (isOver) file.delete() else end(isComplete)
             }
-            is VideoRecordEvent.Start -> if (!isOver) listener.onStarted(canFlip)
+            is VideoRecordEvent.Start -> if (!isOver) listener.onStarted()
             is VideoRecordEvent.Status ->
                 if (!isOver) listener.onProgress(event.recordingStats.recordedDurationNanos / 1e9)
         }
-    }
-
-    override fun flip() {
-        val provider = provider ?: return
-        val recording = recording ?: return
-        if (!canFlip || isFlipping || isOver) return
-        isFlipping = true
-        // Otherwise the sound would go on over a frozen picture.
-        recording.pause()
-        // Not right away: the listener isn't called from within here.
-        mainThread.execute {
-            if (isOver) return@execute
-            attempt {
-                provider.unbind(preview, video)
-                isFront = !isFront
-                whenOpen(bind(provider).cameraInfo.cameraState) {
-                    isFlipping = false
-                    if (!isOver) recording.resume()
-                }
-            }
-        }
-    }
-
-    private fun whenOpen(state: LiveData<CameraState>, action: () -> Unit) {
-        state.observe(screen, object : Observer<CameraState> {
-            override fun onChanged(value: CameraState) {
-                if (value.type != CameraState.Type.OPEN) return
-                state.removeObserver(this)
-                action()
-            }
-        })
     }
 
     override fun stop() {

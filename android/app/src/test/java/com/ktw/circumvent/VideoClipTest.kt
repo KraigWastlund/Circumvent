@@ -30,7 +30,6 @@ class VideoClipTest {
         var withSound: Boolean? = null
         var isOn = false
         var stops = 0
-        var flips = 0
 
         override fun open(file: File, withSound: Boolean, listener: ClipCamera.Listener): ClipCamera.Session? {
             if (!isAllowed) return null
@@ -39,10 +38,6 @@ class VideoClipTest {
             this.withSound = withSound
             isOn = true
             return object : ClipCamera.Session {
-                override fun flip() {
-                    flips++
-                }
-
                 override fun stop() {
                     stops++
                 }
@@ -54,7 +49,7 @@ class VideoClipTest {
         }
 
         fun record(seconds: Double) {
-            listener.onStarted(canFlip = true)
+            listener.onStarted()
             listener.onProgress(seconds)
         }
     }
@@ -66,7 +61,7 @@ class VideoClipTest {
     private val files by lazy { CameraFiles(folder.root) }
     private val left get() = folder.root.listFiles().orEmpty().map { it.path }
 
-    private fun TestScope.controls() = VideoClipControls(
+    private fun TestScope.controls(isLiveMode: Boolean = true) = VideoClipControls(
         VideoClipRecorder(
             camera,
             files,
@@ -75,6 +70,7 @@ class VideoClipTest {
             now = { currentTime },
             onActiveChange = { active += it },
         ),
+        isLiveMode,
     ).apply {
         hasAsked = { true }
         hasMicrophone = { true }
@@ -193,17 +189,6 @@ class VideoClipTest {
     }
 
     @Test
-    fun switchesCamerasOnlyWhileRecording() = runTest {
-        val controls = controls()
-        controls.start(held = true)
-        controls.recorder.flip()
-        assertEquals(0, camera.flips)
-        camera.record(1.0)
-        controls.recorder.flip()
-        assertEquals(1, camera.flips)
-    }
-
-    @Test
     fun asksForCameraAndMicrophone() = runTest {
         val controls = controls()
         var asked = 0
@@ -223,6 +208,90 @@ class VideoClipTest {
         assertTrue(controls.hint!!.startsWith("Videos will have no sound."))
         controls.start(held = true)
         assertEquals(false, camera.withSound)
+    }
+
+    /** Records up to the maximum length. */
+    private fun recordAll() {
+        camera.record(5.0)
+        camera.listener.onFinished(isComplete = true)
+    }
+
+    @Test
+    fun withoutLiveModeItWaitsForSendAtTheMaximumLength() = runTest {
+        val controls = controls(isLiveMode = false)
+        controls.start(held = false)
+        recordAll()
+        assertEquals(Phase.READY, controls.recorder.phase)
+        assertTrue(controls.recorder.isActive)
+        assertEquals(emptyList<String>(), sent)
+
+        // Nothing is stalled, and it isn't recording any more, so leaving the app keeps it.
+        advanceTimeBy(20_000)
+        controls.recorder.interrupt()
+        assertEquals(Phase.READY, controls.recorder.phase)
+        assertEquals(1, left.size)
+
+        controls.send()
+        assertEquals(left, sent)
+        assertEquals(Phase.IDLE, controls.recorder.phase)
+        assertEquals(listOf(true, false), active)
+        assertEquals(emptyList<String>(), errors)
+    }
+
+    @Test
+    fun aFinishedVideoCanBeCancelled() = runTest {
+        val controls = controls(isLiveMode = false)
+        controls.start(held = false)
+        recordAll()
+        controls.recorder.cancel()
+        assertEquals(emptyList<String>(), sent + left)
+        assertEquals(Phase.IDLE, controls.recorder.phase)
+        assertEquals(listOf(true, false), active)
+    }
+
+    @Test
+    fun withoutLiveModePermissionStartsIt() = runTest {
+        val controls = controls(isLiveMode = false)
+        controls.hasAsked = { false }
+        controls.start(held = false)
+        assertFalse(camera.isOn)
+        controls.hasAsked = { true }
+        controls.onPermissionAnswer(hasCamera = true)
+        assertTrue(camera.isOn)
+        assertNull(controls.hint)
+    }
+
+    @Test
+    fun theMaximumLengthDoesNotSendWhileCancelling() = runTest {
+        val controls = controls()
+        fun reachLimitSliding() {
+            controls.start(held = true)
+            controls.slide(50f, 100f)
+            recordAll()
+            assertEquals(Phase.READY, controls.recorder.phase)
+        }
+        reachLimitSliding()
+        controls.slide(100f, 100f)
+        controls.release()
+        assertEquals(emptyList<String>(), sent + left)
+
+        reachLimitSliding()
+        controls.release()
+        assertEquals(1, sent.size)
+
+        reachLimitSliding()
+        controls.slide(5f, 100f)
+        assertEquals(2, sent.size)
+        controls.release()
+        assertEquals(2, sent.size)
+
+        // The phone took the touch away: now it waits for Send or Cancel.
+        reachLimitSliding()
+        controls.loseTouch()
+        assertFalse(controls.recorder.isHeld)
+        assertEquals(2, sent.size)
+        controls.send()
+        assertEquals(3, sent.size)
     }
 
     @Test

@@ -25,9 +25,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Cameraswitch
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.MicOff
+import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -64,6 +64,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.ktw.circumvent.data.CameraFiles
 import com.ktw.circumvent.data.PhoneClipCamera
+import com.ktw.circumvent.data.SavedVoiceSettings
 import com.ktw.circumvent.data.VideoClipRecorder
 import com.ktw.circumvent.data.VideoClipRecorder.Phase
 import com.ktw.circumvent.data.VoicePlayer
@@ -72,9 +73,12 @@ import com.ktw.circumvent.util.MediaLimits
 
 private const val HOLD_HINT = "Hold the video button to record, release to send."
 
-/** What the video button, its preview and Send do in the open chat. Always hold to record, whatever Live Mode is. */
+/** Sliding further than this part of the way to Cancel looks like cancelling. */
+private const val CANCEL_INTENT = 0.2f
+
+/** What the video button, its preview and Send do in the open chat. Follows Live Mode, like [VoiceControls]. */
 @Stable
-class VideoClipControls(val recorder: VideoClipRecorder) : HoldToRecord {
+class VideoClipControls(val recorder: VideoClipRecorder, val isLiveMode: Boolean) : HoldToRecord {
     /** A tap shouldn't make the camera flash up. */
     override val holdDelayMs: Long get() = 150
 
@@ -97,9 +101,12 @@ class VideoClipControls(val recorder: VideoClipRecorder) : HoldToRecord {
     internal var onRecorded: (String) -> Unit = {}
     internal var onError: (String) -> Unit = {}
     private var wasAskedByHolding = true
+    private var isCancelling = false
 
     init {
         recorder.onStarted = { vibrate() }
+        // Otherwise it waits for Send, or for the finger that is on its way to Cancel.
+        recorder.sendsAtLimit = { recorder.isHeld && !isCancelling }
         recorder.onOutcome = { outcome ->
             when (outcome) {
                 is VideoClipRecorder.Outcome.Recorded -> {
@@ -113,6 +120,7 @@ class VideoClipControls(val recorder: VideoClipRecorder) : HoldToRecord {
         }
     }
 
+    /** Too short for a hold, in Live Mode. */
     override fun tap() {
         if (recorder.phase != Phase.IDLE) return
         if (hasAsked()) hint = HOLD_HINT else ask(held = true)
@@ -123,6 +131,7 @@ class VideoClipControls(val recorder: VideoClipRecorder) : HoldToRecord {
         if (recorder.phase != Phase.IDLE) return
         hint = null
         slid = 0f
+        isCancelling = false
         when {
             !hasAsked() -> ask(held)
             !recorder.start(held, withSound = hasMicrophone()) ->
@@ -145,7 +154,12 @@ class VideoClipControls(val recorder: VideoClipRecorder) : HoldToRecord {
     override fun slide(distance: Float, cancelDistance: Float) {
         if (!recorder.isHeld) return
         slid = distance.coerceAtLeast(0f)
-        if (slid < cancelDistance) return
+        isCancelling = slid > cancelDistance * CANCEL_INTENT
+        if (slid < cancelDistance) {
+            // Back from Cancel, after the maximum length.
+            if (recorder.phase == Phase.READY && !isCancelling) send()
+            return
+        }
         recorder.cancel()
         vibrate()
         hint = "Recording cancelled"
@@ -166,15 +180,22 @@ class VideoClipControls(val recorder: VideoClipRecorder) : HoldToRecord {
     }
 }
 
-/** Discards the recording when the app leaves the screen or the chat closes. Null without a camera. */
+/**
+ * Discards the recording when the app leaves the screen or the chat closes. Null without a front
+ * camera. [chat] is anything that is different for another chat.
+ */
 @Composable
-fun rememberVideoClipControls(onRecorded: (String) -> Unit, onError: (String) -> Unit): VideoClipControls? {
+fun rememberVideoClipControls(
+    chat: Any,
+    onRecorded: (String) -> Unit,
+    onError: (String) -> Unit,
+): VideoClipControls? {
     val context = LocalContext.current
-    if (!remember(context) { context.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY) }) return null
+    if (!remember(context) { context.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_FRONT) }) return null
     val screen = LocalLifecycleOwner.current
     val haptics = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
-    val controls = remember(context, screen) {
+    val controls = remember(context, screen, chat) {
         val camera = PhoneClipCamera(context.applicationContext, screen)
         val recorder = VideoClipRecorder(
             camera,
@@ -184,7 +205,9 @@ fun rememberVideoClipControls(onRecorded: (String) -> Unit, onError: (String) ->
             now = SystemClock::elapsedRealtime,
             onActiveChange = { VoicePlayer.shared.isRecording = it },
         )
-        VideoClipControls(recorder).apply { showPreviewOn = { camera.previewSurface = it } }
+        VideoClipControls(recorder, SavedVoiceSettings(context).isLiveMode).apply {
+            showPreviewOn = { camera.previewSurface = it }
+        }
     }
     val asked = remember(context) { context.getSharedPreferences("video-clips", Context.MODE_PRIVATE) }
     val permissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
@@ -212,9 +235,10 @@ fun rememberVideoClipControls(onRecorded: (String) -> Unit, onError: (String) ->
 
 private const val ASKED_FOR_SOUND = "askedForSound"
 
+/** Tap to start; in Live Mode hold to record, lift to send and slide away to cancel. */
 @Composable
 fun VideoClipButton(controls: VideoClipControls) =
-    HoldToRecordButton(controls, controls.recorder.isHeld, Icons.Filled.Videocam, "Record video message")
+    RecordButton(controls, controls.isLiveMode, controls.recorder.isHeld, Icons.Filled.Videocam, "Record video message")
 
 /**
  * Above the message box: the hint, how to turn on the camera, and what is being recorded.
@@ -224,8 +248,11 @@ fun VideoClipButton(controls: VideoClipControls) =
 fun VideoClipPanel(controls: VideoClipControls, availableHeight: Int) {
     RecordingHint(controls.hint, onShown = { controls.hint = null })
     if (controls.needsPermission) CameraAccessDialog(onClose = { controls.needsPermission = false })
-    // Until the video is finished: it still gets its last pictures.
-    if (controls.recorder.phase != Phase.IDLE) ClipPreview(controls, availableHeight)
+    val phase = controls.recorder.phase
+    if (phase == Phase.IDLE) return
+    KeepOrientation()
+    // Also while the video is being finished: it still gets its last pictures.
+    if (phase != Phase.READY) ClipPreview(controls, availableHeight)
 }
 
 @Composable
@@ -234,10 +261,9 @@ private fun ClipPreview(controls: VideoClipControls, availableHeight: Int) {
     val isUpright = LocalConfiguration.current.orientation != Configuration.ORIENTATION_LANDSCAPE
     // Leaves some of the messages in view when the keyboard is up.
     val height = with(LocalDensity.current) { (availableHeight * 0.55f).toDp() }.coerceIn(96.dp, 280.dp)
-    KeepOrientation()
-    // Another screen came over the chat.
+    // Another screen came over the chat. At the maximum length this only closes, maybe under a held finger.
     DisposableEffect(controls) {
-        onDispose { recorder.interrupt() }
+        onDispose { if (recorder.phase != Phase.READY) recorder.interrupt() }
     }
     Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), contentAlignment = Alignment.CenterEnd) {
         Box(
@@ -282,21 +308,13 @@ private fun ClipPreview(controls: VideoClipControls, availableHeight: Int) {
                         .padding(horizontal = 8.dp, vertical = 4.dp),
                 )
             }
-            if (recorder.phase == Phase.RECORDING && recorder.canFlip) {
-                IconButton(
-                    onClick = recorder::flip,
-                    modifier = Modifier.align(Alignment.BottomEnd).padding(4.dp).overVideo(),
-                ) {
-                    Icon(Icons.Filled.Cameraswitch, contentDescription = "Switch camera", tint = Color.White)
-                }
-            }
         }
     }
 }
 
 private fun Modifier.overVideo() = background(Color.Black.copy(alpha = 0.45f), CircleShape)
 
-/** Turning the phone would start the screen over, and end the hold. */
+/** Turning the phone would start the screen over, and discard the video. */
 @Composable
 private fun KeepOrientation() {
     val activity = LocalActivity.current ?: return
@@ -307,11 +325,11 @@ private fun KeepOrientation() {
     }
 }
 
-/** In place of the message box while recording: how to cancel. */
+/** In place of the message box while recording, and until the video is sent: how to cancel. */
 @Composable
 fun VideoClipBar(controls: VideoClipControls, modifier: Modifier = Modifier) {
     val recorder = controls.recorder
-    val isStarting = recorder.phase == Phase.STARTING
+    val isReady = recorder.phase == Phase.READY
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -330,13 +348,26 @@ fun VideoClipBar(controls: VideoClipControls, modifier: Modifier = Modifier) {
                 )
             }
         }
-        if (!isStarting) RecordingDot()
+        if (isReady) {
+            Icon(
+                Icons.Filled.Pause,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(18.dp),
+            )
+        } else if (recorder.phase == Phase.RECORDING) {
+            RecordingDot()
+        }
         // The time is on the preview: next to a held button there is only room for the hint.
         if (recorder.isHeld) {
             SlideHint(controls, Modifier.weight(1f))
         } else {
             Text(
-                if (isStarting) "Starting…" else "Recording video",
+                when {
+                    isReady -> "Maximum length reached"
+                    recorder.phase == Phase.STARTING -> "Starting…"
+                    else -> "Recording video"
+                },
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,

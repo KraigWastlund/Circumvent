@@ -11,6 +11,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -54,8 +55,17 @@ interface HoldToRecord {
     fun loseTouch()
 }
 
+/** Tap to start, or in Live Mode [HoldToRecordButton]. */
 @Composable
-fun HoldToRecordButton(target: HoldToRecord, isHeld: Boolean, icon: ImageVector, label: String) {
+fun RecordButton(target: HoldToRecord, isLiveMode: Boolean, isHeld: Boolean, icon: ImageVector, label: String) {
+    if (isLiveMode) return HoldToRecordButton(target, isHeld, icon, label)
+    IconButton(onClick = { target.start(held = false) }, modifier = Modifier.composerButtonBacking()) {
+        Icon(icon, contentDescription = label, tint = MaterialTheme.colorScheme.primary)
+    }
+}
+
+@Composable
+private fun HoldToRecordButton(target: HoldToRecord, isHeld: Boolean, icon: ImageVector, label: String) {
     val scale by animateFloatAsState(if (isHeld) 1.2f else 1f, label = "record")
     val cancelDistance = with(LocalDensity.current) { SLIDE_TO_CANCEL.toPx() }
     // Towards the start of the row.

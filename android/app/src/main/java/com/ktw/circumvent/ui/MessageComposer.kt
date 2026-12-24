@@ -128,7 +128,7 @@ fun MessageComposer(
     modifier: Modifier = Modifier,
     /** Null when voice messages can't be recorded. */
     voice: VoiceControls? = null,
-    /** Null without a camera. */
+    /** Null without a front camera. */
     video: VideoClipControls? = null,
     /** Long press on Send: choose an effect for the message first. */
     onChooseEffect: () -> Unit = {},

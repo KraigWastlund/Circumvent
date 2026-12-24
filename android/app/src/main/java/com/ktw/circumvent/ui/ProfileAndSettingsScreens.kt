@@ -345,10 +345,10 @@ private fun VoiceSettingsSection() {
     SettingsSection(
         title = "Voice Messages",
         footer = if (isLiveMode) {
-            "Hold the mic button while you talk and let go to send. Slide left to cancel. " +
+            "Hold the mic or video button to record and let go to send. Slide left to cancel. " +
                 "New voice messages play as they arrive while you're viewing that chat."
         } else {
-            "Tap the mic button to start recording, then tap Send. Turn on Live Mode to hold to record " +
+            "Tap the mic or video button to start recording, then tap Send. Turn on Live Mode to hold to record " +
                 "and play new voice messages automatically while you're viewing that chat."
         },
     ) {

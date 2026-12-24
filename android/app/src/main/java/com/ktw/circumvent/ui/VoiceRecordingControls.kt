@@ -192,19 +192,8 @@ internal fun RecordingHint(hint: String?, onShown: () -> Unit) {
 
 /** Tap to start; in Live Mode hold to record, lift to send and slide away to cancel. */
 @Composable
-fun VoiceMicButton(controls: VoiceControls) {
-    if (!controls.isLiveMode) {
-        IconButton(onClick = { controls.start(held = false) }, modifier = Modifier.composerButtonBacking()) {
-            Icon(
-                Icons.Filled.Mic,
-                contentDescription = "Record voice message",
-                tint = MaterialTheme.colorScheme.primary,
-            )
-        }
-        return
-    }
-    HoldToRecordButton(controls, controls.recorder.isHeld, Icons.Filled.Mic, "Record voice message")
-}
+fun VoiceMicButton(controls: VoiceControls) =
+    RecordButton(controls, controls.isLiveMode, controls.recorder.isHeld, Icons.Filled.Mic, "Record voice message")
 
 /** In place of the message box while recording: Cancel, the time and the live waveform. */
 @Composable
