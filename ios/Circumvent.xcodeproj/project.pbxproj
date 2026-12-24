@@ -169,6 +169,7 @@
 		7D1300000000000001300007 /* AlertSoundTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1300000000000001301007 /* AlertSoundTests.swift */; };
 		7D640000000000000000B003 /* MessageReplyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D640000000000000000B004 /* MessageReplyTests.swift */; };
 		7D670000000000000000B003 /* PollMessageTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D670000000000000000B004 /* PollMessageTests.swift */; };
+		7D7A000000000000000A000B /* GamePictureTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D7A000000000000000A000C /* GamePictureTests.swift */; };
 		7D7A000000000000000A0009 /* ChatGameTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D7A000000000000000A000A /* ChatGameTests.swift */; };
 		7D680000000000000000B003 /* MessagePinsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D680000000000000000B004 /* MessagePinsTests.swift */; };
 		7D710000000000000000B003 /* MessageMentionsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D710000000000000000B004 /* MessageMentionsTests.swift */; };
@@ -479,6 +480,7 @@
 		7D1300000000000001301007 /* AlertSoundTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AlertSoundTests.swift; sourceTree = "<group>"; };
 		7D640000000000000000B004 /* MessageReplyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessageReplyTests.swift; sourceTree = "<group>"; };
 		7D670000000000000000B004 /* PollMessageTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PollMessageTests.swift; sourceTree = "<group>"; };
+		7D7A000000000000000A000C /* GamePictureTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GamePictureTests.swift; sourceTree = "<group>"; };
 		7D7A000000000000000A000A /* ChatGameTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatGameTests.swift; sourceTree = "<group>"; };
 		7D680000000000000000B004 /* MessagePinsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessagePinsTests.swift; sourceTree = "<group>"; };
 		7D710000000000000000B004 /* MessageMentionsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessageMentionsTests.swift; sourceTree = "<group>"; };
@@ -689,6 +691,7 @@
 				7D1300000000000001301007 /* AlertSoundTests.swift */,
 				7D640000000000000000B004 /* MessageReplyTests.swift */,
 				7D670000000000000000B004 /* PollMessageTests.swift */,
+				7D7A000000000000000A000C /* GamePictureTests.swift */,
 				7D7A000000000000000A000A /* ChatGameTests.swift */,
 				7D680000000000000000B004 /* MessagePinsTests.swift */,
 				7D710000000000000000B004 /* MessageMentionsTests.swift */,
@@ -1390,6 +1393,7 @@
 				7D1300000000000001300007 /* AlertSoundTests.swift in Sources */,
 				7D640000000000000000B003 /* MessageReplyTests.swift in Sources */,
 				7D670000000000000000B003 /* PollMessageTests.swift in Sources */,
+				7D7A000000000000000A000B /* GamePictureTests.swift in Sources */,
 				7D7A000000000000000A0009 /* ChatGameTests.swift in Sources */,
 				7D680000000000000000B003 /* MessagePinsTests.swift in Sources */,
 				7D710000000000000000B003 /* MessageMentionsTests.swift in Sources */,
