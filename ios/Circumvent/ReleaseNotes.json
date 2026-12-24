@@ -1,5 +1,11 @@
 [
   {
+    "build": 42,
+    "version": "1.0",
+    "date": "2026-12-23",
+    "notes": "Fixed: a chat with a very long message in it could jump up and down by itself while you typed. The chat now stays where you left it while you type. The Last read button still takes you to the first message you missed."
+  },
+  {
     "build": 41,
     "version": "1.0",
     "date": "2026-12-23",
