@@ -243,8 +243,8 @@ extension Calendar {
 struct FamilyEventDraft: Equatable {
     var kind: FamilyEvent.Kind = .birthday
     var title = ""
-    var month: Int
-    var day: Int
+    /// Only its month and day count. The picker needs a year, but it's never saved.
+    var birthdayDate: Date
     /// Date, and time if `hasTime`, of an event.
     var eventDate: Date
     var hasTime = false
@@ -265,8 +265,7 @@ struct FamilyEventDraft: Equatable {
 
     init(chatId: String?, now: Date = Date(), calendar: Calendar = .gregorianCurrent) {
         self.chatId = chatId
-        month = calendar.component(.month, from: now)
-        day = calendar.component(.day, from: now)
+        birthdayDate = now
         // The next full hour, tomorrow.
         let tomorrow = calendar.date(byAdding: .day, value: 1, to: now) ?? now
         eventDate = calendar.nextDate(
@@ -281,8 +280,14 @@ struct FamilyEventDraft: Equatable {
         reminder = event.reminder
         sharedWith = event.sharedWith.map(Set.init)
         if event.kind == .birthday {
-            month = event.month
-            day = event.day
+            // The latest one, today included. February 29 goes back to a leap year.
+            let tomorrow = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: now)) ?? now
+            birthdayDate = calendar.nextDate(
+                after: tomorrow,
+                matching: DateComponents(month: event.month, day: event.day, hour: 12),
+                matchingPolicy: .strict,
+                direction: .backward
+            ) ?? now
         } else {
             eventDate = event.date(now: now, calendar: calendar)
             hasTime = event.time != nil
@@ -300,16 +305,18 @@ struct FamilyEventDraft: Equatable {
         replacing original: FamilyEvent? = nil,
         calendar: Calendar = .gregorianCurrent
     ) -> FamilyEvent {
-        let parts = calendar.dateComponents([.year, .month, .day, .hour, .minute], from: eventDate)
         let isBirthday = kind == .birthday
+        let parts = calendar.dateComponents(
+            [.year, .month, .day, .hour, .minute], from: isBirthday ? birthdayDate : eventDate
+        )
         return FamilyEvent(
             id: id,
             chatId: chatId,
             kind: kind,
             title: trimmedTitle,
             year: isBirthday ? nil : parts.year,
-            month: isBirthday ? month : parts.month ?? 1,
-            day: isBirthday ? min(day, FamilyEvent.daysIn(month: month)) : parts.day ?? 1,
+            month: parts.month ?? 1,
+            day: parts.day ?? 1,
             time: usesTime ? .init(hour: parts.hour ?? 0, minute: parts.minute ?? 0) : nil,
             // A time is entered in this device's zone. A whole day keeps the zone it had, so
             // someone in another one fixing a typo doesn't move everybody's reminder.

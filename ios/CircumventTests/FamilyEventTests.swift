@@ -84,6 +84,27 @@ final class FamilyEventTests: XCTestCase {
         }
     }
 
+    func testBirthdayPickerKeepsOnlyTheMonthAndDay() {
+        let now = date("2026-12-23T12:00:00Z")
+        func shown(_ day: String) -> DateComponents {
+            let draft = FamilyEventDraft(event(["date": day])!, now: now, calendar: calendar)
+            XCTAssertEqual(draft.event(id: "e1", uid: "bob", calendar: calendar).dateField, day)
+            return calendar.dateComponents([.year, .month, .day], from: draft.birthdayDate)
+        }
+        // The latest one, today included.
+        XCTAssertEqual(shown("12-23"), DateComponents(year: 2026, month: 12, day: 23))
+        XCTAssertEqual(shown("12-24"), DateComponents(year: 2025, month: 12, day: 24))
+        XCTAssertEqual(shown("02-29"), DateComponents(year: 2024, month: 2, day: 29))
+
+        // Picking the day someone was born doesn't save the year.
+        var draft = FamilyEventDraft(chatId: nil, now: now, calendar: calendar)
+        XCTAssertEqual(draft.event(id: "e1", uid: "bob", calendar: calendar).dateField, "12-23")
+        draft.birthdayDate = date("1952-02-29T19:00:00Z")
+        let saved = draft.event(id: "e1", uid: "bob", calendar: calendar)
+        XCTAssertNil(saved.year)
+        XCTAssertEqual(saved.dateField, "02-29")
+    }
+
     func testEditingFromAnotherTimeZone() {
         let tokyo = calendar.inZone(TimeZone(identifier: "Asia/Tokyo")!)
         let now = date("2026-12-23T12:00:00Z")
