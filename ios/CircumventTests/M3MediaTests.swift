@@ -308,7 +308,7 @@ final class M3MediaTests: XCTestCase {
             id: "c1", memberIds: ["alice", "bob"], createdBy: "alice",
             createdAt: Date(timeIntervalSince1970: 1), updatedAt: Date(timeIntervalSince1970: 1)
         )
-        for type in [MessageType.audio, .video, .image] {
+        for type in [MessageType.text, .audio, .video, .image] {
             // What the listener keeps reporting until it catches up.
             let reported = ["a", "b"].enumerated().map { index, id in
                 Message(id: id, chatId: "c1", senderId: "alice", type: type,
@@ -331,6 +331,47 @@ final class M3MediaTests: XCTestCase {
             // Same rows in the same order: nothing to duplicate or scroll.
             XCTAssertEqual(confirmed.map(\.id), reported.map(\.id))
         }
+    }
+
+    @MainActor
+    func testSendingMessagesAreAskedAboutUntilTheServerHasThem() async {
+        var asked: [String: Int] = [:]
+        var delivered: [String] = []
+        let bothDelivered = expectation(description: "both delivered")
+        bothDelivered.expectedFulfillmentCount = 2
+        let watch = DeliveryWatch(delays: [0.01, 0.02]) { id, chatId in
+            XCTAssertEqual(chatId, "c1")
+            asked[id, default: 0] += 1
+            // More questions than there are delays: the last delay repeats.
+            return id == "text" || asked[id] == 5
+        } onDelivered: { id in
+            delivered.append(id)
+            bothDelivered.fulfill()
+        }
+        watch.update(chatId: "c1", sendingIds: ["text", "offline"])
+        // Another snapshot doesn't start over.
+        watch.update(chatId: "c1", sendingIds: ["text", "offline"])
+        await fulfillment(of: [bothDelivered], timeout: 5)
+        XCTAssertEqual(delivered, ["text", "offline"])
+        XCTAssertEqual(asked, ["text": 1, "offline": 5])
+    }
+
+    @MainActor
+    func testMessagesThatNoLongerShowSendingAreNotAskedAbout() async throws {
+        var asked: Set<String> = []
+        let stillAsked = expectation(description: "the other chat is still asked about")
+        let watch = DeliveryWatch(delays: [0.05]) { id, _ in
+            asked.insert(id)
+            return true
+        } onDelivered: { _ in
+            stillAsked.fulfill()
+        }
+        watch.update(chatId: "c1", sendingIds: ["confirmed"])
+        watch.update(chatId: "c2", sendingIds: ["other"])
+        watch.update(chatId: "c1", sendingIds: [])
+        await fulfillment(of: [stillAsked], timeout: 5)
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(asked, ["other"])
     }
 
     func testOutboxIgnoresDuplicatesAndUnknownIds() {
