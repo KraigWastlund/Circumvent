@@ -87,12 +87,24 @@ final class MessageMenuPlacementTests: XCTestCase {
         XCTAssertNil(MessageMenuPlacement.visiblePart(of: nil, in: viewport))
     }
 
+    func testMenuGrowsOutOfTheMessage() {
+        let message = CGRect(x: 100, y: 300, width: 200, height: 40)
+        let container = CGSize(width: 400, height: 800)
+        func anchor(_ message: CGRect?, _ container: CGSize, trailing: Bool) -> UnitPoint {
+            MessageMenuPlacement.growthAnchor(message: message, container: container, alignsTrailing: trailing)
+        }
+        XCTAssertEqual(anchor(message, container, trailing: true), UnitPoint(x: 0.75, y: 0.4))
+        XCTAssertEqual(anchor(message, container, trailing: false), UnitPoint(x: 0.25, y: 0.4))
+        XCTAssertEqual(anchor(nil, container, trailing: true), .center)
+        XCTAssertEqual(anchor(message, .zero, trailing: true), .center)
+    }
+
     // MARK: Real views
 
     @MainActor
     func testMenuFitsAtEveryTextSizeAndHeight() {
         let overlay = TapbackPickerOverlay(
-            current: .heart, onPick: { _ in }, onMore: {}, onReply: {}, onCopy: {}, onSelectText: {}, onTogglePin: {}, onEdit: {}, onDelete: {}, onDismiss: {}
+            containerSize: .zero, current: .heart, onPick: { _ in }, onMore: {}, onReply: {}, onCopy: {}, onSelectText: {}, onTogglePin: {}, onEdit: {}, onDelete: {}, onDismiss: {}
         )
         for container in [CGSize(width: 320, height: 200), CGSize(width: 375, height: 300), CGSize(width: 402, height: 700)] {
             let limit = MessageMenuPlacement.maxMenuSize(in: container)
