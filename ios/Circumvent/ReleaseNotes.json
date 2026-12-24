@@ -1,5 +1,11 @@
 [
   {
+    "build": 43,
+    "version": "1.0",
+    "date": "2026-12-23",
+    "notes": "Fixed: opening a chat now clears its notifications from the Lock Screen and Notification Center, and messages you read on another device clear when you open the app. Event reminders stay. Also fixed: when a voice message finishes, the next one no longer starts playing by itself. With Live Mode on, new voice messages still play as they arrive."
+  },
+  {
     "build": 42,
     "version": "1.0",
     "date": "2026-12-23",
