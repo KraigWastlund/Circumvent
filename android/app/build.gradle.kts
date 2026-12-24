@@ -15,14 +15,14 @@ val klipyApiKey: String = providers
 
 android {
     namespace = "com.ktw.circumvent"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.ktw.circumvent"
         minSdk = 26
-        targetSdk = 35
+        targetSdk = 36
         // Raise versionCode for every build that gets installed, and add it to ReleaseNotes.kt.
-        versionCode = 1
+        versionCode = 3
         versionName = "1.0"
         buildConfigField("String", "KLIPY_API_KEY", "\"$klipyApiKey\"")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
