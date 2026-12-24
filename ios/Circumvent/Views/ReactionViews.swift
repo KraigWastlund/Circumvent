@@ -1,7 +1,7 @@
 import SwiftUI
 import UIKit
 
-/// The reactions in the long-press menu, and a + that opens `EmojiReactionPicker`.
+/// The reactions in the long-press menu, and a + that opens the emoji keyboard (`EmojiReactionKeyboard`).
 struct ReactionPickerRow: View {
     let current: Tapback?
     /// How often the user added each reaction: the most used come first.
@@ -62,52 +62,69 @@ struct ReactionPickerRow: View {
     }
 }
 
-/// Shows only the emoji keyboard; the first emoji typed becomes the reaction. The sheet itself is a
-/// clear strip right above the keyboard: swiping it down or tapping anywhere outside the keyboard
-/// closes it (#191).
-struct EmojiReactionPicker: View {
-    let onPick: (Tapback) -> Void
-    @Environment(\.dismiss) private var dismiss
+/// While `target` is set, brings up the system emoji keyboard right over the chat, with nothing of the
+/// app's own around it (#192). The first emoji entered becomes the reaction. Closing the keyboard or
+/// tapping in the chat clears `target` without reacting.
+struct EmojiReactionKeyboard: ViewModifier {
+    @Binding var target: Message?
+    let onPick: (Tapback, Message) -> Void
 
-    private static let swipeStripHeight: CGFloat = 44
+    /// Stays on while the keyboard slides away.
+    @State private var coversChat = false
 
-    var body: some View {
-        if EmojiTextField.emojiInputMode != nil {
-            Color.clear
-                .contentShape(Rectangle())
-                .onTapGesture { dismiss() }
-                .accessibilityElement()
-                .accessibilityLabel("Close")
-                .accessibilityAddTraits(.isButton)
-                .accessibilityAction { dismiss() }
-                .background(alignment: .top) {
-                    EmojiInputField(onPick: onPick)
-                        .frame(width: 1, height: 1)
+    /// A little longer than the keyboard takes to slide away.
+    private static let closingTime: Duration = .milliseconds(600)
+
+    func body(content: Content) -> some View {
+        let isEmojiKeyboardOn = target != nil && EmojiTextField.emojiInputMode != nil
+        content
+            // The keyboard covers the message box instead of pushing it up: it isn't typing into it.
+            .ignoresSafeArea(isEmojiKeyboardOn || coversChat ? .keyboard : [], edges: .bottom)
+            .background(alignment: .top) {
+                if let target, isEmojiKeyboardOn {
+                    EmojiInputField(
+                        onPick: { tapback in
+                            onPick(tapback, target)
+                            close(target)
+                        },
+                        onClose: { close(target) }
+                    )
+                    .frame(width: 1, height: 1)
+                    .id(target.id)
                 }
-                .presentationDetents([.height(Self.swipeStripHeight)])
-                .presentationDragIndicator(.hidden)
-                .presentationBackground(.clear)
-        } else {
-            ScrollView {
-                Text("To pick an emoji, turn on the Emoji keyboard in Settings > General > Keyboard > Keyboards.")
-                    .font(.subheadline)
-                    .foregroundStyle(Color.smallPrint)
-                    .multilineTextAlignment(.center)
-                    .frame(maxWidth: .infinity)
-                    .padding(24)
             }
-            .presentationDetents([.height(140)])
-            .presentationDragIndicator(.visible)
-        }
+            .task(id: isEmojiKeyboardOn) {
+                if isEmojiKeyboardOn {
+                    coversChat = true
+                } else if coversChat {
+                    try? await Task.sleep(for: Self.closingTime)
+                    if !Task.isCancelled { coversChat = false }
+                }
+            }
+            .alert("Emoji Keyboard Is Off", isPresented: Binding(
+                get: { target != nil && !isEmojiKeyboardOn },
+                set: { if !$0 { target = nil } }
+            )) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text("To pick an emoji, turn on the Emoji keyboard in Settings > General > Keyboard > Keyboards.")
+            }
+    }
+
+    /// Only for the message the keyboard was opened for: by now it can be up for another one.
+    private func close(_ message: Message) {
+        if target?.id == message.id { target = nil }
     }
 }
 
 private struct EmojiInputField: UIViewRepresentable {
     let onPick: (Tapback) -> Void
+    let onClose: () -> Void
 
     func makeUIView(context: Context) -> EmojiTextField {
         let field = EmojiTextField()
         field.onPick = onPick
+        field.onClose = onClose
         field.autocorrectionType = .no
         field.accessibilityLabel = "Emoji"
         return field
@@ -115,15 +132,33 @@ private struct EmojiInputField: UIViewRepresentable {
 
     func updateUIView(_ field: EmojiTextField, context: Context) {
         field.onPick = onPick
+        field.onClose = onClose
+    }
+
+    static func dismantleUIView(_ field: EmojiTextField, coordinator: ()) {
+        field.onClose = nil
+        field.resignFirstResponder()
     }
 }
 
 /// Invisible text field that opens with the emoji keyboard when the user has it turned on, and reports the
 /// first emoji it gets instead of showing it. It has to be a text field: for a plain `UIKeyInput`
 /// view, iOS leaves Search Emoji out of the keyboard.
-final class EmojiTextField: UITextField, UITextFieldDelegate {
+final class EmojiTextField: UITextField, UITextFieldDelegate, UIGestureRecognizerDelegate {
     var onPick: ((Tapback) -> Void)?
+    /// The keyboard went away, or the user tapped in the chat.
+    var onClose: (() -> Void)?
     private var hasPicked = false
+    private var hasEnded = false
+    private var isKeyboardUp = false
+
+    /// On the window, so the chat below keeps scrolling. The keyboard has a window of its own.
+    private lazy var outsideTap: UITapGestureRecognizer = {
+        let tap = UITapGestureRecognizer(target: self, action: #selector(tappedOutside))
+        tap.cancelsTouchesInView = false
+        tap.delegate = self
+        return tap
+    }()
 
     static var emojiInputMode: UITextInputMode? {
         UITextInputMode.activeInputModes.first { $0.primaryLanguage == "emoji" }
@@ -133,6 +168,17 @@ final class EmojiTextField: UITextField, UITextFieldDelegate {
         super.init(frame: frame)
         delegate = self
         tintColor = .clear
+        let center = NotificationCenter.default
+        center.addObserver(
+            self, selector: #selector(keyboardWillShow), name: UIResponder.keyboardWillShowNotification, object: nil
+        )
+        center.addObserver(
+            self, selector: #selector(keyboardWillHide), name: UIResponder.keyboardWillHideNotification, object: nil
+        )
+        // The message box took the keyboard over, so it never hides.
+        center.addObserver(
+            self, selector: #selector(close), name: UITextView.textDidBeginEditingNotification, object: nil
+        )
     }
 
     @available(*, unavailable)
@@ -144,15 +190,60 @@ final class EmojiTextField: UITextField, UITextFieldDelegate {
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
-        if window != nil { becomeFirstResponder() }
+        outsideTap.view?.removeGestureRecognizer(outsideTap)
+        guard let window else { return }
+        window.addGestureRecognizer(outsideTap)
+        if !becomeFirstResponder() {
+            // Not in the middle of a SwiftUI update.
+            DispatchQueue.main.async { [weak self] in self?.close() }
+        }
     }
+
+    @objc private func close() { onClose?() }
+
+    @objc private func tappedOutside() { close() }
+
+    @objc private func keyboardWillShow() { isKeyboardUp = true }
+
+    @objc private func keyboardWillHide() {
+        isKeyboardUp = false
+        closeIfDismissed()
+    }
+
+    /// Needs both. The keyboard also "hides" when it is undocked on iPad, and Search Emoji has a
+    /// text field of its own that may take the focus while the keyboard stays up.
+    private func closeIfDismissed() {
+        if hasEnded, !isKeyboardUp { close() }
+    }
+
+    func textFieldDidBeginEditing(_ textField: UITextField) { hasEnded = false }
+
+    func textFieldDidEndEditing(_ textField: UITextField) {
+        hasEnded = true
+        closeIfDismissed()
+    }
+
+    func textFieldShouldReturn(_ textField: UITextField) -> Bool {
+        close()
+        return false
+    }
+
+    override func accessibilityPerformEscape() -> Bool {
+        close()
+        return true
+    }
+
+    func gestureRecognizer(
+        _ gestureRecognizer: UIGestureRecognizer,
+        shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer
+    ) -> Bool { true }
 
     // Nothing of the field shows or reacts to touches; it is only there to bring up the keyboard.
     override func caretRect(for position: UITextPosition) -> CGRect { .zero }
     override func point(inside point: CGPoint, with event: UIEvent?) -> Bool { false }
 
     private func pickFirstEmoji(in text: String) {
-        // Once: a second quick tap while the sheet closes would undo or replace the reaction.
+        // Once: a second quick tap while the keyboard closes would undo or replace the reaction.
         guard !hasPicked, let tapback = TapbackLogic.firstReaction(in: text) else { return }
         hasPicked = true
         onPick?(tapback)
@@ -170,7 +261,7 @@ final class EmojiTextField: UITextField, UITextFieldDelegate {
         return false
     }
 
-    /// No menu: tapping the empty field showed one with only AutoFill, over the picker (#189).
+    /// No menu: tapping the empty field showed one with only AutoFill (#189).
     func textField(
         _ textField: UITextField,
         editMenuForCharactersIn range: NSRange,
