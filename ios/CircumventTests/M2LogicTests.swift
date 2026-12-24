@@ -177,6 +177,54 @@ final class M2LogicTests: XCTestCase {
         XCTAssertEqual(FirestoreMapper.message(id: "m1", chatId: "c1", data: data, isSending: true)?.isSending, true)
     }
 
+    // MARK: - Animated reactions
+
+    private func reacted(_ id: String, _ tapbacks: [String: Tapback] = [:], text: String = "Hi", isSending: Bool = false) -> Message {
+        Message(id: id, chatId: "c1", senderId: "alice", type: .text, text: text,
+                createdAt: Date(timeIntervalSince1970: 10), tapbacks: tapbacks, isSending: isSending)
+    }
+
+    func testOnlyNewReactionsAreAnimated() {
+        let old = [reacted("m1"), reacted("m2", ["bob": .heart])]
+        func animates(_ new: [Message]) -> Bool { TapbackLogic.onlyAddsReactions(old: old, new: new) }
+
+        XCTAssertTrue(animates([reacted("m1", ["bob": .heart]), old[1]]))
+        XCTAssertTrue(animates([old[0], reacted("m2", ["bob": .heart, "carol": .laugh])]))
+        XCTAssertTrue(animates([old[0], reacted("m2", ["bob": .laugh])]), "Another reaction instead")
+
+        XCTAssertFalse(animates(old), "Nothing changed")
+        XCTAssertFalse(animates([old[0], reacted("m2")]), "The last reaction was removed")
+        XCTAssertFalse(animates([reacted("m1", ["bob": .heart], text: "Edited"), old[1]]))
+        XCTAssertFalse(animates([reacted("m1", ["bob": .heart]), old[1], reacted("m3")]), "A new message too")
+        XCTAssertFalse(animates([reacted("m0", ["bob": .heart]), old[1]]), "Another message")
+        XCTAssertFalse(TapbackLogic.onlyAddsReactions(old: [], new: old), "The chat just opened")
+    }
+
+    func testReactingToASentMessageDoesNotShowItAsSending() {
+        let shown = [reacted("m1"), reacted("m2", isSending: true)]
+        let pending = [reacted("m1", ["alice": .heart], isSending: true), reacted("m2", isSending: true), reacted("m3", isSending: true)]
+        let result = TapbackLogic.keepingSent(pending, shown: shown)
+        XCTAssertEqual(result.map(\.isSending), [false, true, true])
+        XCTAssertEqual(result[0].tapbacks, ["alice": .heart])
+        XCTAssertTrue(TapbackLogic.onlyAddsReactions(old: [shown[0]], new: [result[0]]))
+        // Still on its way at the next update.
+        XCTAssertEqual(TapbackLogic.keepingSent(pending, shown: result), result)
+
+        let edited = [reacted("m1", text: "Edited", isSending: true)]
+        XCTAssertEqual(TapbackLogic.keepingSent(edited, shown: shown), edited, "An edit is still being sent")
+    }
+
+    func testScrollMovesAlongWithANewReaction() {
+        let tracker = ChatAutoScrollTracker()
+        let now = Date(timeIntervalSince1970: 100)
+        XCTAssertNotEqual(tracker.scrollAnimation(now: now), TapbackLogic.animation)
+        tracker.reactionsAdded(now: now)
+        XCTAssertEqual(tracker.scrollAnimation(now: now.addingTimeInterval(0.02)), TapbackLogic.animation)
+        XCTAssertNotEqual(tracker.scrollAnimation(now: now.addingTimeInterval(1)), TapbackLogic.animation)
+        // The correction after a scroll must not cut the animation off.
+        XCTAssertLessThan(TapbackLogic.animationDuration, 0.3)
+    }
+
     func testTapbackToggleAndAggregation() {
         XCTAssertEqual(TapbackLogic.toggled(nil, tapped: .heart), .heart)
         XCTAssertNil(TapbackLogic.toggled(.heart, tapped: .heart))

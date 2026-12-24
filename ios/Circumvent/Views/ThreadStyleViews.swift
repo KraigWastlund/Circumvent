@@ -137,9 +137,11 @@ struct ThreadSegments {
     }
 }
 
-/// Reaction counts under a message; tap one to see who reacted.
+/// Reaction counts under a message; tap one to see who reacted. New ones pop in when the change
+/// is animated.
 struct TapbackSummaryRow: View {
     @Environment(\.threadSurface) private var surface
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let aggregates: [TapbackAggregate]
     let onInspect: (TapbackAggregate) -> Void
 
@@ -151,6 +153,7 @@ struct TapbackSummaryRow: View {
                 } label: {
                     Text("\(item.tapback.emoji) \(item.count)")
                         .font(.caption2)
+                        .contentTransition(reduceMotion ? .opacity : .numericText(value: Double(item.count)))
                         .padding(.horizontal, 6)
                         .padding(.vertical, 3)
                         .background(pillFill(item), in: Capsule())
@@ -161,8 +164,15 @@ struct TapbackSummaryRow: View {
                         }
                 }
                 .buttonStyle(.plain)
+                .transition(transition)
             }
         }
+        // For a message's first reaction, which brings the whole row with it.
+        .transition(transition)
+    }
+
+    private var transition: AnyTransition {
+        reduceMotion ? .opacity : .scale(scale: 0.4).combined(with: .opacity)
     }
 
     private func pillFill(_ item: TapbackAggregate) -> Color {

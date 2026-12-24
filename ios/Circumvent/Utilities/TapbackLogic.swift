@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 
 struct TapbackAggregate: Equatable, Identifiable {
     var id: String { tapback.rawValue }
@@ -62,6 +63,48 @@ enum TapbackLogic {
     /// The first emoji in typed or pasted text that can be a reaction.
     static func firstReaction(in text: String) -> Tapback? {
         text.lazy.compactMap { Tapback(rawValue: String($0)) }.first
+    }
+
+    /// For a new reaction and the scroll that makes room for it. Both must use this one: then what
+    /// is below the message stays where it is, and what is above moves up. Shorter than the wait
+    /// in `ChatAutoScrollTracker.finishScrollToBottom`, which would cut it off.
+    static let animationDuration: TimeInterval = 0.25
+    static let animation = Animation.easeInOut(duration: animationDuration)
+
+    /// Whether reactions are all that changed, and every message that had some still does. Without
+    /// its last reaction a message gets shorter, and the list then moves at once, not animated.
+    static func onlyAddsReactions(old: [Message], new: [Message]) -> Bool {
+        guard old.count == new.count else { return false }
+        var hasChange = false
+        for (before, after) in zip(old, new) where before != after {
+            guard isSame(before, after, exceptSending: false),
+                  before.tapbacks.isEmpty || !after.tapbacks.isEmpty else { return false }
+            hasChange = true
+        }
+        return hasChange
+    }
+
+    /// `messages` without "Sending…" on the ones that were `shown` as sent and only got a reaction
+    /// since. Firestore reports a message as unsent while the user's reaction to it is on its way,
+    /// which would swap the status lines back and forth while the reaction appears.
+    static func keepingSent(_ messages: [Message], shown: [Message]) -> [Message] {
+        guard messages.contains(where: \.isSending) else { return messages }
+        let sent = Dictionary(shown.filter { !$0.isSending }.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        return messages.map { message in
+            guard message.isSending, let before = sent[message.id],
+                  isSame(before, message, exceptSending: true) else { return message }
+            var message = message
+            message.isSending = false
+            return message
+        }
+    }
+
+    /// Whether two versions of a message are the same apart from their reactions.
+    private static func isSame(_ before: Message, _ after: Message, exceptSending: Bool) -> Bool {
+        var before = before
+        before.tapbacks = after.tapbacks
+        if exceptSending { before.isSending = after.isSending }
+        return before == after
     }
 
     static func inspectorText(userIds: [String], names: [String: String]) -> String {

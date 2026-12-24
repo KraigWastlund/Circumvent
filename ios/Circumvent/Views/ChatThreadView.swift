@@ -1120,7 +1120,7 @@ struct ChatThreadView: View {
             autoScroll.scrollScheduled = false
             // The user may have grabbed the list in the meantime: hold it until they let go.
             guard autoScroll.state.beginScrollToBottom(now: Date()) else { return }
-            withAnimation(.easeOut(duration: 0.2)) {
+            withAnimation(autoScroll.scrollAnimation(now: Date())) {
                 proxy.scrollTo(Self.bottomAnchorId, anchor: .bottom)
             }
             autoScroll.finishScrollToBottom { proxy.scrollTo(Self.bottomAnchorId, anchor: .bottom) }
@@ -1740,9 +1740,14 @@ struct ChatThreadView: View {
         messagePager = pager
         let tracker = autoScroll
         pager.start(canInsertOlder: { !tracker.state.isUserManipulating && !tracker.state.jumpInFlight }) { loaded, hasOlder in
-            let messages = mediaOutbox.confirmingDelivered(loaded)
+            let messages = TapbackLogic.keepingSent(mediaOutbox.confirmingDelivered(loaded), shown: self.messages)
             if hasOlder != hasOlderMessages { hasOlderMessages = hasOlder }
-            if messages != self.messages { self.messages = messages }
+            if TapbackLogic.onlyAddsReactions(old: self.messages, new: messages) {
+                tracker.reactionsAdded(now: Date())
+                withAnimation(TapbackLogic.animation) { self.messages = messages }
+            } else if messages != self.messages {
+                self.messages = messages
+            }
             updateUnreadJump(isConfirmed: pager.isConfirmed)
             // People who left the group or deleted their account aren't in memberIds.
             let senders = Set(messages.filter { !$0.isSystem }.map(\.senderId))
@@ -2136,6 +2141,22 @@ final class ChatAutoScrollTracker {
         restingPlace = nil
     }
     var scrollScheduled = false
+
+    private var reactionsAddedAt: Date?
+
+    /// Call right before reactions are added to messages, animated.
+    func reactionsAdded(now: Date) {
+        reactionsAddedAt = now
+    }
+
+    /// For a scroll to the bottom. One that makes room for a new reaction moves along with it.
+    func scrollAnimation(now: Date) -> Animation {
+        if let reactionsAddedAt, now.timeIntervalSince(reactionsAddedAt) < TapbackLogic.animationDuration {
+            return TapbackLogic.animation
+        }
+        return .easeOut(duration: 0.2)
+    }
+
     /// Pending "20 s after the last touch" scroll, if any.
     var delayedScrollTask: Task<Void, Never>?
     var delayedScrollDeadline: Date?
