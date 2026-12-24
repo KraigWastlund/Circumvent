@@ -631,9 +631,8 @@ fun ChatThreadScreen(
         }
     }
 
-    menuMessage?.let { message ->
-        MessageMenuOverlay(
-            target = menuTarget,
+    val menu = menuMessage?.let { message ->
+        MessageMenu(
             outgoing = style == ThreadStyle.BUBBLES && message.senderId == session.uid,
             canReact = blockedUid == null,
             current = message.tapbacks[session.uid.orEmpty()],
@@ -681,6 +680,7 @@ fun ChatThreadScreen(
             onDismiss = { reactionTarget = null },
         )
     }
+    MessageMenuOverlay(menu, menuTarget)
 
     selectableText?.let { text ->
         SelectMessageTextDialog(text, onDismiss = { selectableText = null })

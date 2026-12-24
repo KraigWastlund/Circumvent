@@ -4,6 +4,7 @@ import com.ktw.circumvent.model.Message
 import com.ktw.circumvent.model.MessageHelpers
 import com.ktw.circumvent.model.MessageType
 import com.ktw.circumvent.util.MessageMenuPlacement
+import com.ktw.circumvent.util.MessageMenuPlacement.Anchor
 import com.ktw.circumvent.util.MessageMenuPlacement.Box
 import com.ktw.circumvent.util.MessageMenuPlacement.Point
 import org.junit.Assert.assertEquals
@@ -46,6 +47,17 @@ class MessageMenuTest {
     fun centersWithoutAMessage() {
         assertEquals(Point(100, 325), origin(null))
         assertEquals(Point(100, 325), origin(Box(20, 100, 120, 100)))
+    }
+
+    @Test
+    fun growsOutOfTheMessage() {
+        fun anchor(message: Box?, right: Boolean = false, width: Int = 200): Anchor =
+            MessageMenuPlacement.growthAnchor(width, 150, origin(message, right), message, right)
+        // Below the message, so from above the menu, on the message's side.
+        assertEquals(Anchor(0f, -0.2f), anchor(Box(20, 100, 120, 140)))
+        assertEquals(Anchor(1f, -0.2f), anchor(Box(300, 100, 380, 140), right = true))
+        assertEquals(Anchor(0.5f, 0.5f), anchor(null))
+        assertEquals(Anchor(0.5f, 0.5f), anchor(Box(20, 100, 120, 140), width = 0))
     }
 
     @Test

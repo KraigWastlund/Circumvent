@@ -6,6 +6,10 @@ import android.content.Context
 import android.os.Build
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -46,6 +50,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -62,6 +68,7 @@ import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathFillType
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
@@ -69,6 +76,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreInterceptKeyBeforeSoftKeyboard
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.boundsInRoot
@@ -129,48 +137,99 @@ internal fun Modifier.closesMenuOnBack(enabled: Boolean, onClose: () -> Unit): M
     }
 
 /**
- * Long-press menu next to the pressed message. Everything but that message is dimmed.
+ * What the long-press menu offers for one message.
  *
+ * @property canReact False hides the reactions: nobody can react in a chat with someone you blocked.
+ * @property reactionCounts How often the user added each reaction: the most used come first.
+ * @property copyableText Null hides Copy and Select Text.
+ * @property onEdit Null hides Edit: only your own text messages have it.
+ * @property onDelete Null hides Delete: only your own messages have it.
+ * @property onReport Null hides Report: only other people's messages have it.
+ */
+internal class MessageMenu(
+    val outgoing: Boolean,
+    val canReact: Boolean,
+    val current: Tapback?,
+    val reactionCounts: Map<Tapback, Int>,
+    val onPick: (Tapback) -> Unit,
+    val onMore: () -> Unit,
+    val copyableText: String?,
+    val onSelectText: (String) -> Unit,
+    val onEdit: (() -> Unit)?,
+    val onDelete: (() -> Unit)?,
+    val onReport: (() -> Unit)?,
+    val onDismiss: () -> Unit,
+)
+
+/** The menu as it was last open. It closes looking like this, whatever happens to the message. */
+private class LastOpenMenu {
+    var menu: MessageMenu? = null
+    var bounds: Rect? = null
+}
+
+/**
+ * Long-press menu next to the pressed message. Everything but that message is dimmed. The dimming
+ * fades, and the menu grows out of the message and shrinks back into it. With animations turned
+ * off on the phone, it comes and goes at once.
+ *
+ * Keep this in place while no menu is open, or it can't animate away.
+ *
+ * @param menu Null closes the menu.
  * @param target Null until the message's place is known, so the menu doesn't flash elsewhere.
- * @param canReact False hides the reactions: nobody can react in a chat with someone you blocked.
- * @param reactionCounts How often the user added each reaction: the most used come first.
- * @param copyableText Null hides Copy and Select Text.
- * @param onEdit Null hides Edit: only your own text messages have it.
- * @param onDelete Null hides Delete: only your own messages have it.
- * @param onReport Null hides Report: only other people's messages have it.
  */
 @Composable
-internal fun MessageMenuOverlay(
-    target: MessageMenuTarget?,
-    outgoing: Boolean,
-    canReact: Boolean,
-    current: Tapback?,
-    reactionCounts: Map<Tapback, Int>,
-    onPick: (Tapback) -> Unit,
-    onMore: () -> Unit,
-    copyableText: String?,
-    onSelectText: (String) -> Unit,
-    onEdit: (() -> Unit)?,
-    onDelete: (() -> Unit)?,
-    onReport: (() -> Unit)?,
-    onDismiss: () -> Unit,
-) {
-    BackHandler(onBack = onDismiss)
-    if (target == null) return
+internal fun MessageMenuOverlay(menu: MessageMenu?, target: MessageMenuTarget?) {
+    if (menu != null) BackHandler(onBack = menu.onDismiss)
+    val isOpen = menu != null && target != null
+    val progress = remember { Animatable(0f) }
+    LaunchedEffect(isOpen) {
+        if (isOpen) {
+            progress.animateTo(1f, spring(dampingRatio = 0.8f, stiffness = 450f))
+        } else {
+            progress.animateTo(0f, tween(durationMillis = 200, easing = LinearOutSlowInEasing))
+        }
+    }
+    val lastOpen = remember { LastOpenMenu() }
+    if (menu != null && target != null) {
+        lastOpen.menu = menu
+        lastOpen.bounds = target.bounds
+    }
+    val isClosing by remember { derivedStateOf { progress.value > 0f } }
+    if (!isOpen && !isClosing) return
+    lastOpen.menu?.let { MenuOnScrim(it, lastOpen.bounds, isOpen, progress = { progress.value }) }
+}
+
+/**
+ * @param messageBounds The visible part of the message, in the root's coordinates.
+ * @param isOpen False while it closes: it then no longer reacts to anything.
+ * @param progress 0 is gone and 1 is fully there; goes slightly over 1 on the way.
+ */
+@Composable
+private fun MenuOnScrim(menu: MessageMenu, messageBounds: Rect?, isOpen: Boolean, progress: () -> Float) {
     val context = LocalContext.current
     var overlayPosition by remember { mutableStateOf(Offset.Zero) }
-    val bounds = target.bounds?.translate(-overlayPosition)
+    val bounds = messageBounds?.translate(-overlayPosition)
     val outline = MaterialTheme.colorScheme.primary
     Box(
         Modifier
             .fillMaxSize()
             .onGloballyPositioned { overlayPosition = it.positionInRoot() }
-            .semantics { paneTitle = "Message options" }
-            .pointerInput(onDismiss) { detectTapGestures { onDismiss() } }
+            .then(
+                if (isOpen) {
+                    Modifier
+                        .semantics { paneTitle = "Message options" }
+                        .pointerInput(menu.onDismiss) { detectTapGestures { menu.onDismiss() } }
+                } else {
+                    // Touches next to the menu already go to the thread.
+                    Modifier.clearAndSetSemantics {}
+                },
+            )
             .drawBehind {
+                val shown = progress().coerceIn(0f, 1f)
+                val dimming = Color.Black.copy(alpha = 0.35f * shown)
                 val scrim = Path().apply { addRect(Rect(Offset.Zero, size)) }
                 if (bounds == null) {
-                    drawPath(scrim, Color.Black.copy(alpha = 0.35f))
+                    drawPath(scrim, dimming)
                     return@drawBehind
                 }
                 val hole = Path().apply {
@@ -178,84 +237,121 @@ internal fun MessageMenuOverlay(
                 }
                 scrim.addPath(hole)
                 scrim.fillType = PathFillType.EvenOdd
-                drawPath(scrim, Color.Black.copy(alpha = 0.35f))
-                drawPath(hole, outline, style = Stroke(2.dp.toPx()))
+                drawPath(scrim, dimming)
+                drawPath(hole, outline, alpha = shown, style = Stroke(2.dp.toPx()))
             },
     ) {
-        NextToMessage(bounds, outgoing) {
+        NextToMessage(bounds, menu.outgoing, isOpen, progress) {
             // Scrolls when large text needs more height than there is.
             Column(
-                Modifier.verticalScroll(rememberScrollState()),
-                horizontalAlignment = if (outgoing) Alignment.End else Alignment.Start,
+                Modifier
+                    .then(if (isOpen) Modifier else Modifier.ignoresTouches())
+                    .verticalScroll(rememberScrollState()),
+                horizontalAlignment = if (menu.outgoing) Alignment.End else Alignment.Start,
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                if (canReact) Reactions(current, reactionCounts, onPick, onMore)
-                if (copyableText != null || onEdit != null || onDelete != null || onReport != null) {
-                    Surface(shape = RoundedCornerShape(18.dp), shadowElevation = 4.dp) {
-                        // As wide as the longest action, so every row can be tapped all across.
-                        Column(Modifier.width(IntrinsicSize.Max).padding(vertical = 4.dp)) {
-                            if (copyableText != null) {
-                                MenuAction("Copy", Icons.Filled.ContentCopy) {
-                                    copyMessageText(context, copyableText)
-                                    onDismiss()
-                                }
-                                MenuAction("Select Text", Icons.Filled.TextFields) { onSelectText(copyableText) }
-                            }
-                            if (onEdit != null) MenuAction("Edit", Icons.Filled.Edit, onClick = onEdit)
-                            if (onDelete != null) {
-                                MenuAction(
-                                    "Delete",
-                                    Icons.Filled.Delete,
-                                    color = MaterialTheme.colorScheme.error,
-                                    onClick = onDelete,
-                                )
-                            }
-                            if (onReport != null) MenuAction("Report", Icons.Outlined.Feedback, onClick = onReport)
-                        }
-                    }
-                }
+                if (menu.canReact) Reactions(menu.current, menu.reactionCounts, menu.onPick, menu.onMore)
+                MenuActions(menu, context)
             }
         }
     }
 }
 
-/** Fills the screen and puts [content] next to the message, clear of the bars and keyboard. */
+/** So a second tap on a closing menu doesn't do something twice. */
+private fun Modifier.ignoresTouches(): Modifier = pointerInput(Unit) {
+    awaitPointerEventScope {
+        while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
+    }
+}
+
 @Composable
-private fun NextToMessage(message: Rect?, outgoing: Boolean, content: @Composable () -> Unit) {
+private fun MenuActions(menu: MessageMenu, context: Context) {
+    if (menu.copyableText == null && menu.onEdit == null && menu.onDelete == null && menu.onReport == null) return
+    Surface(shape = RoundedCornerShape(18.dp), shadowElevation = 4.dp) {
+        // As wide as the longest action, so every row can be tapped all across.
+        Column(Modifier.width(IntrinsicSize.Max).padding(vertical = 4.dp)) {
+            if (menu.copyableText != null) {
+                MenuAction("Copy", Icons.Filled.ContentCopy) {
+                    copyMessageText(context, menu.copyableText)
+                    menu.onDismiss()
+                }
+                MenuAction("Select Text", Icons.Filled.TextFields) { menu.onSelectText(menu.copyableText) }
+            }
+            if (menu.onEdit != null) MenuAction("Edit", Icons.Filled.Edit, onClick = menu.onEdit)
+            if (menu.onDelete != null) {
+                MenuAction(
+                    "Delete",
+                    Icons.Filled.Delete,
+                    color = MaterialTheme.colorScheme.error,
+                    onClick = menu.onDelete,
+                )
+            }
+            if (menu.onReport != null) MenuAction("Report", Icons.Outlined.Feedback, onClick = menu.onReport)
+        }
+    }
+}
+
+/** The part of the screen the menu may use. */
+private class MenuArea(var box: MessageMenuPlacement.Box? = null)
+
+/**
+ * Fills the screen and puts [content] next to the message, clear of the bars and keyboard. While
+ * it closes it stays where it is, even if the keyboard comes or goes.
+ */
+@Composable
+private fun NextToMessage(
+    message: Rect?,
+    outgoing: Boolean,
+    isOpen: Boolean,
+    progress: () -> Float,
+    content: @Composable () -> Unit,
+) {
     val insets = WindowInsets.safeDrawing
+    val lastArea = remember { MenuArea() }
     Layout(content, Modifier.fillMaxSize()) { measurables, constraints ->
         val width = constraints.maxWidth
         val height = constraints.maxHeight
         val margin = MenuMargin.roundToPx()
-        val area = MessageMenuPlacement.Box(
+        val area = lastArea.box?.takeUnless { isOpen } ?: MessageMenuPlacement.Box(
             left = insets.getLeft(this, layoutDirection) + margin,
             top = insets.getTop(this) + margin,
             right = width - insets.getRight(this, layoutDirection) - margin,
             bottom = height - insets.getBottom(this) - margin,
-        )
+        ).also { lastArea.box = it }
         val menu = measurables.single().measure(
             Constraints(
                 maxWidth = (area.right - area.left).coerceAtLeast(0),
                 maxHeight = (area.bottom - area.top).coerceAtLeast(0),
             ),
         )
+        val messageBox = message?.let {
+            MessageMenuPlacement.Box(
+                it.left.roundToInt(),
+                it.top.roundToInt(),
+                it.right.roundToInt(),
+                it.bottom.roundToInt(),
+            )
+        }
+        // Own messages are at the end of the row, which is the left in a right-to-left language.
+        val alignsRight = outgoing == (layoutDirection == LayoutDirection.Ltr)
         val origin = MessageMenuPlacement.origin(
             menuWidth = menu.width,
             menuHeight = menu.height,
-            message = message?.let {
-                MessageMenuPlacement.Box(
-                    it.left.roundToInt(),
-                    it.top.roundToInt(),
-                    it.right.roundToInt(),
-                    it.bottom.roundToInt(),
-                )
-            },
+            message = messageBox,
             area = area,
             gap = MenuGap.roundToPx(),
-            // Own messages are at the end of the row, which is the left in a right-to-left language.
-            alignsRight = outgoing == (layoutDirection == LayoutDirection.Ltr),
+            alignsRight = alignsRight,
         )
-        layout(width, height) { menu.place(origin.x, origin.y) }
+        val anchor = MessageMenuPlacement.growthAnchor(menu.width, menu.height, origin, messageBox, alignsRight)
+        layout(width, height) {
+            menu.placeWithLayer(origin.x, origin.y) {
+                val shown = progress()
+                scaleX = 0.6f + 0.4f * shown
+                scaleY = scaleX
+                alpha = shown.coerceIn(0f, 1f)
+                transformOrigin = TransformOrigin(anchor.x, anchor.y)
+            }
+        }
     }
 }
 

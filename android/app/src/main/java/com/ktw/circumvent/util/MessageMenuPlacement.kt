@@ -8,6 +8,9 @@ object MessageMenuPlacement {
 
     data class Point(val x: Int, val y: Int)
 
+    /** A point as fractions of the menu's size; outside 0 to 1 it is next to the menu. */
+    data class Anchor(val x: Float, val y: Float)
+
     /**
      * Top-left corner of the menu: below the message if it fits there, else above it, else over
      * the message's end that has more room next to it. Always inside [area] as long as the menu
@@ -40,5 +43,16 @@ object MessageMenuPlacement {
             else -> area.top
         }
         return Point(x.coerceIn(area.left, maxX), y.coerceIn(area.top, maxY))
+    }
+
+    /**
+     * The point the menu at [origin] grows out of and shrinks back into: the middle of the
+     * message, on the side the menu lines up with. Without a message, the menu's own middle.
+     */
+    fun growthAnchor(menuWidth: Int, menuHeight: Int, origin: Point, message: Box?, alignsRight: Boolean): Anchor {
+        if (message == null || message.isEmpty || menuWidth <= 0 || menuHeight <= 0) return Anchor(0.5f, 0.5f)
+        val x = if (alignsRight) message.right else message.left
+        val y = (message.top + message.bottom) / 2f
+        return Anchor((x - origin.x).toFloat() / menuWidth, (y - origin.y) / menuHeight)
     }
 }
