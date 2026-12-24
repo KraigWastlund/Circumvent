@@ -26,7 +26,7 @@ data class Tapback private constructor(val wireValue: String) {
         val PARTY = Tapback("🎉")
         val CLAP = Tapback("👏")
 
-        /** Offered directly in the long-press menu, in this order. */
+        /** Offered in the long-press menu until the person's most used ones replace them. */
         val quickPicks = listOf(THUMBS_UP, HEART, LAUGH, THUMBS_DOWN, SURPRISED, SAD, THANKS, PARTY, CLAP)
 
         /** Keep the same as isValidTapbackValue in firestore.rules, or the server refuses it. */

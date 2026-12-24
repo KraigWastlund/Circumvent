@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- `background` and `primary` from ui/theme/Theme.kt, for what is drawn before or outside Compose. -->
+<resources>
+    <color name="theme_background">#F7F4EF</color>
+    <color name="theme_primary">#854800</color>
+</resources>

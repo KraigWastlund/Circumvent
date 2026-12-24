@@ -46,7 +46,7 @@ class AuthViewModel(
             }.onSuccess { result ->
                 resendToken = result.resendToken
                 if (result.verificationId.isBlank()) {
-                    _state.update { it.copy(isWorking = false, info = "Signed in.") }
+                    startOver()
                 } else {
                     _state.update {
                         it.copy(
@@ -69,8 +69,14 @@ class AuthViewModel(
             _state.update { it.copy(isWorking = true, error = null) }
             runCatching { client.verify(verificationId.orEmpty(), _state.value.code) }
                 .onFailure { error -> _state.update { it.copy(isWorking = false, error = error.message) } }
-                .onSuccess { _state.update { it.copy(isWorking = false) } }
+                .onSuccess { startOver() }
         }
+    }
+
+    /** Signed in. The next sign-in, after signing out or deleting the account, starts with the number again. */
+    private fun startOver() {
+        resendToken = null
+        _state.value = AuthUiState()
     }
 
     fun backToPhone() {
