@@ -1,8 +1,5 @@
 package com.ktw.circumvent.ui
 
-import android.app.Activity
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -53,12 +50,9 @@ fun NewChatScreen(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    val contactPicker = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        val picked = result.data?.data
-        if (result.resultCode == Activity.RESULT_OK && picked != null) {
-            val appContext = context.applicationContext
-            viewModel.addContacts { ContactPicker.read(appContext, picked) }
-        }
+    val openContacts = rememberContactPicker { picked ->
+        val appContext = context.applicationContext
+        viewModel.addContacts { ContactPicker.read(appContext, picked) }
     }
     LaunchedEffect(state.createdChatId) {
         state.createdChatId?.let(onCreated)
@@ -91,7 +85,7 @@ fun NewChatScreen(
             item(key = "contacts") {
                 OutlinedButton(
                     onClick = {
-                        if (!ContactPicker.open(contactPicker::launch)) {
+                        if (!openContacts()) {
                             viewModel.showError("Couldn't open Contacts. Type the number in instead.")
                         }
                     },

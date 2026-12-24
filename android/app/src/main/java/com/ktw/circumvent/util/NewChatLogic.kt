@@ -137,7 +137,8 @@ data class NewChatPeople(
         /** The most members firestore.rules allows in a chat, counting the person who starts it. */
         const val MAX_MEMBERS = 16
 
-        private fun joined(names: List<String>): String = when (names.size) {
+        /** "Sam, Pat, and Alex". */
+        fun joined(names: List<String>): String = when (names.size) {
             1 -> names[0]
             2 -> "${names[0]} and ${names[1]}"
             else -> names.dropLast(1).joinToString(", ") + ", and " + names.last()

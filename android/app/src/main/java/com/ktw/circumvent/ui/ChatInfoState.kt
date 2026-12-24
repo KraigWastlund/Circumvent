@@ -1,5 +1,6 @@
 package com.ktw.circumvent.ui
 
+import com.ktw.circumvent.util.ContactInvites
 import com.ktw.circumvent.util.MemberSearchState
 
 /** The Group name field in Group info, which saves when the screen closes. */
@@ -48,6 +49,7 @@ data class GroupNameField(
 data class ChatInfoState(
     val name: GroupNameField,
     val search: MemberSearchState = MemberSearchState(),
+    val contacts: ContactInvites = ContactInvites(),
     val phone: String = "",
     val isInviting: Boolean = false,
     val inviteStatus: String? = null,

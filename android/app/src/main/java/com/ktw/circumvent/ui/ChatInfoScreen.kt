@@ -52,6 +52,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -69,7 +70,9 @@ import com.ktw.circumvent.model.GroupInvite
 import com.ktw.circumvent.model.PublicProfile
 import com.ktw.circumvent.model.ThreadStyle
 import com.ktw.circumvent.model.notYetIn
+import com.ktw.circumvent.util.ContactInvites
 import com.ktw.circumvent.util.DirectoryPerson
+import com.ktw.circumvent.util.Invitee
 import com.ktw.circumvent.util.MemberSearch
 import com.ktw.circumvent.util.MemberSearchState
 import com.ktw.circumvent.util.ModerationLogic
@@ -87,6 +90,8 @@ fun ChatInfoScreen(
     onNameChanged: (String) -> Unit,
     onSearchChanged: (String) -> Unit,
     onInvitePerson: (DirectoryPerson) -> Unit,
+    onContactsPicked: (Uri) -> Unit,
+    onRemoveInvitee: (e164: String) -> Unit,
     onPhoneChanged: (String) -> Unit,
     onInvite: () -> Unit,
     onReport: (uid: String, name: String) -> Unit,
@@ -105,6 +110,11 @@ fun ChatInfoScreen(
     // The phone's Back button closes this screen, not the whole chat.
     BackHandler(onBack = onBack)
     val openInvites = invites.notYetIn(chat)
+    // Open invites count toward the limit, as on the server.
+    val isFull = chat.memberIds.size + openInvites.size >= NewChatPeople.MAX_MEMBERS
+    val context = LocalContext.current
+    // Out here because a list row, and its wait for the picker, can scroll away.
+    val openContacts = rememberContactPicker(onContactsPicked)
     var confirmLeave by rememberSaveable { mutableStateOf(false) }
 
     /** The member waiting for the "Block?" question. */
@@ -288,7 +298,22 @@ fun ChatInfoScreen(
                     items(openInvites) { PersonRow(session.profileFor(it.uid), it.uid in session.blockedUids) }
                 }
                 if (chat.isGroup) {
-                    memberSearch(chat, openInvites, info.search, onSearchChanged, onInvitePerson)
+                    item {
+                        InviteFromContacts(
+                            contacts = info.contacts,
+                            isFull = isFull,
+                            onChoose = {
+                                if (!openContacts()) onError("Couldn't open Contacts. Type the number in instead.")
+                            },
+                            onSendInvite = { invitee ->
+                                if (!openInvite(context, invitee)) {
+                                    onError("There's no app on this phone to send the invite with.")
+                                }
+                            },
+                            onRemove = onRemoveInvitee,
+                        )
+                    }
+                    memberSearch(chat, openInvites, isFull, info.search, onSearchChanged, onInvitePerson)
                     item {
                         OutlinedTextField(
                             value = info.phone,
@@ -327,34 +352,102 @@ fun ChatInfoScreen(
     }
 }
 
-/** "Invite someone": finds people on Yak Yak by name and invites them. */
+/** "Invite someone": picks people from the phone's contacts. Shows no phone numbers. */
+@Composable
+private fun InviteFromContacts(
+    contacts: ContactInvites,
+    isFull: Boolean,
+    onChoose: () -> Unit,
+    onSendInvite: (Invitee) -> Unit,
+    onRemove: (e164: String) -> Unit,
+) {
+    Column(Modifier.padding(top = 16.dp)) {
+        Text("Invite someone", style = MaterialTheme.typography.titleMedium)
+        Text(
+            if (isFull) {
+                "This group is full (${NewChatPeople.MAX_MEMBERS} people, counting open invites)."
+            } else {
+                "People join when they accept your invite."
+            },
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        OutlinedButton(
+            onClick = onChoose,
+            enabled = !isFull && !contacts.isWorking,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 8.dp),
+        ) {
+            if (contacts.isWorking) {
+                CircularProgressIndicator(Modifier.padding(end = 8.dp).size(16.dp), strokeWidth = 2.dp)
+            }
+            Text(if (contacts.isWorking) "Inviting…" else "Choose from Contacts")
+        }
+        Column(Modifier.semantics { liveRegion = LiveRegionMode.Polite }) {
+            contacts.status?.let {
+                Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
+            }
+            contacts.error?.let {
+                Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 4.dp))
+            }
+        }
+        if (contacts.invitees.isNotEmpty()) {
+            Text(
+                "Not on Yak Yak yet",
+                style = MaterialTheme.typography.titleSmall,
+                modifier = Modifier.padding(top = 12.dp),
+            )
+            Text(
+                "Send them a message about Yak Yak. You can invite them to this group after they join.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        contacts.invitees.forEach { invitee ->
+            val name = invitee.name ?: ContactInvites.NAMELESS
+            Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    if (name == ContactInvites.NAMELESS) name.replaceFirstChar(Char::uppercase) else name,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(
+                    onClick = { onRemove(invitee.e164) },
+                    enabled = !contacts.isWorking,
+                    modifier = Modifier.semantics { contentDescription = "Remove $name" },
+                ) {
+                    Text("Remove")
+                }
+                Button(
+                    onClick = { onSendInvite(invitee) },
+                    modifier = Modifier.semantics { contentDescription = "Send a message to $name" },
+                ) {
+                    Text("Message")
+                }
+            }
+        }
+    }
+}
+
+/** Finds people on Yak Yak by name and invites them. */
 private fun LazyListScope.memberSearch(
     chat: Chat,
     openInvites: List<GroupInvite>,
+    isFull: Boolean,
     search: MemberSearchState,
     onQueryChanged: (String) -> Unit,
     onInvite: (DirectoryPerson) -> Unit,
 ) {
-    // Open invites count toward the limit, as on the server.
-    val isFull = chat.memberIds.size + openInvites.size >= NewChatPeople.MAX_MEMBERS
     item {
         val focusManager = LocalFocusManager.current
-        Column(Modifier.padding(top = 16.dp)) {
-            Text("Invite someone", style = MaterialTheme.typography.titleMedium)
-            Text(
-                if (isFull) {
-                    "This group is full (${NewChatPeople.MAX_MEMBERS} people, counting open invites)."
-                } else {
-                    "Type at least ${MemberSearch.MIN_QUERY_LENGTH} letters of a name. " +
-                        "People join when they accept your invite."
-                },
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+        Column(Modifier.padding(top = 8.dp)) {
             OutlinedTextField(
                 value = search.query,
                 onValueChange = onQueryChanged,
                 label = { Text("Search by name") },
+                supportingText = { Text("Type at least ${MemberSearch.MIN_QUERY_LENGTH} letters of a name.") },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(
                     capitalization = KeyboardCapitalization.Words,
@@ -363,9 +456,7 @@ private fun LazyListScope.memberSearch(
                 ),
                 // Results come by themselves; the Search key makes room for them.
                 keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 8.dp),
+                modifier = Modifier.fillMaxWidth(),
             )
             // Above the people found, so it isn't pushed under the keyboard.
             val message = search.error ?: search.status

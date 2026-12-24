@@ -29,6 +29,7 @@ import com.ktw.circumvent.model.SharedListLink
 import com.ktw.circumvent.model.Tapback
 import com.ktw.circumvent.model.ThreadStyle
 import com.ktw.circumvent.util.ChatIdentity
+import com.ktw.circumvent.util.ContactInvites
 import com.ktw.circumvent.util.ContactPick
 import com.ktw.circumvent.util.DirectoryPerson
 import com.ktw.circumvent.util.FormattedText
@@ -543,6 +544,45 @@ class ChatThreadViewModel(
 
     private fun updateSearch(change: (MemberSearchState) -> MemberSearchState) {
         updateInfo { it.copy(search = change(it.search)) }
+    }
+
+    /** Invites the people that [read] gets from the contact picker. */
+    fun inviteContacts(ownPhone: String?, read: suspend () -> List<ContactPick>) {
+        val before = _state.value.info?.contacts ?: return
+        val chat = _state.value.chat ?: return
+        if (before.isWorking) return
+        updateContacts { it.working() }
+        viewModelScope.launch {
+            val picks = try {
+                read()
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                updateContacts { it.failed("Couldn't read that contact. Type the number in instead.") }
+                return@launch
+            }
+            val result = before.inviting(
+                picks = picks,
+                ownPhone = ownPhone,
+                chat = chat,
+                invites = _state.value.invites,
+                lookup = users::lookupPhone,
+                invite = { uid -> chats.invite(chatId, uid) },
+                errorText = { ServerErrors.text(it, "Check your connection and try again.") },
+            )
+            if (_state.value.info != null) {
+                updateContacts { result }
+            } else if (result.error != null) {
+                // Group info was closed meanwhile, so it shows in the chat.
+                _state.update { it.withInfoError(result.error) }
+            }
+        }
+    }
+
+    fun removeInvitee(e164: String) = updateContacts { it.removingInvitee(e164) }
+
+    private fun updateContacts(change: (ContactInvites) -> ContactInvites) {
+        updateInfo { it.copy(contacts = change(it.contacts)) }
     }
 
     fun inviteByPhone() {

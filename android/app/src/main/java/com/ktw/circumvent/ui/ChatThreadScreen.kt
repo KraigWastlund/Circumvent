@@ -294,6 +294,10 @@ fun ChatThreadScreen(
             onNameChanged = viewModel::onGroupNameChanged,
             onSearchChanged = viewModel::onSearchChanged,
             onInvitePerson = viewModel::invite,
+            onContactsPicked = { uri ->
+                viewModel.inviteContacts(session.phoneNumber) { ContactPicker.read(appContext, uri) }
+            },
+            onRemoveInvitee = viewModel::removeInvitee,
             onPhoneChanged = viewModel::onInvitePhoneChanged,
             onInvite = viewModel::inviteByPhone,
             onReport = { uid, name -> viewModel.startReport(ReportTarget(chatId, uid, name)) },

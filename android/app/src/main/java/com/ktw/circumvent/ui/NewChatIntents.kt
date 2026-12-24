@@ -1,5 +1,6 @@
 package com.ktw.circumvent.ui
 
+import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
@@ -7,6 +8,9 @@ import android.net.Uri
 import android.os.Build
 import android.provider.ContactsContract
 import android.provider.ContactsContract.CommonDataKinds.Phone
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.Composable
 import com.ktw.circumvent.util.ContactPick
 import com.ktw.circumvent.util.ContactRow
 import com.ktw.circumvent.util.InviteMessage
@@ -58,6 +62,16 @@ object ContactPicker {
         }
         ContactPick.fromRows(rows)
     }
+}
+
+/** Returns what opens the contact picker. It answers false when the phone has no contacts app. */
+@Composable
+fun rememberContactPicker(onPicked: (Uri) -> Unit): () -> Boolean {
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val picked = result.data?.data
+        if (result.resultCode == Activity.RESULT_OK && picked != null) onPicked(picked)
+    }
+    return { ContactPicker.open(picker::launch) }
 }
 
 /**
