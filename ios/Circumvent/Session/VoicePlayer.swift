@@ -52,7 +52,7 @@ enum VoiceAudioCache {
 /// - Speaker by default; earpiece while the phone is held to the ear (proximity sensor).
 /// - Pauses on interruptions (calls, Siri, other apps), when headphones are unplugged,
 ///   and when the app leaves the foreground.
-/// - When a message finishes, plays the next unplayed voice message in the open thread.
+/// - When a message finishes, playback stops; it never moves on to another one (#168).
 @MainActor
 @Observable
 final class VoicePlayer: NSObject {
@@ -81,10 +81,8 @@ final class VoicePlayer: NSObject {
     /// Set by `VoiceRecorder`; nothing plays while recording.
     @ObservationIgnored var isRecording = false
 
-    /// The open thread, for auto-play next.
+    /// The open thread; leaving it stops its playback.
     @ObservationIgnored private var threadChatId: String?
-    @ObservationIgnored private var threadMessages: [Message] = []
-    @ObservationIgnored private var threadUid: String = ""
 
     override init() {
         let stored = UserDefaults.standard.float(forKey: VoiceSettings.playbackRateKey)
@@ -95,20 +93,17 @@ final class VoicePlayer: NSObject {
 
     // MARK: Thread context
 
-    /// Called by the open thread whenever its messages change.
-    func setThread(chatId: String, messages: [Message], currentUid: String) {
+    /// Called by the open thread when it appears and whenever its messages change.
+    func setThread(chatId: String, currentUid: String) {
         threadChatId = chatId
-        threadMessages = messages
-        threadUid = currentUid
         loadPlayed(uid: currentUid)
     }
 
-    /// The thread closed: stop anything from it and forget its messages.
+    /// The thread closed: stop anything from it.
     func leaveThread(chatId: String) {
         guard threadChatId == chatId else { return }
         if currentChatId == chatId { stop() }
         threadChatId = nil
-        threadMessages = []
     }
 
     /// Pure read (safe in a view body); `setThread` loads the played list.
@@ -259,20 +254,6 @@ final class VoicePlayer: NSObject {
         }
     }
 
-    private func finished() {
-        let finishedId = currentId
-        let chatId = currentChatId
-        stop()
-        guard let finishedId, let chatId, chatId == threadChatId,
-              let next = VoiceQueue.nextUnplayed(
-                after: finishedId,
-                in: threadMessages,
-                currentUid: threadUid,
-                playedIds: playedIds
-              ) else { return }
-        play(next)
-    }
-
     private func startProgressTimer() {
         stopProgressTimer()
         let timer = Timer(timeInterval: 0.05, repeats: true) { [weak self] _ in
@@ -397,7 +378,7 @@ extension VoicePlayer: AVAudioPlayerDelegate {
         let finishedPlayer = ObjectIdentifier(player)
         Task { @MainActor in
             guard self.player.map(ObjectIdentifier.init) == finishedPlayer else { return }
-            self.finished()
+            self.stop()
         }
     }
 

@@ -65,24 +65,11 @@ struct LiveModeStorage: DynamicProperty {
     }
 }
 
-/// Which voice message plays next, and which new arrivals auto-play.
+/// Which voice messages are unplayed, and which new arrivals auto-play in Live Mode.
 enum VoiceQueue {
     /// A voice message the current user has not played yet (their own never count).
     static func isUnplayed(_ message: Message, currentUid: String, playedIds: Set<String>) -> Bool {
         message.isVoice && message.senderId != currentUid && !playedIds.contains(message.id)
-    }
-
-    /// The first unplayed voice message after `finishedId` in thread order.
-    static func nextUnplayed(
-        after finishedId: String,
-        in messages: [Message],
-        currentUid: String,
-        playedIds: Set<String>
-    ) -> Message? {
-        guard let index = messages.firstIndex(where: { $0.id == finishedId }) else { return nil }
-        return messages[(index + 1)...].first {
-            isUnplayed($0, currentUid: currentUid, playedIds: playedIds)
-        }
     }
 
     /// Incoming, unplayed voice messages that appeared in this snapshot and were sent
@@ -105,7 +92,7 @@ enum VoiceQueue {
 }
 
 /// Voice messages this user has played on this device (drives the unplayed dot and
-/// auto-play next). Capped so it never grows without bound.
+/// Live Mode auto-play). Capped so it never grows without bound.
 enum VoicePlayedStore {
     static let limit = 1000
 
