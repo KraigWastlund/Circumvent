@@ -31,6 +31,10 @@ struct ChatInfoView: View {
     @State private var invites: [GroupInvite] = []
     @State private var invitesListener: ListenerRegistration?
     @State private var inviteStatus: String?
+    @State private var contactInvites = ContactInvites()
+    @State private var isInvitingContacts = false
+    /// Picked contact who isn't on Yak Yak, on the Messages screen.
+    @State private var messagedInvitee: Invitee?
     @State private var showBackgroundLibrary = false
     @State private var showPaywall = false
     /// Code of the group's join link; nil while it is off.
@@ -187,6 +191,13 @@ struct ChatInfoView: View {
 
                 if chat.isGroup {
                     JoinLinkSection(chatId: chat.id, groupTitle: chat.title, code: joinCode)
+                    ContactInviteSection(
+                        contacts: $contactInvites,
+                        isWorking: isInvitingContacts,
+                        isFull: chat.memberIds.count + openInvites.count >= NewChatPeople.maxMembers,
+                        onPick: inviteContacts,
+                        onMessage: { messagedInvitee = $0 }
+                    )
                     MemberNameSearchSection(
                         chatId: chat.id,
                         memberIds: chat.memberIds,
@@ -264,6 +275,13 @@ struct ChatInfoView: View {
             .navigationDestination(item: $openedMember) { PersonProfileView(uid: $0, chatId: chat.id) }
             .sheet(item: $reportTarget) { ReportView(target: $0) }
             .sheet(isPresented: $showPaywall) { PaywallView() }
+            .sheet(item: $messagedInvitee) { invitee in
+                InviteMessageComposer(invitee: invitee) { sent in
+                    if sent { contactInvites.messaged.insert(invitee.id) }
+                    messagedInvitee = nil
+                }
+                .ignoresSafeArea()
+            }
             .photosPicker(isPresented: $showBackgroundLibrary, selection: $backgroundItem, matching: .images)
             .onChange(of: backgroundItem) { _, item in
                 guard let item else { return }
@@ -587,6 +605,31 @@ struct ChatInfoView: View {
                 errorMessage = error.localizedDescription
             }
             isWorking = false
+        }
+    }
+
+    /// Keeps going if the screen closes; a problem then shows in the chat.
+    private func inviteContacts(_ picks: [ContactPick]) {
+        guard !picks.isEmpty, !isInvitingContacts else { return }
+        contactInvites.status = nil
+        contactInvites.error = nil
+        isInvitingContacts = true
+        let state = nameSave
+        let chatId = chat.id
+        Task {
+            let result = await contactInvites.inviting(
+                picks: picks,
+                ownPhone: appSession.auth.phoneNumber,
+                memberIds: chat.memberIds,
+                invitedIds: openInvites.map(\.uid),
+                lookup: { try await users.lookupPhone($0) },
+                invite: { try await directory.invite(chatId: chatId, uid: $0) }
+            )
+            contactInvites = result
+            isInvitingContacts = false
+            if state.isClosed, !state.isLeaving, let error = result.error {
+                onSaveFailedAfterClose(error)
+            }
         }
     }
 
