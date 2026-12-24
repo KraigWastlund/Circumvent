@@ -6,16 +6,25 @@ plugins {
     alias(libs.plugins.firebase.crashlytics)
 }
 
+// Both apps use the KLIPY key in the iPhone app's Info.plist. Without one there is no GIF in the + menu.
+val klipyApiKey: String = providers
+    .fileContents(rootProject.layout.projectDirectory.file("../ios/Circumvent/Info.plist"))
+    .asText
+    .map { Regex("<key>KlipyAPIKey</key>\\s*<string>([^<]*)</string>").find(it)?.groupValues?.get(1)?.trim().orEmpty() }
+    .getOrElse("")
+
 android {
     namespace = "com.ktw.circumvent"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.ktw.circumvent"
         minSdk = 26
-        targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        targetSdk = 36
+        // Raise versionCode for every build that gets installed, and add it to ReleaseNotes.kt.
+        versionCode = 4
+        versionName = "1.0"
+        buildConfigField("String", "KLIPY_API_KEY", "\"$klipyApiKey\"")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -36,6 +45,12 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
+    }
+
+    testOptions {
+        // Firebase exceptions call android.text.TextUtils, which plain unit tests don't have.
+        unitTests.isReturnDefaultValues = true
     }
 }
 
@@ -46,6 +61,8 @@ kotlin {
 }
 
 dependencies {
+    implementation(project(":kraigkit"))
+
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.lifecycle.runtime.compose)
@@ -60,7 +77,16 @@ dependencies {
     implementation(libs.androidx.compose.material3)
     implementation(libs.androidx.compose.material.icons)
     debugImplementation(libs.androidx.compose.ui.tooling)
+    implementation(libs.androidx.emoji2)
     implementation(libs.androidx.emoji2.emojipicker)
+    implementation(libs.androidx.media3.exoplayer)
+    implementation(libs.androidx.media3.ui)
+    implementation(libs.androidx.media3.transformer)
+    implementation(libs.androidx.media3.effect)
+    implementation(libs.androidx.camera.camera2)
+    implementation(libs.androidx.camera.lifecycle)
+    implementation(libs.androidx.camera.video)
+    implementation(libs.androidx.camera.view)
 
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.coroutines.play.services)
@@ -72,7 +98,11 @@ dependencies {
     implementation(libs.firebase.storage)
     implementation(libs.firebase.messaging)
     implementation(libs.firebase.crashlytics)
+    implementation(libs.firebase.appcheck)
+    debugImplementation(libs.firebase.appcheck.debug)
 
     testImplementation(libs.junit)
+    // Android's own org.json only works on a phone.
+    testImplementation(libs.json)
     testImplementation(libs.kotlinx.coroutines.test)
 }

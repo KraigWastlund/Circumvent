@@ -40,7 +40,8 @@ class DomainModelTest {
         assertEquals("image", MessageType.IMAGE.wireValue)
         assertEquals("video", MessageType.VIDEO.wireValue)
         assertEquals(MessageType.VIDEO, MessageType.fromWire("video"))
-        assertNull(MessageType.fromWire("audio"))
+        assertEquals(MessageType.AUDIO, MessageType.fromWire("audio"))
+        assertNull(MessageType.fromWire("sticker"))
     }
 
     @Test
@@ -68,6 +69,7 @@ class DomainModelTest {
         assertEquals("New message", MessageHelpers.previewText(sampleMessage(MessageType.TEXT, "   ")))
         assertEquals("Photo", MessageHelpers.previewText(sampleMessage(MessageType.IMAGE)))
         assertEquals("Video", MessageHelpers.previewText(sampleMessage(MessageType.VIDEO)))
+        assertEquals("Voice message", MessageHelpers.previewText(sampleMessage(MessageType.AUDIO)))
     }
 
     @Test
