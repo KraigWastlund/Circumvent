@@ -47,6 +47,11 @@ android {
         compose = true
         buildConfig = true
     }
+
+    testOptions {
+        // Firebase exceptions call android.text.TextUtils, which plain unit tests don't have.
+        unitTests.isReturnDefaultValues = true
+    }
 }
 
 kotlin {
