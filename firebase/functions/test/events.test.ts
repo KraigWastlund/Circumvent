@@ -111,6 +111,10 @@ describe("reminder messages", () => {
     const [shared] = buildReminderMessages(devices, copy, "c1");
     assert.deepEqual(shared.data, {type: "eventReminder", chatId: "c1"});
     assert.equal("badge" in shared.apns.payload.aps, false);
+    // The Android app clears notifications with this tag when the chat opens, which reminders outlive.
+    assert.equal("tag" in shared.android.notification, false);
+    const [request] = buildReminderMessages(devices, copy, "c1", "joinRequest");
+    assert.match((request.android.notification as {tag?: string}).tag ?? "", /^chat\/c1\/-\/.+/);
     assert.deepEqual(buildReminderMessages(devices, copy, undefined)[0].data, {type: "eventReminder"});
   });
 });
