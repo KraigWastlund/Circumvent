@@ -53,6 +53,11 @@ class ChatAutoScrollController(
     private var isTouching by mutableStateOf(false)
     private var ownScrolls by mutableIntStateOf(0)
 
+    /** A scroll to the bottom that is under way, and the row it goes to. */
+    private class BottomScroll(val rowId: String?)
+
+    private var bottomScroll: BottomScroll? = null
+
     /** False once the user scrolled up. New rows that aren't scrolled to yet don't change it. */
     var isAtBottom by mutableStateOf(true)
         private set
@@ -221,11 +226,18 @@ class ChatAutoScrollController(
             if (isUserManipulating) rules.setUserManipulating(true, now())
             // Or picked a message to go to.
             if (rules.jumpInFlight || !rules.beginScrollToBottom()) return@launch
+            val newestRowId = pendingRows.lastOrNull()?.id ?: messages.lastOrNull()?.id
+            // Already on the way there. A row that grows smoothly asks again with every frame, and
+            // starting over each time would hold the scroll back until the row is done.
+            if (bottomScroll?.let { it.rowId == newestRowId } == true) return@launch
+            val scroll = BottomScroll(newestRowId)
+            bottomScroll = scroll
             ownScrolls++
             try {
                 listState.animateScrollToItem(0)
             } finally {
                 ownScrolls--
+                if (bottomScroll === scroll) bottomScroll = null
             }
         }
     }

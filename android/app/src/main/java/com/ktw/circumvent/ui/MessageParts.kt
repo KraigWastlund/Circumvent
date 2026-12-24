@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.padding
@@ -12,6 +13,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.ktw.circumvent.model.Message
@@ -49,8 +53,11 @@ internal fun MessageAttachment(
     }
 }
 
-/** Reaction counts under a message; tap one to see who reacted. Nothing when there are none. */
-@OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
+/**
+ * Reaction counts under a message; tap one to see who reacted. Animates the ones that change while
+ * the message is on screen. Takes no room when there are none, but a parent's `spacedBy` would still
+ * leave a gap for it, so put the space around the counts in [modifier].
+ */
 @Composable
 internal fun ReactionCounts(
     message: Message,
@@ -58,8 +65,28 @@ internal fun ReactionCounts(
     onInspect: (TapbackAggregate) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val aggregates = TapbackLogic.aggregates(message.tapbacks, currentUid)
-    if (aggregates.isEmpty()) return
+    // By message, as a row on screen can be handed another one.
+    key(message.id) {
+        val firstLook = remember { FirstLook() }
+        Box(Modifier.animatedHeight()) {
+            val aggregates = TapbackLogic.aggregates(message.tapbacks, currentUid)
+            if (aggregates.isNotEmpty()) ReactionPills(aggregates, animateNew = !firstLook.isOn, onInspect, modifier)
+        }
+        SideEffect { firstLook.isOn = false }
+    }
+}
+
+/** On until a message's reactions have been shown once: those were there already. */
+private class FirstLook(var isOn: Boolean = true)
+
+@OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
+@Composable
+private fun ReactionPills(
+    aggregates: List<TapbackAggregate>,
+    animateNew: Boolean,
+    onInspect: (TapbackAggregate) -> Unit,
+    modifier: Modifier,
+) {
     val isOverPhoto = LocalThreadSurface.current.isOverPhoto
     val shape = RoundedCornerShape(12.dp)
     FlowRow(
@@ -68,29 +95,32 @@ internal fun ReactionCounts(
         modifier = modifier,
     ) {
         aggregates.forEach { item ->
-            Text(
-                "${item.tapback.emoji} ${item.count}",
-                style = MaterialTheme.typography.labelSmall,
-                modifier = Modifier
-                    .background(
-                        if (item.includesCurrentUser && !isOverPhoto) {
-                            MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
-                        } else {
-                            MaterialTheme.colorScheme.surfaceVariant
-                        },
-                        shape,
-                    )
-                    // The tint for your own is too faint over a photo.
-                    .then(
-                        if (item.includesCurrentUser && isOverPhoto) {
-                            Modifier.border(1.5.dp, MaterialTheme.colorScheme.primary, shape)
-                        } else {
-                            Modifier
-                        },
-                    )
-                    .combinedClickable(onClick = { onInspect(item) }, onLongClick = {})
-                    .padding(horizontal = 6.dp, vertical = 3.dp),
-            )
+            key(item.tapback) {
+                Text(
+                    "${item.tapback.emoji} ${item.count}",
+                    style = MaterialTheme.typography.labelSmall,
+                    modifier = Modifier
+                        .reactionPop(item.count, isNew = animateNew)
+                        .background(
+                            if (item.includesCurrentUser && !isOverPhoto) {
+                                MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
+                            } else {
+                                MaterialTheme.colorScheme.surfaceVariant
+                            },
+                            shape,
+                        )
+                        // The tint for your own is too faint over a photo.
+                        .then(
+                            if (item.includesCurrentUser && isOverPhoto) {
+                                Modifier.border(1.5.dp, MaterialTheme.colorScheme.primary, shape)
+                            } else {
+                                Modifier
+                            },
+                        )
+                        .combinedClickable(onClick = { onInspect(item) }, onLongClick = {})
+                        .padding(horizontal = 6.dp, vertical = 3.dp),
+                )
+            }
         }
     }
 }

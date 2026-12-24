@@ -865,22 +865,29 @@ private fun MessageBubble(
                         .padding(horizontal = 12.dp, vertical = 8.dp),
                 )
             }
-            ReactionCounts(message, currentUid, onInspect, Modifier.widthIn(max = 280.dp).padding(top = 2.dp))
-            Row(Modifier.photoChip(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(
-                    RelativeTimestamp.messageTime(message.createdAtEpochMs),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+            Column(horizontalAlignment = if (outgoing) Alignment.End else Alignment.Start) {
+                ReactionCounts(
+                    message,
+                    currentUid,
+                    onInspect,
+                    Modifier.widthIn(max = 280.dp).padding(top = 2.dp, bottom = if (isOverPhoto) 2.dp else 0.dp),
                 )
-                if (message.isEdited) {
+                Row(Modifier.photoChip(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
-                        MessageEditing.EDITED_LABEL,
+                        RelativeTimestamp.messageTime(message.createdAtEpochMs),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                }
-                statusText?.let {
-                    Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (message.isEdited) {
+                        Text(
+                            MessageEditing.EDITED_LABEL,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    statusText?.let {
+                        Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
             }
         }

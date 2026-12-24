@@ -254,11 +254,20 @@ private fun BodyText(row: StyledRow, background: RgbColor, modifier: Modifier = 
     FormattedMessageText(body, modifier = width.messageLongPress(body.hasLinks, row.onLongPress).then(modifier))
 }
 
+/** The message with its reactions [gap] below it. */
+@Composable
+private fun WithReactions(row: StyledRow, gap: Dp, content: @Composable () -> Unit) = Column {
+    content()
+    if (!row.isDeleted) {
+        ReactionCounts(row.message, row.currentUid, row.onInspect, Modifier.padding(top = gap))
+    }
+}
+
+/** "Edited", and who has read it. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ReactionsAndStatus(row: StyledRow) {
+private fun StatusLines(row: StyledRow) {
     if (row.isDeleted) return
-    ReactionCounts(row.message, row.currentUid, row.onInspect)
     val lines = listOfNotNull(MessageEditing.EDITED_LABEL.takeIf { row.message.isEdited }, row.statusText)
     if (lines.isEmpty()) return
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -323,22 +332,24 @@ private fun LeftAlignedRow(row: StyledRow) {
                     TimeText(row, Modifier.align(Alignment.CenterVertically))
                 }
             }
-            if (row.isText) {
-                BodyText(
-                    row,
-                    background,
-                    if (row.startsRun) {
-                        Modifier
-                    } else {
-                        // Neither is shown on this row.
-                        Modifier.semantics { contentDescription = "${row.sender.name}: ${row.text}, ${row.timeText}" }
-                    },
-                    hugs = isOverPhoto,
-                )
-            } else {
-                NonTextContent(row, plainVoiceColors())
+            WithReactions(row, gap = 3.dp) {
+                if (row.isText) {
+                    BodyText(
+                        row,
+                        background,
+                        if (row.startsRun) {
+                            Modifier
+                        } else {
+                            // Neither is shown on this row.
+                            Modifier.semantics { contentDescription = "${row.sender.name}: ${row.text}, ${row.timeText}" }
+                        },
+                        hugs = isOverPhoto,
+                    )
+                } else {
+                    NonTextContent(row, plainVoiceColors())
+                }
             }
-            ReactionsAndStatus(row)
+            StatusLines(row)
         }
     }
 }
@@ -361,14 +372,16 @@ private fun CompactRow(row: StyledRow) {
         Avatar(row, CompactAvatar)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             CompositionLocalProvider(LocalTextStyle provides textStyle) {
-                if (row.isText) {
-                    CompactText(row, nameColor)
-                } else {
-                    CompactName(row, nameColor)
-                    NonTextContent(row, plainVoiceColors(), compact = true)
+                if (!row.isText) CompactName(row, nameColor)
+                WithReactions(row, gap = 2.dp) {
+                    if (row.isText) {
+                        CompactText(row, nameColor)
+                    } else {
+                        NonTextContent(row, plainVoiceColors(), compact = true)
+                    }
                 }
             }
-            ReactionsAndStatus(row)
+            StatusLines(row)
         }
         // On more than one line rather than squeezing the message.
         TimeText(row, Modifier.widthIn(max = 110.dp).padding(top = 2.dp))
@@ -469,13 +482,15 @@ private fun NoteRow(row: StyledRow) {
                 // A tombstone shows its own time.
                 if (!row.isDeleted) TimeText(row, Modifier.widthIn(max = 140.dp))
             }
-            if (row.isText) {
-                BodyText(row, card)
-            } else {
-                val voiceFill = ThreadStyleColors.voiceFill(card, scheme.background.toRgb())
-                NonTextContent(row, BubbleColors(voiceFill.toColor(), scheme.onSurface))
+            WithReactions(row, gap = 8.dp) {
+                if (row.isText) {
+                    BodyText(row, card)
+                } else {
+                    val voiceFill = ThreadStyleColors.voiceFill(card, scheme.background.toRgb())
+                    NonTextContent(row, BubbleColors(voiceFill.toColor(), scheme.onSurface))
+                }
             }
-            ReactionsAndStatus(row)
+            StatusLines(row)
         }
     }
 }
@@ -604,9 +619,15 @@ private fun StickySender(row: StyledRow, accent: BubbleColors) = Row(
 @Composable
 private fun ColumnScope.StickyFooter(row: StyledRow) {
     Spacer(Modifier.weight(1f))
-    ReactionsAndStatus(row)
     // A tombstone shows its own time.
-    if (!row.isDeleted) TimeText(row, Modifier.fillMaxWidth())
+    if (row.isDeleted) return
+    Column {
+        ReactionCounts(row.message, row.currentUid, row.onInspect, Modifier.padding(bottom = 8.dp))
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            StatusLines(row)
+            TimeText(row, Modifier.fillMaxWidth())
+        }
+    }
 }
 
 /** A strip in the sender's color that sticks out above the paper. */
