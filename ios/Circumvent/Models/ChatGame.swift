@@ -161,6 +161,8 @@ struct FollowedGame: Equatable, Sendable {
     var results: TriviaResults?
     /// The game can't be read.
     var isUnavailable = false
+    /// The game can be read, but its results can't.
+    var areResultsUnavailable = false
 
     func hasPlayed(_ uid: String) -> Bool { game?.playedIds.contains(uid) == true }
     func canReadResults(_ uid: String) -> Bool { game?.isFinished == true || hasPlayed(uid) }
@@ -235,7 +237,10 @@ final class GameFollower {
         let cancel = feed.listenToResults(id) { [weak self] results in
             guard let self, self.resultsCancels[id] != nil else { return }
             if results == nil { self.resultsCancels.removeValue(forKey: id)?() }
-            self.update(id) { $0.results = results }
+            self.update(id) {
+                $0.results = results
+                $0.areResultsUnavailable = results == nil
+            }
         }
         if resultsCancels[id] == nil { cancel() } else { resultsCancels[id] = cancel }
     }

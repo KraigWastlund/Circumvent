@@ -36,6 +36,29 @@ final class ChatGameTests: XCTestCase {
 
     private func card() throws -> Message { try card(example("card", "game")) }
 
+    // MARK: What the app sends
+
+    private func encoded(_ value: some Encodable) throws -> NSDictionary {
+        try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(value)) as? NSDictionary)
+    }
+
+    func testRequestsAreWhatTheFunctionsExpect() throws {
+        XCTAssertEqual(
+            try encoded(GameRepository.StartRequest(chatId: "chat1", kind: GameCard.triviaKind)),
+            try example("startGame", "request") as NSDictionary
+        )
+        XCTAssertEqual(
+            try encoded(GameRepository.GameRequest(chatId: "chat1", gameId: "game1")),
+            try example("joinGame", "request") as NSDictionary
+        )
+        let submit = try example("submitGame", "request")
+        let answers = try XCTUnwrap(submit["answers"] as? [Int])
+        XCTAssertEqual(
+            try encoded(GameRepository.SubmitRequest(chatId: "chat1", gameId: "game1", answers: answers)),
+            submit as NSDictionary
+        )
+    }
+
     // MARK: What the server sends
 
     func testDecodesReplies() throws {
@@ -312,6 +335,26 @@ final class ChatGameTests: XCTestCase {
         XCTAssertEqual(follower.games["g"], FollowedGame(game: TriviaGame()))
     }
 
+    @MainActor
+    func testRefusedResultsDontLoadForever() {
+        let source = Source()
+        let follower = GameFollower()
+        let finished = TriviaGame(isFinished: true, playerIds: ["ben"], playedIds: ["ben"])
+        follower.cardAppeared("g", feed: source.feed)
+        source.games["g"]?(finished)
+        let play = open(FakeGameServer())
+        XCTAssertEqual(content(play, follower.games["g"]), .loading)
+        source.results["g"]?(nil)
+        XCTAssertNil(source.results["g"])
+        XCTAssertEqual(content(play, follower.games["g"]), .message("The results can't be opened right now."))
+
+        follower.cardDisappeared("g")
+        follower.cardAppeared("g", feed: source.feed)
+        source.games["g"]?(finished)
+        source.results["g"]?(TriviaResults(questions: FakeGameServer.answered, scores: ["ben": 4]))
+        guard case .results = content(play, follower.games["g"]) else { return XCTFail("Not results") }
+    }
+
     func testStopsWhenTheThreadGoesAway() {
         let source = Source()
         var follower: GameFollower? = GameFollower()
@@ -455,6 +498,22 @@ final class ChatGameTests: XCTestCase {
     }
 
     @MainActor
+    func testEndedWhenPlayIsTapped() async {
+        let server = FakeGameServer()
+        server.joinFailures = [.refused(.ended)]
+        let play = open(server)
+        play.play()
+        await waitUntil { play.session.phase == .results }
+        let followed = FollowedGame(
+            game: TriviaGame(isFinished: true, playerIds: ["ben"], playedIds: ["ben"]),
+            results: TriviaResults(questions: FakeGameServer.answered, scores: ["ben": 4])
+        )
+        guard case .results(let results) = content(play, followed) else { return XCTFail("Not results") }
+        XCTAssertEqual(results.notice, GameFailure.refused(.ended).message)
+        XCTAssertEqual(results.status, "Ben won Trivia with 4 out of 10")
+    }
+
+    @MainActor
     func testRefusedPlayStaysOnTheFirstScreen() async {
         let server = FakeGameServer()
         server.joinFailures = [.refused(.full)]
@@ -584,6 +643,27 @@ final class ChatGameTests: XCTestCase {
             hasFormatting: formatting, isStartingGame: starting, isFormatLocked: false,
             onLibrary: {}, onCamera: {}, onGif: {}, onPoll: {}, onTrivia: {}, onLists: {}, onFormat: {}
         )
+    }
+
+    @MainActor
+    func testMenuOffersTrivia() async throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        defer { window.isHidden = true }
+        window.rootViewController = UIHostingController(rootView: menu())
+        window.makeKeyAndVisible()
+
+        func button(in view: UIView) -> UIButton? {
+            (view as? UIButton) ?? view.subviews.lazy.compactMap(button).first
+        }
+        await waitUntil { button(in: window)?.menu != nil }
+        // SwiftUI fills the menu when it opens.
+        let plus = try XCTUnwrap(button(in: window))
+        guard #available(iOS 17.4, *) else { throw XCTSkip("Needs iOS 17.4 to open a menu") }
+        plus.performPrimaryAction()
+        func game() -> UIMenu? { plus.menu?.children.first { $0.title == "Game" } as? UIMenu }
+        await waitUntil { game() != nil }
+        XCTAssertEqual(game()?.children.map(\.title), ["Trivia"])
     }
 
     func testMenuRedrawsOnlyForWhatItShows() {

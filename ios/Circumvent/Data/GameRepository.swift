@@ -5,17 +5,17 @@ import FirebaseFunctions
 /// Games go through Cloud Functions, so nobody can see an answer before playing or change a
 /// score. The app only reads what the rules allow.
 final class GameRepository: GamePlaying {
-    private struct StartRequest: Encodable, Sendable {
+    struct StartRequest: Encodable, Sendable {
         let chatId: String
         let kind: String
     }
 
-    private struct GameRequest: Encodable, Sendable {
+    struct GameRequest: Encodable, Sendable {
         let chatId: String
         let gameId: String
     }
 
-    private struct SubmitRequest: Encodable, Sendable {
+    struct SubmitRequest: Encodable, Sendable {
         let chatId: String
         let gameId: String
         let answers: [Int]

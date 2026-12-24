@@ -180,7 +180,8 @@ enum GameScreenContent: Equatable, Sendable {
         let own = session.own
         guard let questions = own?.questions ?? followed?.results?.questions,
               let allScores = followed?.results?.scores ?? own?.scores else {
-            return followed?.isUnavailable == true ? .message("The results can't be opened right now.") : .loading
+            let isRefused = followed?.isUnavailable == true || followed?.areResultsUnavailable == true
+            return isRefused ? .message("The results can't be opened right now.") : .loading
         }
         let playedIds = followed?.game?.playedIds ?? []
         let scores = TriviaText.scores(
