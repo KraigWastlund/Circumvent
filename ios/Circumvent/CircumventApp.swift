@@ -26,6 +26,8 @@ struct CircumventApp: App {
                 .onOpenURL { url in
                     if let code = JoinLink.code(from: url) {
                         appSession.openedJoinLink = OpenedJoinLink(code: code)
+                    } else if let link = IMLink(url: url) {
+                        appSession.openedIMLink = OpenedIMLink(link: link)
                     } else {
                         _ = AuthURLHandler.handle(url)
                     }

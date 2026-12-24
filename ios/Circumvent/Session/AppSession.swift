@@ -40,6 +40,8 @@ final class AppSession {
     var pendingChatId: String?
     /// Kept through sign-in and profile setup; the chat list shows it.
     var openedJoinLink: OpenedJoinLink?
+    /// Kept through sign-in and profile setup; `RootView` handles it.
+    var openedIMLink: OpenedIMLink?
     /// Search result being opened. Its chat takes it and scrolls there.
     var messageToOpen: MessageLocation?
     /// Per chat, what was read before a visit that ended before the missed messages were shown.
@@ -414,6 +416,45 @@ final class AppSession {
             throw error
         }
         groupInvites.removeAll { $0.id == invite.id }
+    }
+
+    /// Signed in with a profile, so chats can be opened.
+    var canOpenChats: Bool {
+        auth.isSignedIn && profile != nil && accountDeletion == .idle
+    }
+
+    /// Opens the chat with the person in the link, or hands the link to Messages. The link is
+    /// kept when this is cancelled, so it can be handled again.
+    @MainActor
+    func handleOpenedIMLink() async {
+        guard let opened = openedIMLink else { return }
+        var chatId: String?
+        // Without a phone number, nobody has to be signed in to know it's for Messages.
+        if opened.link.phoneNumber != nil {
+            guard canOpenChats, let uid = auth.userId else { return }
+            let destination = await opened.link.destination(ownPhone: auth.phoneNumber, ownUid: uid) {
+                try await users.lookupPhone($0)
+            }
+            guard !Task.isCancelled else { return }
+            switch destination {
+            case .ownNumber:
+                openedIMLink = nil
+                return
+            case .chat(let person):
+                chatId = try? await chats.openOrCreateChat(
+                    currentUid: uid, recipients: [person], groupTitle: nil
+                ).id
+                guard !Task.isCancelled else { return }
+            case .messages:
+                break
+            }
+        }
+        openedIMLink = nil
+        if let chatId {
+            pendingChatId = chatId
+        } else {
+            await UIApplication.shared.open(opened.link.messagesURL)
+        }
     }
 
     func consumePendingChatId() -> String? {
