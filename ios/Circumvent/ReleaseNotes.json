@@ -1,5 +1,11 @@
 [
   {
+    "build": 45,
+    "version": "1.0",
+    "date": "2026-12-23",
+    "notes": "New: message times are now hidden for a cleaner look. Swipe left in a chat and hold to see when each message was sent, then let go to hide the times again. Sending, Delivered, Read and Edited still show under messages."
+  },
+  {
     "build": 44,
     "version": "1.0",
     "date": "2026-12-23",
