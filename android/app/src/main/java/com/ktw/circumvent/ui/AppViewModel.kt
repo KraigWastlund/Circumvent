@@ -5,15 +5,18 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.google.firebase.auth.FirebaseAuth
 import com.ktw.circumvent.data.AvatarImages
+import com.ktw.circumvent.data.BirthdayRepository
 import com.ktw.circumvent.data.ChatKeys
 import com.ktw.circumvent.data.ChatRepository
 import com.ktw.circumvent.data.MediaOutbox
 import com.ktw.circumvent.data.ModerationRepository
 import com.ktw.circumvent.data.PublicProfileListeners
+import com.ktw.circumvent.data.Reading
 import com.ktw.circumvent.data.ServerErrors
 import com.ktw.circumvent.data.UserRepository
 import com.ktw.circumvent.data.keepAsking
 import com.ktw.circumvent.data.keepListening
+import com.ktw.circumvent.model.Birthday
 import com.ktw.circumvent.model.Chat
 import com.ktw.circumvent.model.GroupInvite
 import com.ktw.circumvent.model.ProfileEdit
@@ -27,6 +30,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -113,6 +117,7 @@ class AppViewModel(
     private val users: UserRepository = UserRepository(),
     private val chats: ChatRepository = ChatRepository(),
     private val moderation: ModerationRepository = ModerationRepository(),
+    private val birthdays: BirthdayRepository = BirthdayRepository(),
 ) : ViewModel() {
     private val _state = MutableStateFlow(
         SessionState(uid = auth.currentUser?.uid, phoneNumber = auth.currentUser?.phoneNumber),
@@ -199,8 +204,36 @@ class AppViewModel(
         launchToTheEnd {
             runCatching {
                 users.saveProfile(uid, phone, changed.displayName, changed.avatarColor, saved)
+            }.onSuccess {
+                // Not worth an error: saving the birthday again also corrects the name.
+                if (changed.displayName != saved.displayName) {
+                    runCatching { birthdays.rename(uid, changed.displayName) }
+                }
             }.onFailure { error ->
                 val notice = "Couldn't save your profile. ${ServerErrors.text(error, "Try again in Settings.")}"
+                updateIfSignedIn(uid) { it.copy(notice = notice) }
+            }
+        }
+    }
+
+    fun myBirthdays(uid: String): Flow<Reading<List<Birthday>>> = birthdays.observe(uid)
+
+    /** The screen is closed by then, so a problem pops up wherever the user is. */
+    fun saveBirthday(birthday: Birthday) {
+        val name = _state.value.profile?.displayName ?: return
+        changeBirthday("save") { uid -> save(birthday, uid, name) }
+    }
+
+    fun deleteBirthday(birthday: Birthday) {
+        val id = birthday.id ?: return
+        changeBirthday("delete") { uid -> delete(id, uid) }
+    }
+
+    private fun changeBirthday(what: String, change: suspend BirthdayRepository.(String) -> Unit) {
+        val uid = _state.value.uid ?: return
+        launchToTheEnd {
+            runCatching { birthdays.change(uid) }.onFailure {
+                val notice = "Couldn't $what your birthday. Try again in Settings."
                 updateIfSignedIn(uid) { it.copy(notice = notice) }
             }
         }

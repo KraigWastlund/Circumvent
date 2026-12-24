@@ -130,6 +130,8 @@ People can also add their own birthday and events in Settings > My Birthday & Ev
 
 The app stores when the next reminder is due in `remindAt`. The `sendEventReminders` function runs every five minutes (Cloud Scheduler), pushes the due ones, and moves birthdays on to next year. People who muted the chat get no reminder. Whole days are reminded about at 9 AM in the time zone of whoever added them. The date rules are in both `FamilyEvent.swift` and `functions/src/events.ts`, with the same test cases.
 
+**Android** has only the person's own birthday, in Settings > My Birthday (`MyBirthdayScreen`, `Birthday.kt`), with the same fields and sharing. It is chosen in a date picker, and only the month and day are saved. Other birthdays and events can't be seen or added there yet, but their reminders arrive.
+
 ## Alert sounds (iOS)
 
 - Alert Sound in Settings sets the sound of new-message notifications; the same row under Mute in Chat info sets it for one chat. Choices are private, in `alertSoundSettings/{uid}`. `onMessageCreated` uses the recipient's sound for the sender in this chat, then for the sender in every chat, then for the chat, then their default, then the iPhone's, and sends the file name in `aps.sound`. Birthday and event reminders keep the iPhone's sound.

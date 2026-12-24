@@ -152,8 +152,20 @@ private fun SignedInNav(appViewModel: AppViewModel) {
                 onPhotoError = appViewModel::showError,
                 onSignOut = { appViewModel.signOut(context) },
                 onDeleteAccount = appViewModel::deleteAccount,
+                onMyBirthday = { navController.navigate("myBirthday") { launchSingleTop = true } },
                 onBlockedPeople = { navController.navigate("blockedPeople") { launchSingleTop = true } },
                 onWhatsNew = { navController.navigate("whatsNew") { launchSingleTop = true } },
+                onBack = { navController.popBackStack() },
+            )
+        }
+        composable("myBirthday") {
+            val birthdays = remember(myUid) { appViewModel.myBirthdays(myUid) }
+            MyBirthdayScreen(
+                session = session,
+                birthdays = birthdays,
+                titleFor = appViewModel::titleFor,
+                onSave = appViewModel::saveBirthday,
+                onDelete = appViewModel::deleteBirthday,
                 onBack = { navController.popBackStack() },
             )
         }

@@ -26,6 +26,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Block
+import androidx.compose.material.icons.outlined.Cake
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.PrivacyTip
 import androidx.compose.material.icons.outlined.WarningAmber
@@ -137,6 +138,7 @@ fun SettingsScreen(
     onPhotoError: (String) -> Unit,
     onSignOut: () -> Unit,
     onDeleteAccount: () -> Unit,
+    onMyBirthday: () -> Unit,
     onBlockedPeople: () -> Unit,
     onWhatsNew: () -> Unit,
     onBack: () -> Unit,
@@ -218,6 +220,7 @@ fun SettingsScreen(
                 }
             }
             VoiceSettingsSection()
+            SettingsRow("My Birthday", Icons.Outlined.Cake, onClick = onMyBirthday)
             SettingsRow("Blocked People", Icons.Outlined.Block, onClick = onBlockedPeople)
             SettingsRow("What's New", Icons.Outlined.AutoAwesome, onClick = onWhatsNew)
             SettingsSection("Share") {
@@ -262,7 +265,7 @@ fun SettingsScreen(
 
 /** A titled group of rows, with an optional explanation below them. */
 @Composable
-private fun SettingsSection(title: String, footer: String? = null, rows: @Composable ColumnScope.() -> Unit) {
+internal fun SettingsSection(title: String, footer: String? = null, rows: @Composable ColumnScope.() -> Unit) {
     Column(Modifier.fillMaxWidth()) {
         Text(
             title,
@@ -318,24 +321,25 @@ private fun CrashReportsRow() {
 }
 
 @Composable
-private fun SettingsSwitchRow(
+internal fun SettingsSwitchRow(
     title: String,
     isOn: Boolean,
     icon: ImageVector? = null,
     subtitle: String? = null,
+    enabled: Boolean = true,
     onChange: (Boolean) -> Unit,
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .toggleable(isOn, role = Role.Switch, onValueChange = onChange)
+            .toggleable(isOn, enabled = enabled, role = Role.Switch, onValueChange = onChange)
             .padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         if (icon != null) Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         SettingsRowText(title, subtitle, Modifier.weight(1f))
-        Switch(checked = isOn, onCheckedChange = null)
+        Switch(checked = isOn, onCheckedChange = null, enabled = enabled)
     }
 }
 
@@ -377,7 +381,7 @@ private fun SettingsLinkRow(title: String, icon: ImageVector, url: String) {
 
 /** A red row that asks before it does [onConfirm]. */
 @Composable
-private fun ConfirmedRow(
+internal fun ConfirmedRow(
     label: String,
     question: String,
     detail: String,
