@@ -76,7 +76,7 @@ class ComposerMenu(
     private val effect: MessageEffect? = null,
 ) {
     /** Marks the + button when the draft has more than the message box shows. */
-    val badge: String? get() = effect?.emoji ?: "Aa".takeIf { hasFormatting }
+    val badge: String? get() = effect?.symbol ?: "Aa".takeIf { hasFormatting }
 
     /** The badge for TalkBack. */
     val draftState: String?

@@ -237,18 +237,25 @@ private fun textBackground(row: StyledRow, plain: RgbColor): RgbColor =
 /**
  * The message's words. Normally as wide as there is room, so a long press works next to short ones
  * too; with [hugs] only as wide as they are, to leave more of a photo to see.
+ * @param marksEffect Has the effect's marker, for messages without a card to put it on.
  */
 @Composable
-private fun BodyText(row: StyledRow, background: RgbColor, modifier: Modifier = Modifier, hugs: Boolean = false) {
+private fun BodyText(
+    row: StyledRow,
+    background: RgbColor,
+    modifier: Modifier = Modifier,
+    hugs: Boolean = false,
+    marksEffect: Boolean = false,
+) {
     val body = rememberMessageText(row.message, LocalContentColor.current, textBackground(row, background), isHidden = row.isHidden)
     val width = if (hugs) Modifier else Modifier.fillMaxWidth()
-    FormattedMessageText(
-        body,
-        modifier = width
-            .messageLongPress(body.hasLinks, row.onLongPress, row.effect)
-            .then(modifier)
-            .invisibleInk(row.effect, LocalContentColor.current),
-    )
+    val touches = width.messageLongPress(body.hasLinks, row.onLongPress, row.effect).then(modifier)
+    val ink = Modifier.invisibleInk(row.effect, LocalContentColor.current)
+    if (marksEffect) {
+        WithEffectMarkerBeside(row.effect, touches) { FormattedMessageText(body, it.then(ink)) }
+    } else {
+        FormattedMessageText(body, touches.then(ink))
+    }
 }
 
 /** The message with its reactions [gap] below it. */
@@ -260,13 +267,12 @@ private fun WithReactions(row: StyledRow, gap: Dp, content: @Composable () -> Un
     }
 }
 
-/** The effect, "Edited", and who has read it. */
+/** "Edited", and who has read it. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun StatusLines(row: StyledRow) {
     if (row.isDeleted) return
     val lines = listOfNotNull(
-        row.message.effect?.caption,
         MessageEditing.EDITED_LABEL.takeIf { row.message.isEdited },
         row.statusText,
     )
@@ -337,6 +343,7 @@ private fun LeftAlignedRow(row: StyledRow) {
                             Modifier.semantics { contentDescription = "${row.sender.name}: ${row.text}" }
                         },
                         hugs = isOverPhoto,
+                        marksEffect = true,
                     )
                 } else {
                     NonTextContent(row, plainVoiceColors())
@@ -394,14 +401,14 @@ private fun CompactText(row: StyledRow, nameColor: Color) {
                 append("  ")
             }
         }
-        FormattedMessageText(body, modifier, prefix = prefix)
+        WithEffectMarkerBeside(row.effect, modifier) { FormattedMessageText(body, it, prefix = prefix) }
     } else {
         Column(
             modifier.semantics(mergeDescendants = true) {},
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             CompactName(row, nameColor)
-            FormattedMessageText(body, ink)
+            WithEffectMarkerBeside(row.effect, Modifier) { FormattedMessageText(body, it.then(ink)) }
         }
     }
 }
@@ -447,41 +454,47 @@ private fun NoteRow(row: StyledRow) {
             .drawBehind { if (edge != null) drawLeadingStripe(edge, NoteEdge) }
     }
     MaterialTheme(colorScheme = cardScheme) {
-        Column(
+        WithEffectMarker(
+            row.effect,
+            row.onLongPress,
             Modifier
                 .padding(horizontal = 4.dp)
                 .rotate(if (row.isDeleted) 0f else noteTilt(row.message.id))
-                .then(row.menuTarget)
-                .fillMaxWidth()
-                .then(backing)
-                .padding(start = 12.dp + NoteEdge, end = 12.dp, top = 12.dp, bottom = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Row(
-                Modifier.semantics(mergeDescendants = true) {},
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                .then(row.menuTarget),
+        ) { paper ->
+            Column(
+                paper
+                    .fillMaxWidth()
+                    .then(backing)
+                    .padding(start = 12.dp + NoteEdge, end = 12.dp, top = 12.dp, bottom = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Avatar(row, 24.dp)
-                Text(
-                    row.sender.name,
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    color = nameColor(row, card),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-            }
-            WithReactions(row, gap = 8.dp) {
-                if (row.isText) {
-                    BodyText(row, card)
-                } else {
-                    val voiceFill = ThreadStyleColors.voiceFill(card, scheme.background.toRgb())
-                    NonTextContent(row, BubbleColors(voiceFill.toColor(), scheme.onSurface))
+                Row(
+                    Modifier.semantics(mergeDescendants = true) {},
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Avatar(row, 24.dp)
+                    Text(
+                        row.sender.name,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = nameColor(row, card),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
                 }
+                WithReactions(row, gap = 8.dp) {
+                    if (row.isText) {
+                        BodyText(row, card)
+                    } else {
+                        val voiceFill = ThreadStyleColors.voiceFill(card, scheme.background.toRgb())
+                        NonTextContent(row, BubbleColors(voiceFill.toColor(), scheme.onSurface))
+                    }
+                }
+                StatusLines(row)
             }
-            StatusLines(row)
         }
     }
 }
@@ -554,36 +567,38 @@ private fun StickyPaper(row: StyledRow, paper: RgbColor, accent: BubbleColors) {
                 )
             }
     }
-    Column(
-        row.menuTarget
-            .drawWithContent {
-                drawContent()
-                drawTape(accent.fill)
+    WithEffectMarker(row.effect, row.onLongPress, row.menuTarget) { paperModifier ->
+        Column(
+            paperModifier
+                .drawWithContent {
+                    drawContent()
+                    drawTape(accent.fill)
+                }
+                .then(backing)
+                // Photos and voice messages handle their own touches; a deleted message has no menu.
+                .then(if (row.isText) Modifier.messageLongPress(body.hasLinks, row.onLongPress, row.effect) else Modifier)
+                .padding(StickyPadding),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            StickySender(row, accent)
+            if (row.isText) {
+                FormattedMessageText(
+                    body,
+                    Modifier.invisibleInk(row.effect, Color.Black),
+                    style = TextStyle(
+                        fontFamily = Handwriting,
+                        // Bold already, so bold words only stand out when the others are lighter.
+                        fontWeight = if (body.words.hasBold) FontWeight.Normal else FontWeight.Bold,
+                        fontSize = 17.sp,
+                        lineHeight = 23.sp,
+                    ),
+                )
+            } else {
+                val voiceFill = ThreadStyleColors.voiceFill(paper, LightColors.background.toRgb())
+                NonTextContent(row, BubbleColors(voiceFill.toColor(), Color.Black))
             }
-            .then(backing)
-            // Photos and voice messages handle their own touches; a deleted message has no menu.
-            .then(if (row.isText) Modifier.messageLongPress(body.hasLinks, row.onLongPress, row.effect) else Modifier)
-            .padding(StickyPadding),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        StickySender(row, accent)
-        if (row.isText) {
-            FormattedMessageText(
-                body,
-                Modifier.invisibleInk(row.effect, Color.Black),
-                style = TextStyle(
-                    fontFamily = Handwriting,
-                    // Bold already, so bold words only stand out when the others are lighter.
-                    fontWeight = if (body.words.hasBold) FontWeight.Normal else FontWeight.Bold,
-                    fontSize = 17.sp,
-                    lineHeight = 23.sp,
-                ),
-            )
-        } else {
-            val voiceFill = ThreadStyleColors.voiceFill(paper, LightColors.background.toRgb())
-            NonTextContent(row, BubbleColors(voiceFill.toColor(), Color.Black))
+            StickyFooter(row)
         }
-        StickyFooter(row)
     }
 }
 

@@ -23,6 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import com.ktw.circumvent.model.Message
 import com.ktw.circumvent.util.MediaViewerTarget
@@ -31,7 +32,7 @@ import com.ktw.circumvent.util.TapbackLogic
 
 // What a message is made of in every thread style.
 
-/** Opens the message menu. A tap plays the message's [effect], unless it is on a link. */
+/** Opens the message menu. A tap plays the message's [effect], unless it is on a link. TalkBack says it has one. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun Modifier.messageLongPress(hasLinks: Boolean, onLongPress: () -> Unit, effect: RowEffect? = null): Modifier =
@@ -39,12 +40,15 @@ internal fun Modifier.messageLongPress(hasLinks: Boolean, onLongPress: () -> Uni
         onLongPressOverLinks(onLongPress).then(if (effect == null) Modifier else Modifier.tapsBesideLinks(effect))
     } else {
         combinedClickable(onClickLabel = effect?.tapLabel, onClick = { effect?.tap() }, onLongClick = onLongPress)
+            .then(if (effect == null) Modifier else Modifier.semantics { stateDescription = effect.description })
     }
 
 @Composable
 private fun Modifier.tapsBesideLinks(effect: RowEffect): Modifier {
     val current by rememberUpdatedState(effect)
-    return semantics {
+    // Merged, as the words can be inside the part that takes the taps.
+    return semantics(mergeDescendants = true) {
+        stateDescription = effect.description
         onClick(effect.tapLabel) {
             current.tap()
             true

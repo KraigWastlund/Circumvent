@@ -893,7 +893,6 @@ private fun MessageBubble(
 ) {
     val isOverPhoto = LocalThreadSurface.current.isOverPhoto
     val smallPrint = listOfNotNull(
-        message.effect?.caption,
         MessageEditing.EDITED_LABEL.takeIf { message.isEdited },
         statusText,
     )
@@ -904,8 +903,9 @@ private fun MessageBubble(
         verticalAlignment = Alignment.Bottom,
     ) {
         if (showSender) {
-            // Raised to line up with the bubble rather than the small print below it.
-            val raised = if (!hasSmallPrint) 0.dp else if (isOverPhoto) 24.dp else 16.dp
+            // Raised to line up with the bubble rather than the small print or the marker's room below it.
+            val raised = (if (!hasSmallPrint) 0.dp else if (isOverPhoto) 24.dp else 16.dp) +
+                (if (effect == null) 0.dp else EffectMarkerOverhang)
             Box(Modifier.padding(end = 6.dp, bottom = raised)) {
                 AvatarCircle(senderName, senderColorHex ?: AvatarPalette.colors.first(), 28, senderPhotoURL)
             }
@@ -929,18 +929,26 @@ private fun MessageBubble(
                 }
             } else {
                 val body = rememberMessageText(message, colors.text, background = colors.solid.toRgb(), isHidden = effect?.isHidden == true)
-                FormattedMessageText(
-                    body,
-                    color = colors.text,
-                    modifier = Modifier
+                WithEffectMarker(
+                    effect,
+                    onLongPress,
+                    Modifier
+                        // Room for the marker above the reactions.
+                        .padding(bottom = if (effect == null) 0.dp else EffectMarkerOverhang)
                         .messageMenuTarget(menuOpen, onMenuTarget)
                         .effectMotion(effect, side = if (outgoing) 1f else 0f)
-                        .widthIn(max = 280.dp)
-                        .background(colors.fill, RoundedCornerShape(18.dp))
-                        .messageLongPress(body.hasLinks, onLongPress, effect)
-                        .padding(horizontal = 12.dp, vertical = 8.dp)
-                        .invisibleInk(effect, colors.text),
-                )
+                        .widthIn(max = 280.dp),
+                ) { bubble ->
+                    FormattedMessageText(
+                        body,
+                        color = colors.text,
+                        modifier = bubble
+                            .background(colors.fill, RoundedCornerShape(18.dp))
+                            .messageLongPress(body.hasLinks, onLongPress, effect)
+                            .padding(horizontal = 12.dp, vertical = 8.dp)
+                            .invisibleInk(effect, colors.text),
+                    )
+                }
             }
             Column(horizontalAlignment = if (outgoing) Alignment.End else Alignment.Start) {
                 ReactionCounts(

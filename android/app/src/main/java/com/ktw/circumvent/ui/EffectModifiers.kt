@@ -39,6 +39,12 @@ internal class RowEffect(private val effects: MessageEffects, private val messag
     val isInk: Boolean get() = message.effect == MessageEffect.INVISIBLE_INK
     val state: MessageEffects get() = effects
 
+    /** Marks the message, also when animations are off. */
+    val symbol: String get() = message.effect?.symbol.orEmpty()
+
+    /** For TalkBack. */
+    val description: String get() = "Has ${message.effect?.label} effect"
+
     val tapLabel: String get() = if (!isInk) "Play effect" else if (isHidden) "Show message" else "Hide message"
 
     fun tap() = effects.tapped(message, animationsAreOn())

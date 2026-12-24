@@ -49,6 +49,28 @@ class MessageEffectTest {
         assertEquals(MessageEffect.entries, MessageEffect.Group.entries.flatMap { it.effects })
     }
 
+    /** The marker on a message looks the same on the iPhone (MessageEffect.swift). */
+    @Test
+    fun symbols() {
+        assertEquals(
+            listOf("🎉", "🎈", "🎆", "💥", "❤️", "💋", "⚡️", "🪩", "📣", "🔨", "❄️", "✨", "🔦", "🫥"),
+            MessageEffect.entries.map { it.emoji },
+        )
+        // Newer than Android 8 to 12.
+        assertEquals(listOf("🪩", "🫥"), MessageEffect.entries.filter { it.olderEmoji != null }.map { it.emoji })
+    }
+
+    @Test
+    fun invisibleInkKeepsItsMarkerWhenRevealed() {
+        val effects = MessageEffects()
+        val ink = message("m1", 1, MessageEffect.INVISIBLE_INK)
+        assertEquals("Has Invisible Ink effect", RowEffect.of(effects, ink)?.description)
+        effects.tapped(ink, animate = false)
+        assertFalse(effects.isHidden(ink))
+        assertEquals("Has Invisible Ink effect", RowEffect.of(effects, ink)?.description)
+        assertNull(RowEffect.of(effects, message("m2", 1, null)))
+    }
+
     @Test
     fun mapperReadsTheEffectOfTextMessagesOnly() {
         val data = mapOf("senderId" to "bob", "type" to "text", "text" to "Hi", "createdAt" to 1L, "celebration" to "invisibleInk")

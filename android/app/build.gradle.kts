@@ -77,6 +77,7 @@ dependencies {
     implementation(libs.androidx.compose.material3)
     implementation(libs.androidx.compose.material.icons)
     debugImplementation(libs.androidx.compose.ui.tooling)
+    implementation(libs.androidx.emoji2)
     implementation(libs.androidx.emoji2.emojipicker)
     implementation(libs.androidx.media3.exoplayer)
     implementation(libs.androidx.media3.ui)

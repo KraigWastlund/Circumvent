@@ -167,7 +167,7 @@ internal fun EffectChip(effect: MessageEffect?, isOn: Boolean, onClick: () -> Un
         contentAlignment = Alignment.Center,
     ) {
         Text(
-            if (effect == null) "None" else "${effect.emoji} ${effect.label}",
+            if (effect == null) "None" else "${effect.symbol} ${effect.label}",
             color = if (isOn) scheme.onPrimary else scheme.onSurfaceVariant,
             style = MaterialTheme.typography.bodyMedium,
             fontWeight = if (isOn) FontWeight.SemiBold else null,
