@@ -25,6 +25,10 @@ struct ChatThreadView: View {
     /// Formatting of the draft after the advanced composer was closed without sending. The
     /// message box shows and edits only the words.
     @State private var formattedDraft: RichText?
+    /// The draft kept from an earlier visit was put back.
+    @State private var hasRestoredDraft = false
+    /// That draft's text, until the message box has it.
+    @State private var restoredText: String?
     /// Draft open in the advanced composer.
     @State private var advancedDraft: AdvancedDraft?
     /// Empties the message box on send, also when dictation is still running.
@@ -468,9 +472,9 @@ struct ChatThreadView: View {
             AdvancedComposerView(
                 draft: advanced.text,
                 mentionCandidates: mentionCandidates,
-                onChange: { publishTyping($0.text) },
+                onChange: advancedDraftChanged,
                 onSend: sendAdvanced,
-                onClose: keepDraft
+                onClose: advancedComposerClosed
             )
         }
         .confirmationDialog(
@@ -696,7 +700,11 @@ struct ChatThreadView: View {
             .layoutPriority(1)
         }
         .background { ComposerBarBackground() }
-        .onAppear(perform: restoreFailedReplies)
+        .onAppear {
+            restoreDraft()
+            restoreFailedReplies()
+        }
+        .onChange(of: replyTargetId) { _, _ in saveDraft() }
         .onReceive(NotificationCenter.default.publisher(for: .notificationReplyFailed)) { _ in
             restoreFailedReplies()
         }
@@ -1432,10 +1440,13 @@ struct ChatThreadView: View {
     private func watchOriginalsNotLoaded() {
         let ids = MessageReply.originalsNotLoaded(messages)
             .union(MessagePins.messagesNotLoaded(pins, messages: messages))
+            // A kept draft can reply to an older message.
+            .union(replyTargetId.map { id in messages.contains { $0.id == id } ? [] : [id] } ?? [])
         quotedOriginals.watch(ids) { [repository, chatId] id, onChange in
             let listener = repository.listenToMessage(chatId: chatId, messageId: id, onChange: onChange)
             return { listener.remove() }
         } onChange: { original in
+            if original.isDeleted, replyTargetId == original.id { replyTargetId = nil }
             Task { await appSession.prefetchProfiles(uids: [original.senderId]) }
         }
     }
@@ -1777,7 +1788,38 @@ struct ChatThreadView: View {
             restoredReplyIds = []
             if errorMessage == Self.failedReplyText { errorMessage = nil }
         }
-        publishTyping(value)
+        // Opening a chat that has a draft isn't typing.
+        let isRestored = value == restoredText
+        restoredText = nil
+        if !isRestored { publishTyping(value) }
+        saveDraft()
+    }
+
+    /// Puts back what was typed here before and not sent.
+    private func restoreDraft() {
+        guard !hasRestoredDraft, let uid = appSession.auth.userId else { return }
+        hasRestoredDraft = true
+        guard draft.isEmpty, let saved = MessageDraftStore().load(chatId: chatId, uid: uid) else { return }
+        restoredText = saved.text
+        keepDraft(saved.richText)
+        replyTargetId = saved.replyToId
+        let failedIds = NotificationReplySender.shared.failedReplies(chatId: chatId, uid: uid).map(\.id)
+        restoredReplyIds = saved.restoredReplyIds.intersection(failedIds)
+        if !restoredReplyIds.isEmpty { errorMessage = Self.failedReplyText }
+    }
+
+    /// Keeps the unsent message for the next visit, also when the app is closed. Pass the text
+    /// when it isn't in the message box.
+    private func saveDraft(_ text: RichText? = nil) {
+        guard hasRestoredDraft, let uid = appSession.auth.userId else { return }
+        MessageDraftStore().save(
+            MessageDraft(
+                text ?? formattedDraft ?? RichText(draft),
+                replyToId: replyTargetId,
+                restoredReplyIds: restoredReplyIds
+            ),
+            chatId: chatId, uid: uid
+        )
     }
 
     /// Puts replies typed into a notification that couldn't be sent in the message box.
@@ -1788,7 +1830,7 @@ struct ChatThreadView: View {
             .filter { !restoredReplyIds.contains($0.id) }
         guard !replies.isEmpty else { return }
         restoredReplyIds.formUnion(replies.map(\.id))
-        let current = composer.currentText() ?? draft
+        let current = restoredText ?? composer.currentText() ?? draft
         draft = ([current].filter { !$0.isEmpty } + replies.map(\.text)).joined(separator: "\n")
         errorMessage = Self.failedReplyText
     }
@@ -1919,7 +1961,18 @@ struct ChatThreadView: View {
         advancedDraft = AdvancedDraft(text: text)
     }
 
+    private func advancedDraftChanged(_ text: RichText) {
+        publishTyping(text.text)
+        saveDraft(text)
+    }
+
     /// The advanced composer was closed without sending.
+    private func advancedComposerClosed(_ text: RichText) {
+        keepDraft(text)
+        saveDraft(text)
+    }
+
+    /// Puts an unsent message in the message box.
     private func keepDraft(_ text: RichText) {
         formattedDraft = text.isPlain ? nil : text
         draft = text.text
@@ -1933,6 +1986,8 @@ struct ChatThreadView: View {
         _ = composer.takeText()
         formattedDraft = nil
         draft = ""
+        // The message box may have been empty all along, so its text doesn't change.
+        saveDraft(RichText())
         sendText(message, uid: uid)
     }
 
@@ -1941,12 +1996,18 @@ struct ChatThreadView: View {
         lastTypingPublish = nil
         let replyToId = takeReplyTarget()
         let mentions = MessageMentions.mentioned(in: message.trimmed().text, people: mentionCandidates)
+        let auth = appSession.auth
         Task {
             do {
                 try await repository.sendText(
                     chatId: chatId, senderId: uid, text: message, replyToId: replyToId, mentions: mentions
                 )
             } catch {
+                // For when this chat was left in the meantime. Never over something typed since.
+                let store = MessageDraftStore()
+                if auth.userId == uid, store.load(chatId: chatId, uid: uid) == nil {
+                    store.save(MessageDraft(message, replyToId: replyToId), chatId: chatId, uid: uid)
+                }
                 keepDraft(message)
                 restoreReplyTarget(replyToId)
                 errorMessage = ChatAccess.sendErrorText(error, what: "that message")

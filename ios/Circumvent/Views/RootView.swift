@@ -40,12 +40,13 @@ struct RootView: View {
             AlertSoundLibrary.shared.setPlus(status)
         }
         .onChange(of: authSession.userId) { _, uid in
-            // Signed out: the messages saved for search, link previews and unsent notification
-            // replies go too.
+            // Signed out: the messages saved for search, link previews, message drafts
+            // and unsent notification replies go too.
             if uid == nil {
                 MessageSearchStore().removeAll()
                 LinkPreviewStore.shared.removeAll()
                 NotificationReplySender.shared.forgetAll()
+                MessageDraftStore().removeAll()
             }
             mediaOutbox.discardAll()
             appSession.refreshForAuthChange()

@@ -353,6 +353,7 @@ final class AppSession {
     /// Takes a group the user just left off the list without waiting for the list's listener.
     func removeLeftChat(id: String) {
         chatList.removeAll { $0.id == id }
+        if let uid = auth.userId { MessageDraftStore().remove(chatId: id, uid: uid) }
     }
 
     /// No profile means a new account, or one that was deleted without its sign-in: from
