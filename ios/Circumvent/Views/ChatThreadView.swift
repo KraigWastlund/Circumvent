@@ -2536,6 +2536,7 @@ struct MessageBubbleView: View {
                         .overlay { bubbleEdge(look.edge, lineWidth: 1.5) }
                         .onMessageLongPress(text: richText.text, perform: onLongPress)
                         .messageEffectTap(message, player: effects)
+                        .messageEffectBadge(message, player: effects, makesRoom: true, onLongPress: onLongPress)
                         .messageEffect(message, player: effects, growth: 1.35, anchor: isOutgoing ? .trailing : .leading)
                 }
                 let aggregates = message.isDeleted

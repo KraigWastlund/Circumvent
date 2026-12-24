@@ -79,6 +79,11 @@ enum MessageEffect: String, Codable, CaseIterable, Hashable, Sendable {
         }
     }
 
+    /// What VoiceOver says after a message that has it.
+    var spokenHint: String {
+        "Has \(title) effect, double tap to \(self == .invisibleInk ? "show or hide the message" : "play")"
+    }
+
     /// Moves the message itself instead of playing over the chat.
     var movesMessage: Bool { self == .shout || self == .slam }
 
