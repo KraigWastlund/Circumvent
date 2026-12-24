@@ -44,7 +44,8 @@ class MessageCipherTest {
 
     @Test
     fun readsBackWhatItWrote() {
-        for (text in listOf("Hi", "Grüße 👨‍👩‍👧 مرحبا", "a".repeat(4000))) {
+        // "Hi" alone would now and then turn up in the random base64 by chance; "!" never does.
+        for (text in listOf("Hi!", "Grüße 👨‍👩‍👧 مرحبا", "a".repeat(4000))) {
             val sealed = MessageCipher.seal(text, key)
             assertTrue(MessageCipher.isSealed(sealed))
             assertFalse(text in sealed)
