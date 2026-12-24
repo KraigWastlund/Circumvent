@@ -101,11 +101,9 @@ private struct EmojiInputField: UIViewRepresentable {
 
     static var isEmojiKeyboardOn: Bool { EmojiTextField.emojiInputMode != nil }
 
-    func makeCoordinator() -> Coordinator { Coordinator(onPick: onPick) }
-
     func makeUIView(context: Context) -> EmojiTextField {
         let field = EmojiTextField()
-        field.delegate = context.coordinator
+        field.onPick = onPick
         field.font = .systemFont(ofSize: 36)
         field.textAlignment = .center
         field.autocorrectionType = .no
@@ -114,37 +112,28 @@ private struct EmojiInputField: UIViewRepresentable {
     }
 
     func updateUIView(_ field: EmojiTextField, context: Context) {
-        context.coordinator.onPick = onPick
-    }
-
-    final class Coordinator: NSObject, UITextFieldDelegate {
-        var onPick: (Tapback) -> Void
-        private var hasPicked = false
-
-        init(onPick: @escaping (Tapback) -> Void) {
-            self.onPick = onPick
-        }
-
-        func textField(
-            _ textField: UITextField,
-            shouldChangeCharactersIn range: NSRange,
-            replacementString string: String
-        ) -> Bool {
-            // Once: a second quick tap while the sheet closes would undo or replace the reaction.
-            if !hasPicked, let tapback = TapbackLogic.firstReaction(in: string) {
-                hasPicked = true
-                onPick(tapback)
-            }
-            return false
-        }
+        field.onPick = onPick
     }
 }
 
-/// Text field that opens with the emoji keyboard when the user has it turned on.
-private final class EmojiTextField: UITextField {
+/// Text field that opens with the emoji keyboard when the user has it turned on, and reports the
+/// first emoji it gets instead of showing it. It has to be a text field: for a plain `UIKeyInput`
+/// view, iOS leaves Search Emoji out of the keyboard.
+final class EmojiTextField: UITextField, UITextFieldDelegate {
+    var onPick: ((Tapback) -> Void)?
+    private var hasPicked = false
+
     static var emojiInputMode: UITextInputMode? {
         UITextInputMode.activeInputModes.first { $0.primaryLanguage == "emoji" }
     }
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        delegate = self
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
     // UIKit only asks for `textInputMode` when there is an identifier.
     override var textInputContextIdentifier: String? { "emoji-reaction" }
@@ -153,6 +142,34 @@ private final class EmojiTextField: UITextField {
     override func didMoveToWindow() {
         super.didMoveToWindow()
         if window != nil { becomeFirstResponder() }
+    }
+
+    private func pickFirstEmoji(in text: String) {
+        // Once: a second quick tap while the sheet closes would undo or replace the reaction.
+        guard !hasPicked, let tapback = TapbackLogic.firstReaction(in: text) else { return }
+        hasPicked = true
+        onPick?(tapback)
+    }
+
+    // Text inserted this way does not reach the delegate.
+    override func insertText(_ text: String) { pickFirstEmoji(in: text) }
+
+    func textField(
+        _ textField: UITextField,
+        shouldChangeCharactersIn range: NSRange,
+        replacementString string: String
+    ) -> Bool {
+        pickFirstEmoji(in: string)
+        return false
+    }
+
+    /// No menu: tapping the empty field showed one with only AutoFill, over the sheet's title (#189).
+    func textField(
+        _ textField: UITextField,
+        editMenuForCharactersIn range: NSRange,
+        suggestedActions: [UIMenuElement]
+    ) -> UIMenu? {
+        UIMenu(children: [])
     }
 }
 
