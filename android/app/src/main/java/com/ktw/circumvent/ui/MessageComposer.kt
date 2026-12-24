@@ -2,11 +2,13 @@ package com.ktw.circumvent.ui
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.content.contentReceiver
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -25,7 +27,6 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -40,11 +41,13 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -52,6 +55,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.ktw.circumvent.model.MessageEffect
 import kotlin.math.floor
 import kotlinx.coroutines.flow.drop
 
@@ -68,7 +72,17 @@ class ComposerMenu(
     private val onFormat: (() -> Unit)? = null,
     /** The draft has formatting, which the message box itself doesn't show. */
     val hasFormatting: Boolean = false,
+    /** Goes with the draft; was chosen in the formatting editor. */
+    private val effect: MessageEffect? = null,
 ) {
+    /** Marks the + button when the draft has more than the message box shows. */
+    val badge: String? get() = effect?.emoji ?: "Aa".takeIf { hasFormatting }
+
+    /** The badge for TalkBack. */
+    val draftState: String?
+        get() = listOfNotNull("formatting".takeIf { hasFormatting }, effect?.let { "the ${it.label} effect" })
+            .takeIf { it.isNotEmpty() }?.joinToString(" and ", prefix = "Draft has ")
+
     val items: List<ComposerMenuItem>
         get() = listOfNotNull(
             onPhotoLibrary?.let { ComposerMenuItem("Photo Library", Icons.Outlined.PhotoLibrary, it) },
@@ -78,7 +92,7 @@ class ComposerMenu(
             onGif?.let { ComposerMenuItem("GIF", Icons.Outlined.GifBox, it) },
             onLists?.let { ComposerMenuItem("Lists", Icons.Outlined.Checklist, it) },
             onFormat?.let {
-                ComposerMenuItem(if (hasFormatting) "Edit Formatting" else "Format Text", Icons.Outlined.TextFormat, it)
+                ComposerMenuItem(if (badge != null) "Edit Formatting" else "Format Text", Icons.Outlined.TextFormat, it)
             },
         )
 }
@@ -113,6 +127,8 @@ fun MessageComposer(
     modifier: Modifier = Modifier,
     /** Null when voice messages can't be recorded. */
     voice: VoiceControls? = null,
+    /** Long press on Send: choose an effect for the message first. */
+    onChooseEffect: () -> Unit = {},
 ) {
     val currentOnDraftChanged by rememberUpdatedState(onDraftChanged)
     LaunchedEffect(draft) {
@@ -140,15 +156,38 @@ fun MessageComposer(
             }
         }
         if (voice != null && (!isRecording || voice.recorder.isHeld)) VoiceMicButton(voice)
-        IconButton(
-            onClick = { if (isRecording) voice.send() else onSend() },
-            modifier = Modifier.composerButtonBacking(),
+        SendButton(
+            label = if (isRecording) "Send voice message" else "Send",
             enabled = if (isRecording) !voice.recorder.isHeld else canSend,
-            colors = IconButtonDefaults.iconButtonColors(contentColor = MaterialTheme.colorScheme.primary),
-        ) {
-            Icon(Icons.AutoMirrored.Filled.Send, contentDescription = if (isRecording) "Send voice message" else "Send")
-        }
+            onClick = { if (isRecording) voice.send() else onSend() },
+            onLongClick = onChooseEffect.takeUnless { isRecording },
+        )
     }
+}
+
+/** Looks like an IconButton, which has no long press. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun SendButton(label: String, enabled: Boolean, onClick: () -> Unit, onLongClick: (() -> Unit)?) = Box(
+    Modifier
+        .composerButtonBacking()
+        .size(48.dp)
+        .clip(CircleShape)
+        .combinedClickable(
+            enabled = enabled,
+            role = Role.Button,
+            onLongClickLabel = "Send with an effect".takeIf { onLongClick != null },
+            onLongClick = onLongClick,
+            onClick = onClick,
+        ),
+    contentAlignment = Alignment.Center,
+) {
+    val scheme = MaterialTheme.colorScheme
+    Icon(
+        Icons.AutoMirrored.Filled.Send,
+        contentDescription = label,
+        tint = if (enabled) scheme.primary else scheme.onSurface.copy(alpha = 0.38f),
+    )
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -210,14 +249,14 @@ private fun AttachmentButton(menu: ComposerMenu) {
         IconButton(
             onClick = { isOpen = true },
             modifier = Modifier.composerButtonBacking().semantics {
-                if (menu.hasFormatting) stateDescription = "Draft has formatting"
+                menu.draftState?.let { stateDescription = it }
             },
         ) {
             Icon(Icons.Outlined.AddCircleOutline, contentDescription = "Add to message")
         }
-        if (menu.hasFormatting) {
+        menu.badge?.let { badge ->
             Text(
-                "Aa",
+                badge,
                 fontSize = 9.sp,
                 lineHeight = 12.sp,
                 fontWeight = FontWeight.Bold,

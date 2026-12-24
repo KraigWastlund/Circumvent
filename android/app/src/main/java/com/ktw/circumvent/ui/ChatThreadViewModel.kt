@@ -24,6 +24,7 @@ import com.ktw.circumvent.model.BackgroundArea
 import com.ktw.circumvent.model.Chat
 import com.ktw.circumvent.model.GroupInvite
 import com.ktw.circumvent.model.Message
+import com.ktw.circumvent.model.MessageEffect
 import com.ktw.circumvent.model.PublicProfile
 import com.ktw.circumvent.model.SharedListLink
 import com.ktw.circumvent.model.Tapback
@@ -104,7 +105,10 @@ class ChatThreadViewModel(
     private val _state = MutableStateFlow(ThreadState())
     val state: StateFlow<ThreadState> = _state.asStateFlow()
     private val savedDraft = drafts.open(currentUid, chatId)
-    val draft = ComposerDraft().apply { set(savedDraft.text) }
+    val draft = ComposerDraft().apply { set(savedDraft.text, savedDraft.effect) }
+
+    /** Confetti and so on, playing or waiting to. */
+    val effects = MessageEffects()
 
     /** Here so that a recording goes on when the phone is turned. */
     val recorder by lazy { VoiceRecorder.of(FirebaseApp.getInstance().applicationContext, viewModelScope) }
@@ -177,7 +181,7 @@ class ChatThreadViewModel(
         pager.start()
         viewModelScope.launch {
             // Once typing pauses. Leaving the chat or the app saves right away.
-            snapshotFlow { currentDraft }.collectLatest {
+            snapshotFlow { currentDraft to currentEffect }.collectLatest {
                 delay(DRAFT_SAVE_DELAY_MS)
                 saveDraft()
             }
@@ -214,47 +218,53 @@ class ChatThreadViewModel(
     /** While the formatting editor is open, the message box still has what was there before. */
     private val currentDraft: FormattedText get() = formatEditor?.text ?: draft.formatted
 
-    private fun saveDraft() = savedDraft.save(currentDraft)
+    private val currentEffect: MessageEffect? get() = formatEditor.let { if (it == null) draft.effect else it.effect }
 
-    fun send() {
+    private fun saveDraft() = savedDraft.save(currentDraft, currentEffect)
+
+    /** Sends what is in the message box, with the effect chosen in the formatting editor, if any. */
+    fun send() = send(draft.effect)
+
+    fun send(effect: MessageEffect?) {
         val limit = MessageEditing.limitText(draft.formatted)
         _state.update { it.copy(error = limit) }
-        if (limit == null && draft.text.isNotBlank()) send(draft.take())
+        if (limit == null && draft.text.isNotBlank()) send(draft.take(), effect)
     }
 
-    private fun send(message: FormattedText) {
+    private fun send(message: FormattedText, effect: MessageEffect?) {
         lastTypingPublishAt = null
         // Right away, so that a sent message can't come back as a draft.
         saveDraft()
         viewModelScope.launch {
-            runCatching { chats.sendText(chatId, currentUid, message) }
+            runCatching { chats.sendText(chatId, currentUid, message, effect) }
                 .onFailure { error ->
                     // The box can be behind the formatting editor, which would replace what is put in it.
                     closeFormatEditor()
-                    draft.putBack(message)
+                    draft.putBack(message, effect)
                     _state.update { it.copy(error = ChatAccess.errorText("send that message", error)) }
                 }
         }
     }
 
     fun openFormatEditor() {
-        if (formatEditor == null) formatEditor = FormattedTextEditor(draft.formatted)
+        if (formatEditor == null) formatEditor = FormattedTextEditor(draft.formatted, draft.effect)
     }
 
-    /** Closes the editor without sending. Its words and formatting become the draft. */
+    /** Closes the editor without sending. Its words, formatting and effect become the draft. */
     fun closeFormatEditor() {
         val editor = formatEditor ?: return
         formatEditor = null
-        draft.set(editor.text)
+        draft.set(editor.text, editor.effect)
     }
 
     fun sendFormatted() {
-        val message = formatEditor?.text ?: return
+        val editor = formatEditor ?: return
+        val message = editor.text
         if (message.text.isBlank() || MessageEditing.limitText(message) != null) return
         formatEditor = null
         draft.set(FormattedText.plain(""))
         _state.update { it.copy(error = null) }
-        send(message)
+        send(message, editor.effect)
     }
 
     fun openGifs() {
@@ -310,12 +320,13 @@ class ChatThreadViewModel(
         val draft = current.editDrafts.firstOrNull() ?: return
         val message = draft.message
         val newText = draft.editor.text.trimmed()
-        if (!MessageEditing.canSave(newText, message)) return
+        val effect = draft.editor.effect
+        if (!MessageEditing.canSave(newText, message, effect)) return
         val preview = MessageEditing.chatPreviewAfterEditing(message, newText.text, current.messages, current.chat)
         _state.update { it.copy(editDrafts = it.editDrafts.drop(1), error = null) }
         viewModelScope.launch {
-            runCatching { chats.editText(message, newText, preview) }.onFailure {
-                val failed = MessageEditDraft(message, newText, "Couldn't save your edit. Try again.")
+            runCatching { chats.editText(message, newText, effect, preview) }.onFailure {
+                val failed = MessageEditDraft(message, newText, effect, "Couldn't save your edit. Try again.")
                 _state.update { it.copy(editDrafts = it.editDrafts + failed) }
             }
         }
@@ -361,6 +372,7 @@ class ChatThreadViewModel(
 
     /** Before [markRead], which moves on what was read. */
     private fun noteUnread() {
+        _state.value.chat?.let { effects.opened(it.lastReadAtEpochMs[currentUid]) }
         _state.update {
             val chat = it.chat ?: return
             val unread = it.unread.cameBack(chat.lastReadAtEpochMs[currentUid], System.currentTimeMillis())

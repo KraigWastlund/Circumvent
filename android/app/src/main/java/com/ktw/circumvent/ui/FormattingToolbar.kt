@@ -27,6 +27,7 @@ import androidx.compose.material.icons.automirrored.outlined.FormatListBulleted
 import androidx.compose.material.icons.automirrored.outlined.Redo
 import androidx.compose.material.icons.automirrored.outlined.Undo
 import androidx.compose.material.icons.outlined.BorderColor
+import androidx.compose.material.icons.outlined.Celebration
 import androidx.compose.material.icons.outlined.FormatAlignCenter
 import androidx.compose.material.icons.outlined.FormatBold
 import androidx.compose.material.icons.outlined.FormatColorText
@@ -56,6 +57,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.ktw.circumvent.model.AvatarPalette
+import com.ktw.circumvent.model.MessageEffect
 import com.ktw.circumvent.util.FormatChange
 import com.ktw.circumvent.util.LineFormat
 import com.ktw.circumvent.util.RgbColor
@@ -63,9 +65,9 @@ import com.ktw.circumvent.util.TextFormat
 import java.util.Locale
 
 /** A button that opens a row of choices. Not a menu: that would close the keyboard. */
-private enum class FormatChoices { HIGHLIGHT, COLOR, SIZE }
+private enum class FormatChoices { HIGHLIGHT, COLOR, SIZE, EFFECT }
 
-/** Every formatting tool, and undo. They work on the selection, or on what is typed next. */
+/** Every formatting tool, and undo. They work on the selection, or on what is typed next; effects on the whole message. */
 @Composable
 internal fun FormattingToolbar(editor: FormattedTextEditor, modifier: Modifier = Modifier) {
     var open by rememberSaveable { mutableStateOf<FormatChoices?>(null) }
@@ -76,6 +78,7 @@ internal fun FormattingToolbar(editor: FormattedTextEditor, modifier: Modifier =
             FormatChoices.HIGHLIGHT -> HighlightChoices(editor)
             FormatChoices.COLOR -> ColorChoices(editor)
             FormatChoices.SIZE -> SizeChoices(editor)
+            FormatChoices.EFFECT -> EffectChoices(editor)
             null -> Unit
         }
         BoxWithConstraints {
@@ -84,9 +87,15 @@ internal fun FormattingToolbar(editor: FormattedTextEditor, modifier: Modifier =
                 ToolRow {
                     CharacterTools(editor, open, toggleOpen)
                     LineTools(editor, open, toggleOpen)
+                    ChoicesTool(
+                        "Effect", Icons.Outlined.Celebration, editor.effect?.label ?: "None",
+                        isOn = editor.effect != null || open == FormatChoices.EFFECT,
+                    ) { toggleOpen(FormatChoices.EFFECT) }
                 }
             } else {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    // Its own button when turned, which can stay open while this row is here.
+                    if (open != FormatChoices.EFFECT) EffectChoices(editor)
                     ToolRow { CharacterTools(editor, open, toggleOpen) }
                     ToolRow { LineTools(editor, open, toggleOpen) }
                 }
@@ -274,6 +283,24 @@ private fun SizeChoices(editor: FormattedTextEditor) = ChoicesRow {
                 color = if (isOn) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onBackground,
                 fontWeight = if (isOn) FontWeight.Bold else null,
             )
+        }
+    }
+}
+
+@Composable
+private fun EffectChoices(editor: FormattedTextEditor) = ChoicesRow {
+    EffectChip(null, editor.effect == null) { editor.effect = null }
+    MessageEffect.Group.entries.forEach { group ->
+        Text(
+            group.label,
+            Modifier.padding(start = 12.dp, end = 4.dp),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        group.effects.forEach { effect ->
+            val isOn = effect == editor.effect
+            // Tapping the chosen one takes it off.
+            EffectChip(effect, isOn) { editor.effect = effect.takeUnless { isOn } }
         }
     }
 }

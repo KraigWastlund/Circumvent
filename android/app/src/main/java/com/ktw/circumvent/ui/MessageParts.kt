@@ -4,6 +4,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -14,9 +15,14 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.ktw.circumvent.model.Message
 import com.ktw.circumvent.util.MediaViewerTarget
@@ -25,11 +31,26 @@ import com.ktw.circumvent.util.TapbackLogic
 
 // What a message is made of in every thread style.
 
-/** Opens the message menu. */
+/** Opens the message menu. A tap plays the message's [effect], unless it is on a link. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-internal fun Modifier.messageLongPress(hasLinks: Boolean, onLongPress: () -> Unit): Modifier =
-    if (hasLinks) onLongPressOverLinks(onLongPress) else combinedClickable(onClick = {}, onLongClick = onLongPress)
+internal fun Modifier.messageLongPress(hasLinks: Boolean, onLongPress: () -> Unit, effect: RowEffect? = null): Modifier =
+    if (hasLinks) {
+        onLongPressOverLinks(onLongPress).then(if (effect == null) Modifier else Modifier.tapsBesideLinks(effect))
+    } else {
+        combinedClickable(onClickLabel = effect?.tapLabel, onClick = { effect?.tap() }, onLongClick = onLongPress)
+    }
+
+@Composable
+private fun Modifier.tapsBesideLinks(effect: RowEffect): Modifier {
+    val current by rememberUpdatedState(effect)
+    return semantics {
+        onClick(effect.tapLabel) {
+            current.tap()
+            true
+        }
+    }.pointerInput(Unit) { detectTapGestures { current.tap() } }
+}
 
 /** Whether [MessageAttachment] shows this message; otherwise it is text. */
 internal val Message.hasAttachment: Boolean

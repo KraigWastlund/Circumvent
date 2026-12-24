@@ -65,9 +65,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.zIndex
 import androidx.emoji2.emojipicker.EmojiPickerView
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.compose.currentStateAsState
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.ktw.circumvent.data.KlipyClient
 import com.ktw.circumvent.data.MediaOutbox
@@ -146,6 +150,9 @@ fun ChatThreadScreen(
     val draftHasFormatting by remember(viewModel) { derivedStateOf { viewModel.draft.hasFormatting } }
     // What the messages and the message box share, above the keyboard.
     var threadHeight by remember { mutableIntStateOf(0) }
+    // The effects for the message in the box, after a long press on Send.
+    var isChoosingEffect by rememberSaveable { mutableStateOf(false) }
+    val effects = viewModel.effects
     var reactionTarget by remember { mutableStateOf<Message?>(null) }
     // Where the message with the open menu is on screen, kept up to date while the list moves.
     var menuTarget by remember { mutableStateOf<MessageMenuTarget?>(null) }
@@ -236,6 +243,7 @@ fun ChatThreadScreen(
             reactionTarget = null
             deleteTarget = null
             emojiReactionTarget = null
+            isChoosingEffect = false
             viewModel.closeGifs()
             viewModel.closeFormatEditor()
             viewModel.closeLists()
@@ -248,6 +256,7 @@ fun ChatThreadScreen(
         // Blocked from another phone, perhaps: what needs the message box goes away with it.
         if (blockedUid != null) {
             emojiReactionTarget = null
+            isChoosingEffect = false
             viewModel.closeGifs()
             viewModel.closeFormatEditor()
             recorder.cancel()
@@ -344,6 +353,13 @@ fun ChatThreadScreen(
         return
     }
 
+    // Only down here, where the messages show: under another screen effects wait.
+    val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+    val canPlayEffects = lifecycle == Lifecycle.State.RESUMED && viewerTarget == null
+    LaunchedEffect(state.messages, state.chat != null, canPlayEffects) {
+        if (canPlayEffects) effects.arrived(state.messages, animate = animationsAreOn())
+    }
+
     ChatAutoScrollEffects(
         controller = autoScroll,
         messages = state.messages,
@@ -425,6 +441,7 @@ fun ChatThreadScreen(
                     .fillMaxSize()
                     // Messages pulled aside stay off the chat list beside this one.
                     .clipToBounds()
+                    .effectShake(effects)
                     .revealsSentTimes(timeReveal, enabled = menuMessage == null)
                     .then(autoScroll.touchModifier)
                     .padding(horizontal = 12.dp),
@@ -481,8 +498,12 @@ fun ChatThreadScreen(
                         recorder.interrupt()
                         viewedMessageId = message.id
                     }
+                    val effect = RowEffect.of(effects, message)
                     Column(
-                        Modifier.padding(top = if (message.id in senderChanges) style.senderChangeSpacing.dp else 0.dp),
+                        Modifier
+                            // A bubble that grows goes over its neighbors.
+                            .zIndex(if (effect?.isPlaying == true) 1f else 0f)
+                            .padding(top = if (message.id in senderChanges) style.senderChangeSpacing.dp else 0.dp),
                         verticalArrangement = Arrangement.spacedBy(style.rowSpacing.dp),
                     ) {
                         if (message.id in dayStarts) {
@@ -531,6 +552,7 @@ fun ChatThreadScreen(
                                     onMenuTarget = { menuTarget = it },
                                     onOpenMedia = onOpenMedia,
                                     onInspect = { inspector = it },
+                                    effect = effect,
                                 )
                             } else if (tombstone != null) {
                                 Box(
@@ -558,6 +580,7 @@ fun ChatThreadScreen(
                                     onMenuTarget = { menuTarget = it },
                                     onOpenMedia = onOpenMedia,
                                     onInspect = { inspector = it },
+                                    effect = effect,
                                 )
                             }
                         }
@@ -643,10 +666,12 @@ fun ChatThreadScreen(
                                 viewModel.openFormatEditor()
                             },
                             hasFormatting = draftHasFormatting,
+                            effect = viewModel.draft.effect,
                         ),
                         availableHeight = { threadHeight },
                         onDraftChanged = viewModel::onDraftChanged,
-                        onSend = viewModel::send,
+                        onSend = { viewModel.send() },
+                        onChooseEffect = { isChoosingEffect = true },
                         onPastePictures = receivePictures,
                         voice = voice,
                         modifier = Modifier.composerBar(),
@@ -656,6 +681,8 @@ fun ChatThreadScreen(
         }
         }
     }
+
+    EffectOverlay(effects, Modifier.fillMaxSize())
 
     val menu = menuMessage?.let { message ->
         MessageMenu(
@@ -748,6 +775,19 @@ fun ChatThreadScreen(
             confirmButton = {
                 TextButton(onClick = { inspector = null }) { Text("OK") }
             },
+        )
+    }
+
+    if (isChoosingEffect) {
+        EffectPickerSheet(
+            text = viewModel.draft.formatted,
+            start = viewModel.draft.effect,
+            colors = threadBubbleColors(session.uid?.let(session::profileFor)?.avatarColor, outgoing = true),
+            onSend = {
+                isChoosingEffect = false
+                viewModel.send(it)
+            },
+            onClose = { isChoosingEffect = false },
         )
     }
 
@@ -848,9 +888,15 @@ private fun MessageBubble(
     onMenuTarget: (MessageMenuTarget) -> Unit,
     onOpenMedia: () -> Unit,
     onInspect: (TapbackAggregate) -> Unit,
+    effect: RowEffect?,
 ) {
     val isOverPhoto = LocalThreadSurface.current.isOverPhoto
-    val hasSmallPrint = message.isEdited || statusText != null
+    val smallPrint = listOfNotNull(
+        message.effect?.caption,
+        MessageEditing.EDITED_LABEL.takeIf { message.isEdited },
+        statusText,
+    )
+    val hasSmallPrint = smallPrint.isNotEmpty()
     Row(
         Modifier.fillMaxWidth(),
         horizontalArrangement = if (outgoing) Arrangement.End else Arrangement.Start,
@@ -881,16 +927,18 @@ private fun MessageBubble(
                     MessageAttachment(message, currentUid, colors, onOpenMedia, onLongPress)
                 }
             } else {
-                val body = rememberMessageText(message, colors.text, background = colors.solid.toRgb())
+                val body = rememberMessageText(message, colors.text, background = colors.solid.toRgb(), isHidden = effect?.isHidden == true)
                 FormattedMessageText(
                     body,
                     color = colors.text,
                     modifier = Modifier
                         .messageMenuTarget(menuOpen, onMenuTarget)
+                        .effectMotion(effect, side = if (outgoing) 1f else 0f)
                         .widthIn(max = 280.dp)
                         .background(colors.fill, RoundedCornerShape(18.dp))
-                        .messageLongPress(body.hasLinks, onLongPress)
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                        .messageLongPress(body.hasLinks, onLongPress, effect)
+                        .padding(horizontal = 12.dp, vertical = 8.dp)
+                        .invisibleInk(effect, colors.text),
                 )
             }
             Column(horizontalAlignment = if (outgoing) Alignment.End else Alignment.Start) {
@@ -902,7 +950,7 @@ private fun MessageBubble(
                 )
                 if (hasSmallPrint) {
                     Row(Modifier.photoChip(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOfNotNull(MessageEditing.EDITED_LABEL.takeIf { message.isEdited }, statusText).forEach {
+                        smallPrint.forEach {
                             Text(
                                 it,
                                 style = MaterialTheme.typography.labelSmall,

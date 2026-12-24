@@ -2,6 +2,7 @@ package com.ktw.circumvent.util
 
 import com.ktw.circumvent.model.Chat
 import com.ktw.circumvent.model.Message
+import com.ktw.circumvent.model.MessageEffect
 import com.ktw.circumvent.model.MessageHelpers
 
 /**
@@ -31,11 +32,12 @@ object MessageEditing {
         }
     }
 
-    /** Whether the words or their formatting differ from the message's, also when they can't be saved as they are. */
-    fun isChanged(text: FormattedText, message: Message): Boolean = !text.trimmed().looksLike(startingText(message))
+    /** Whether the words, their formatting or the effect differ from the message's, also when they can't be saved as they are. */
+    fun isChanged(text: FormattedText, message: Message, effect: MessageEffect? = message.effect): Boolean =
+        effect != message.effect || !text.trimmed().looksLike(startingText(message))
 
-    fun canSave(text: FormattedText, message: Message): Boolean =
-        text.text.isNotBlank() && limitText(text) == null && isChanged(text, message)
+    fun canSave(text: FormattedText, message: Message, effect: MessageEffect? = message.effect): Boolean =
+        text.text.isNotBlank() && limitText(text) == null && isChanged(text, message, effect)
 
     /**
      * New chat list preview when [message] is the chat's latest one; null when the preview is

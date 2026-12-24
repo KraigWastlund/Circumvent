@@ -18,6 +18,7 @@ import com.ktw.circumvent.model.Chat
 import com.ktw.circumvent.model.GifAttachment
 import com.ktw.circumvent.model.GroupInvite
 import com.ktw.circumvent.model.Message
+import com.ktw.circumvent.model.MessageEffect
 import com.ktw.circumvent.model.MessageType
 import com.ktw.circumvent.model.PhoneLookup
 import com.ktw.circumvent.model.ThreadStyle
@@ -264,10 +265,13 @@ class ChatRepository(
         isEncrypted = false,
     )
 
-    suspend fun sendText(chatId: String, senderId: String, text: FormattedText) {
+    suspend fun sendText(chatId: String, senderId: String, text: FormattedText, effect: MessageEffect? = null) {
         val trimmed = text.trimmed()
-        val formatting = trimmed.toWire()
-        sendText(chatId, senderId, trimmed.text, extra = if (formatting == null) emptyMap() else mapOf("formatting" to formatting))
+        val extra = buildMap {
+            trimmed.toWire()?.let { put("formatting", it) }
+            effect?.let { put("celebration", it.wireValue) }
+        }
+        sendText(chatId, senderId, trimmed.text, extra)
     }
 
     private suspend fun sendText(
@@ -442,15 +446,20 @@ class ChatRepository(
     }
 
     /**
-     * Replaces the text of the user's own message and marks it edited; when it was the chat's
+     * Replaces the text and effect of the user's own message and marks it edited; when it was the chat's
      * latest message, the same batch replaces the chat list preview. No push is sent.
      *
      * @param chatPreview Null leaves the chat list preview as it is.
      */
-    suspend fun editText(message: Message, newText: FormattedText, chatPreview: String?) =
-        commitWithKey(message.chatId) { editBatch(message, newText, chatPreview) }
+    suspend fun editText(message: Message, newText: FormattedText, effect: MessageEffect?, chatPreview: String?) =
+        commitWithKey(message.chatId) { editBatch(message, newText, effect, chatPreview) }
 
-    private fun editBatch(message: Message, newText: FormattedText, chatPreview: String?): WriteBatch {
+    private fun editBatch(
+        message: Message,
+        newText: FormattedText,
+        effect: MessageEffect?,
+        chatPreview: String?,
+    ): WriteBatch {
         val chatRef = db.collection("chats").document(message.chatId)
         val batch = db.batch()
         batch.update(
@@ -459,7 +468,12 @@ class ChatRepository(
                 "text" to keys.textToStore(newText.text, message.chatId),
                 "formatting" to (newText.toWire() ?: FieldValue.delete()),
                 "editedAt" to FieldValue.serverTimestamp(),
-            ),
+            ) + if (effect == message.effect) {
+                // Also keeps one that only a newer app version knows.
+                emptyMap()
+            } else {
+                mapOf("celebration" to (effect?.wireValue ?: FieldValue.delete()))
+            },
         )
         if (chatPreview != null) {
             batch.update(

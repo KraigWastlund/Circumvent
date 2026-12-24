@@ -7,6 +7,7 @@ import com.ktw.circumvent.model.BackgroundArea
 import com.ktw.circumvent.model.Chat
 import com.ktw.circumvent.model.GroupInvite
 import com.ktw.circumvent.model.Message
+import com.ktw.circumvent.model.MessageEffect
 import com.ktw.circumvent.model.MessageType
 import com.ktw.circumvent.model.PhoneLookup
 import com.ktw.circumvent.model.PublicProfile
@@ -160,6 +161,8 @@ object FirestoreMapper {
             type = type,
             text = (data["text"] as? String)?.let { keys.open(it, chatId) },
             formatting = (data["formatting"] as? String).takeIf { type == MessageType.TEXT },
+            effect = MessageEffect.fromWire(data["celebration"])
+                .takeIf { type == MessageType.TEXT && "gif" !in data && "poll" !in data },
             isGifOrPoll = "gif" in data || "poll" in data,
             // The time itself is null until the server confirms the edit.
             isEdited = "editedAt" in data,

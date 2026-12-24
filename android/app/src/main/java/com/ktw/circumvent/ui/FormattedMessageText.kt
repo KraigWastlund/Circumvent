@@ -134,11 +134,13 @@ internal fun rememberMessageText(
     color: Color,
     background: RgbColor,
     sizes: MessageTextSizes = MessageTextSizes.BODY,
+    /** Nothing in it can be tapped while it can't be read. */
+    isHidden: Boolean = false,
 ): MessageText {
     val context = LocalContext.current
-    return remember(message, color, background, sizes, context) {
+    return remember(message, color, background, sizes, isHidden, context) {
         val words = MessageHelpers.formattedText(message)
-        val links = MessageLinks.find(words.text)
+        val links = if (isHidden) emptyList() else MessageLinks.find(words.text)
         fun part(start: Int, end: Int) = formattedString(words, links, color, background, sizes, start, end) {
             openMessageLink(context, it)
         }

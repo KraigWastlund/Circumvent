@@ -23,7 +23,7 @@ object MessageDeletion {
      * content behind.
      */
     val clearedFields = listOf(
-        "text", "formatting", "editedAt", "mediaPath", "thumbnailPath", "contentType",
+        "text", "formatting", "celebration", "editedAt", "mediaPath", "thumbnailPath", "contentType",
         "width", "height", "durationSeconds", "sizeBytes", "waveform", "gif", "replyTo",
         "poll", "votes", "mentions",
         "reactions", "tapbacks", "readBy",

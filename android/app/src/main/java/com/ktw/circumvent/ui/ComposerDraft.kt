@@ -7,6 +7,7 @@ import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.ktw.circumvent.model.MessageEffect
 import com.ktw.circumvent.util.DictationEcho
 import com.ktw.circumvent.util.FormattedText
 
@@ -21,6 +22,10 @@ class ComposerDraft(private val nowMs: () -> Long = { System.nanoTime() / 1_000_
 
     /** Null when nothing is formatted. Follows the words with every change by the keyboard. */
     private var formatting by mutableStateOf<FormattedText?>(null)
+
+    /** Chosen in the formatting editor; goes with the message when it is sent. */
+    var effect by mutableStateOf<MessageEffect?>(null)
+        private set
 
     private val echo = DictationEcho()
 
@@ -44,6 +49,7 @@ class ComposerDraft(private val nowMs: () -> Long = { System.nanoTime() / 1_000_
             !wasPasted && DictationEcho.insertedText(old, new).let { it.codePointCount(0, it.length) } > 1 ->
                 hasWordInserts = true
         }
+        if (asCharSequence().isBlank()) effect = null
         if (formatting != null) formatting = withFormatting(asCharSequence().toString()).takeUnless { it.isPlain }
     }
 
@@ -53,11 +59,12 @@ class ComposerDraft(private val nowMs: () -> Long = { System.nanoTime() / 1_000_
         echo.reset()
     }
 
-    /** Returns the message and leaves the box empty. */
+    /** Returns the message and leaves the box empty. Look at [effect] first. */
     fun take(): FormattedText {
         val taken = formatted
         fieldState.clearText()
         formatting = null
+        effect = null
         echo.messageSent(taken.text, mayBeDictated = hasWordInserts, nowMs())
         hasWordInserts = false
         isPasting = false
@@ -65,18 +72,19 @@ class ComposerDraft(private val nowMs: () -> Long = { System.nanoTime() / 1_000_
     }
 
     /** Replaces the draft with what the formatting editor made of it. */
-    fun set(draft: FormattedText) {
+    fun set(draft: FormattedText, effect: MessageEffect? = null) {
         echo.reset()
         hasWordInserts = false
         fieldState.setTextAndPlaceCursorAtEnd(draft.text)
         // A bullet without words isn't a draft.
         formatting = draft.takeUnless { it.isPlain || it.text.isBlank() }
+        this.effect = effect.takeUnless { draft.text.isBlank() }
     }
 
     /** Puts back a message that couldn't be sent, before anything written since. */
-    fun putBack(unsent: FormattedText) {
+    fun putBack(unsent: FormattedText, unsentEffect: MessageEffect? = null) {
         val since = formatted
-        set(if (since.text.isBlank()) unsent else unsent.followedBy(since))
+        set(if (since.text.isBlank()) unsent else unsent.followedBy(since), effect ?: unsentEffect)
     }
 
     private fun withFormatting(words: String): FormattedText =

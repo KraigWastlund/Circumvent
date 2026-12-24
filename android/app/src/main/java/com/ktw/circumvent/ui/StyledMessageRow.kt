@@ -144,11 +144,12 @@ internal fun StyledMessageRow(
     onMenuTarget: (MessageMenuTarget) -> Unit,
     onOpenMedia: () -> Unit,
     onInspect: (TapbackAggregate) -> Unit,
+    effect: RowEffect? = null,
 ) {
     val row = StyledRow(
         message, sender, startsRun, statusText, currentUid, tombstone,
-        menuTarget = Modifier.messageMenuTarget(menuOpen, onMenuTarget),
-        onLongPress, onOpenMedia, onInspect,
+        menuTarget = Modifier.messageMenuTarget(menuOpen, onMenuTarget).effectMotion(effect),
+        onLongPress, onOpenMedia, onInspect, effect,
     )
     // Over a photo all of these are see-through, so what's in them needs no backing of its own.
     CompositionLocalProvider(LocalThreadSurface provides LocalThreadSurface.current.inside) {
@@ -168,15 +169,18 @@ private class StyledRow(
     val statusText: String?,
     val currentUid: String,
     val tombstone: Tombstone?,
-    /** Goes on the part of the row that the menu highlights. */
+    /** Goes on the part of the row that the menu highlights and effects move. */
     val menuTarget: Modifier,
     val onLongPress: () -> Unit,
     val onOpenMedia: () -> Unit,
     val onInspect: (TapbackAggregate) -> Unit,
+    val effect: RowEffect?,
 ) {
+    val isHidden = effect?.isHidden == true
     val isDeleted get() = tombstone != null
     val isText = tombstone == null && !message.hasAttachment
-    val text = MessageHelpers.previewText(message)
+    /** For TalkBack. */
+    val text = if (isHidden) RowEffect.HIDDEN_TEXT else MessageHelpers.previewText(message)
 }
 
 // Shared pieces
@@ -236,9 +240,15 @@ private fun textBackground(row: StyledRow, plain: RgbColor): RgbColor =
  */
 @Composable
 private fun BodyText(row: StyledRow, background: RgbColor, modifier: Modifier = Modifier, hugs: Boolean = false) {
-    val body = rememberMessageText(row.message, LocalContentColor.current, textBackground(row, background))
+    val body = rememberMessageText(row.message, LocalContentColor.current, textBackground(row, background), isHidden = row.isHidden)
     val width = if (hugs) Modifier else Modifier.fillMaxWidth()
-    FormattedMessageText(body, modifier = width.messageLongPress(body.hasLinks, row.onLongPress).then(modifier))
+    FormattedMessageText(
+        body,
+        modifier = width
+            .messageLongPress(body.hasLinks, row.onLongPress, row.effect)
+            .then(modifier)
+            .invisibleInk(row.effect, LocalContentColor.current),
+    )
 }
 
 /** The message with its reactions [gap] below it. */
@@ -250,12 +260,16 @@ private fun WithReactions(row: StyledRow, gap: Dp, content: @Composable () -> Un
     }
 }
 
-/** "Edited", and who has read it. */
+/** The effect, "Edited", and who has read it. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun StatusLines(row: StyledRow) {
     if (row.isDeleted) return
-    val lines = listOfNotNull(MessageEditing.EDITED_LABEL.takeIf { row.message.isEdited }, row.statusText)
+    val lines = listOfNotNull(
+        row.message.effect?.caption,
+        MessageEditing.EDITED_LABEL.takeIf { row.message.isEdited },
+        row.statusText,
+    )
     if (lines.isEmpty()) return
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         lines.forEach {
@@ -369,9 +383,11 @@ private fun CompactRow(row: StyledRow) {
 @Composable
 private fun CompactText(row: StyledRow, nameColor: Color) {
     val background = textBackground(row, MaterialTheme.colorScheme.background.toRgb())
-    val body = rememberMessageText(row.message, LocalContentColor.current, background, MessageTextSizes.COMPACT)
-    val modifier = Modifier.fillMaxWidth().messageLongPress(body.hasLinks, row.onLongPress)
-    if (body.words.hasPlainLines) {
+    val body = rememberMessageText(row.message, LocalContentColor.current, background, MessageTextSizes.COMPACT, row.isHidden)
+    val modifier = Modifier.fillMaxWidth().messageLongPress(body.hasLinks, row.onLongPress, row.effect)
+    val ink = Modifier.invisibleInk(row.effect, LocalContentColor.current)
+    // The name stays readable above invisible ink.
+    if (body.words.hasPlainLines && row.effect?.isInk != true) {
         val prefix = remember(row.sender.name, nameColor) {
             buildAnnotatedString {
                 withStyle(SpanStyle(color = nameColor, fontWeight = FontWeight.SemiBold)) { append(row.sender.name) }
@@ -385,7 +401,7 @@ private fun CompactText(row: StyledRow, nameColor: Color) {
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             CompactName(row, nameColor)
-            FormattedMessageText(body)
+            FormattedMessageText(body, ink)
         }
     }
 }
@@ -520,7 +536,7 @@ private fun StickyPaper(row: StyledRow, paper: RgbColor, accent: BubbleColors) {
     val shape = RoundedCornerShape(3.dp)
     val isOverPhoto = LocalThreadSurface.current.isOverPhoto
     val fill = remember(paper, isOverPhoto) { if (isOverPhoto) ThreadGlass.paper(paper) else paper }
-    val body = rememberMessageText(row.message, Color.Black, fill, MessageTextSizes.HANDWRITING)
+    val body = rememberMessageText(row.message, Color.Black, fill, MessageTextSizes.HANDWRITING, row.isHidden)
     val backing = if (isOverPhoto) {
         // No shadow or shade: the first would show through, and the second make the text harder to read.
         Modifier.background(fill.toColor().copy(alpha = ThreadGlass.PAPER_OPACITY.toFloat()), shape)
@@ -546,7 +562,7 @@ private fun StickyPaper(row: StyledRow, paper: RgbColor, accent: BubbleColors) {
             }
             .then(backing)
             // Photos and voice messages handle their own touches; a deleted message has no menu.
-            .then(if (row.isText) Modifier.messageLongPress(body.hasLinks, row.onLongPress) else Modifier)
+            .then(if (row.isText) Modifier.messageLongPress(body.hasLinks, row.onLongPress, row.effect) else Modifier)
             .padding(StickyPadding),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -554,6 +570,7 @@ private fun StickyPaper(row: StyledRow, paper: RgbColor, accent: BubbleColors) {
         if (row.isText) {
             FormattedMessageText(
                 body,
+                Modifier.invisibleInk(row.effect, Color.Black),
                 style = TextStyle(
                     fontFamily = Handwriting,
                     // Bold already, so bold words only stand out when the others are lighter.

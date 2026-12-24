@@ -27,7 +27,7 @@ internal fun EditMessageScreen(draft: MessageEditDraft, onSave: () -> Unit, onCa
 
     // A stray Back shouldn't throw away changes.
     BackHandler {
-        if (MessageEditing.isChanged(text, draft.message)) askToDiscard = true else onCancel()
+        if (MessageEditing.isChanged(text, draft.message, draft.editor.effect)) askToDiscard = true else onCancel()
     }
 
     FormattedEditorScreen(
@@ -38,7 +38,9 @@ internal fun EditMessageScreen(draft: MessageEditDraft, onSave: () -> Unit, onCa
             IconButton(onClick = onCancel) { Icon(Icons.Filled.Close, contentDescription = "Cancel") }
         },
         doneButton = {
-            TextButton(onClick = onSave, enabled = MessageEditing.canSave(text, draft.message)) { Text("Save") }
+            TextButton(onClick = onSave, enabled = MessageEditing.canSave(text, draft.message, draft.editor.effect)) {
+                Text("Save")
+            }
         },
     )
 

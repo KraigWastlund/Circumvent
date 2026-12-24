@@ -8,6 +8,8 @@ data class Message(
     val text: String? = null,
     /** Bold, lists and so on from the iPhone app, as stored; see FormattedText and MessageHelpers.formattedText. */
     val formatting: String? = null,
+    /** Plays with a text message. */
+    val effect: MessageEffect? = null,
     /** Has the type of a text message, but its text only stands in for a GIF or poll. */
     val isGifOrPoll: Boolean = false,
     val isEdited: Boolean = false,

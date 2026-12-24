@@ -3,6 +3,7 @@ package com.ktw.circumvent.data
 import android.content.Context
 import androidx.core.content.edit
 import com.google.firebase.FirebaseApp
+import com.ktw.circumvent.model.MessageEffect
 import com.ktw.circumvent.util.FormattedText
 import org.json.JSONException
 import org.json.JSONObject
@@ -30,45 +31,58 @@ class MessageDrafts(private val storage: DraftStorage) {
         storage.keys().filter { uid == null || !it.startsWith("$uid/") }.forEach { storage.set(it, null) }
     }
 
-    fun open(uid: String, chatId: String) = SavedDraft(load(uid, chatId)) { save(uid, chatId, it) }
+    fun open(uid: String, chatId: String): SavedDraft {
+        val stored = load(uid, chatId)
+        val text = FormattedText.of(stored?.optString(TEXT).orEmpty(), stored?.optString(FORMATTING))
+        return SavedDraft(text, MessageEffect.fromWire(stored?.opt(EFFECT))) { draft, effect ->
+            save(uid, chatId, draft, effect)
+        }
+    }
 
-    private fun load(uid: String, chatId: String): FormattedText {
+    private fun load(uid: String, chatId: String): JSONObject? {
         val stored = if (uid == owner) storage.get("$uid/$chatId") else null
-        val json = try {
+        return try {
             stored?.let(::JSONObject)
         } catch (_: JSONException) {
             null
         }
-        return FormattedText.of(json?.optString(TEXT).orEmpty(), json?.optString(FORMATTING))
     }
 
-    private fun save(uid: String, chatId: String, draft: FormattedText) {
+    private fun save(uid: String, chatId: String, draft: FormattedText, effect: MessageEffect?) {
         if (uid != owner) return
-        val json = JSONObject().put(TEXT, draft.text).put(FORMATTING, draft.toWire())
+        val json = JSONObject().put(TEXT, draft.text).put(FORMATTING, draft.toWire()).put(EFFECT, effect?.wireValue)
         storage.set("$uid/$chatId", json.toString().takeUnless { draft.text.isBlank() })
     }
 
     companion object {
         private const val TEXT = "text"
         private const val FORMATTING = "formatting"
+        private const val EFFECT = "celebration"
 
         val shared by lazy { MessageDrafts(PreferencesDraftStorage(FirebaseApp.getInstance().applicationContext)) }
     }
 }
 
 /** The saved draft of one open chat. */
-class SavedDraft(start: FormattedText, private val write: (FormattedText) -> Unit) {
+class SavedDraft(
+    start: FormattedText,
+    startEffect: MessageEffect?,
+    private val write: (FormattedText, MessageEffect?) -> Unit,
+) {
     var text = start
+        private set
+    var effect = startEffect
         private set
 
     /**
      * Only writes changes, so a chat screen that goes away late can't replace what was typed in a
      * newer one.
      */
-    fun save(draft: FormattedText) {
-        if (draft.looksLike(text)) return
+    fun save(draft: FormattedText, effect: MessageEffect? = null) {
+        if (draft.looksLike(text) && effect == this.effect) return
         text = draft
-        write(draft)
+        this.effect = effect
+        write(draft, effect)
     }
 }
 

@@ -5,6 +5,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.ktw.circumvent.model.Message
+import com.ktw.circumvent.model.MessageEffect
 import com.ktw.circumvent.util.FormatChange
 import com.ktw.circumvent.util.FormattedText
 import com.ktw.circumvent.util.LineFormat
@@ -15,7 +16,7 @@ import com.ktw.circumvent.util.TextFormat
  * formatting lives here and not in the text field, which only shows it, so autocorrect, voice
  * typing and paste can't lose or invent any. Same behavior as RichTextEditorController on the iPhone.
  */
-class FormattedTextEditor(start: FormattedText) {
+class FormattedTextEditor(start: FormattedText, startEffect: MessageEffect? = null) {
     private class Step(val text: FormattedText, val selectionStart: Int, val selectionEnd: Int)
 
     /** The last change of the words, which the next letter may belong to. */
@@ -27,6 +28,9 @@ class FormattedTextEditor(start: FormattedText) {
         private set
     var selectionEnd by mutableStateOf(start.text.length)
         private set
+
+    /** For the whole message. Not an undo step: the row of effects shows it, and one tap takes it back. */
+    var effect by mutableStateOf(startEffect)
 
     /** The style of what is typed next. */
     private var typingStyle by mutableStateOf(start.typingStyle(start.text.length).orEmpty())
@@ -179,6 +183,11 @@ class FormattedTextEditor(start: FormattedText) {
  *
  * @property errorText Why the previous attempt to save this text failed.
  */
-class MessageEditDraft(val message: Message, text: FormattedText, val errorText: String? = null) {
-    val editor = FormattedTextEditor(text)
+class MessageEditDraft(
+    val message: Message,
+    text: FormattedText,
+    effect: MessageEffect? = message.effect,
+    val errorText: String? = null,
+) {
+    val editor = FormattedTextEditor(text, effect)
 }
