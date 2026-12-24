@@ -1,3 +1,4 @@
+import SwiftUI
 import XCTest
 @testable import Circumvent
 
@@ -18,6 +19,33 @@ final class M2LogicTests: XCTestCase {
         XCTAssertTrue(TypingPresence.shouldPublish(lastPublishedAt: nil, now: now))
         XCTAssertFalse(TypingPresence.shouldPublish(lastPublishedAt: now.addingTimeInterval(-1), now: now))
         XCTAssertTrue(TypingPresence.shouldPublish(lastPublishedAt: now.addingTimeInterval(-3), now: now))
+    }
+
+    func testOpenChatOnlyUpdatesWhenTypingRunsOutOrTheDayChanges() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try XCTUnwrap(TimeZone(identifier: "America/Denver"))
+        let noon = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 12, day: 23, hour: 12)))
+        func showsChange(after seconds: TimeInterval, typingAt: [String: Date] = [:]) -> Bool {
+            TypingPresence.showsChange(
+                from: noon,
+                to: noon.addingTimeInterval(seconds),
+                typingAt: typingAt,
+                excluding: "me",
+                calendar: calendar
+            )
+        }
+        XCTAssertFalse(showsChange(after: 1))
+        XCTAssertFalse(showsChange(after: 3600))
+        XCTAssertTrue(showsChange(after: 12 * 3600))
+
+        XCTAssertFalse(showsChange(after: 6, typingAt: ["brenda": noon]))
+        XCTAssertTrue(showsChange(after: 7, typingAt: ["brenda": noon]))
+        XCTAssertFalse(showsChange(after: 7, typingAt: ["me": noon]))
+        // Already over before, so nothing was shown.
+        XCTAssertFalse(showsChange(after: 7, typingAt: ["brenda": noon.addingTimeInterval(-10)]))
+        // Started after the thread last updated.
+        XCTAssertFalse(showsChange(after: 101, typingAt: ["brenda": noon.addingTimeInterval(100)]))
+        XCTAssertTrue(showsChange(after: 107, typingAt: ["brenda": noon.addingTimeInterval(100)]))
     }
 
     func testUnreadAndReadReceiptCopy() {
@@ -71,7 +99,130 @@ final class M2LogicTests: XCTestCase {
             ),
             "Read by Brenda, Logan"
         )
-        XCTAssertEqual(ReadReceiptLogic.unreadChatCount(chats: [chat], currentUid: "cara"), 1)
+        XCTAssertEqual(ReadReceiptLogic.badgeCount(chats: [chat], currentUid: "cara"), 1)
+    }
+
+    func testBadgeCountsUnreadUnmutedChats() {
+        func chat(_ id: String, readAt: TimeInterval? = nil, mutedBy: [String: Bool] = [:]) -> Chat {
+            Chat(
+                id: id,
+                memberIds: ["alice", "bob"],
+                createdBy: "alice",
+                createdAt: Date(timeIntervalSince1970: 1),
+                updatedAt: Date(timeIntervalSince1970: 50),
+                lastMessageSenderId: "bob",
+                lastMessageAt: Date(timeIntervalSince1970: 50),
+                lastReadAt: readAt.map { ["alice": Date(timeIntervalSince1970: $0)] } ?? [:],
+                mutedBy: mutedBy
+            )
+        }
+        let unread = [chat("never"), chat("old", readAt: 40), chat("mutedByBob", mutedBy: ["bob": true])]
+        let quiet = [chat("read", readAt: 60), chat("muted", mutedBy: ["alice": true])]
+        XCTAssertEqual(ReadReceiptLogic.badgeCount(chats: unread + quiet, currentUid: "alice"), 3)
+        XCTAssertEqual(ReadReceiptLogic.badgeCount(chats: quiet, currentUid: "alice"), 0)
+
+        // On the back button of an open chat, that chat doesn't count.
+        func others(_ openChatId: String) -> Int {
+            ReadReceiptLogic.otherUnreadCount(chats: unread + quiet, openChatId: openChatId, currentUid: "alice")
+        }
+        XCTAssertEqual(others("old"), 2)
+        XCTAssertEqual(others("read"), 3)
+        XCTAssertEqual(others("muted"), 3)
+        XCTAssertEqual(ReadReceiptLogic.backButtonLabel(otherUnread: 1), "Back, 1 other chat with unread messages")
+        XCTAssertEqual(ReadReceiptLogic.backButtonLabel(otherUnread: 2), "Back, 2 other chats with unread messages")
+    }
+
+    func testUnsentMessagesShowSendingUntilTheServerHasThem() {
+        let chat = Chat(
+            id: "alice_bob",
+            memberIds: ["alice", "bob"],
+            createdBy: "alice",
+            createdAt: Date(timeIntervalSince1970: 1),
+            updatedAt: Date(timeIntervalSince1970: 1),
+            // Bob is reading right now, even past the unsent messages' estimated times.
+            lastReadAt: ["bob": Date(timeIntervalSince1970: 100)]
+        )
+        func message(_ id: String, at seconds: TimeInterval, from sender: String = "alice", isSending: Bool = false) -> Message {
+            Message(id: id, chatId: chat.id, senderId: sender, type: .text, text: "Hi",
+                    createdAt: Date(timeIntervalSince1970: seconds), isSending: isSending)
+        }
+        func statuses(_ messages: [Message], in chat: Chat) -> [String?] {
+            messages.map {
+                ReadReceiptLogic.statusText(for: $0, messages: messages, chat: chat, currentUid: "alice", names: [:])
+            }
+        }
+        var messages = [message("m1", at: 10), message("m2", at: 20, isSending: true), message("m3", at: 30, isSending: true)]
+        XCTAssertEqual(statuses(messages, in: chat), ["Read", "Sending…", "Sending…"])
+
+        var unread = chat
+        unread.lastReadAt = [:]
+        XCTAssertEqual(statuses(messages, in: unread), ["Delivered", "Sending…", "Sending…"])
+
+        messages[1].isSending = false
+        messages[2].isSending = false
+        XCTAssertEqual(statuses(messages, in: unread), [nil, nil, "Delivered"])
+
+        messages[2].isSending = true
+        messages[2].isDeleted = true
+        XCTAssertEqual(statuses(messages, in: unread), [nil, "Delivered", nil])
+    }
+
+    func testMessageIsAwaitingServerOnlyWhileItsTimeIsUnset() {
+        XCTAssertTrue(FirestoreMapper.isAwaitingServer(rawData: ["createdAt": NSNull()]))
+        // Delivered, with an edit still waiting to be sent.
+        XCTAssertFalse(FirestoreMapper.isAwaitingServer(rawData: ["createdAt": Date(), "editedAt": NSNull()]))
+
+        let data: [String: Any] = ["senderId": "alice", "type": "text", "text": "Hi", "createdAt": Date()]
+        XCTAssertEqual(FirestoreMapper.message(id: "m1", chatId: "c1", data: data)?.isSending, false)
+        XCTAssertEqual(FirestoreMapper.message(id: "m1", chatId: "c1", data: data, isSending: true)?.isSending, true)
+    }
+
+    // MARK: - Animated reactions
+
+    private func reacted(_ id: String, _ tapbacks: [String: Tapback] = [:], text: String = "Hi", isSending: Bool = false) -> Message {
+        Message(id: id, chatId: "c1", senderId: "alice", type: .text, text: text,
+                createdAt: Date(timeIntervalSince1970: 10), tapbacks: tapbacks, isSending: isSending)
+    }
+
+    func testOnlyNewReactionsAreAnimated() {
+        let old = [reacted("m1"), reacted("m2", ["bob": .heart])]
+        func animates(_ new: [Message]) -> Bool { TapbackLogic.onlyAddsReactions(old: old, new: new) }
+
+        XCTAssertTrue(animates([reacted("m1", ["bob": .heart]), old[1]]))
+        XCTAssertTrue(animates([old[0], reacted("m2", ["bob": .heart, "carol": .laugh])]))
+        XCTAssertTrue(animates([old[0], reacted("m2", ["bob": .laugh])]), "Another reaction instead")
+
+        XCTAssertFalse(animates(old), "Nothing changed")
+        XCTAssertFalse(animates([old[0], reacted("m2")]), "The last reaction was removed")
+        XCTAssertFalse(animates([reacted("m1", ["bob": .heart], text: "Edited"), old[1]]))
+        XCTAssertFalse(animates([reacted("m1", ["bob": .heart]), old[1], reacted("m3")]), "A new message too")
+        XCTAssertFalse(animates([reacted("m0", ["bob": .heart]), old[1]]), "Another message")
+        XCTAssertFalse(TapbackLogic.onlyAddsReactions(old: [], new: old), "The chat just opened")
+    }
+
+    func testReactingToASentMessageDoesNotShowItAsSending() {
+        let shown = [reacted("m1"), reacted("m2", isSending: true)]
+        let pending = [reacted("m1", ["alice": .heart], isSending: true), reacted("m2", isSending: true), reacted("m3", isSending: true)]
+        let result = TapbackLogic.keepingSent(pending, shown: shown)
+        XCTAssertEqual(result.map(\.isSending), [false, true, true])
+        XCTAssertEqual(result[0].tapbacks, ["alice": .heart])
+        XCTAssertTrue(TapbackLogic.onlyAddsReactions(old: [shown[0]], new: [result[0]]))
+        // Still on its way at the next update.
+        XCTAssertEqual(TapbackLogic.keepingSent(pending, shown: result), result)
+
+        let edited = [reacted("m1", text: "Edited", isSending: true)]
+        XCTAssertEqual(TapbackLogic.keepingSent(edited, shown: shown), edited, "An edit is still being sent")
+    }
+
+    func testScrollMovesAlongWithANewReaction() {
+        let tracker = ChatAutoScrollTracker()
+        let now = Date(timeIntervalSince1970: 100)
+        XCTAssertNotEqual(tracker.scrollAnimation(now: now), TapbackLogic.animation)
+        tracker.reactionsAdded(now: now)
+        XCTAssertEqual(tracker.scrollAnimation(now: now.addingTimeInterval(0.02)), TapbackLogic.animation)
+        XCTAssertNotEqual(tracker.scrollAnimation(now: now.addingTimeInterval(1)), TapbackLogic.animation)
+        // The correction after a scroll must not cut the animation off.
+        XCTAssertLessThan(TapbackLogic.animationDuration, 0.3)
     }
 
     func testTapbackToggleAndAggregation() {
@@ -96,10 +247,456 @@ final class M2LogicTests: XCTestCase {
         XCTAssertEqual(Tapback.fromWire("❤️"), .heart)
     }
 
+    func testReactionsKeepTheirStoredValues() {
+        // Builds that only know the first three reactions read these names.
+        XCTAssertEqual(Tapback(rawValue: "👍")?.rawValue, "thumbsUp")
+        XCTAssertEqual(Tapback(rawValue: "❤️")?.rawValue, "heart")
+        XCTAssertEqual(Tapback(rawValue: "😂")?.rawValue, "laugh")
+        XCTAssertEqual(Tapback.party.rawValue, "🎉")
+        for tapback in Tapback.quickPicks {
+            XCTAssertEqual(Tapback.fromWire(tapback.rawValue), tapback)
+            XCTAssertEqual(Tapback.fromWire(tapback.emoji), tapback)
+        }
+    }
+
+    func testAnySingleEmojiIsAReaction() {
+        for value in ["🔥", "👍🏽", "☺️", "✅", "©️", "1️⃣", "🇺🇸", "👨‍👩‍👧‍👦", "👩🏽‍❤️‍💋‍👨🏽", "🏳️‍🌈", "🏴󠁧󠁢󠁥󠁮󠁧󠁿"] {
+            XCTAssertEqual(Tapback.fromWire(value)?.emoji, value)
+        }
+        for value in ["", "fire", "5", "日", "🎉🎉", "🎉 ", "🎉\n", "🇺"] {
+            XCTAssertNil(Tapback.fromWire(value), value)
+        }
+        // Every emoji the system knows that is one code point (flags need two).
+        for code in UInt32(0x80)...0x1FFFF {
+            guard let scalar = Unicode.Scalar(code), scalar.properties.isEmojiPresentation,
+                  !(0x1F1E6...0x1F1FF).contains(code) else { continue }
+            XCTAssertNotNil(Tapback.fromWire(String(scalar)), "U+\(String(code, radix: 16))")
+        }
+    }
+
+    func testMenuAndAggregatesIncludeOtherEmoji() throws {
+        let fire = try XCTUnwrap(Tapback.fromWire("🔥"))
+        XCTAssertEqual(TapbackLogic.menuChoices(current: nil), Tapback.quickPicks)
+        XCTAssertEqual(TapbackLogic.menuChoices(current: .clap), Tapback.quickPicks)
+        XCTAssertEqual(TapbackLogic.menuChoices(current: fire), Tapback.quickPicks + [fire])
+        XCTAssertNil(TapbackLogic.toggled(fire, tapped: fire))
+
+        let aggregates = TapbackLogic.aggregates(
+            from: ["a": fire, "b": .party, "c": fire, "d": .heart],
+            currentUid: "c"
+        )
+        XCTAssertEqual(aggregates.map(\.tapback), [.heart, .party, fire])
+        XCTAssertEqual(aggregates.last?.userIds, ["a", "c"])
+        XCTAssertEqual(aggregates.last?.includesCurrentUser, true)
+    }
+
+    func testQuickReactionsShowTheMostUsedFirst() throws {
+        let fire = try XCTUnwrap(Tapback.fromWire("🔥"))
+        let check = try XCTUnwrap(Tapback.fromWire("✅"))
+        XCTAssertEqual(TapbackLogic.quickPicks(counts: [:]), Tapback.quickPicks)
+        // The defaults fill the row, without repeating what is already there.
+        XCTAssertEqual(
+            TapbackLogic.quickPicks(counts: [.party: 2, fire: 5, .heart: 2, check: 0]),
+            [fire, .heart, .party, .thumbsUp, .laugh, .thumbsDown, .surprised, .sad, .thanks]
+        )
+
+        // More different ones than there are spots: the least used are left out.
+        let animals = try ["🐶", "🐱", "🐭", "🐹", "🐰", "🦊", "🐻", "🐼", "🐨", "🐯"].map {
+            try XCTUnwrap(Tapback.fromWire($0))
+        }
+        let counts = Dictionary(uniqueKeysWithValues: animals.enumerated().map { ($1, 20 - $0) })
+        XCTAssertEqual(TapbackLogic.quickPicks(counts: counts), Array(animals.prefix(9)))
+        // The user's own reaction is still offered, so it can be removed.
+        XCTAssertEqual(
+            TapbackLogic.menuChoices(current: .heart, counts: counts),
+            Array(animals.prefix(9)) + [.heart]
+        )
+        XCTAssertEqual(TapbackLogic.menuChoices(current: animals[0], counts: counts), Array(animals.prefix(9)))
+    }
+
+    func testProfileReadsReactionCounts() {
+        var data: [String: Any] = [
+            "phoneNumber": "+15555550100", "displayName": "Dad", "createdAt": Date(), "updatedAt": Date()
+        ]
+        XCTAssertEqual(FirestoreMapper.userProfile(id: "u", data: data)?.reactionCounts, [:])
+        data["reactionCounts"] = ["heart": 3, "🎉": NSNumber(value: 2), "fire": 9, "laugh": "x", "👏": 0] as [String: Any]
+        XCTAssertEqual(FirestoreMapper.userProfile(id: "u", data: data)?.reactionCounts, [.heart: 3, .party: 2])
+    }
+
+    func testFirstReactionInTypedText() {
+        XCTAssertEqual(TapbackLogic.firstReaction(in: "ok 👩🏽‍❤️‍💋‍👨🏽🎉")?.emoji, "👩🏽‍❤️‍💋‍👨🏽")
+        XCTAssertEqual(TapbackLogic.firstReaction(in: "👍"), .thumbsUp)
+        XCTAssertNil(TapbackLogic.firstReaction(in: "ok 5"))
+    }
+
+    @MainActor
+    func testEmojiFieldReportsOnlyTheFirstEmojiHoweverItArrives() {
+        let start = NSRange(location: 0, length: 0)
+        let inserts: [(EmojiTextField, String) -> Void] = [
+            { $0.insertText($1) },
+            { XCTAssertFalse($0.textField($0, shouldChangeCharactersIn: start, replacementString: $1)) }
+        ]
+        for insert in inserts {
+            let field = EmojiTextField()
+            var picked: [String] = []
+            field.onPick = { picked.append($0.emoji) }
+            insert(field, "a")
+            XCTAssertEqual(picked, [])
+            insert(field, "👍🏽")
+            insert(field, "🎉")
+            XCTAssertEqual(picked, ["👍🏽"])
+            XCTAssertEqual(field.text, "")
+        }
+    }
+
+    @MainActor
+    func testEmojiFieldHasNoEditMenu() {
+        let field = EmojiTextField()
+        let menu = field.delegate?.textField?(
+            field,
+            editMenuForCharactersIn: NSRange(location: 0, length: 0),
+            suggestedActions: [UIAction(title: "AutoFill") { _ in }]
+        )
+        XCTAssertEqual(menu?.children.count, 0)
+    }
+
+    @MainActor
+    func testEmojiFieldTakesFocusWithoutShowingOrTakingTouches() throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = UIViewController()
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+        let field = EmojiTextField(frame: CGRect(x: 0, y: 0, width: 1, height: 1))
+        window.rootViewController?.view.addSubview(field)
+
+        XCTAssertTrue(field.isFirstResponder)
+        XCTAssertEqual(field.caretRect(for: field.beginningOfDocument), .zero)
+        XCTAssertEqual(field.borderStyle, .none)
+        XCTAssertNil(field.hitTest(.zero, with: nil))
+    }
+
+    @MainActor
+    func testEmojiFieldClosesOnlyWhenTheKeyboardIsReallyDismissed() {
+        let center = NotificationCenter.default
+        let field = EmojiTextField()
+        var closes = 0
+        field.onClose = { closes += 1 }
+        center.post(name: UIResponder.keyboardWillShowNotification, object: nil)
+        // Search Emoji may take the focus while the keyboard stays up.
+        field.textFieldDidEndEditing(field)
+        XCTAssertEqual(closes, 0)
+        // Undocked on iPad: "hidden", but still being used.
+        field.textFieldDidBeginEditing(field)
+        center.post(name: UIResponder.keyboardWillHideNotification, object: nil)
+        XCTAssertEqual(closes, 0)
+        field.textFieldDidEndEditing(field)
+        XCTAssertEqual(closes, 1)
+    }
+
+    @MainActor
+    func testEmojiFieldClosesWhenTheMessageBoxTakesTheKeyboard() {
+        let field = EmojiTextField()
+        var closes = 0
+        field.onClose = { closes += 1 }
+        NotificationCenter.default.post(name: UITextView.textDidBeginEditingNotification, object: nil)
+        XCTAssertEqual(closes, 1)
+    }
+
+    @MainActor
+    func testEmojiReactionKeyboardOpensPicksClosesAndOpensAgain() async throws {
+        try XCTSkipIf(EmojiTextField.emojiInputMode == nil, "The Emoji keyboard is off on this simulator")
+        @MainActor final class Model: ObservableObject {
+            @Published var target: Message?
+            var picked: [String] = []
+        }
+        struct Host: View {
+            @ObservedObject var model: Model
+            var body: some View {
+                Color.clear.modifier(EmojiReactionKeyboard(target: $model.target) { tapback, message in
+                    model.picked.append(tapback.emoji + message.id)
+                })
+            }
+        }
+        func emojiField(in view: UIView) -> EmojiTextField? {
+            view as? EmojiTextField ?? view.subviews.lazy.compactMap { emojiField(in: $0) }.first
+        }
+        func waitUntil(_ condition: () -> Bool) async throws {
+            for _ in 0..<100 where !condition() { try await Task.sleep(for: .milliseconds(30)) }
+            XCTAssertTrue(condition())
+        }
+        let model = Model()
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = UIHostingController(rootView: Host(model: model))
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+        let message = Message(id: "m1", chatId: "c", senderId: "a", type: .text, text: "hi", createdAt: Date())
+
+        // Dismissed without a pick.
+        model.target = message
+        try await waitUntil { emojiField(in: window)?.isFirstResponder == true }
+        XCTAssertNil(window.rootViewController?.presentedViewController)
+        emojiField(in: window)?.resignFirstResponder()
+        try await waitUntil { model.target == nil && emojiField(in: window) == nil }
+        XCTAssertEqual(model.picked, [])
+
+        // Opens again for the same message, and a pick closes it.
+        model.target = message
+        try await waitUntil { emojiField(in: window)?.isFirstResponder == true }
+        emojiField(in: window)?.insertText("🎉")
+        try await waitUntil { model.target == nil && emojiField(in: window) == nil }
+        XCTAssertEqual(model.picked, ["🎉m1"])
+    }
+
+    func testReactionPillsWrapWhenTheyRunOutOfWidth() {
+        let sizes = Array(repeating: CGSize(width: 30, height: 20), count: 5)
+        XCTAssertEqual(WrappingRow.arrange(sizes, spacing: 4, maxWidth: nil).size, CGSize(width: 166, height: 20))
+        let wrapped = WrappingRow.arrange(sizes, spacing: 4, maxWidth: 70)
+        XCTAssertEqual(wrapped.size, CGSize(width: 64, height: 68))
+        XCTAssertEqual(wrapped.origins.last, CGPoint(x: 0, y: 48))
+    }
+
     func testNotificationRouting() {
         XCTAssertEqual(NotificationRouting.chatId(from: ["chatId": "alice_bob"]), "alice_bob")
         XCTAssertTrue(NotificationRouting.shouldSuppressForegroundBanner(viewingChatId: "c1", payloadChatId: "c1"))
         XCTAssertFalse(NotificationRouting.shouldSuppressForegroundBanner(viewingChatId: "c1", payloadChatId: "c2"))
         XCTAssertFalse(NotificationRouting.shouldSuppressForegroundBanner(viewingChatId: nil, payloadChatId: "c1"))
+    }
+
+    func testOpeningAChatClearsItsNotificationsButNotReminders() {
+        XCTAssertTrue(NotificationRouting.isCleared(["chatId": "c1", "messageId": "m1", "type": "text"], byOpening: "c1"))
+        XCTAssertTrue(NotificationRouting.isCleared(["chatId": "c1", "type": "joinRequest"], byOpening: "c1"))
+        XCTAssertFalse(NotificationRouting.isCleared(["chatId": "c2", "messageId": "m1", "type": "text"], byOpening: "c1"))
+        XCTAssertFalse(NotificationRouting.isCleared(["chatId": "c1", "type": "eventReminder"], byOpening: "c1"))
+        XCTAssertFalse(NotificationRouting.isCleared([:], byOpening: "c1"))
+    }
+
+    func testMessagesReadOnAnotherDeviceClearTheirNotifications() {
+        let read = Date(timeIntervalSince1970: 1_000)
+        func chat(_ id: String, lastReadAt: [String: Date]) -> Chat {
+            Chat(id: id, memberIds: ["me", "brenda"], createdBy: "me", createdAt: read, updatedAt: read, lastReadAt: lastReadAt)
+        }
+        let readAt = ReadReceiptLogic.readTimes(
+            chats: [chat("c1", lastReadAt: ["me": read, "brenda": read.addingTimeInterval(60)]), chat("c2", lastReadAt: ["brenda": read])],
+            currentUid: "me"
+        )
+        XCTAssertEqual(readAt, ["c1": read])
+
+        let push: [AnyHashable: Any] = ["chatId": "c1", "messageId": "m1", "type": "text"]
+        XCTAssertTrue(NotificationRouting.isRead(push, deliveredAt: read.addingTimeInterval(-5), readAt: readAt))
+        // Arrived after the chat was last read.
+        XCTAssertFalse(NotificationRouting.isRead(push, deliveredAt: read.addingTimeInterval(5), readAt: readAt))
+        // Never read, and not about a message (a reminder, or a reply that wasn't sent).
+        XCTAssertFalse(NotificationRouting.isRead(["chatId": "c2", "messageId": "m1"], deliveredAt: .distantPast, readAt: readAt))
+        XCTAssertFalse(NotificationRouting.isRead(["chatId": "c1"], deliveredAt: .distantPast, readAt: readAt))
+    }
+}
+
+/// The message box itself, with dictation played by direct writes into its text view.
+@MainActor
+final class ComposerInputViewTests: XCTestCase {
+    private let sent = "Yeah, I just fixed push notifications"
+
+    private func makeBox() -> (ComposerInputView, () -> String) {
+        var reported = ""
+        let box = ComposerInputView()
+        box.frame = CGRect(x: 0, y: 0, width: 250, height: 100)
+        box.onTextChange = { reported = $0 }
+        return (box, { reported })
+    }
+
+    private func drainMainQueue() {
+        let done = expectation(description: "main queue")
+        DispatchQueue.main.async { done.fulfill() }
+        wait(for: [done], timeout: 1)
+    }
+
+    func testSendingDictatedTextIgnoresTheOldTextView() {
+        let (box, reported) = makeBox()
+        let old = box.textView
+        old.insertText(sent)
+        XCTAssertEqual(reported(), sent)
+
+        XCTAssertEqual(box.takeText(), sent)
+        XCTAssertFalse(box.textView === old)
+        old.insertText(sent)
+        drainMainQueue()
+        XCTAssertEqual(box.textView.text, "")
+        XCTAssertEqual(reported(), "")
+    }
+
+    func testClearsDictationThatFollowsIntoTheNewTextView() {
+        let (box, reported) = makeBox()
+        box.textView.insertText(sent)
+        _ = box.takeText()
+
+        box.textView.insertText(sent)
+        XCTAssertEqual(box.textView.text, "")
+        // Written straight into the storage, without any delegate call.
+        box.textView.textStorage.replaceCharacters(in: NSRange(location: 0, length: 0), with: sent)
+        drainMainQueue()
+        XCTAssertEqual(box.textView.text, "")
+        XCTAssertEqual(reported(), "")
+    }
+
+    func testTypingKeepsTheTextViewAndTheNextMessage() {
+        let (box, reported) = makeBox()
+        let view = box.textView
+        "Hi all".forEach { view.insertText(String($0)) }
+        XCTAssertEqual(box.takeText(), "Hi all")
+        XCTAssertTrue(box.textView === view)
+        "Hi".forEach { view.insertText(String($0)) }
+        drainMainQueue()
+        XCTAssertEqual(reported(), "Hi")
+        XCTAssertEqual(view.text, "Hi")
+    }
+
+    /// The box inside SwiftUI and a window, as in a chat: it grows with the text, and sending
+    /// empties it, shrinks it, and keeps the keyboard.
+    func testSendInALiveScreenKeepsTheKeyboardAndShrinks() throws {
+        final class Model: ObservableObject { @Published var draft = "" }
+        struct Screen: View {
+            @ObservedObject var model: Model
+            let composer: ComposerController
+            var body: some View { ComposerTextField(text: $model.draft, controller: composer) }
+        }
+        let model = Model()
+        let composer = ComposerController()
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        let host = UIHostingController(rootView: Screen(model: model, composer: composer))
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+        func settle() {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+            window.layoutIfNeeded()
+        }
+        settle()
+        let box = try XCTUnwrap(composer.inputView)
+        let oneLine = box.bounds.height
+        XCTAssertTrue(box.textView.becomeFirstResponder())
+
+        let long = Array(repeating: sent, count: 4).joined(separator: " ")
+        box.textView.insertText(long)
+        settle()
+        XCTAssertEqual(model.draft, long)
+        XCTAssertGreaterThan(box.bounds.height, oneLine * 2)
+        XCTAssertEqual(box.textView.contentOffset.y, 0, accuracy: 1)
+
+        XCTAssertEqual(composer.takeText(), long)
+        settle()
+        XCTAssertTrue(box.textView.isFirstResponder)
+        XCTAssertEqual(box.subviews.filter { $0 is UITextView }.count, 1)
+        XCTAssertEqual(model.draft, "")
+        XCTAssertEqual(box.bounds.height, oneLine, accuracy: 1)
+    }
+
+    // MARK: Pasting photos (#34)
+
+    private func photo(width: CGFloat) -> Data {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        return UIGraphicsImageRenderer(size: CGSize(width: width, height: 20), format: format).pngData {
+            UIColor.red.setFill()
+            $0.fill(CGRect(x: 0, y: 0, width: width, height: 20))
+        }
+    }
+
+    func testPlaceholderSaysYak() {
+        let (box, _) = makeBox()
+        XCTAssertEqual(box.subviews.compactMap { ($0 as? UILabel)?.text }, ["Yak"])
+        XCTAssertEqual(box.textView.accessibilityLabel, "Yak")
+    }
+
+    func testPastedPhotosAreHandedOverInOrder() throws {
+        let (box, reported) = makeBox()
+        let pasteboard = UIPasteboard.withUniqueName()
+        defer { UIPasteboard.remove(withName: pasteboard.name) }
+        pasteboard.items = [["public.png": photo(width: 30)], ["public.png": photo(width: 40)]]
+        let pasted = expectation(description: "photos")
+        var photos: [Data?] = []
+        box.onPastePhotos = { photos = $0; pasted.fulfill() }
+        // Also after a send replaced the text view.
+        box.textView.insertText(sent)
+        _ = box.takeText()
+        box.textView.pasteboard = pasteboard
+
+        XCTAssertTrue(box.textView.canPerformAction(#selector(UIResponder.paste(_:)), withSender: nil))
+        box.textView.paste(nil)
+        wait(for: [pasted], timeout: 5)
+        let widths = try photos.map { try ImageProcessor.prepareUpload(from: XCTUnwrap($0)).full.pixelSize.width }
+        XCTAssertEqual(widths, [30, 40])
+        XCTAssertEqual(box.textView.text, "")
+        XCTAssertEqual(reported(), "")
+    }
+
+    func testPhotoHandedOverByTheSystemIsPasted() {
+        let (box, _) = makeBox()
+        let pasted = expectation(description: "photo")
+        let data = photo(width: 30)
+        box.onPastePhotos = { XCTAssertEqual($0, [data]); pasted.fulfill() }
+        let provider = NSItemProvider(item: data as NSData, typeIdentifier: "public.png")
+        XCTAssertTrue(box.textView.canPaste([provider]))
+        box.textView.paste(itemProviders: [provider])
+        wait(for: [pasted], timeout: 5)
+    }
+
+    func testOnlyPhotosWithoutTextArePastedAsPhotos() {
+        XCTAssertTrue(PastedPhotos.shouldPaste(itemTypes: [["public.heic"]]))
+        XCTAssertTrue(PastedPhotos.shouldPaste(itemTypes: [["public.url", "public.jpeg"]]))
+        XCTAssertFalse(PastedPhotos.shouldPaste(itemTypes: [["public.utf8-plain-text"]]))
+        XCTAssertFalse(PastedPhotos.shouldPaste(itemTypes: [["public.utf8-plain-text", "public.png"]]))
+        XCTAssertFalse(PastedPhotos.shouldPaste(itemTypes: [["public.mpeg-4"]]))
+        XCTAssertFalse(PastedPhotos.shouldPaste(itemTypes: []))
+    }
+
+    func testGifIsPastedInsteadOfAStillVersion() {
+        XCTAssertEqual(PastedPhotos.photoType(in: ["public.png", "public.jpeg", "com.compuserve.gif"]), "com.compuserve.gif")
+        XCTAssertEqual(PastedPhotos.photoType(in: ["public.url", "public.jpeg", "public.png"]), "public.jpeg")
+        XCTAssertNil(PastedPhotos.photoType(in: ["public.url"]))
+    }
+
+    func testFailedSendPutsTheTextBack() {
+        let (box, _) = makeBox()
+        box.textView.insertText(sent)
+        _ = box.takeText()
+        box.showText(sent)
+        drainMainQueue()
+        XCTAssertEqual(box.textView.text, sent)
+        XCTAssertEqual(box.takeText(), sent)
+    }
+}
+
+/// Issue #22: long drafts must not be cropped in the composer.
+@MainActor
+final class ComposerTextFieldTests: XCTestCase {
+    private func height(lines: Int) -> CGFloat {
+        let text = Array(repeating: "Line", count: lines).joined(separator: "\n")
+        let host = UIHostingController(
+            rootView: ComposerTextField(text: .constant(text))
+                .environment(\.verticalSizeClass, .regular)
+                .environment(\.dynamicTypeSize, .large)
+        )
+        return host.sizeThatFits(in: CGSize(width: 250, height: 2000)).height
+    }
+
+    func testFieldGrowsToSevenLinesThenStops() {
+        let one = height(lines: 1)
+        let seven = height(lines: 7)
+        XCTAssertGreaterThan(height(lines: 3), one)
+        XCTAssertGreaterThan(seven, height(lines: 6))
+        // Every one of the seven lines has its full height.
+        XCTAssertGreaterThanOrEqual(seven - one, 6 * 20)
+        XCTAssertEqual(height(lines: 8), seven, accuracy: 1)
+        XCTAssertEqual(height(lines: 60), seven, accuracy: 1)
+    }
+
+    func testFewerLinesWhereSevenWouldNotFit() {
+        XCTAssertEqual(ComposerTextField.maxLines(isShortScreen: false, isAccessibilitySize: false), 7)
+        XCTAssertEqual(ComposerTextField.maxLines(isShortScreen: false, isAccessibilitySize: true), 4)
+        XCTAssertEqual(ComposerTextField.maxLines(isShortScreen: true, isAccessibilitySize: false), 3)
+        XCTAssertEqual(ComposerTextField.maxLines(isShortScreen: true, isAccessibilitySize: true), 1)
     }
 }

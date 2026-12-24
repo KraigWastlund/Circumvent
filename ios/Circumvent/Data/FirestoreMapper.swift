@@ -12,6 +12,19 @@ enum FirestoreMapper {
         return nil
     }
 
+    static func int(from value: Any?) -> Int? {
+        if let int = value as? Int { return int }
+        if let number = value as? NSNumber { return number.intValue }
+        if let double = value as? Double, double.isFinite { return Int(double) }
+        return nil
+    }
+
+    static func double(from value: Any?) -> Double? {
+        if let double = value as? Double { return double }
+        if let number = value as? NSNumber { return number.doubleValue }
+        return nil
+    }
+
     static func stringMap(_ value: Any?) -> [String: String] {
         guard let raw = value as? [String: Any] else { return [:] }
         var result: [String: String] = [:]
@@ -56,7 +69,7 @@ enum FirestoreMapper {
         return tapbacks
     }
 
-    static func chat(id: String, data: [String: Any]) -> Chat? {
+    static func chat(id: String, data: [String: Any], keys: ChatKeys = .shared) -> Chat? {
         guard
             let memberIds = data["memberIds"] as? [String],
             let createdBy = data["createdBy"] as? String,
@@ -70,24 +83,56 @@ enum FirestoreMapper {
         return Chat(
             id: id,
             memberIds: memberIds,
-            memberPhones: stringMap(data["memberPhones"]),
             isGroup: data["isGroup"] as? Bool ?? (memberIds.count > 2 || (data["title"] as? String)?.isEmpty == false),
             dmKey: data["dmKey"] as? String,
             title: data["title"] as? String,
             createdBy: createdBy,
             createdAt: createdAt,
             updatedAt: updatedAt,
-            lastMessageText: data["lastMessageText"] as? String,
+            lastMessageText: (data["lastMessageText"] as? String).map { keys.open($0, chatId: id) ?? "New message" },
             lastMessageSenderId: data["lastMessageSenderId"] as? String,
             lastMessageAt: date(from: data["lastMessageAt"]),
             typingUserIds: Array(typingAt.keys).sorted(),
             typingAt: typingAt,
             lastReadAt: dateMap(data["lastReadAt"]),
-            mutedBy: boolMap(data["mutedBy"])
+            mutedBy: boolMap(data["mutedBy"]),
+            threadStyle: (data["threadStyle"] as? String).flatMap(ThreadStyle.init(rawValue:)),
+            backgroundPath: ChatBackgroundPaths.validated(data["backgroundPath"], chatId: id),
+            backgroundArea: BackgroundArea(wire: data["backgroundArea"], path: data["backgroundPath"] as? String)
         )
     }
 
-    static func message(id: String, chatId: String, data: [String: Any]) -> Message? {
+    static func groupInvite(data: [String: Any]) -> GroupInvite? {
+        guard
+            let chatId = data["chatId"] as? String, !chatId.isEmpty,
+            let uid = data["uid"] as? String,
+            let invitedBy = data["invitedBy"] as? String,
+            let createdAt = date(from: data["createdAt"])
+        else {
+            return nil
+        }
+        return GroupInvite(
+            chatId: chatId,
+            uid: uid,
+            invitedBy: invitedBy,
+            inviterName: data["inviterName"] as? String,
+            title: data["title"] as? String,
+            createdAt: createdAt
+        )
+    }
+
+    /// Whether a message was written on this device and the server does not have it yet.
+    /// `rawData` must be read without estimated server timestamps: `createdAt` is then null
+    /// until the server sets it. Unlike `hasPendingWrites`, this stays false for a delivered
+    /// message that only has a reaction or an edit waiting to be sent.
+    static func isAwaitingServer(rawData: [String: Any]) -> Bool {
+        rawData["createdAt"] is NSNull
+    }
+
+    /// Text that can't be decrypted (yet) becomes nil, which shows as "New message".
+    static func message(
+        id: String, chatId: String, data: [String: Any], isSending: Bool = false, keys: ChatKeys = .shared
+    ) -> Message? {
         guard
             let senderId = data["senderId"] as? String,
             let typeRaw = data["type"] as? String,
@@ -97,6 +142,22 @@ enum FirestoreMapper {
             return nil
         }
 
+        if data["deleted"] as? Bool == true {
+            // Tombstone: ignore any content that might linger so nothing deleted is shown.
+            return Message(
+                id: id,
+                chatId: chatId,
+                senderId: senderId,
+                type: type,
+                createdAt: createdAt,
+                isDeleted: true,
+                deletedAt: date(from: data["deletedAt"]),
+                deletedBy: data["deletedBy"] as? String,
+                isSending: isSending
+            )
+        }
+
+        let poll = type == .text ? PollMessage.decode(data[PollMessage.field], open: { keys.open($0, chatId: chatId) }) : nil
         let tapbacks = tapbackMap(data["reactions"] ?? data["tapbacks"])
 
         let readReceipts = dateMap(data["readBy"]).map { ReadReceipt(userId: $0.key, readAt: $0.value) }
@@ -107,12 +168,36 @@ enum FirestoreMapper {
             chatId: chatId,
             senderId: senderId,
             type: type,
-            text: data["text"] as? String,
+            text: (data["text"] as? String).flatMap { keys.open($0, chatId: chatId) },
+            formatting: type == .text ? MessageFormatting(wire: data["formatting"]) : nil,
+            effect: type == .text ? MessageEffect(wire: data[MessageEffect.field]) : nil,
             mediaPath: data["mediaPath"] as? String,
+            thumbnailPath: data["thumbnailPath"] as? String,
+            contentType: data["contentType"] as? String,
+            width: int(from: data["width"]),
+            height: int(from: data["height"]),
+            durationSeconds: double(from: data["durationSeconds"]),
+            sizeBytes: int(from: data["sizeBytes"]),
+            waveform: type == .audio ? VoiceWaveform.decode(data["waveform"] as? String) : nil,
+            gif: type == .text ? GifMessage.decode(data[GifMessage.field]) : nil,
+            poll: poll,
+            pollVotes: PollMessage.decodeVotes(data[PollMessage.votesField], for: poll),
+            replyToId: MessageReply.decode(data[MessageReply.field]),
+            mentions: type == .text ? MessageMentions.decode(data[MessageMentions.field]) : [:],
+            list: type == .listChange ? SharedListLink(message: data) : nil,
             createdAt: createdAt,
+            editedAt: date(from: data["editedAt"]),
             tapbacks: tapbacks,
-            readReceipts: readReceipts
+            readReceipts: readReceipts,
+            isSending: isSending
         )
+    }
+
+    /// - Parameter id: The pinned message's ID, which is also the pin's.
+    static func pin(id: String, data: [String: Any]) -> MessagePin? {
+        guard let pinnedBy = data["pinnedBy"] as? String,
+              let pinnedAt = date(from: data["pinnedAt"]) else { return nil }
+        return MessagePin(id: id, pinnedBy: pinnedBy, pinnedAt: pinnedAt)
     }
 
     static func userProfile(id: String, data: [String: Any]) -> UserProfile? {
@@ -131,9 +216,20 @@ enum FirestoreMapper {
             avatarColor: data["avatarColor"] as? String ?? AvatarPalette.colors[0],
             photoURL: data["photoURL"] as? String,
             fcmTokens: stringMap(data["fcmTokens"]),
+            reactionCounts: reactionCounts(data["reactionCounts"]),
             createdAt: createdAt,
             updatedAt: updatedAt
         )
+    }
+
+    private static func reactionCounts(_ value: Any?) -> [Tapback: Int] {
+        var counts: [Tapback: Int] = [:]
+        for (key, count) in value as? [String: Any] ?? [:] {
+            guard let tapback = Tapback.fromWire(key),
+                  let count = (count as? NSNumber)?.intValue, count > 0 else { continue }
+            counts[tapback] = count
+        }
+        return counts
     }
 
     static func publicProfile(id: String, data: [String: Any]) -> PublicProfile? {
@@ -142,6 +238,7 @@ enum FirestoreMapper {
             uid: data["uid"] as? String ?? id,
             displayName: displayName,
             avatarColor: data["avatarColor"] as? String ?? AvatarPalette.colors[0],
+            photoURL: data["photoURL"] as? String,
             updatedAt: date(from: data["updatedAt"]) ?? Date()
         )
     }

@@ -1,0 +1,320 @@
+[
+  {
+    "build": 53,
+    "version": "1.0",
+    "date": "2026-12-24",
+    "notes": "Changed: adding a reaction with + now uses the native iOS emoji keyboard, right over the chat. The leftover bar above it is gone. Tap an emoji to react. To close it without reacting, tap in the chat or swipe the keyboard down."
+  },
+  {
+    "build": 52,
+    "version": "1.0",
+    "date": "2026-12-24",
+    "notes": "Changed: when you add a reaction with +, you now see only the emoji keyboard and its Search Emoji. The top part (Cancel, Choose a Reaction, the gray box, and the hint) was removed. Tap an emoji to react. To close it without reacting, tap above the keyboard or swipe down from just above it."
+  },
+  {
+    "build": 51,
+    "version": "1.0",
+    "date": "2026-12-24",
+    "notes": "Fixed: in Choose a Reaction, tapping the emoji box no longer brings up an AutoFill button that covers the title. An emoji you pick is now added as your reaction however you enter it, whether you tap it on the keyboard or find it with Search Emoji."
+  },
+  {
+    "build": 50,
+    "version": "1.0",
+    "date": "2026-12-24",
+    "notes": "New: send a message with an effect. Press and hold the Send button, pick an effect to see a preview, then send. There are 14: Confetti, Balloons, Fireworks, Boom, Hearts, Kiss, Lasers, Disco, Shout, Slam, Snow, Stars, Spotlight and Invisible Ink. You can also add one in Format Text, or change or remove it by editing the message. An effect plays once when the message arrives; tap the message to play it again. Invisible Ink hides the message in the chat until it's tapped, but its words still show in notifications and the chat list."
+  },
+  {
+    "build": 49,
+    "version": "1.0",
+    "date": "2026-12-23",
+    "notes": "New: notifications for direct messages now show the sender's profile photo, or their colored initials if they don't have one, with a small Yak Yak icon. Group notifications look the same as before. In Group info, Choose from Contacts lets you pick people from your contacts to invite to the group. Anyone who isn't on Yak Yak yet can be sent a message about it."
+  },
+  {
+    "build": 48,
+    "version": "1.0",
+    "date": "2026-12-23",
+    "notes": "New: reactions now pop in when they're added to a message, and the chat scrolls smoothly along with them instead of jumping. Reacting to a message you sent no longer makes it briefly say Sending again. Birthdays are now picked with a date picker instead of separate month and day menus. Any year works; only the month and day are saved."
+  },
+  {
+    "build": 47,
+    "version": "1.0",
+    "date": "2026-12-23",
+    "notes": "New: a message you typed but didn't send now stays in the message box when you leave a chat and come back, even if you close the app. Its formatting and the message you were replying to are kept too. Drafts stay on the device you typed them on."
+  },
+  {
+    "build": 46,
+    "version": "1.0",
+    "date": "2026-12-23",
+    "notes": "New: when you are in a chat, the back button now shows a number if other chats have unread messages, so you know when someone else has written to you. Muted chats don't count, the same as the number on the app icon."
+  },
+  {
+    "build": 45,
+    "version": "1.0",
+    "date": "2026-12-23",
+    "notes": "New: message times are now hidden for a cleaner look. Swipe left in a chat and hold to see when each message was sent, then let go to hide the times again. Sending, Delivered, Read and Edited still show under messages."
+  },
+  {
+    "build": 44,
+    "version": "1.0",
+    "date": "2026-12-23",
+    "notes": "New: the menu you get when you touch and hold a message now opens and closes with an animation. It grows out of the message, and shrinks back into it when you close it. If Reduce Motion is on, it just fades in and out."
+  },
+  {
+    "build": 43,
+    "version": "1.0",
+    "date": "2026-12-23",
+    "notes": "Fixed: opening a chat now clears its notifications from the Lock Screen and Notification Center, and messages you read on another device clear when you open the app. Event reminders stay. Also fixed: when a voice message finishes, the next one no longer starts playing by itself. With Live Mode on, new voice messages still play as they arrive."
+  },
+  {
+    "build": 42,
+    "version": "1.0",
+    "date": "2026-12-23",
+    "notes": "Fixed: a chat with a very long message in it could jump up and down by itself while you typed. The chat now stays where you left it while you type. The Last read button still takes you to the first message you missed."
+  },
+  {
+    "build": 41,
+    "version": "1.0",
+    "date": "2026-12-23",
+    "notes": "Fixed: the Last read button now shows up when you open a chat and the messages you missed start above the top of the screen. The button has moved to the bottom center, just above the message box. Tap it to jump to where you left off."
+  },
+  {
+    "build": 40,
+    "version": "1.0",
+    "date": "2026-12-23",
+    "notes": "Fixed: a chat could freeze when you started scrolling on a message with a link in it. You can now scroll from anywhere on the message. Tapping a link still opens it, and touch and hold still shows the reactions. Scrolling past very long messages is also smoother."
+  },
+  {
+    "build": 39,
+    "version": "1.0",
+    "date": "2026-12-23",
+    "notes": "New: when you touch and hold a message, the quick reactions now start with the emojis you use most. The usual ones fill the remaining spots, and emojis you pick with the + button count too. Counting starts with this update, and the order is the same on your iPhone and iPad."
+  },
+  {
+    "build": 38,
+    "version": "1.0",
+    "date": "2026-12-23",
+    "notes": "New: the chat now shows a line when someone creates, changes or deletes a shared list, such as \"Brenda added Milk to Groceries\". Tap the line to open the list. Several quick changes by one person share one line, and list changes don't send notifications."
+  },
+  {
+    "build": 37,
+    "version": "1.0",
+    "date": "2026-12-23",
+    "notes": "New: when you come back to a chat and the messages you missed start above the top of the screen, tap the Last read button to jump to where you left off. An Unread line shows where the new messages start."
+  },
+  {
+    "build": 36,
+    "version": "1.0",
+    "date": "2026-12-23",
+    "notes": "Fixed: grouped notifications on the Lock Screen could still say Circumvent, the app's old name. The app now uses the name Yak Yak throughout. If you still see the old name after updating, restart your phone."
+  },
+  {
+    "build": 35,
+    "version": "1.0",
+    "date": "2026-12-23",
+    "notes": "Yak Yak is getting ready to store your text messages encrypted. Install this update and open it once, so you can keep reading new messages when that is switched on. Nothing looks different yet."
+  },
+  {
+    "build": 34,
+    "version": "1.0",
+    "date": "2026-12-23",
+    "notes": "New: swipe down to close a full-screen video, the same way you close a photo. A short swipe puts the video back. Play, volume and the timeline still work as before."
+  },
+  {
+    "build": 33,
+    "version": "1.0",
+    "date": "2026-12-23",
+    "notes": "Fixed: photos, videos and voice messages you sent could keep saying \"Sending…\" after they were delivered. The label now goes away once they're delivered, without leaving the chat."
+  },
+  {
+    "build": 32,
+    "version": "1.0",
+    "date": "2026-12-23",
+    "notes": "When you choose a chat background, you can now move and zoom the photo and see how it will look on different iPhone and iPad screens before you set it. Everyone in the chat needs this update to see it the way you placed it."
+  },
+  {
+    "build": 31,
+    "version": "1.0",
+    "date": "2026-12-23",
+    "notes": "New: add your own birthday and events in Settings, under My Birthday & Events. It's optional, and nobody else sees them until you turn on a chat to share them with. Only you can change them. People in those chats see them in Birthdays & Events and get the reminder."
+  },
+  {
+    "build": 30,
+    "version": "1.0",
+    "date": "2026-12-23",
+    "notes": "Tap someone in a chat's member list to open their profile. There you can give that person their own alert sounds: one for while Yak Yak is open and one for notifications. They work in every chat you share, or you can pick different ones for a single chat. Only you hear them. Like other alert sounds, they need Yak Yak Plus."
+  },
+  {
+    "build": 29,
+    "version": "1.0",
+    "date": "2026-12-23",
+    "notes": "GIFs from the Tenor keyboard now animate for everyone in the chat, not just the person who sent them. Everyone in the chat needs this update to see them move."
+  },
+  {
+    "build": 28,
+    "version": "1.0",
+    "date": "2026-12-23",
+    "notes": "Fixed: audio messages you sent could keep saying \"Sending…\" long after the other person had them. The label now goes away once the message is delivered, without leaving the chat. Videos and photos get the same fix."
+  },
+  {
+    "build": 27,
+    "version": "1.0",
+    "date": "2026-12-23",
+    "notes": "Fixed: in chats with a background photo, the bar behind the message box looked solid. The photo now shows through it clearly, down to the bottom of the screen, in light and dark mode.\nThe message box and the buttons next to it stay more solid so they are easy to read."
+  },
+  {
+    "build": 26,
+    "version": "1.0",
+    "date": "2026-12-23",
+    "notes": "New: choose how the app looks. In Settings, tap Appearance and pick System, Light, or Dark.\nThe change applies right away and stays set on that device. System follows your iPhone or iPad setting."
+  },
+  {
+    "build": 25,
+    "version": "1.0",
+    "date": "2026-12-23",
+    "notes": "Older messages now show the day next to the time: \"Yesterday 11:48 PM\", \"Monday 11:48 PM\", or \"Dec 18 11:48 PM\". Messages from today still show only the time.\nThis works in every thread style, and for deleted messages too."
+  },
+  {
+    "build": 24,
+    "version": "1.0",
+    "date": "2026-12-23",
+    "notes": "New: Yak Yak Plus, a $0.99 monthly subscription for custom alert sounds, chat background photos, thread styles and text formatting. Messaging stays free for everyone.\nTest versions have Plus for free. To see the app without it, turn on Settings > Debug > Simulate Free tier.\nSettings now has a tip jar, Redeem Code and Restore Purchases. Tips don't unlock anything."
+  },
+  {
+    "build": 23,
+    "version": "1.0",
+    "date": "2026-12-23",
+    "notes": "The app now matches the Yak Yak icon: orange buttons, links, and switches, and a near-black background in dark mode. The colors people picked for their profiles stay the same.\nChoose the alert sound for new messages in Settings, or give a chat its own sound in its info screen. Record your own sound or use an audio file. Only you hear it.\nIn chats with a background photo, the bar behind the message box is now see-through, like the chat list on iPad."
+  },
+  {
+    "build": 22,
+    "version": "1.0",
+    "date": "2026-12-23",
+    "notes": "Links in messages now show a preview card with the page's picture, title, and site name. Tap the card to open the link.\nSome pages, including many Facebook links, don't offer a preview. Those still show as a plain link."
+  },
+  {
+    "build": 21,
+    "version": "1.0",
+    "date": "2026-12-23",
+    "notes": "Invite people to a group with a link or QR code: open the group's info and tap Create Link and QR Code, then share it. Whoever opens it sees only the group's name and can ask to join.\nAnyone in the group can approve or decline. Requests show at the top of the chat and in the group's info. Phone numbers aren't shown.\nTurn the link off any time in the group's info. The old link and QR code then stop working for good."
+  },
+  {
+    "build": 20,
+    "version": "1.0",
+    "date": "2026-12-23",
+    "notes": "Share to Yak Yak: send photos, videos, links or text from another app straight to a chat. Tap Share in that app, pick Yak Yak, then choose the chat. After updating, open Yak Yak once before you share.\nSetting a chat background no longer crashes.\nThe plus menu no longer dims while it is open."
+  },
+  {
+    "build": 19,
+    "version": "1.0",
+    "date": "2026-12-23",
+    "notes": "Reply from a notification: press and hold a message notification, tap Reply, type your answer and send it without opening Yak Yak.\nIf a reply can't be sent, Yak Yak tells you and keeps the text. Open the chat to find it in the message box."
+  },
+  {
+    "build": 18,
+    "version": "1.0",
+    "date": "2026-12-23",
+    "notes": "Polls: tap + beside the message box, then Poll. Everyone can vote, change their vote and see the results live.\nPin a message: press and hold it, then tap Pin. It stays at the top of the chat for everyone.\nShared lists: make a grocery or to-do list in a chat. Anyone in the chat can add, check off or remove items. Tap + and then Lists, or open Chat info.\nBirthdays and events: tap the gift button above your chats to add one, just for you or for a whole chat. You get a reminder before each one.\nMention someone: type @ and pick a name. They get a notification even if they muted the chat.\nOn This Day: photos shared in your chats on this day in earlier years show above your chats."
+  },
+  {
+    "build": 17,
+    "version": "1.0",
+    "date": "2026-12-23",
+    "notes": "Search your messages: type a word in the search box in your chat list to find it in any of your chats. Tap a result to open the chat at that message.\nThe first search can take a little longer while Yak Yak reads your older messages."
+  },
+  {
+    "build": 16,
+    "version": "1.0",
+    "date": "2026-12-23",
+    "notes": "Reply to a message: press and hold it, then tap Reply. Tap the quote to jump back to the original.\nMore reactions, and + to pick any emoji.\nPhotos & Videos in Chat info shows everything shared in a chat.\nPaste a photo into the message box to send it. Photos, camera, GIFs and formatting are now behind one + button.\nFull-screen photos and videos have Save and Share.\nGroups now use invites: people join only if they accept, and phone numbers stay private.\nBlock or report someone, and remove people from groups you created.\nDelete your account in Settings.\nLive Mode in Settings: hold the mic to record, and new voice messages play by themselves.\nLinks and phone numbers in messages can be tapped, and chats show dates.\nOn iPad, the chat list stays beside the chat.\nText is easier to read, long chats open faster, and the app icon shows the right number of unread chats.\nFixed: photos stuck on \"Sending…\", messages marked Delivered while offline, and leaving a group by accident."
+  },
+  {
+    "build": 15,
+    "version": "0.1.0",
+    "date": "2026-12-23",
+    "notes": "Send GIFs: tap the GIF button beside the message box, then pick a trending GIF or search for one. GIFs play right in the chat.\nReact to any GIF, or delete one you sent."
+  },
+  {
+    "build": 14,
+    "version": "0.1.0",
+    "date": "2026-12-22",
+    "notes": "Format your messages with bold, italic, underline, strikethrough, highlights, colors, sizes, lists, and alignment. Tap the format button beside the message box.\nUse the same formatting tools when you edit a sent message.\nSwipe down on a full-screen photo to close it."
+  },
+  {
+    "build": 13,
+    "version": "0.1.0",
+    "date": "2026-12-22",
+    "notes": "Yak Yak has a new app icon.\nClosing Settings now saves your name and profile color.\nProfile colors in chats look closer to the color you picked."
+  },
+  {
+    "build": 12,
+    "version": "0.1.0",
+    "date": "2026-12-22",
+    "notes": "Set a background photo for a chat: open Chat info or Group info and tap Choose Background. Everyone in the chat sees it, and anyone can change or remove it.\nMessages are see-through over a background photo and still show each sender's profile color."
+  },
+  {
+    "build": 11,
+    "version": "0.1.0",
+    "date": "2026-12-22",
+    "notes": "Fixed: dictated text could stay in the message box after you sent it."
+  },
+  {
+    "build": 10,
+    "version": "0.1.0",
+    "date": "2026-12-22",
+    "notes": "Edit your own text messages: press and hold one, then tap Edit. It changes for everyone and is marked Edited.\nPick any profile color with the full color picker.\nNew thread style: Sticky Note. Each message is a paper note stuck at its own spot and angle. Choose it in Chat info or Group info.\nEvery thread style now shows each sender's profile color.\nThe chat list shows who is in each group and who sent the last message. Unread chats stand out more."
+  },
+  {
+    "build": 9,
+    "version": "0.1.0",
+    "date": "2026-12-22",
+    "notes": "Take a photo or video right in a chat: tap the photo button, then Take Photo or Video. Videos can be up to 60 seconds.\nFind people by name when you add someone to a group.\nSee what changed in each update in Settings, under What's New."
+  },
+  {
+    "build": 8,
+    "version": "0.1.0",
+    "date": "2026-12-22",
+    "notes": "The app is now called Yak Yak.\nWhen someone is added to a group, the chat shows it.\nSwipe down on the messages to close the keyboard.\nPress and hold a text message to copy it, or choose Select Text to copy just part of it.\nGroup names now save when you tap Done."
+  },
+  {
+    "build": 7,
+    "version": "0.1.0",
+    "date": "2026-12-22",
+    "notes": "The message box no longer cuts off long messages. It grows as you type."
+  },
+  {
+    "build": 6,
+    "version": "0.1.0",
+    "date": "2026-12-22",
+    "notes": "Thread styles are now shared: when anyone changes a chat's style, it changes for everyone in that chat."
+  },
+  {
+    "build": 5,
+    "version": "0.1.0",
+    "date": "2026-12-22",
+    "notes": "Send voice messages, and play them at the speed you like.\nChats scroll to new messages on their own, and pause when you scroll up.\nDelete a message for everyone.\nCrop your profile photo.\nChoose a thread style: Bubbles, Left Aligned, Compact, or Notes.\nSettings works better on iPad."
+  },
+  {
+    "build": 4,
+    "version": "0.1.0",
+    "date": "2026-12-22",
+    "notes": "Add a profile photo.\nGroup names are optional. Without one, a group shows its members' names.\nPull down on the chat list to refresh it.\nShare the app, get support, and send feedback from Settings.\nFixed a crash when reopening the app."
+  },
+  {
+    "build": 3,
+    "version": "0.1.0",
+    "date": "2026-12-22",
+    "notes": "The app has a new name."
+  },
+  {
+    "build": 2,
+    "version": "0.1.0",
+    "date": "2026-12-22",
+    "notes": "Share photos and videos.\nSee when someone is typing and when they've read your message.\nReact to messages, and mute chats.\nFixed problems with setting up a profile and a loading screen that could get stuck."
+  },
+  {
+    "build": 1,
+    "version": "0.1.0",
+    "date": "2026-12-22",
+    "notes": "Sign in with your phone number, set up your profile, and start chatting."
+  }
+]

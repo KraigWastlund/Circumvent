@@ -8,6 +8,8 @@ struct UserProfile: Identifiable, Codable, Equatable, Hashable, Sendable {
     var avatarColor: String
     var photoURL: String?
     var fcmTokens: [String: String]
+    /// How often this person added each reaction. Private to them.
+    var reactionCounts: [Tapback: Int]
     var createdAt: Date
     var updatedAt: Date
 
@@ -18,6 +20,7 @@ struct UserProfile: Identifiable, Codable, Equatable, Hashable, Sendable {
         avatarColor: String,
         photoURL: String? = nil,
         fcmTokens: [String: String] = [:],
+        reactionCounts: [Tapback: Int] = [:],
         createdAt: Date,
         updatedAt: Date
     ) {
@@ -27,6 +30,7 @@ struct UserProfile: Identifiable, Codable, Equatable, Hashable, Sendable {
         self.avatarColor = avatarColor
         self.photoURL = photoURL
         self.fcmTokens = fcmTokens
+        self.reactionCounts = reactionCounts
         self.createdAt = createdAt
         self.updatedAt = updatedAt
     }
@@ -41,10 +45,55 @@ struct PublicProfile: Identifiable, Codable, Equatable, Hashable, Sendable {
     var uid: String
     var displayName: String
     var avatarColor: String
+    var photoURL: String? = nil
     var updatedAt: Date
 
     var initials: String {
         AvatarPalette.initials(from: displayName)
+    }
+}
+
+extension PublicProfile {
+    init(_ profile: UserProfile) {
+        self.init(
+            uid: profile.uid,
+            displayName: profile.displayName,
+            avatarColor: profile.avatarColor,
+            photoURL: profile.photoURL,
+            updatedAt: profile.updatedAt
+        )
+    }
+
+    /// The name, color and photo to show for `uid`. The signed-in user's come from their own
+    /// profile document, the one Settings edits, so they never wait on the public card.
+    static func shown(
+        for uid: String,
+        own: UserProfile?,
+        publicProfiles: [String: PublicProfile]
+    ) -> PublicProfile? {
+        if let own, own.uid == uid { return PublicProfile(own) }
+        return publicProfiles[uid]
+    }
+}
+
+/// The name and color entered in Settings.
+struct ProfileEdit: Equatable, Sendable {
+    var displayName: String
+    var avatarColor: String
+
+    var hasValidName: Bool {
+        (1...40).contains(displayName.trimmingCharacters(in: .whitespacesAndNewlines).count)
+    }
+
+    /// What still has to be saved, or nil if nothing changed. A name that can't be saved
+    /// keeps the old one, so it doesn't hold back a new color.
+    func unsaved(comparedTo saved: UserProfile) -> ProfileEdit? {
+        let name = hasValidName
+            ? displayName.trimmingCharacters(in: .whitespacesAndNewlines)
+            : saved.displayName
+        guard name != saved.displayName
+            || avatarColor.caseInsensitiveCompare(saved.avatarColor) != .orderedSame else { return nil }
+        return ProfileEdit(displayName: name, avatarColor: avatarColor)
     }
 }
 

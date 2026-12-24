@@ -1,0 +1,235 @@
+import PhotosUI
+import SwiftUI
+import UIKit
+
+/// The composer's + button: photo library, camera, GIF, poll, shared lists and formatting in one menu.
+struct AttachmentButton: View {
+    let chatId: String
+    /// Shared with the thread, which holds back voice auto-play while the camera is open.
+    @Binding var showCamera: Bool
+    /// The draft has formatting, which the message box itself doesn't show.
+    let hasFormatting: Bool
+    let onPicked: ([PhotosPickerItem]) -> Void
+    let onCaptured: (CameraCapture) -> Void
+    let onGif: (GifAttachment) -> Void
+    let onPoll: () -> Void
+    let onFormat: () -> Void
+    let onError: (String) -> Void
+
+    @Environment(\.openURL) private var openURL
+    @State private var showLibrary = false
+    @State private var pickerItems: [PhotosPickerItem] = []
+    @State private var showCameraDenied = false
+    @State private var showGifPicker = false
+    @State private var showLists = false
+
+    var body: some View {
+        AttachmentMenu(
+            hasFormatting: hasFormatting,
+            isFormatLocked: !PlusStore.shared.hasPlus,
+            onLibrary: { showLibrary = true },
+            onCamera: openCamera,
+            onGif: { showGifPicker = true },
+            onPoll: onPoll,
+            onLists: { showLists = true },
+            onFormat: onFormat
+        )
+        .equatable()
+        .modifier(ComposerButtonBacking())
+        .photosPicker(
+            isPresented: $showLibrary,
+            selection: $pickerItems,
+            maxSelectionCount: 10,
+            matching: .any(of: [.images, .videos])
+        )
+        .onChange(of: pickerItems) { _, items in
+            guard !items.isEmpty else { return }
+            pickerItems = []
+            onPicked(items)
+        }
+        .fullScreenCover(isPresented: $showCamera) {
+            MessageCameraPicker(
+                onCapture: { capture in
+                    showCamera = false
+                    if let capture {
+                        onCaptured(capture)
+                    } else {
+                        onError(MediaError.unreadable.localizedDescription)
+                    }
+                },
+                onCancel: { showCamera = false }
+            )
+            .ignoresSafeArea()
+        }
+        .sheet(isPresented: $showGifPicker) {
+            if let client = KlipyClient.shared {
+                GifPickerView(client: client, onPicked: onGif)
+            }
+        }
+        .sheet(isPresented: $showLists) {
+            NavigationStack {
+                SharedListsView(chatId: chatId)
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("Done") { showLists = false }
+                        }
+                    }
+            }
+        }
+        .alert("Camera Access Needed", isPresented: $showCameraDenied) {
+            Button("Open Settings") {
+                if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("To take photos and videos, allow Yak Yak to use the camera in Settings.")
+        }
+    }
+
+    /// Asks for the camera first: without access the camera screen is just black.
+    private func openCamera() {
+        switch CameraPermission.current {
+        case .granted:
+            presentCamera()
+        case .denied:
+            showCameraDenied = true
+        case .undetermined:
+            Task {
+                if await CameraPermission.request() {
+                    presentCamera()
+                } else {
+                    showCameraDenied = true
+                }
+            }
+        }
+    }
+
+    private func presentCamera() {
+        // A playing voice message would end up in the video.
+        VoicePlayer.shared.pause()
+        showCamera = true
+    }
+}
+
+/// The + button's menu. Updating a menu while it is open makes iOS fade its items out and in, so
+/// this is only updated when something it shows changes, not with every update of the thread.
+private struct AttachmentMenu: View, Equatable {
+    let hasFormatting: Bool
+    /// Formatting needs Yak Yak Plus.
+    let isFormatLocked: Bool
+    // Not compared, so these can be from an earlier update: they must only use state and objects.
+    let onLibrary: () -> Void
+    let onCamera: () -> Void
+    let onGif: () -> Void
+    let onPoll: () -> Void
+    let onLists: () -> Void
+    let onFormat: () -> Void
+
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.hasFormatting == rhs.hasFormatting && lhs.isFormatLocked == rhs.isFormatLocked
+    }
+
+    private var cameraAvailable: Bool {
+        UIImagePickerController.isSourceTypeAvailable(.camera)
+    }
+
+    var body: some View {
+        Menu {
+            Button(action: onLibrary) {
+                Label("Photo Library", systemImage: "photo.on.rectangle")
+            }
+            if cameraAvailable {
+                Button(action: onCamera) {
+                    Label("Take Photo or Video", systemImage: "camera")
+                }
+            }
+            // Left out until the app has a KLIPY key.
+            if KlipyClient.shared != nil {
+                Button(action: onGif) {
+                    Label("GIF", systemImage: "play.square.stack")
+                }
+            }
+            Button(action: onPoll) {
+                Label("Poll", systemImage: "chart.bar.xaxis")
+            }
+            Button(action: onLists) {
+                Label("Lists", systemImage: "checklist")
+            }
+            Button(action: onFormat) {
+                Label(
+                    hasFormatting ? "Edit Formatting" : "Format Text",
+                    systemImage: isFormatLocked ? "lock.fill" : hasFormatting ? "bold.italic.underline" : "textformat"
+                )
+            }
+        } label: {
+            Image(systemName: "plus.circle")
+                .font(.system(size: 26))
+                .frame(width: 36, height: 36)
+                .overlay(alignment: .topTrailing) {
+                    if hasFormatting { formattingBadge }
+                }
+                .contentShape(Rectangle())
+        }
+        .accessibilityLabel("Add photo, GIF, poll, list or formatting")
+        .accessibilityValue(hasFormatting ? "Draft has formatting" : "")
+    }
+
+    /// "Aa" on the + button. Stays inside the button's frame so the menu label doesn't clip it.
+    private var formattingBadge: some View {
+        Image(systemName: "textformat")
+            .font(.system(size: 9, weight: .bold))
+            .foregroundStyle(Color.appBackground)
+            .padding(.horizontal, 3)
+            .frame(height: 14)
+            .background(Color.accentColor, in: Capsule())
+            .overlay(Capsule().strokeBorder(Color.appBackground, lineWidth: 1))
+    }
+}
+
+/// The system camera with its Photo / Video switch and its Retake / Use review step.
+/// `onCapture` gets nil if the result couldn't be read.
+private struct MessageCameraPicker: UIViewControllerRepresentable {
+    let onCapture: (CameraCapture?) -> Void
+    let onCancel: () -> Void
+
+    func makeUIViewController(context: Context) -> UIImagePickerController {
+        let picker = UIImagePickerController()
+        picker.sourceType = .camera
+        // Assigning a type the device doesn't offer raises an exception.
+        let available = UIImagePickerController.availableMediaTypes(for: .camera) ?? []
+        let types = CameraCapture.mediaTypes.filter(available.contains)
+        if !types.isEmpty { picker.mediaTypes = types }
+        picker.videoQuality = .typeHigh
+        picker.videoMaximumDuration = CameraCapture.maxVideoSeconds
+        picker.allowsEditing = false
+        picker.delegate = context.coordinator
+        return picker
+    }
+
+    func updateUIViewController(_ uiViewController: UIImagePickerController, context: Context) {}
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(onCapture: onCapture, onCancel: onCancel)
+    }
+
+    final class Coordinator: NSObject, UIImagePickerControllerDelegate, UINavigationControllerDelegate {
+        private let onCapture: (CameraCapture?) -> Void
+        private let onCancel: () -> Void
+
+        init(onCapture: @escaping (CameraCapture?) -> Void, onCancel: @escaping () -> Void) {
+            self.onCapture = onCapture
+            self.onCancel = onCancel
+        }
+
+        func imagePickerController(
+            _ picker: UIImagePickerController,
+            didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]
+        ) {
+            onCapture(CameraCapture.from(info))
+        }
+
+        func imagePickerControllerDidCancel(_ picker: UIImagePickerController) {
+            onCancel()
+        }
+    }
+}

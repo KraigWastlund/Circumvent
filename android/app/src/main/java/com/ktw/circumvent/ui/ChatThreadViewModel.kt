@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.ktw.circumvent.data.ChatRepository
 import com.ktw.circumvent.data.UserRepository
 import com.ktw.circumvent.model.Chat
+import com.ktw.circumvent.model.GroupInvite
 import com.ktw.circumvent.model.Message
 import com.ktw.circumvent.model.PhoneLookup
 import com.ktw.circumvent.model.Tapback
@@ -22,6 +23,7 @@ import kotlinx.coroutines.launch
 
 data class ThreadState(
     val chat: Chat? = null,
+    val invites: List<GroupInvite> = emptyList(),
     val messages: List<Message> = emptyList(),
     val draft: String = "",
     val error: String? = null,
@@ -49,6 +51,9 @@ class ChatThreadViewModel(
                 _state.update { it.copy(messages = messages) }
                 markRead()
             }
+        }
+        viewModelScope.launch {
+            chats.observeInvites(chatId).collect { invites -> _state.update { it.copy(invites = invites) } }
         }
         ticker = viewModelScope.launch {
             while (isActive) {
@@ -119,7 +124,7 @@ class ChatThreadViewModel(
         }
     }
 
-    fun addMember(rawPhone: String, onLookupMiss: (String) -> Unit) {
+    fun inviteByPhone(rawPhone: String, onLookupMiss: (String) -> Unit) {
         viewModelScope.launch {
             val chat = _state.value.chat ?: return@launch
             val e164 = com.ktw.circumvent.util.PhoneNumberNormalizer.normalize(rawPhone)
@@ -134,7 +139,7 @@ class ChatThreadViewModel(
                 onLookupMiss(message)
                 return@launch
             }
-            runCatching { chats.addMember(chat, lookup) }
+            runCatching { chats.invite(chat.id, lookup.uid) }
                 .onFailure { error -> _state.update { it.copy(error = error.message) } }
         }
     }
@@ -224,7 +229,7 @@ class NewChatViewModel(
         viewModelScope.launch {
             _state.update { it.copy(isWorking = true, error = null) }
             runCatching {
-                chats.openOrCreateChat(currentUid, currentPhone, _state.value.recipients, _state.value.groupName)
+                chats.openOrCreateChat(currentUid, _state.value.recipients, _state.value.groupName)
             }.onSuccess { chat ->
                 _state.update { it.copy(isWorking = false, createdChatId = chat.id) }
             }.onFailure { error ->

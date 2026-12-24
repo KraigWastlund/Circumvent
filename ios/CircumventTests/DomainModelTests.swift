@@ -6,11 +6,11 @@ final class DomainModelTests: XCTestCase {
         XCTAssertEqual(Tapback.thumbsUp.emoji, "👍")
         XCTAssertEqual(Tapback.heart.emoji, "❤️")
         XCTAssertEqual(Tapback.laugh.emoji, "😂")
-        XCTAssertEqual(Tapback.allCases.count, 3)
+        XCTAssertEqual(Tapback.quickPicks.map(\.emoji), ["👍", "❤️", "😂", "👎", "😮", "😢", "🙏", "🎉", "👏"])
     }
 
     func testMessageTypeCases() {
-        XCTAssertEqual(Set(MessageType.allCases.map(\.rawValue)), ["text", "image", "video"])
+        XCTAssertEqual(Set(MessageType.allCases.map(\.rawValue)), ["text", "image", "video", "audio", "memberAdded", "listChange"])
     }
 
     func testChatMembershipAndTitle() {
@@ -46,6 +46,7 @@ final class DomainModelTests: XCTestCase {
 
         XCTAssertEqual(MessageHelpers.previewText(for: sampleMessage(type: .image)), "Photo")
         XCTAssertEqual(MessageHelpers.previewText(for: sampleMessage(type: .video)), "Video")
+        XCTAssertEqual(MessageHelpers.previewText(for: sampleMessage(type: .audio)), "Voice message")
     }
 
     func testTapbackAndReadReceiptHelpers() {
@@ -76,5 +77,18 @@ final class DomainModelTests: XCTestCase {
             mediaPath: type == .text ? nil : "chats/chat-1/media/file",
             createdAt: Date(timeIntervalSince1970: 10)
         )
+    }
+
+    func testCopyableTextOnlyForLiveTextMessages() {
+        func message(_ type: MessageType, _ text: String?, deleted: Bool = false) -> Message {
+            Message(id: "m", chatId: "c", senderId: "a", type: type, text: text,
+                    createdAt: Date(timeIntervalSince1970: 0), isDeleted: deleted)
+        }
+        XCTAssertEqual(MessageHelpers.copyableText(for: message(.text, " Hi\nthere ")), "Hi\nthere")
+        XCTAssertNil(MessageHelpers.copyableText(for: message(.text, "  ")))
+        XCTAssertNil(MessageHelpers.copyableText(for: message(.text, "Hi", deleted: true)))
+        XCTAssertNil(MessageHelpers.copyableText(for: message(.image, nil)))
+        XCTAssertNil(MessageHelpers.copyableText(for: message(.audio, nil)))
+        XCTAssertNil(MessageHelpers.copyableText(for: message(.memberAdded, "Kraig added Logan")))
     }
 }

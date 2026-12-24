@@ -1,6 +1,8 @@
 import Foundation
 
 enum DeliveryStatus: Equatable {
+    /// The server does not have it yet.
+    case sending
     case delivered
     case read
 }
@@ -13,8 +15,25 @@ enum ReadReceiptLogic {
         return lastMessageAt > readAt
     }
 
-    static func unreadChatCount(chats: [Chat], currentUid: String) -> Int {
-        chats.filter { isUnread(chat: $0, currentUid: currentUid) }.count
+    /// The app icon badge: unread chats, leaving out muted ones. Keep in step with
+    /// `unreadChatCount` in firebase/functions/src/push.ts, which sets it from a push.
+    static func badgeCount(chats: [Chat], currentUid: String) -> Int {
+        chats.filter { !$0.isMuted(by: currentUid) && isUnread(chat: $0, currentUid: currentUid) }.count
+    }
+
+    /// The number on an open chat's back button: like the app icon badge, without that chat.
+    static func otherUnreadCount(chats: [Chat], openChatId: String, currentUid: String) -> Int {
+        badgeCount(chats: chats.filter { $0.id != openChatId }, currentUid: currentUid)
+    }
+
+    /// What VoiceOver says for the back button with that number.
+    static func backButtonLabel(otherUnread count: Int) -> String {
+        "Back, \(count) other \(count == 1 ? "chat" : "chats") with unread messages"
+    }
+
+    /// When this person last read each chat, by chat id.
+    static func readTimes(chats: [Chat], currentUid: String) -> [String: Date] {
+        chats.reduce(into: [:]) { $0[$1.id] = $1.lastReadAt[currentUid] }
     }
 
     static func readers(
@@ -44,7 +63,9 @@ enum ReadReceiptLogic {
     }
 
     static func latestOutgoing(in messages: [Message], currentUid: String) -> Message? {
-        messages.last { $0.senderId == currentUid }
+        // Deleted messages never show Delivered / Read; the status moves to the
+        // latest live outgoing message instead. Unsent ones show Sending… on their own.
+        messages.last { $0.senderId == currentUid && !$0.isDeleted && !$0.isSending }
     }
 
     static func isLatestOutgoing(_ message: Message, in messages: [Message], currentUid: String) -> Bool {
@@ -57,6 +78,7 @@ enum ReadReceiptLogic {
         chat: Chat,
         currentUid: String
     ) -> DeliveryStatus? {
+        if message.isSending, message.senderId == currentUid, !message.isDeleted { return .sending }
         guard isLatestOutgoing(message, in: messages, currentUid: currentUid) else { return nil }
         return readersOfLatestOutgoing(messages: messages, chat: chat, currentUid: currentUid).isEmpty ? .delivered : .read
     }
@@ -70,6 +92,9 @@ enum ReadReceiptLogic {
     ) -> String? {
         guard let status = deliveryStatus(for: message, messages: messages, chat: chat, currentUid: currentUid) else {
             return nil
+        }
+        if status == .sending {
+            return "Sending…"
         }
         if status == .delivered {
             return "Delivered"

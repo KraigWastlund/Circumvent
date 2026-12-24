@@ -19,7 +19,8 @@ object TapbackLogic {
     }
 
     fun aggregates(reactions: Map<String, Tapback>, currentUid: String): List<TapbackAggregate> =
-        Tapback.entries.mapNotNull { tapback ->
+        // The menu's reactions first, in its order; then the others in a fixed order.
+        (Tapback.quickPicks + (reactions.values.toSet() - Tapback.quickPicks.toSet()).sortedBy { it.wireValue }).mapNotNull { tapback ->
             val userIds = reactions.filterValues { it == tapback }.keys.sorted()
             if (userIds.isEmpty()) {
                 null
@@ -32,6 +33,13 @@ object TapbackLogic {
                 )
             }
         }
+
+    /**
+     * What the long-press menu offers. The user's own reaction is always there, so tapping it
+     * again can remove it.
+     */
+    fun menuChoices(current: Tapback?): List<Tapback> =
+        if (current == null || current in Tapback.quickPicks) Tapback.quickPicks else Tapback.quickPicks + current
 
     fun inspectorText(userIds: List<String>, names: Map<String, String>): String {
         val labels = userIds.mapNotNull { names[it]?.trim()?.takeIf(String::isNotEmpty) }

@@ -2,6 +2,9 @@ import Foundation
 
 enum MessageHelpers {
     static func previewText(for message: Message) -> String {
+        if message.isDeleted { return MessageDeletion.deletedLabel }
+        if message.isGif { return GifMessage.fallbackText }
+        if let poll = message.poll { return PollMessage.previewText(for: poll) }
         switch message.type {
         case .text:
             let trimmed = message.text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
@@ -10,7 +13,32 @@ enum MessageHelpers {
             return "Photo"
         case .video:
             return "Video"
+        case .audio:
+            return "Voice message"
+        case .memberAdded:
+            let trimmed = message.text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            return trimmed.isEmpty ? "Someone was added" : trimmed
+        case .listChange:
+            let trimmed = message.text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            return trimmed.isEmpty ? "A list was updated" : trimmed
         }
+    }
+
+    /// Text that Copy and Select Text work on, exactly as the bubble shows it; nil for
+    /// anything that isn't a text message with content.
+    static func copyableText(for message: Message) -> String? {
+        guard !message.isDeleted, !message.isGif, !message.isPoll, message.type == .text,
+              let trimmed = message.text?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !trimmed.isEmpty else { return nil }
+        return trimmed
+    }
+
+    /// What a text message's bubble shows: `previewText` with the message's formatting.
+    static func richText(for message: Message) -> RichText {
+        guard copyableText(for: message) != nil, let text = message.text else {
+            return RichText(previewText(for: message))
+        }
+        return RichText(text: text, formatting: message.formatting).trimmed()
     }
 
     static func applyingTapback(_ tapback: Tapback, from userId: String, to message: Message) -> Message {

@@ -6,21 +6,29 @@ struct CircumventApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @State private var authSession: AuthSession
     @State private var appSession: AppSession
+    @State private var mediaOutbox = MediaOutbox()
 
     init() {
         FirebaseBootstrap.configure()
         let auth = AuthSession()
         _authSession = State(initialValue: auth)
         _appSession = State(initialValue: AppSession(auth: auth))
+        Task { @MainActor in await PlusStore.shared.start() }
     }
 
     var body: some Scene {
         WindowGroup {
             RootView()
+                .appliesAppAppearance()
                 .environment(authSession)
                 .environment(appSession)
+                .environment(mediaOutbox)
                 .onOpenURL { url in
-                    _ = AuthURLHandler.handle(url)
+                    if let code = JoinLink.code(from: url) {
+                        appSession.openedJoinLink = OpenedJoinLink(code: code)
+                    } else {
+                        _ = AuthURLHandler.handle(url)
+                    }
                 }
         }
     }

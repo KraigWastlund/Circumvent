@@ -1,0 +1,8 @@
+[
+  {"file": "chime.wav", "name": "Chime"},
+  {"file": "bell.wav", "name": "Bell"},
+  {"file": "marimba.wav", "name": "Marimba"},
+  {"file": "twinkle.wav", "name": "Twinkle"},
+  {"file": "drops.wav", "name": "Drops"},
+  {"file": "knock.wav", "name": "Knock"}
+]

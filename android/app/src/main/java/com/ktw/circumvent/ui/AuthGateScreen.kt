@@ -46,7 +46,7 @@ fun AuthGateScreen(
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Text("Circumvent", style = MaterialTheme.typography.headlineLarge)
+            Text("Yak Yak", style = MaterialTheme.typography.headlineLarge)
             Text(
                 text = if (awaitingCode) {
                     "Enter the 6-digit code sent to ${PhoneNumberNormalizer.prettyE164(state.pendingPhone.orEmpty())}."

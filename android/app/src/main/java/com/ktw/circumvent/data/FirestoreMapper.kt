@@ -3,6 +3,7 @@ package com.ktw.circumvent.data
 import com.google.firebase.Timestamp
 import com.ktw.circumvent.model.AvatarPalette
 import com.ktw.circumvent.model.Chat
+import com.ktw.circumvent.model.GroupInvite
 import com.ktw.circumvent.model.Message
 import com.ktw.circumvent.model.MessageType
 import com.ktw.circumvent.model.PhoneLookup
@@ -61,7 +62,6 @@ object FirestoreMapper {
         return Chat(
             id = id,
             memberIds = memberIds,
-            memberPhones = stringMap(data["memberPhones"]),
             isGroup = data["isGroup"] as? Boolean ?: (memberIds.size > 2 || !title.isNullOrBlank()),
             dmKey = data["dmKey"] as? String,
             title = title,
@@ -75,6 +75,18 @@ object FirestoreMapper {
             typingAtEpochMs = typingAt,
             lastReadAtEpochMs = epochMap(data["lastReadAt"]),
             mutedBy = boolMap(data["mutedBy"]),
+        )
+    }
+
+    fun groupInvite(data: Map<String, *>): GroupInvite? {
+        val chatId = (data["chatId"] as? String)?.takeIf { it.isNotEmpty() } ?: return null
+        val uid = data["uid"] as? String ?: return null
+        return GroupInvite(
+            chatId = chatId,
+            uid = uid,
+            inviterName = data["inviterName"] as? String,
+            title = data["title"] as? String,
+            createdAtEpochMs = epochMs(data["createdAt"]) ?: 0L,
         )
     }
 

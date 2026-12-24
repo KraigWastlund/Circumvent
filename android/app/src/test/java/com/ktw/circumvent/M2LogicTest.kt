@@ -115,4 +115,13 @@ class M2LogicTest {
         assertFalse(NotificationRouting.shouldSuppressForegroundBanner("c1", "c2"))
         assertFalse(NotificationRouting.shouldSuppressForegroundBanner(null, "c1"))
     }
+
+    @Test
+    fun notificationTitleFallsBackToAppName() {
+        assertEquals("Family", NotificationRouting.title("Family", "Other"))
+        assertEquals("Family", NotificationRouting.title(null, "Family"))
+        assertEquals("Family", NotificationRouting.title(" ", "Family"))
+        assertEquals("Yak Yak", NotificationRouting.title(null, null))
+        assertEquals("Yak Yak", NotificationRouting.title("", " "))
+    }
 }

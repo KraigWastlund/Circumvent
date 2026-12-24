@@ -6,20 +6,25 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -28,6 +33,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -43,6 +49,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
+import androidx.emoji2.emojipicker.EmojiPickerView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.ktw.circumvent.model.Chat
@@ -69,6 +78,7 @@ fun ChatThreadScreen(
     val listState = rememberLazyListState()
     var showInfo by remember { mutableStateOf(false) }
     var reactionTarget by remember { mutableStateOf<Message?>(null) }
+    var emojiReactionTarget by remember { mutableStateOf<Message?>(null) }
     var inspector by remember { mutableStateOf<TapbackAggregate?>(null) }
     val names = state.chat?.memberIds.orEmpty().associateWith { uid ->
         session.publicProfiles[uid]?.displayName ?: "Family"
@@ -97,7 +107,8 @@ fun ChatThreadScreen(
             chat = state.chat!!,
             session = session,
             onRename = viewModel::rename,
-            onAddMember = { phone -> viewModel.addMember(phone) {} },
+            invites = state.invites,
+            onInvite = { phone -> viewModel.inviteByPhone(phone) {} },
             onLeave = viewModel::leave,
             onMuteChanged = viewModel::setMuted,
             onBack = { showInfo = false },
@@ -207,20 +218,63 @@ fun ChatThreadScreen(
                 .combinedClickable(onClick = { reactionTarget = null }, onLongClick = {}),
             contentAlignment = Alignment.Center,
         ) {
-            Row(
+            val current = message.tapbacks[session.uid.orEmpty()]
+            val choices = TapbackLogic.menuChoices(current)
+            // Two rows, so all of them fit on a narrow phone.
+            val perRow = (choices.size + 2) / 2
+            Column(
                 modifier = Modifier
                     .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(28.dp))
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
             ) {
-                Tapback.entries.forEach { tapback ->
-                    TextButton(onClick = {
-                        viewModel.toggleReaction(message, tapback)
-                        reactionTarget = null
-                    }) {
-                        Text(tapback.emoji, fontSize = 28.sp)
+                val rows = choices.chunked(perRow)
+                rows.forEachIndexed { index, row ->
+                    Row {
+                        row.forEach { tapback ->
+                            IconButton(
+                                onClick = {
+                                    viewModel.toggleReaction(message, tapback)
+                                    reactionTarget = null
+                                },
+                                modifier = Modifier.background(
+                                    if (tapback == current) {
+                                        MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
+                                    } else {
+                                        Color.Transparent
+                                    },
+                                    CircleShape,
+                                ),
+                            ) {
+                                Text(tapback.emoji, fontSize = 28.sp)
+                            }
+                        }
+                        if (index == rows.lastIndex) {
+                            IconButton(onClick = {
+                                emojiReactionTarget = message
+                                reactionTarget = null
+                            }) {
+                                Icon(Icons.Default.Add, contentDescription = "More reactions")
+                            }
+                        }
                     }
                 }
+            }
+        }
+    }
+
+    emojiReactionTarget?.let { message ->
+        Dialog(onDismissRequest = { emojiReactionTarget = null }) {
+            Surface(shape = RoundedCornerShape(28.dp)) {
+                AndroidView(
+                    factory = { context -> EmojiPickerView(context) },
+                    update = { picker ->
+                        picker.setOnEmojiPickedListener { item ->
+                            Tapback.fromWire(item.emoji)?.let { viewModel.toggleReaction(message, it) }
+                            emojiReactionTarget = null
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth().height(420.dp).padding(8.dp),
+                )
             }
         }
     }
@@ -238,7 +292,7 @@ fun ChatThreadScreen(
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 private fun MessageBubble(
     message: Message,
@@ -269,7 +323,11 @@ private fun MessageBubble(
             )
             val aggregates = TapbackLogic.aggregates(message.tapbacks, currentUid)
             if (aggregates.isNotEmpty()) {
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(top = 2.dp)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier.widthIn(max = 280.dp).padding(top = 2.dp),
+                ) {
                     aggregates.forEach { item ->
                         Text(
                             "${item.tapback.emoji} ${item.count}",

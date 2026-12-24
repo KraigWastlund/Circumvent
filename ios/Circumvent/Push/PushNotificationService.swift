@@ -1,4 +1,5 @@
 import Foundation
+import Intents
 import UIKit
 import UserNotifications
 import FirebaseAuth
@@ -32,6 +33,22 @@ final class PushNotificationService: NSObject, UNUserNotificationCenterDelegate,
 
     func configure() {
         UNUserNotificationCenter.current().delegate = self
+        UNUserNotificationCenter.current().setNotificationCategories([
+            UNNotificationCategory(
+                identifier: NotificationRouting.messageCategory,
+                actions: [
+                    // Unlocking first, so nobody else can answer from the lock screen.
+                    UNTextInputNotificationAction(
+                        identifier: NotificationRouting.replyAction,
+                        title: "Reply",
+                        options: [.authenticationRequired],
+                        textInputButtonTitle: "Send",
+                        textInputPlaceholder: "Yak"
+                    )
+                ],
+                intentIdentifiers: []
+            )
+        ])
         Messaging.messaging().delegate = self
     }
 
@@ -55,13 +72,48 @@ final class PushNotificationService: NSObject, UNUserNotificationCenterDelegate,
     }
 
     func removeTokenForSignOut() async {
+        forgetSenders()
         guard let uid = Auth.auth().currentUser?.uid else { return }
         try? await users.removeFcmToken(uid: uid, deviceId: deviceId)
         try? await Messaging.messaging().deleteToken()
     }
 
+    /// Stops pushes to this device after the account, and the token stored in it, is gone.
+    func deleteDeviceToken() async {
+        forgetSenders()
+        try? await Messaging.messaging().deleteToken()
+    }
+
+    /// iOS remembers who sent the messages the notification extension showed.
+    private func forgetSenders() {
+        INInteraction.deleteAll()
+    }
+
     func updateBadge(count: Int) {
         UNUserNotificationCenter.current().setBadgeCount(count)
+    }
+
+    /// Takes a chat's notifications off the lock screen and out of Notification Center.
+    func clearNotifications(openedChatId: String) {
+        removeDelivered { NotificationRouting.isCleared($0.request.content.userInfo, byOpening: openedChatId) }
+    }
+
+    /// The same for messages already read, including on another device. `readAt` is when this
+    /// person last read each chat.
+    func clearReadNotifications(readAt: [String: Date]) {
+        guard !readAt.isEmpty else { return }
+        removeDelivered {
+            NotificationRouting.isRead($0.request.content.userInfo, deliveredAt: $0.date, readAt: readAt)
+        }
+    }
+
+    private func removeDelivered(where shouldRemove: @escaping (UNNotification) -> Bool) {
+        let center = UNUserNotificationCenter.current()
+        center.getDeliveredNotifications { delivered in
+            let ids = delivered.filter(shouldRemove).map(\.request.identifier)
+            guard !ids.isEmpty else { return }
+            center.removeDeliveredNotifications(withIdentifiers: ids)
+        }
     }
 
     func messaging(_ messaging: Messaging, didReceiveRegistrationToken fcmToken: String?) {
@@ -75,24 +127,81 @@ final class PushNotificationService: NSObject, UNUserNotificationCenterDelegate,
         _ center: UNUserNotificationCenter,
         willPresent notification: UNNotification
     ) async -> UNNotificationPresentationOptions {
-        let chatId = NotificationRouting.chatId(from: notification.request.content.userInfo)
-        if NotificationRouting.shouldSuppressForegroundBanner(
-            viewingChatId: ActiveChatTracker.shared.viewingChatId,
-            payloadChatId: chatId
-        ) {
-            return []
+        let userInfo = notification.request.content.userInfo
+        let chatId = NotificationRouting.chatId(from: userInfo)
+        // The open chat shows its new messages, but not its reminders.
+        let isChatOpen = !NotificationRouting.isReminder(userInfo)
+            && NotificationRouting.shouldSuppressForegroundBanner(
+                viewingChatId: ActiveChatTracker.shared.viewingChatId,
+                payloadChatId: chatId
+            )
+        // No .badge: while the app is open the chat list sets it, and the push's count may
+        // be older than what was just read.
+        var options: UNNotificationPresentationOptions = isChatOpen ? [] : [.banner]
+        let playback = await foregroundPlayback(
+            chatId: chatId,
+            senderId: NotificationRouting.senderId(from: userInfo),
+            pushSound: NotificationRouting.sound(from: userInfo),
+            isChatOpen: isChatOpen
+        )
+        switch playback {
+        case .silent: break
+        case .notification: options.insert(.sound)
+        case .inApp(let fileName): await InAppAlertSound.shared.play(fileName)
         }
-        return [.banner, .sound, .badge]
+        return options
+    }
+
+    /// Muted chats don't get here: the server sends them no push.
+    @MainActor
+    private func foregroundPlayback(
+        chatId: String?,
+        senderId: String?,
+        pushSound: String?,
+        isChatOpen: Bool
+    ) -> ForegroundSound.Playback {
+        guard let chatId, let senderId,
+              let sound = AlertSoundLibrary.shared.foregroundSound(from: senderId, in: chatId)
+        else { return isChatOpen ? .silent : .notification }
+        return sound.playback(pushSound: pushSound, isChatOpen: isChatOpen)
     }
 
     func userNotificationCenter(
         _ center: UNUserNotificationCenter,
         didReceive response: UNNotificationResponse
     ) async {
-        if let chatId = NotificationRouting.chatId(from: response.notification.request.content.userInfo) {
+        let chatId = NotificationRouting.chatId(from: response.notification.request.content.userInfo)
+        if let reply = response as? UNTextInputNotificationResponse,
+           reply.actionIdentifier == NotificationRouting.replyAction {
+            await sendReply(reply.userText, chatId: chatId)
+        } else if let chatId {
             await MainActor.run {
                 onOpenChat?(chatId)
             }
         }
+    }
+
+    /// Keeps the app running in the background until the reply is sent or the person was told.
+    @MainActor
+    private func sendReply(_ text: String, chatId: String?) async {
+        let task = BackgroundTask(name: "Notification reply")
+        await NotificationReplySender.shared.send(text, chatId: chatId, uid: Auth.auth().currentUser?.uid)
+        task.end()
+    }
+}
+
+/// Background time from iOS, given back by `end` or when it runs out.
+@MainActor
+private final class BackgroundTask {
+    private var id = UIBackgroundTaskIdentifier.invalid
+
+    init(name: String) {
+        id = UIApplication.shared.beginBackgroundTask(withName: name) { [weak self] in self?.end() }
+    }
+
+    func end() {
+        guard id != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(id)
+        id = .invalid
     }
 }

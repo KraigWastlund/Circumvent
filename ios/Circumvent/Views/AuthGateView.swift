@@ -13,44 +13,95 @@ struct AuthGateView: View {
 
     var body: some View {
         NavigationStack {
-            VStack(alignment: .leading, spacing: 20) {
-                Spacer(minLength: 12)
-                Image(systemName: "message.fill")
-                    .font(.system(size: 44))
-                    .foregroundStyle(.tint)
-                    .frame(maxWidth: .infinity)
-                Text("Circumvent")
-                    .font(.largeTitle.bold())
-                    .frame(maxWidth: .infinity)
-                Text(verificationId == nil
-                     ? "Sign in with your phone number. US numbers can be entered without +1."
-                     : "Enter the 6-digit code sent to \(PhoneNumberNormalizer.prettyE164(pendingPhone ?? "")).")
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-                    .frame(maxWidth: .infinity)
+            // Fills the screen when it fits; scrolls on small phones, with large text or the keyboard up.
+            GeometryReader { geo in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 20) {
+                        Spacer(minLength: 12)
+                        appIcon
+                            .frame(maxWidth: .infinity)
+                        Text("Yak Yak")
+                            .font(.largeTitle.bold())
+                            .frame(maxWidth: .infinity)
+                        Text(verificationId == nil
+                             ? "Sign in with your phone number. US numbers can be entered without +1."
+                             : "Enter the 6-digit code sent to \(PhoneNumberNormalizer.prettyE164(pendingPhone ?? "")).")
+                            .foregroundStyle(Color.smallPrint)
+                            .multilineTextAlignment(.center)
+                            .frame(maxWidth: .infinity)
 
-                if verificationId == nil {
-                    phoneForm
-                } else {
-                    codeForm
-                }
+                        if verificationId == nil {
+                            phoneForm
+                        } else {
+                            codeForm
+                        }
 
-                if let errorMessage {
-                    Text(errorMessage)
-                        .font(.footnote)
-                        .foregroundStyle(.red)
+                        if let errorMessage {
+                            Text(errorMessage)
+                                .font(.footnote)
+                                .foregroundStyle(.red)
+                        }
+                        if let infoMessage {
+                            Text(infoMessage)
+                                .font(.footnote)
+                                .foregroundStyle(Color.smallPrint)
+                        }
+                        Spacer(minLength: 12)
+                        legalLinks
+                            .frame(maxWidth: .infinity)
+                    }
+                    .padding(24)
+                    .frame(minHeight: geo.size.height)
                 }
-                if let infoMessage {
-                    Text(infoMessage)
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                }
-                Spacer()
+                .scrollBounceBehavior(.basedOnSize)
+                .scrollDismissesKeyboard(.interactively)
             }
-            .padding(24)
+            .appScreenBackground()
             .navigationTitle("Sign in")
             .navigationBarTitleDisplayMode(.inline)
         }
+    }
+
+    private var appIcon: some View {
+        let shape = RoundedRectangle(cornerRadius: 21, style: .continuous)
+        return Image("YakYakIcon")
+            .resizable()
+            .frame(width: 96, height: 96)
+            .clipShape(shape)
+            // The icon is nearly black, so it needs an edge in dark mode.
+            .overlay(shape.strokeBorder(Color.primary.opacity(0.15), lineWidth: 1))
+            .accessibilityHidden(true)
+    }
+
+    /// Side by side, or stacked when large text doesn't fit.
+    private var legalLinks: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 24) { termsLink; privacyLink }
+            VStack(spacing: 0) { termsLink; privacyLink }
+        }
+        .font(.footnote)
+        // The accent color is too dim on black.
+        .foregroundStyle(Color.primary)
+    }
+
+    private var termsLink: some View {
+        Link(destination: AppLinks.termsOfUseURL) {
+            Text("Terms of Use")
+                .underline()
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .accessibilityIdentifier("signInTermsOfUse")
+    }
+
+    private var privacyLink: some View {
+        Link(destination: AppLinks.privacyPolicyURL) {
+            Text("Privacy Policy")
+                .underline()
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .accessibilityIdentifier("signInPrivacyPolicy")
     }
 
     private var phoneForm: some View {
@@ -59,7 +110,7 @@ struct AuthGateView: View {
                 .keyboardType(.phonePad)
                 .textContentType(.telephoneNumber)
                 .padding(12)
-                .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 12))
+                .background(Color.appSurface, in: RoundedRectangle(cornerRadius: 12))
                 .onChange(of: phoneInput) { _, newValue in
                     if !newValue.hasPrefix("+") {
                         phoneInput = PhoneNumberNormalizer.formatForDisplay(newValue)
@@ -68,7 +119,7 @@ struct AuthGateView: View {
             Button(action: sendCode) {
                 workingLabel("Send code")
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(.accentProminent)
             .disabled(isWorking || PhoneNumberNormalizer.normalize(phoneInput) == nil)
         }
     }
@@ -79,14 +130,14 @@ struct AuthGateView: View {
                 .keyboardType(.numberPad)
                 .textContentType(.oneTimeCode)
                 .padding(12)
-                .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 12))
+                .background(Color.appSurface, in: RoundedRectangle(cornerRadius: 12))
                 .onChange(of: code) { _, newValue in
                     code = String(newValue.filter(\.isNumber).prefix(6))
                 }
             Button(action: verifyCode) {
                 workingLabel("Verify")
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(.accentProminent)
             .disabled(isWorking || code.count != 6)
             HStack {
                 Button("Back") {
@@ -104,7 +155,7 @@ struct AuthGateView: View {
 
     private func workingLabel(_ title: String) -> some View {
         HStack {
-            if isWorking { ProgressView().tint(.white) }
+            if isWorking { ProgressView() }
             Text(title).frame(maxWidth: .infinity)
         }
     }
@@ -120,7 +171,7 @@ struct AuthGateView: View {
                 pendingPhone = result.e164
                 infoMessage = "A verification code is on the way."
             } catch {
-                errorMessage = error.localizedDescription
+                errorMessage = PhoneAuthErrorMessage.forSendingCode(error)
             }
             isWorking = false
         }
@@ -128,12 +179,13 @@ struct AuthGateView: View {
 
     private func verifyCode() {
         errorMessage = nil
+        infoMessage = nil
         isWorking = true
         Task {
             do {
                 try await authService.verify(verificationId: verificationId, code: code)
             } catch {
-                errorMessage = error.localizedDescription
+                errorMessage = PhoneAuthErrorMessage.forVerifyingCode(error)
             }
             isWorking = false
         }

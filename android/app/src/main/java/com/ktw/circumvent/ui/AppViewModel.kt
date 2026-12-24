@@ -7,6 +7,7 @@ import com.google.firebase.auth.FirebaseAuth
 import com.ktw.circumvent.data.ChatRepository
 import com.ktw.circumvent.data.UserRepository
 import com.ktw.circumvent.model.Chat
+import com.ktw.circumvent.model.GroupInvite
 import com.ktw.circumvent.model.PublicProfile
 import com.ktw.circumvent.model.UserProfile
 import com.ktw.circumvent.util.ChatIdentity
@@ -23,6 +24,10 @@ data class SessionState(
     val profile: UserProfile? = null,
     val profileLoaded: Boolean = false,
     val chats: List<Chat> = emptyList(),
+    val invites: List<GroupInvite> = emptyList(),
+    /** Chat id of the invite being answered. */
+    val answeringInvite: String? = null,
+    val inviteError: String? = null,
     val publicProfiles: Map<String, PublicProfile> = emptyMap(),
     val error: String? = null,
     val pendingChatId: String? = null,
@@ -43,6 +48,7 @@ class AppViewModel(
 
     private var profileJob: Job? = null
     private var chatsJob: Job? = null
+    private var invitesJob: Job? = null
 
     private val authListener = FirebaseAuth.AuthStateListener { firebaseAuth ->
         onAuthChanged(firebaseAuth.currentUser?.uid, firebaseAuth.currentUser?.phoneNumber)
@@ -91,6 +97,17 @@ class AppViewModel(
         return chatId
     }
 
+    /** Joins the group or declines; [onJoined] gets the chat id. */
+    fun answerInvite(invite: GroupInvite, accept: Boolean, onJoined: (String) -> Unit) {
+        if (_state.value.answeringInvite != null) return
+        _state.update { it.copy(answeringInvite = invite.chatId, inviteError = null) }
+        viewModelScope.launch {
+            val result = runCatching { chats.answerInvite(invite.chatId, accept) }
+            _state.update { it.copy(answeringInvite = null, inviteError = result.exceptionOrNull()?.message) }
+            if (accept && result.isSuccess) onJoined(invite.chatId)
+        }
+    }
+
     fun clearError() {
         _state.update { it.copy(error = null) }
     }
@@ -103,6 +120,7 @@ class AppViewModel(
     private fun onAuthChanged(uid: String?, phone: String?) {
         profileJob?.cancel()
         chatsJob?.cancel()
+        invitesJob?.cancel()
         _state.value = SessionState(uid = uid, phoneNumber = phone, profileLoaded = uid == null)
         if (uid.isNullOrBlank()) return
 
@@ -116,6 +134,10 @@ class AppViewModel(
 
     private fun startChats(uid: String) {
         if (chatsJob?.isActive == true) return
+        invitesJob?.cancel()
+        invitesJob = viewModelScope.launch {
+            chats.observeMyInvites(uid).collect { list -> _state.update { it.copy(invites = list) } }
+        }
         chatsJob = viewModelScope.launch {
             chats.observeChats(uid).collect { list ->
                 _state.update { it.copy(chats = list) }

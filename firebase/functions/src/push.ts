@@ -1,11 +1,20 @@
-export type MessageType = "text" | "image" | "video";
+import {SYSTEM_SOUND} from "./alertSounds";
 
-export type Tapback = "thumbsUp" | "heart" | "laugh";
+export type MessageType = "text" | "image" | "video" | "audio";
+
+/** "thumbsUp", "heart", "laugh", or any single emoji. */
+export type Tapback = string;
 
 export interface ChatMessagePayload {
   senderId?: unknown;
   type?: unknown;
   text?: unknown;
+  /** GIF messages are text messages ("GIF") that carry this map. */
+  gif?: unknown;
+  /** Polls are text messages that carry this map; their text lists every choice. */
+  poll?: unknown;
+  /** Mentioned members: uid -> the name as written after an @ in the text. */
+  mentions?: unknown;
 }
 
 export interface ChatPayload {
@@ -21,10 +30,19 @@ export interface DeviceToken {
   token: string;
 }
 
-export interface MulticastPayload {
-  tokens: string[];
+export interface PushMessage {
+  token: string;
   notification: {title: string; body: string};
-  data: {chatId: string; messageId: string; type: string};
+  data: {
+    chatId: string;
+    messageId: string;
+    senderId: string;
+    type: string;
+    /** "true" for one-to-one messages: the iOS app shows those with the sender's picture. */
+    directMessage?: string;
+    senderPhotoURL?: string;
+    senderColor?: string;
+  };
   android: {
     priority: "high";
     notification: {channelId: string; sound: string};
@@ -34,17 +52,30 @@ export interface MulticastPayload {
       aps: {
         alert: {title: string; body: string};
         sound: string;
-        badge: number;
+        category: string;
+        /** Left out when the count is unknown, which leaves the icon's badge as it is. */
+        badge?: number;
+        /** Lets the iOS notification extension add the sender's picture. */
+        mutableContent?: boolean;
+        /** Stacks a chat's notifications together. */
+        threadId?: string;
       };
     };
   };
 }
 
-const TAPBACK_EMOJI: Record<Tapback, string> = {
+const TAPBACK_EMOJI: Record<string, string> = {
   thumbsUp: "👍",
   heart: "❤️",
   laugh: "😂",
 };
+
+/** Exactly one emoji. Keep the same as isValidTapbackValue in firestore.rules. */
+const SINGLE_EMOJI =
+  /^([0-9#*]\u{FE0F}?\u{20E3}|[\u{1F1E6}-\u{1F1FF}]{2}|[\u{A9}\u{AE}\u{203C}-\u{2BFF}\u{3030}\u{303D}\u{3297}\u{3299}\u{1F000}-\u{1F1E5}\u{1F200}-\u{1FAFF}][\u{FE0F}\u{1F3FB}-\u{1F3FF}]{0,2}[\u{E0020}-\u{E007F}]*(\u{200D}[\u{A9}\u{AE}\u{203C}-\u{2BFF}\u{3030}\u{303D}\u{3297}\u{3299}\u{1F000}-\u{1F1E5}\u{1F200}-\u{1FAFF}][\u{FE0F}\u{1F3FB}-\u{1F3FF}]{0,2}[\u{E0020}-\u{E007F}]*)*)$/u;
+
+/** Gives the notification its Reply action. Same as NotificationRouting.messageCategory in the iOS app. */
+const MESSAGE_CATEGORY = "message";
 
 const STALE_TOKEN_CODES = new Set([
   "messaging/registration-token-not-registered",
@@ -53,15 +84,16 @@ const STALE_TOKEN_CODES = new Set([
 ]);
 
 export function isMessageType(value: unknown): value is MessageType {
-  return value === "text" || value === "image" || value === "video";
+  return value === "text" || value === "image" || value === "video" || value === "audio";
 }
 
 export function isTapback(value: unknown): value is Tapback {
-  return value === "thumbsUp" || value === "heart" || value === "laugh";
+  return typeof value === "string" &&
+    (Object.hasOwn(TAPBACK_EMOJI, value) || (value.length <= 32 && SINGLE_EMOJI.test(value)));
 }
 
 export function tapbackEmoji(tapback: Tapback): string {
-  return TAPBACK_EMOJI[tapback];
+  return Object.hasOwn(TAPBACK_EMOJI, tapback) ? TAPBACK_EMOJI[tapback] : tapback;
 }
 
 export function recipientIds(memberIds: unknown, senderId: unknown): string[] {
@@ -100,6 +132,50 @@ export function unmutedRecipientIds(
   return recipientIds(memberIds, senderId).filter((uid) => !muted.has(uid));
 }
 
+function shortened(text: string): string {
+  return text.length > 120 ? `${text.slice(0, 117)}...` : text;
+}
+
+function pollQuestion(poll: unknown): string | null {
+  const question = poll !== null && typeof poll === "object" ? (poll as {question?: unknown}).question : null;
+  return typeof question === "string" && question.trim().length > 0 ? question.trim() : null;
+}
+
+/**
+ * People mentioned in the message. The sender's app writes the list, so a person only counts
+ * when the text really has the @ and their name: a mention can't be hidden.
+ */
+export function mentionedUids(message: ChatMessagePayload): Set<string> {
+  const mentioned = new Set<string>();
+  const {type, text, mentions} = message;
+  if (type !== "text" || typeof text !== "string" ||
+    !mentions || typeof mentions !== "object" || Array.isArray(mentions)) {
+    return mentioned;
+  }
+  for (const [uid, name] of Object.entries(mentions as Record<string, unknown>)) {
+    if (uid.length > 0 && typeof name === "string" && name.trim().length > 0 && text.includes(`@${name}`)) {
+      mentioned.add(uid);
+    }
+  }
+  return mentioned;
+}
+
+/**
+ * Members who muted the chat but are mentioned in the message, so they are notified anyway.
+ * `blockedSenderUids` (who has blocked the sender) keeps a blocked person from getting
+ * through a mute.
+ */
+export function mentionedMutedIds(
+  chat: ChatPayload,
+  message: ChatMessagePayload,
+  blockedSenderUids: string[] = [],
+): string[] {
+  const muted = mutedUids(chat.mutedBy);
+  const mentioned = mentionedUids(message);
+  return recipientIds(chat.memberIds, message.senderId)
+    .filter((uid) => muted.has(uid) && mentioned.has(uid) && !blockedSenderUids.includes(uid));
+}
+
 export function notificationBody(message: ChatMessagePayload): string {
   const type = isMessageType(message.type) ? message.type : "text";
   if (type === "image") {
@@ -108,9 +184,18 @@ export function notificationBody(message: ChatMessagePayload): string {
   if (type === "video") {
     return "Sent a video";
   }
+  if (type === "audio") {
+    return "Sent a voice message";
+  }
+  if (type === "text" && message.gif !== null && typeof message.gif === "object") {
+    return "Sent a GIF";
+  }
+  const question = type === "text" ? pollQuestion(message.poll) : null;
+  if (question !== null) {
+    return shortened(`Poll: ${question}`);
+  }
   if (typeof message.text === "string" && message.text.trim().length > 0) {
-    const trimmed = message.text.trim();
-    return trimmed.length > 120 ? `${trimmed.slice(0, 117)}...` : trimmed;
+    return shortened(message.text.trim());
   }
   return "New message";
 }
@@ -122,7 +207,37 @@ export function notificationTitle(chat: ChatPayload, senderName?: string): strin
   if (typeof senderName === "string" && senderName.trim().length > 0) {
     return senderName.trim();
   }
-  return "Circumvent";
+  return "Yak Yak";
+}
+
+/** A one-to-one chat has no title and isn't marked as a group. */
+export function isDirectChat(chat: ChatPayload): boolean {
+  return chat.isGroup !== true && !(typeof chat.title === "string" && chat.title.trim().length > 0);
+}
+
+/** What the notification needs to show the sender's picture. */
+export interface SenderPicture {
+  photoURL?: string;
+  color?: string;
+}
+
+/**
+ * From the sender's public profile. People write their own profile, so only a photo in this
+ * app's storage counts: a push must not make phones load any other address.
+ */
+export function senderPicture(profile: Record<string, unknown> | undefined): SenderPicture {
+  const {photoURL, avatarColor} = profile ?? {};
+  const picture: SenderPicture = {};
+  if (typeof photoURL === "string" && URL.canParse(photoURL)) {
+    const {protocol, hostname} = new URL(photoURL);
+    if (protocol === "https:" && hostname === "firebasestorage.googleapis.com") {
+      picture.photoURL = photoURL;
+    }
+  }
+  if (typeof avatarColor === "string" && /^#[0-9A-Fa-f]{6}$/.test(avatarColor)) {
+    picture.color = avatarColor;
+  }
+  return picture;
 }
 
 export function notificationCopy(
@@ -132,9 +247,7 @@ export function notificationCopy(
 ): {title: string; body: string} {
   const preview = notificationBody(message);
   const sender = typeof senderName === "string" ? senderName.trim() : "";
-  const isGroup = chat.isGroup === true
-    || (typeof chat.title === "string" && chat.title.trim().length > 0);
-  if (isGroup) {
+  if (!isDirectChat(chat)) {
     return {
       title: notificationTitle(chat, sender),
       body: sender.length > 0 ? `${sender}: ${preview}` : preview,
@@ -191,37 +304,92 @@ export function uniqueTokens(entries: DeviceToken[]): DeviceToken[] {
   return unique;
 }
 
-export function buildMulticastPayload(input: {
-  tokens: string[];
+/** Chat fields unreadChatCount needs, so the query can skip the rest. */
+export const UNREAD_FIELDS = ["lastMessageAt", "lastMessageSenderId", "lastReadAt", "mutedBy"];
+
+/** Compares Firestore Timestamps to the nanosecond; undefined when either isn't one. */
+function isLater(a: unknown, b: unknown): boolean | undefined {
+  const parts = (value: unknown): [number, number] | undefined => {
+    const {seconds, nanoseconds} = (value ?? {}) as {seconds?: unknown; nanoseconds?: unknown};
+    return typeof seconds === "number" && typeof nanoseconds === "number"
+      ? [seconds, nanoseconds]
+      : undefined;
+  };
+  const left = parts(a);
+  const right = parts(b);
+  if (!left || !right) {
+    return undefined;
+  }
+  return left[0] === right[0] ? left[1] > right[1] : left[0] > right[0];
+}
+
+/**
+ * The app icon badge: how many of a person's chats are unread, leaving out muted ones.
+ * Keep in step with ReadReceiptLogic.badgeCount in the iOS app, which sets the badge
+ * while the app is running.
+ */
+export function unreadChatCount(chats: Array<Record<string, unknown>>, uid: string): number {
+  return chats.filter((chat) => {
+    if (!chat.lastMessageAt || chat.lastMessageSenderId === uid || mutedUids(chat.mutedBy).has(uid)) {
+      return false;
+    }
+    const readAt = (chat.lastReadAt as Record<string, unknown> | null | undefined)?.[uid];
+    return isLater(chat.lastMessageAt, readAt) ?? true;
+  }).length;
+}
+
+/** One message per device, because the badge differs from person to person. */
+export function buildPushMessages(input: {
+  devices: DeviceToken[];
+  /** uid -> unread chats. */
+  badges: Map<string, number>;
+  /** uid -> sound file name. Anyone missing hears the iPhone's own sound. */
+  sounds?: Map<string, string>;
   title: string;
   body: string;
   chatId: string;
   messageId: string;
+  /** The iOS app plays this person's sound while it is open. */
+  senderId: string;
   type?: unknown;
-}): MulticastPayload {
+  /** Only for one-to-one chats. */
+  directSender?: SenderPicture;
+}): PushMessage[] {
   const type = isMessageType(input.type) ? input.type : "text";
-  return {
-    tokens: input.tokens,
-    notification: {title: input.title, body: input.body},
-    data: {
-      chatId: input.chatId,
-      messageId: input.messageId,
-      type,
-    },
-    android: {
-      priority: "high",
-      notification: {channelId: "messages", sound: "default"},
-    },
-    apns: {
-      payload: {
-        aps: {
-          alert: {title: input.title, body: input.body},
-          sound: "default",
-          badge: 1,
+  const direct = input.directSender;
+  return input.devices.map(({uid, token}) => {
+    const badge = input.badges.get(uid);
+    return {
+      token,
+      notification: {title: input.title, body: input.body},
+      data: {
+        chatId: input.chatId,
+        messageId: input.messageId,
+        senderId: input.senderId,
+        type,
+        ...(direct === undefined ? {} : {
+          directMessage: "true",
+          ...(direct.photoURL === undefined ? {} : {senderPhotoURL: direct.photoURL}),
+          ...(direct.color === undefined ? {} : {senderColor: direct.color}),
+        }),
+      },
+      android: {
+        priority: "high",
+        notification: {channelId: "messages", sound: "default"},
+      },
+      apns: {
+        payload: {
+          aps: {
+            alert: {title: input.title, body: input.body},
+            sound: input.sounds?.get(uid) ?? SYSTEM_SOUND,
+            category: MESSAGE_CATEGORY,
+            ...(badge === undefined ? {} : {badge}),
+            ...(direct === undefined ? {} : {mutableContent: true, threadId: input.chatId}),
+          },
         },
       },
-    },
-  };
+    };
+  });
 }
 
 export function isStaleTokenError(code: unknown): boolean {

@@ -1,8 +1,44 @@
 rules_version = '2';
 
-// Chat media lives at chats/{chatId}/media/{allPaths=**}.
-// Reads and writes require Firebase Auth and chat membership in Firestore.
-// v1 caps: images 15 MB, basic video 50 MB.
+// Chat media layout (M3):
+//   chats/{chatId}/media/{uid}/{objectId}.jpg   image/jpeg, < 15 MB (photos, thumbnails, video posters)
+//   chats/{chatId}/media/{uid}/{objectId}.gif   image/gif,  < 15 MB (animated GIFs from a GIF keyboard)
+//   chats/{chatId}/media/{uid}/{objectId}.mp4   video/mp4,  < 50 MB (basic video)
+//   chats/{chatId}/media/{uid}/{objectId}.m4a   audio/mp4 (or audio/m4a, audio/x-m4a), < 10 MB (voice messages)
+//
+// - Read: any current member of chats/{chatId} (checked against Firestore), only while
+//   the message that owns the object exists and is not deleted. The object id is the
+//   message id (`{messageId}.jpg|.gif|.mp4|.m4a`, thumbnail `{messageId}_thumb.jpg`). When a
+//   message is deleted for everyone the app also deletes its objects; this check keeps
+//   them unreadable through the SDK if that cleanup fails. (Already-issued download
+//   URLs with tokens bypass rules, which is why the objects themselves are deleted.)
+//   Storage rules may only touch 2 Firestore documents per request, so reads use one
+//   get() on the chat and one on the message (a missing document denies).
+// - Write: a current member, only inside their own {uid} folder, with a matching
+//   file extension, content type, and size cap. Overwrites by the owner are allowed
+//   so an interrupted upload can be retried at the same path, but only until the message
+//   exists: a sent photo can't be swapped, also not by someone who was blocked since.
+// - Delete: the uploader only, while still a member.
+//
+// Chat backgrounds:
+//   chats/{chatId}/background/{objectId}.jpg   image/jpeg, < 15 MB
+// - Read, create, delete: any current member (the background is shared by the chat).
+//   A new object name is used per image, so nothing is ever overwritten; whoever
+//   replaces or removes the background deletes the old object, no matter who set it.
+//
+// Profile photos:
+//   profilePhotos/{uid}/{objectId}.jpg   image/jpeg, < 2 MB
+// - Read: any signed-in user.
+// - Write/delete: only the owner ({uid} == auth uid). A new object name is used
+//   per upload so download URLs change and caches never serve a stale photo.
+//
+// Alert sounds:
+//   alertSounds/{fileName}               the catalog everyone can pick from
+// - Read: any signed-in user. Written only by scripts/publish-alert-sounds.mjs.
+//   customAlertSounds/{uid}/{fileName}   custom-{id}.caf, audio/x-caf, < 5 MB
+// - Read, create, delete: only the person who made the sound ({uid} == auth uid).
+//
+// - Everything else is denied.
 
 service firebase.storage {
   match /b/{bucket}/o {
@@ -11,26 +47,106 @@ service firebase.storage {
       return request.auth != null;
     }
 
-    function isChatMember(chatId) {
-      return isAuthenticated()
-        && firestore.exists(/databases/(default)/documents/chats/$(chatId))
-        && request.auth.uid in firestore.get(/databases/(default)/documents/chats/$(chatId)).data.memberIds;
+    function chatPath(chatId) {
+      return /databases/(default)/documents/chats/$(chatId);
     }
 
-    function isImage() {
-      return request.resource.contentType.matches('image/.*')
+    function isChatMember(chatId) {
+      return isAuthenticated()
+        && firestore.exists(chatPath(chatId))
+        && request.auth.uid in firestore.get(chatPath(chatId)).data.memberIds;
+    }
+
+    // Single get() (no exists()): a missing chat makes get() fail, which denies.
+    function isChatMemberOneGet(chatId) {
+      return isAuthenticated()
+        && request.auth.uid in firestore.get(chatPath(chatId)).data.memberIds;
+    }
+
+    function messagePath(chatId, fileName) {
+      return /databases/(default)/documents/chats/$(chatId)/messages/$(fileName.replace('(_thumb)?[.](jpg|gif|mp4|m4a)$', ''));
+    }
+
+    function isLiveMessageMedia(chatId, fileName) {
+      return firestore.get(messagePath(chatId, fileName)).data.get('deleted', false) != true;
+    }
+
+    function isSentMessageMedia(chatId, fileName) {
+      return firestore.exists(messagePath(chatId, fileName));
+    }
+
+    function isOwnFolder(uid) {
+      return isAuthenticated() && request.auth.uid == uid;
+    }
+
+    function isValidJpeg(fileName) {
+      return fileName.matches('^[A-Za-z0-9_-]{1,128}[.]jpg$')
+        && request.resource.contentType == 'image/jpeg'
+        && request.resource.size > 0
         && request.resource.size < 15 * 1024 * 1024;
     }
 
-    function isVideo() {
-      return request.resource.contentType.matches('video/.*')
+    function isValidGif(fileName) {
+      return fileName.matches('^[A-Za-z0-9_-]{1,128}[.]gif$')
+        && request.resource.contentType == 'image/gif'
+        && request.resource.size > 0
+        && request.resource.size < 15 * 1024 * 1024;
+    }
+
+    function isValidMp4(fileName) {
+      return fileName.matches('^[A-Za-z0-9_-]{1,128}[.]mp4$')
+        && request.resource.contentType == 'video/mp4'
+        && request.resource.size > 0
         && request.resource.size < 50 * 1024 * 1024;
     }
 
-    match /chats/{chatId}/media/{allPaths=**} {
-      allow read: if isChatMember(chatId);
-      allow create, update: if isChatMember(chatId) && (isImage() || isVideo());
+    // Voice messages: AAC in an MPEG-4 container. iOS uploads audio/mp4; the other two
+    // names for the same format are accepted so other clients aren't rejected.
+    function isValidM4a(fileName) {
+      return fileName.matches('^[A-Za-z0-9_-]{1,128}[.]m4a$')
+        && request.resource.contentType in ['audio/mp4', 'audio/m4a', 'audio/x-m4a']
+        && request.resource.size > 0
+        && request.resource.size < 10 * 1024 * 1024;
+    }
+
+    match /chats/{chatId}/media/{uid}/{fileName} {
+      allow read: if isChatMemberOneGet(chatId) && isLiveMessageMedia(chatId, fileName);
+      allow create, update: if isOwnFolder(uid)
+        && isChatMemberOneGet(chatId)
+        && (isValidJpeg(fileName) || isValidGif(fileName) || isValidMp4(fileName) || isValidM4a(fileName))
+        && !isSentMessageMedia(chatId, fileName);
+      allow delete: if isOwnFolder(uid) && isChatMember(chatId);
+    }
+
+    match /chats/{chatId}/background/{fileName} {
+      allow read: if isChatMemberOneGet(chatId);
+      allow create: if resource == null && isChatMember(chatId) && isValidJpeg(fileName);
+      allow update: if false;
       allow delete: if isChatMember(chatId);
+    }
+
+    match /profilePhotos/{uid}/{fileName} {
+      allow read: if isAuthenticated();
+      allow create, update: if isOwnFolder(uid)
+        && fileName.matches('^[A-Za-z0-9_-]{1,128}[.]jpg$')
+        && request.resource.contentType == 'image/jpeg'
+        && request.resource.size > 0
+        && request.resource.size < 2 * 1024 * 1024;
+      allow delete: if isOwnFolder(uid);
+    }
+
+    match /alertSounds/{fileName} {
+      allow read: if isAuthenticated();
+      allow write: if false;
+    }
+
+    match /customAlertSounds/{uid}/{fileName} {
+      allow read, delete: if isOwnFolder(uid);
+      allow create, update: if isOwnFolder(uid)
+        && fileName.matches('^custom-[A-Za-z0-9-]{1,64}[.]caf$')
+        && request.resource.contentType == 'audio/x-caf'
+        && request.resource.size > 0
+        && request.resource.size < 5 * 1024 * 1024;
     }
 
     match /{allPaths=**} {
