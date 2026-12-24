@@ -1,5 +1,11 @@
 [
   {
+    "build": 40,
+    "version": "1.0",
+    "date": "2026-12-23",
+    "notes": "Fixed: a chat could freeze when you started scrolling on a message with a link in it. You can now scroll from anywhere on the message. Tapping a link still opens it, and touch and hold still shows the reactions. Scrolling past very long messages is also smoother."
+  },
+  {
     "build": 39,
     "version": "1.0",
     "date": "2026-12-23",
