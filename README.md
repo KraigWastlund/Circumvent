@@ -109,6 +109,12 @@ node firebase/scripts/message-encryption.mjs disable --project circumvent-ktw   
 - While sending, an outgoing bubble shows the local preview with Preparing / Uploading NN% / Sending… If something fails (offline, permission, timeout after about 60 seconds without network), the bubble stays with the reason, **Retry**, and **Discard**. Leaving the thread does not cancel a send. Pending sends live in memory only and are cleared on sign-out or app termination.
 - In the thread, photos render inline as thumbnails sized to their aspect ratio. Tap a photo to open a full-screen viewer (pinch to zoom, drag, double-tap to toggle zoom). Videos show the poster frame, a play button, and the duration. Tap one to play it full screen with AVKit. Long-press any media bubble for tapbacks, as with text.
 
+## Labs (iOS)
+
+Settings > Labs has experiments to try out, saved on the device (`Labs.swift`). Debug and TestFlight builds show it (`TestBuild`, which asks StoreKit and falls back to the sandbox receipt). In App Store builds, tapping the version at the bottom of Settings 7 times shows it for good; until then every experiment uses its default. To add one, make an enum of its choices that conforms to `LabsFlag`, add it to `Labs.flags`, and read it with `@LabsStorage`.
+
+- **Composer Mic & Video Layout**: 5 buttons (default) or 4 buttons, where one button opens into the microphone (left) and camera (right) above it (`RecordPicker`). In Live Mode: hold, slide onto one, release to send, slide left to cancel. Otherwise: tap it, tap one, then Send.
+
 ## Birthdays and events (iOS)
 
 The gift button on the chat list shows all of them; Chat info shows one chat's. Each one is either private (`users/{uid}/events`) or shared with one chat (`chats/{chatId}/events`), where any member can change or delete it. New ones start as "Only me" unless added from Chat info. Birthdays have no year.

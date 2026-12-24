@@ -2,7 +2,7 @@ import AVFoundation
 import SwiftUI
 
 /// The composer's video button: a tap starts recording, or in Live Mode hold to record, release to
-/// send, slide left to cancel. Asks for the camera and microphone the first time.
+/// send, slide left to cancel.
 struct VideoMessageButton: View {
     let mode: VoiceRecordingMode
     let isHolding: Bool
@@ -14,31 +14,46 @@ struct VideoMessageButton: View {
     /// Permission was just given, which ended the hold.
     let onReady: () -> Void
 
+    var body: some View {
+        VideoMessageAccess(onStart: onStart, onReady: onReady) { press in
+            RecordButton(
+                mode: mode,
+                systemImage: "video.fill",
+                iconSize: 18,
+                label: "Record video message",
+                isHolding: isHolding,
+                onTap: { press(false) },
+                onHoldBegan: { press(true) },
+                onHoldChanged: onHoldChanged,
+                onHoldEnded: onHoldEnded,
+                onHoldInterrupted: onHoldInterrupted
+            )
+        }
+    }
+}
+
+/// Around a button that starts a video message: asks for the camera and microphone the first
+/// time. The button calls `press` with whether it is held.
+struct VideoMessageAccess<Content: View>: View {
+    let onStart: (_ isHold: Bool) -> Void
+    /// Permission was just given, which ended the hold.
+    let onReady: () -> Void
+    @ViewBuilder let content: (_ press: @escaping (_ isHold: Bool) -> Void) -> Content
+
     @Environment(\.openURL) private var openURL
     @State private var showCameraDenied = false
     @State private var isAsking = false
 
     var body: some View {
-        RecordButton(
-            mode: mode,
-            systemImage: "video.fill",
-            iconSize: 18,
-            label: "Record video message",
-            isHolding: isHolding,
-            onTap: { press(isHold: false) },
-            onHoldBegan: { press(isHold: true) },
-            onHoldChanged: onHoldChanged,
-            onHoldEnded: onHoldEnded,
-            onHoldInterrupted: onHoldInterrupted
-        )
-        .alert("Camera Access Needed", isPresented: $showCameraDenied) {
-            Button("Open Settings") {
-                if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
+        content(press)
+            .alert("Camera Access Needed", isPresented: $showCameraDenied) {
+                Button("Open Settings") {
+                    if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("To record video messages, allow Yak Yak to use the camera in Settings.")
             }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("To record video messages, allow Yak Yak to use the camera in Settings.")
-        }
     }
 
     private func press(isHold: Bool) {
