@@ -62,50 +62,52 @@ struct ReactionPickerRow: View {
     }
 }
 
-/// Opens the emoji keyboard; the first emoji typed becomes the reaction.
+/// Shows only the emoji keyboard; the first emoji typed becomes the reaction. The sheet itself is a
+/// clear strip right above the keyboard: swiping it down or tapping anywhere outside the keyboard
+/// closes it (#191).
 struct EmojiReactionPicker: View {
     let onPick: (Tapback) -> Void
     @Environment(\.dismiss) private var dismiss
 
+    private static let swipeStripHeight: CGFloat = 44
+
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(spacing: 12) {
+        if EmojiTextField.emojiInputMode != nil {
+            Color.clear
+                .contentShape(Rectangle())
+                .onTapGesture { dismiss() }
+                .accessibilityElement()
+                .accessibilityLabel("Close")
+                .accessibilityAddTraits(.isButton)
+                .accessibilityAction { dismiss() }
+                .background(alignment: .top) {
                     EmojiInputField(onPick: onPick)
-                        .frame(width: 72, height: 64)
-                        .background(Color(.secondarySystemFill), in: RoundedRectangle(cornerRadius: 16))
-                    Text(EmojiInputField.isEmojiKeyboardOn
-                         ? "Tap an emoji to react with it."
-                         : "To pick an emoji, turn on the Emoji keyboard in Settings > General > Keyboard > Keyboards.")
-                        .font(.subheadline)
-                        .foregroundStyle(Color.smallPrint)
-                        .multilineTextAlignment(.center)
+                        .frame(width: 1, height: 1)
                 }
-                .frame(maxWidth: .infinity)
-                .padding()
+                .presentationDetents([.height(Self.swipeStripHeight)])
+                .presentationDragIndicator(.hidden)
+                .presentationBackground(.clear)
+        } else {
+            ScrollView {
+                Text("To pick an emoji, turn on the Emoji keyboard in Settings > General > Keyboard > Keyboards.")
+                    .font(.subheadline)
+                    .foregroundStyle(Color.smallPrint)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: .infinity)
+                    .padding(24)
             }
-            .navigationTitle("Choose a Reaction")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
-                }
-            }
+            .presentationDetents([.height(140)])
+            .presentationDragIndicator(.visible)
         }
-        .presentationDetents([.height(220)])
     }
 }
 
 private struct EmojiInputField: UIViewRepresentable {
     let onPick: (Tapback) -> Void
 
-    static var isEmojiKeyboardOn: Bool { EmojiTextField.emojiInputMode != nil }
-
     func makeUIView(context: Context) -> EmojiTextField {
         let field = EmojiTextField()
         field.onPick = onPick
-        field.font = .systemFont(ofSize: 36)
-        field.textAlignment = .center
         field.autocorrectionType = .no
         field.accessibilityLabel = "Emoji"
         return field
@@ -116,7 +118,7 @@ private struct EmojiInputField: UIViewRepresentable {
     }
 }
 
-/// Text field that opens with the emoji keyboard when the user has it turned on, and reports the
+/// Invisible text field that opens with the emoji keyboard when the user has it turned on, and reports the
 /// first emoji it gets instead of showing it. It has to be a text field: for a plain `UIKeyInput`
 /// view, iOS leaves Search Emoji out of the keyboard.
 final class EmojiTextField: UITextField, UITextFieldDelegate {
@@ -130,6 +132,7 @@ final class EmojiTextField: UITextField, UITextFieldDelegate {
     override init(frame: CGRect) {
         super.init(frame: frame)
         delegate = self
+        tintColor = .clear
     }
 
     @available(*, unavailable)
@@ -143,6 +146,10 @@ final class EmojiTextField: UITextField, UITextFieldDelegate {
         super.didMoveToWindow()
         if window != nil { becomeFirstResponder() }
     }
+
+    // Nothing of the field shows or reacts to touches; it is only there to bring up the keyboard.
+    override func caretRect(for position: UITextPosition) -> CGRect { .zero }
+    override func point(inside point: CGPoint, with event: UIEvent?) -> Bool { false }
 
     private func pickFirstEmoji(in text: String) {
         // Once: a second quick tap while the sheet closes would undo or replace the reaction.
@@ -163,7 +170,7 @@ final class EmojiTextField: UITextField, UITextFieldDelegate {
         return false
     }
 
-    /// No menu: tapping the empty field showed one with only AutoFill, over the sheet's title (#189).
+    /// No menu: tapping the empty field showed one with only AutoFill, over the picker (#189).
     func textField(
         _ textField: UITextField,
         editMenuForCharactersIn range: NSRange,
