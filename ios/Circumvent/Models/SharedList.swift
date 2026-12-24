@@ -34,6 +34,23 @@ struct SharedList: Identifiable, Equatable, Hashable, Sendable {
     }
 }
 
+/// What it takes to open a shared list from the thread line about it.
+struct SharedListLink: Identifiable, Codable, Equatable, Hashable, Sendable {
+    var id: String
+    var title: String
+
+    init(id: String, title: String) {
+        self.id = id
+        self.title = title
+    }
+
+    /// From a `.listChange` message. Nil when it doesn't name a list, as when that was deleted.
+    init?(message data: [String: Any]) {
+        guard let id = data["listId"] as? String, !id.isEmpty else { return nil }
+        self.init(id: id, title: data["listTitle"] as? String ?? "List")
+    }
+}
+
 /// One line of a shared list (`chats/{chatId}/lists/{listId}/items/{itemId}`).
 struct SharedListItem: Identifiable, Equatable, Sendable {
     var id: String

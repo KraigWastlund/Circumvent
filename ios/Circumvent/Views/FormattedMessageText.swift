@@ -236,16 +236,74 @@ private struct MessageLongPress: ViewModifier {
                     return .systemAction
                 })
                 // A link's own tap would win from `onLongPressGesture`.
-                .simultaneousGesture(
-                    LongPressGesture()
-                        .onChanged { _ in firedAt = nil }
-                        .onEnded { _ in
-                            firedAt = Date()
-                            action()
-                        }
-                )
+                .modifier(LongPressBesideTaps(onTouch: { firedAt = nil }) {
+                    firedAt = Date()
+                    action()
+                })
         } else {
             content.onLongPressGesture(perform: action)
+        }
+    }
+}
+
+/// Long press that leaves the taps inside the view alone.
+private struct LongPressBesideTaps: ViewModifier {
+    let onTouch: () -> Void
+    let action: () -> Void
+
+    func body(content: Content) -> some View {
+        if #available(iOS 18.0, *) {
+            // Since iOS 18, a simultaneous `LongPressGesture` keeps the scroll view around it
+            // from scrolling when the finger starts on this view (#170).
+            content.gesture(ScrollFriendlyLongPress(onTouch: onTouch, action: action))
+        } else {
+            content.simultaneousGesture(
+                LongPressGesture()
+                    .onChanged { _ in onTouch() }
+                    .onEnded { _ in action() }
+            )
+        }
+    }
+}
+
+@available(iOS 18.0, *)
+struct ScrollFriendlyLongPress: UIGestureRecognizerRepresentable {
+    /// A finger came down.
+    let onTouch: () -> Void
+    let action: () -> Void
+
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
+
+    func makeUIGestureRecognizer(context: Context) -> UILongPressGestureRecognizer {
+        let recognizer = UILongPressGestureRecognizer()
+        recognizer.cancelsTouchesInView = false
+        recognizer.delegate = context.coordinator
+        context.coordinator.onTouch = onTouch
+        return recognizer
+    }
+
+    func updateUIGestureRecognizer(_ recognizer: UILongPressGestureRecognizer, context: Context) {
+        context.coordinator.onTouch = onTouch
+    }
+
+    func handleUIGestureRecognizerAction(_ recognizer: UILongPressGestureRecognizer, context: Context) {
+        if recognizer.state == .began { action() }
+    }
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        var onTouch: () -> Void = {}
+
+        func gestureRecognizer(_ recognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            onTouch()
+            return true
+        }
+
+        /// Next to a link's tap, but never next to scrolling: whichever starts first wins.
+        func gestureRecognizer(
+            _ recognizer: UIGestureRecognizer,
+            shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer
+        ) -> Bool {
+            !(other is UIPanGestureRecognizer)
         }
     }
 }

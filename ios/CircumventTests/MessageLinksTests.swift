@@ -86,4 +86,18 @@ final class MessageLinksTests: XCTestCase {
             }
         }
     }
+
+    /// A long press on a message with a link must give way to scrolling the thread (#170).
+    @MainActor
+    func testLongPressOnLinksGivesWayToScrolling() throws {
+        guard #available(iOS 18.0, *) else { throw XCTSkip("Uses SwiftUI's own gesture before iOS 18") }
+        let coordinator = ScrollFriendlyLongPress.Coordinator()
+        let longPress = UILongPressGestureRecognizer()
+        XCTAssertFalse(coordinator.gestureRecognizer(
+            longPress, shouldRecognizeSimultaneouslyWith: UIScrollView().panGestureRecognizer
+        ))
+        XCTAssertTrue(coordinator.gestureRecognizer(
+            longPress, shouldRecognizeSimultaneouslyWith: UITapGestureRecognizer()
+        ))
+    }
 }

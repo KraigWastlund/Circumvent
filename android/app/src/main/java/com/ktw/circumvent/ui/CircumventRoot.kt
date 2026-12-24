@@ -9,6 +9,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -16,8 +17,11 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.ktw.circumvent.util.AccountDeletion
+import com.ktw.circumvent.util.ChatSplitLayout
 
 @Composable
 fun CircumventRoot(
@@ -26,10 +30,19 @@ fun CircumventRoot(
 ) {
     val session by appViewModel.state.collectAsStateWithLifecycle()
 
-    LifecycleEventEffect(Lifecycle.Event.ON_START) { appViewModel.retryIfFailed() }
+    LifecycleEventEffect(Lifecycle.Event.ON_START) { appViewModel.onForeground() }
 
     when {
         !session.isSignedIn -> AuthGateScreen()
+        session.accountDeletion != AccountDeletion.Idle -> {
+            val context = LocalContext.current
+            AccountDeletionScreen(
+                session = session,
+                onDelete = appViewModel::deleteAccount,
+                onCancel = appViewModel::cancelAccountDeletion,
+                onSignOut = { appViewModel.signOut(context) },
+            )
+        }
         !session.profileLoaded -> {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 val error = session.profileError
@@ -66,31 +79,39 @@ private fun SignedInNav(appViewModel: AppViewModel) {
     val navController = rememberNavController()
     val session by appViewModel.state.collectAsStateWithLifecycle()
 
+    val sideBySide = windowSize().let { ChatSplitLayout.isSideBySide(it.width.value, it.height.value) }
+    val openChat = { chatId: String -> navController.openChat(chatId, replacesOpen = sideBySide) }
+
     androidx.compose.runtime.LaunchedEffect(session.pendingChatId) {
         val chatId = session.pendingChatId ?: return@LaunchedEffect
-        navController.navigate("thread/$chatId") {
-            launchSingleTop = true
-        }
+        openChat(chatId)
         appViewModel.consumePendingChatId()
     }
 
-    NavHost(navController = navController, startDestination = "chats") {
-        composable("chats") {
-            ChatListScreen(
-                session = session,
-                titleFor = appViewModel::titleFor,
-                onOpenChat = { chatId -> navController.navigate("thread/$chatId") },
-                onAnswerInvite = { invite, accept ->
-                    appViewModel.answerInvite(invite, accept) { chatId -> navController.navigate("thread/$chatId") }
-                },
-                onNewChat = { navController.navigate("new") },
-                onSettings = {
-                    // An earlier photo problem.
-                    appViewModel.clearError()
-                    navController.navigate("settings")
-                },
-                onRefresh = appViewModel::refreshChats,
-            )
+    val chatList = @Composable {
+        val current by navController.currentBackStackEntryAsState()
+        ChatListScreen(
+            session = session,
+            titleFor = appViewModel::titleFor,
+            onOpenChat = openChat,
+            onAnswerInvite = { invite, accept -> appViewModel.answerInvite(invite, accept, openChat) },
+            onNewChat = { navController.openFromList("new") },
+            onSettings = {
+                // An earlier photo problem.
+                appViewModel.clearError()
+                navController.openFromList("settings")
+            },
+            onRefresh = appViewModel::refreshChats,
+            openChatId = if (sideBySide) current?.threadChatId else null,
+        )
+    }
+
+    // The same screens are open in both layouts, so turning a tablet keeps the chat and its draft
+    // even if only one of the two orientations has room for the list.
+    ChatPanes(sideBySide, list = chatList) {
+    NavHost(navController = navController, startDestination = CHATS_ROUTE) {
+        composable(CHATS_ROUTE) {
+            if (sideBySide) NoChatSelected() else chatList()
         }
         composable("new") {
             val uid = session.uid.orEmpty()
@@ -102,12 +123,12 @@ private fun SignedInNav(appViewModel: AppViewModel) {
                 onBack = { navController.popBackStack() },
                 onCreated = { chatId ->
                     navController.popBackStack()
-                    navController.navigate("thread/$chatId")
+                    openChat(chatId)
                 },
             )
         }
         composable("settings") {
-            val context = androidx.compose.ui.platform.LocalContext.current
+            val context = LocalContext.current
             SettingsScreen(
                 session = session,
                 onSaveChanges = appViewModel::saveProfileAfterClose,
@@ -115,11 +136,24 @@ private fun SignedInNav(appViewModel: AppViewModel) {
                 onPhotoRemoved = appViewModel::removeProfilePhoto,
                 onPhotoError = appViewModel::showError,
                 onSignOut = { appViewModel.signOut(context) },
+                onDeleteAccount = appViewModel::deleteAccount,
+                onBlockedPeople = { navController.navigate("blockedPeople") { launchSingleTop = true } },
+                onWhatsNew = { navController.navigate("whatsNew") { launchSingleTop = true } },
                 onBack = { navController.popBackStack() },
             )
         }
+        composable("blockedPeople") {
+            BlockedPeopleScreen(
+                session = session,
+                onUnblock = { uid -> appViewModel.setBlocked(uid, blocked = false) },
+                onBack = { navController.popBackStack() },
+            )
+        }
+        composable("whatsNew") {
+            WhatsNewScreen(onBack = { navController.popBackStack() })
+        }
         composable(
-            route = "thread/{chatId}",
+            route = THREAD_ROUTE,
             arguments = listOf(navArgument("chatId") { type = NavType.StringType }),
         ) { entry ->
             val chatId = entry.arguments?.getString("chatId").orEmpty()
@@ -130,11 +164,13 @@ private fun SignedInNav(appViewModel: AppViewModel) {
                 onShowPeople = appViewModel::followProfiles,
                 onLeft = {
                     appViewModel.removeLeftChat(chatId)
-                    navController.popBackStack("chats", inclusive = false)
+                    navController.popBackStack(CHATS_ROUTE, inclusive = false)
                 },
+                onSetBlocked = appViewModel::setBlocked,
                 onError = appViewModel::showNotice,
-                onBack = { navController.popBackStack() },
+                onBack = if (sideBySide) null else ({ navController.popBackStack() }),
             )
         }
+    }
     }
 }

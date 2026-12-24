@@ -21,7 +21,7 @@ struct SharedListsView: View {
                 SharedListErrorSection(message: errorMessage)
                 ForEach(lists) { list in
                     NavigationLink {
-                        SharedListView(chatId: chatId, list: list)
+                        SharedListView(chatId: chatId, list: SharedListLink(id: list.id, title: list.title))
                     } label: {
                         Label(list.title, systemImage: "checklist")
                     }
@@ -120,7 +120,7 @@ struct SharedListsView: View {
 /// One shared list: add items at the top, tap to check off, swipe to remove.
 struct SharedListView: View {
     let chatId: String
-    let list: SharedList
+    let list: SharedListLink
 
     @Environment(AppSession.self) private var appSession
     @State private var content: SharedListContent<SharedListItem> = .loading

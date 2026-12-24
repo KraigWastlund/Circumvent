@@ -13,6 +13,8 @@ rules_version = '2';
 //   - avatarColor: string (required, #RRGGBB)
 //   - photoURL: string (optional, https URL, max 500 chars) — M3
 //   - fcmTokens: map of deviceId -> token string (optional, max 8)
+//   - reactionCounts: map of reaction (as stored in messages) -> int (optional, max 1000): how
+//       often this person added each one. Orders the quick reactions in their long-press menu.
 //   - createdAt: timestamp (required, immutable)
 //   - updatedAt: timestamp (required)
 //
@@ -161,6 +163,12 @@ rules_version = '2';
 //   not create, react to, edit or delete them: 'memberAdded' is not an allowed type in
 //   isValidMessage, and senderId is 'system', which is nobody's uid.
 //   Fields: senderId ('system'), type, text, addedIds, actorId (optional), createdAt.
+//
+//   The same goes for type 'listChange' ("Brenda added Milk to Groceries"), written by the
+//   onSharedListWritten and onSharedListItemWritten Cloud Functions. The text changes when more
+//   changes are combined into the line.
+//   Fields: senderId ('system'), type, text, listId and listTitle (the list to open; not when it
+//   was deleted), actorId (optional), createdAt.
 //
 // Subcollection: chats/{chatId}/pins
 // Document ID: ID of the pinned message
@@ -367,7 +375,7 @@ service cloud.firestore {
     function isValidUser(data, uid) {
       return data.keys().hasOnly([
           'uid', 'displayName', 'phoneNumber', 'avatarColor',
-          'photoURL', 'fcmTokens', 'createdAt', 'updatedAt'
+          'photoURL', 'fcmTokens', 'reactionCounts', 'createdAt', 'updatedAt'
         ])
         && data.keys().hasAll([
           'uid', 'displayName', 'phoneNumber', 'avatarColor', 'createdAt', 'updatedAt'
@@ -379,6 +387,8 @@ service cloud.firestore {
         && isValidAvatarColor(data.avatarColor)
         && isValidOptionalPhotoURL(data)
         && (!('fcmTokens' in data) || isValidFcmTokens(data.fcmTokens))
+        && (!('reactionCounts' in data)
+          || (data.reactionCounts is map && data.reactionCounts.size() <= 1000))
         && isValidTimestamp(data.createdAt)
         && isValidTimestamp(data.updatedAt);
     }

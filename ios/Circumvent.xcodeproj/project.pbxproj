@@ -123,8 +123,10 @@
 		7C1A00000000000000000200 /* VoiceMessageLogic.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A00000000000000000201 /* VoiceMessageLogic.swift */; };
 		7D1390000000000001390001 /* AppAppearance.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1390000000000001391001 /* AppAppearance.swift */; };
 		7C1A000000000000000AA001 /* ChatAutoScroll.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A000000000000000AA002 /* ChatAutoScroll.swift */; };
+		7D1590000000000001590001 /* UnreadJump.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1590000000000001590002 /* UnreadJump.swift */; };
 		7C1A000000000000004200A1 /* MessagePager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A000000000000004200A2 /* MessagePager.swift */; };
 		7C1A000000000000000AA003 /* ChatAutoScrollTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A000000000000000AA004 /* ChatAutoScrollTests.swift */; };
+		7D1590000000000001590003 /* UnreadJumpTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1590000000000001590004 /* UnreadJumpTests.swift */; };
 		7C1A000000000000004200A3 /* MessagePagerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A000000000000004200A4 /* MessagePagerTests.swift */; };
 		7C45000000000000000AA001 /* MessageMenuOverlay.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C45000000000000000AA002 /* MessageMenuOverlay.swift */; };
 		7C45000000000000000AA003 /* MessageMenuPlacementTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C45000000000000000AA004 /* MessageMenuPlacementTests.swift */; };
@@ -229,6 +231,7 @@
 		7D1E0000000000000073B034 /* MediaProcessor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A00000000000000000162 /* MediaProcessor.swift */; };
 		7D1E0000000000000073B035 /* MediaRepository.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A00000000000000000163 /* MediaRepository.swift */; };
 		7D1E0000000000000073B036 /* Chat.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A00000000000000000103 /* Chat.swift */; };
+		7D1E0000000000000165B001 /* Tapback.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A00000000000000000106 /* Tapback.swift */; };
 		7D1E0000000000000073B037 /* UserProfile.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A00000000000000000130 /* UserProfile.swift */; };
 		7D1E0000000000000073B038 /* MessageType.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A00000000000000000105 /* MessageType.swift */; };
 		7D1E0000000000000073B039 /* AvatarPalette.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A00000000000000000133 /* AvatarPalette.swift */; };
@@ -387,8 +390,10 @@
 		7C1A00000000000000000201 /* VoiceMessageLogic.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceMessageLogic.swift; sourceTree = "<group>"; };
 		7D1390000000000001391001 /* AppAppearance.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppAppearance.swift; sourceTree = "<group>"; };
 		7C1A000000000000000AA002 /* ChatAutoScroll.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatAutoScroll.swift; sourceTree = "<group>"; };
+		7D1590000000000001590002 /* UnreadJump.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UnreadJump.swift; sourceTree = "<group>"; };
 		7C1A000000000000004200A2 /* MessagePager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessagePager.swift; sourceTree = "<group>"; };
 		7C1A000000000000000AA004 /* ChatAutoScrollTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatAutoScrollTests.swift; sourceTree = "<group>"; };
+		7D1590000000000001590004 /* UnreadJumpTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UnreadJumpTests.swift; sourceTree = "<group>"; };
 		7C1A000000000000004200A4 /* MessagePagerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessagePagerTests.swift; sourceTree = "<group>"; };
 		7C45000000000000000AA002 /* MessageMenuOverlay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessageMenuOverlay.swift; sourceTree = "<group>"; };
 		7C45000000000000000AA004 /* MessageMenuPlacementTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessageMenuPlacementTests.swift; sourceTree = "<group>"; };
@@ -590,6 +595,7 @@
 				7D1E00000000000000690008 /* SharedListTests.swift */,
 				7D7200000000000000720008 /* OnThisDayTests.swift */,
 				7C1A000000000000000AA004 /* ChatAutoScrollTests.swift */,
+				7D1590000000000001590004 /* UnreadJumpTests.swift */,
 				7C1A000000000000004200A4 /* MessagePagerTests.swift */,
 				7C45000000000000000AA004 /* MessageMenuPlacementTests.swift */,
 				7D1E000000000000000DD004 /* MessageDeletionTests.swift */,
@@ -798,6 +804,7 @@
 				7C1A00000000000000000201 /* VoiceMessageLogic.swift */,
 				7D1390000000000001391001 /* AppAppearance.swift */,
 				7C1A000000000000000AA002 /* ChatAutoScroll.swift */,
+				7D1590000000000001590002 /* UnreadJump.swift */,
 				7C1A000000000000004200A2 /* MessagePager.swift */,
 				7D1E000000000000000DD002 /* MessageDeletion.swift */,
 				7D1E0000000000000150F002 /* MessageCipher.swift */,
@@ -1125,6 +1132,7 @@
 				7C1A00000000000000000200 /* VoiceMessageLogic.swift in Sources */,
 				7D1390000000000001390001 /* AppAppearance.swift in Sources */,
 				7C1A000000000000000AA001 /* ChatAutoScroll.swift in Sources */,
+				7D1590000000000001590001 /* UnreadJump.swift in Sources */,
 				7C1A000000000000004200A1 /* MessagePager.swift in Sources */,
 				7C45000000000000000AA001 /* MessageMenuOverlay.swift in Sources */,
 				7D1E000000000000000DD001 /* MessageDeletion.swift in Sources */,
@@ -1211,6 +1219,7 @@
 				7D1E00000000000000690007 /* SharedListTests.swift in Sources */,
 				7D7200000000000000720007 /* OnThisDayTests.swift in Sources */,
 				7C1A000000000000000AA003 /* ChatAutoScrollTests.swift in Sources */,
+				7D1590000000000001590003 /* UnreadJumpTests.swift in Sources */,
 				7C1A000000000000004200A3 /* MessagePagerTests.swift in Sources */,
 				7C45000000000000000AA003 /* MessageMenuPlacementTests.swift in Sources */,
 				7D1E000000000000000DD003 /* MessageDeletionTests.swift in Sources */,
@@ -1264,6 +1273,7 @@
 				7D1E0000000000000073B035 /* MediaRepository.swift in Sources */,
 				7D1E0000000000000073B036 /* Chat.swift in Sources */,
 				7D1E0000000000000073B037 /* UserProfile.swift in Sources */,
+				7D1E0000000000000165B001 /* Tapback.swift in Sources */,
 				7D1E0000000000000073B038 /* MessageType.swift in Sources */,
 				7D1E0000000000000073B039 /* AvatarPalette.swift in Sources */,
 				7D1E0000000000000073B040 /* ChatIdentity.swift in Sources */,
@@ -1337,7 +1347,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = Circumvent/Circumvent.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 36;
+				CURRENT_PROJECT_VERSION = 40;
 				DEVELOPMENT_ASSET_PATHS = "\"Circumvent/Preview Content\"";
 				DEVELOPMENT_TEAM = USSGBV55CM;
 				ENABLE_PREVIEWS = YES;
@@ -1371,7 +1381,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = Circumvent/Circumvent.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 36;
+				CURRENT_PROJECT_VERSION = 40;
 				DEVELOPMENT_ASSET_PATHS = "\"Circumvent/Preview Content\"";
 				DEVELOPMENT_TEAM = USSGBV55CM;
 				ENABLE_PREVIEWS = YES;
@@ -1403,7 +1413,7 @@
 			buildSettings = {
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 36;
+				CURRENT_PROJECT_VERSION = 40;
 				DEVELOPMENT_TEAM = USSGBV55CM;
 				GENERATE_INFOPLIST_FILE = YES;
 				MARKETING_VERSION = 1.0;
@@ -1420,7 +1430,7 @@
 			buildSettings = {
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 36;
+				CURRENT_PROJECT_VERSION = 40;
 				DEVELOPMENT_TEAM = USSGBV55CM;
 				GENERATE_INFOPLIST_FILE = YES;
 				MARKETING_VERSION = 1.0;
@@ -1439,7 +1449,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = ShareExtension/ShareExtension.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 36;
+				CURRENT_PROJECT_VERSION = 40;
 				DEVELOPMENT_TEAM = USSGBV55CM;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = ShareExtension/Info.plist;
@@ -1469,7 +1479,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = ShareExtension/ShareExtension.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 36;
+				CURRENT_PROJECT_VERSION = 40;
 				DEVELOPMENT_TEAM = USSGBV55CM;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = ShareExtension/Info.plist;

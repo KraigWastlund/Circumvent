@@ -121,6 +121,8 @@ struct TapbackPickerOverlay: View {
     /// The message hugs the right side of the thread, so the menu does too.
     var alignsTrailing = false
     let current: Tapback?
+    /// How often the user added each reaction.
+    var reactionCounts: [Tapback: Int] = [:]
     /// False in a 1:1 chat with someone you blocked.
     var canReact = true
     let onPick: (Tapback) -> Void
@@ -192,7 +194,7 @@ struct TapbackPickerOverlay: View {
     }
 
     private var reactions: some View {
-        ReactionPickerRow(current: current, onPick: onPick, onMore: onMore)
+        ReactionPickerRow(current: current, counts: reactionCounts, onPick: onPick, onMore: onMore)
     }
 
     private var actions: some View {

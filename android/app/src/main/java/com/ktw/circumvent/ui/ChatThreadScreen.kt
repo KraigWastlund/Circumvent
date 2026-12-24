@@ -1,5 +1,6 @@
 package com.ktw.circumvent.ui
 
+import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -14,15 +15,18 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.outlined.Checklist
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -41,8 +45,10 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -60,6 +66,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.emoji2.emojipicker.EmojiPickerView
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.ktw.circumvent.data.KlipyClient
@@ -70,6 +77,7 @@ import com.ktw.circumvent.model.AvatarPalette
 import com.ktw.circumvent.model.Chat
 import com.ktw.circumvent.model.Message
 import com.ktw.circumvent.model.MessageHelpers
+import com.ktw.circumvent.model.MessageType
 import com.ktw.circumvent.model.Tapback
 import com.ktw.circumvent.model.ThreadStyle
 import com.ktw.circumvent.push.ActiveChatTracker
@@ -78,9 +86,12 @@ import com.ktw.circumvent.util.MediaLimits
 import com.ktw.circumvent.util.MediaViewerTarget
 import com.ktw.circumvent.util.MessageDeletion
 import com.ktw.circumvent.util.MessageEditing
+import com.ktw.circumvent.util.MessagePager
+import com.ktw.circumvent.util.ModerationLogic
 import com.ktw.circumvent.util.PendingMedia
 import com.ktw.circumvent.util.ReadReceiptLogic
 import com.ktw.circumvent.util.RelativeTimestamp
+import com.ktw.circumvent.util.ReportTarget
 import com.ktw.circumvent.util.TapbackAggregate
 import com.ktw.circumvent.util.TapbackLogic
 import com.ktw.circumvent.util.ThreadDays
@@ -98,14 +109,17 @@ fun ChatThreadScreen(
     onShowPeople: (Set<String>) -> Unit,
     /** The user left the group. */
     onLeft: () -> Unit,
+    onSetBlocked: (uid: String, blocked: Boolean) -> Unit,
     onError: (String) -> Unit,
-    onBack: () -> Unit,
+    /** Null hides the Back button: the chat list is beside the chat. */
+    onBack: (() -> Unit)?,
     viewModel: ChatThreadViewModel = viewModel(factory = ChatThreadViewModel.factory(chatId, session.uid.orEmpty())),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    val listState = rememberLazyListState()
     val outbox by MediaOutbox.shared.items.collectAsStateWithLifecycle()
     val pendingMedia = remember(outbox, state.messages) { outbox.waitingIn(chatId, state.messages) }
+    val listState = rememberSaveable(chatId, saver = LazyListState.Saver) { LazyListState() }
+    val autoScroll = remember(listState) { ChatAutoScrollController(listState, state.messages, pendingMedia) }
     val photoLibrary = rememberLauncherForActivityResult(
         ActivityResultContracts.PickMultipleVisualMedia(MediaLimits.MAX_PICKED),
     ) { uris ->
@@ -151,8 +165,14 @@ fun ChatThreadScreen(
     val names = people.associateWith { uid -> session.profileFor(uid)?.displayName ?: "Family" }
 
     // Group info also names the people who are invited.
-    val followed = remember(people, state.invites) { people + state.invites.map { it.uid } }
+    // A shared list names who checked things off, who may have left.
+    val checkedOffBy = viewModel.sharedLists?.open?.content?.elements.orEmpty().mapNotNull { it.doneBy }.toSet()
+    val followed = remember(people, state.invites, checkedOffBy) {
+        people + state.invites.map { it.uid } + checkedOffBy
+    }
     LaunchedEffect(followed) { onShowPeople(followed) }
+    // The other person in this one-to-one chat, when the user has blocked them.
+    val blockedUid = ModerationLogic.blockedPerson(state.chat, session.uid, session.blockedUids)
     val myName = session.uid?.let(session::profileFor)?.displayName
     val zone = ZoneId.systemDefault()
     val dayStarts = remember(state.messages, zone) { ThreadDays.startIds(state.messages, zone) }
@@ -164,11 +184,26 @@ fun ChatThreadScreen(
     val style = state.chat?.threadStyle ?: ThreadStyle.DEFAULT
     val background = rememberChatBackground(state.chat)
 
-    DisposableEffect(chatId) {
+    val activity = LocalActivity.current
+    val currentProfiles by rememberUpdatedState(session.publicProfiles)
+    // Resumed means on screen: not in the background and not behind the lock screen.
+    LifecycleResumeEffect(chatId) {
         ActiveChatTracker.viewingChatId = chatId
+        viewModel.cameOnScreen()
+        onPauseOrDispose {
+            // When another chat takes this one's place, that one is shown before this one goes away.
+            if (ActiveChatTracker.viewingChatId == chatId) ActiveChatTracker.viewingChatId = null
+            viewModel.wentOffScreen()
+        }
+    }
+    DisposableEffect(chatId) {
         onDispose {
-            ActiveChatTracker.viewingChatId = null
             viewModel.clearTyping()
+            // The chat list beside Group info can open something else, which must save the name too.
+            if (activity?.isChangingConfigurations != true) {
+                viewModel.cancelPickedBackground()
+                viewModel.closeInfo(currentProfiles)
+            }
         }
     }
 
@@ -177,22 +212,15 @@ fun ChatThreadScreen(
         state.messages,
         session.uid.orEmpty(),
         playNew = voice?.isLiveMode == true && !recorder.isActive && viewerTarget == null &&
-            state.info == null && state.editDrafts.isEmpty() && viewModel.gifPicker == null &&
-            viewModel.formatEditor == null,
+            state.info == null && state.report == null && state.editDrafts.isEmpty() && viewModel.gifPicker == null &&
+            viewModel.formatEditor == null && viewModel.sharedLists == null,
         isRecording = recorder.phase == VoiceRecorder.Phase.Recording,
     )
 
-    // A sending photo that becomes a message leaves this the same, so the chat stays where it is.
-    val rowCount = state.messages.size + pendingMedia.size
-    LaunchedEffect(rowCount) {
-        if (rowCount > 0) listState.animateScrollToItem(rowCount - 1)
+    // Not for older messages: only something new at the bottom has to be marked read.
+    LaunchedEffect(state.messages.lastOrNull()?.id) {
+        viewModel.markRead()
     }
-    // The last row grows when its photo's shape is known, or to say why it failed.
-    LaunchedEffect(pendingMedia.lastOrNull()?.let { Triple(it.width, it.height, it.phase is PendingMedia.Phase.Failed) }) {
-        val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index
-        if (pendingMedia.isNotEmpty() && lastVisible == rowCount - 1) listState.animateScrollToItem(rowCount - 1)
-    }
-    LaunchedEffect(state.messages.size) { viewModel.markRead() }
     LaunchedEffect(state.left) {
         if (state.left) onLeft()
     }
@@ -203,9 +231,37 @@ fun ChatThreadScreen(
             emojiReactionTarget = null
             viewModel.closeGifs()
             viewModel.closeFormatEditor()
+            viewModel.closeLists()
             viewModel.cancelPickedBackground()
             recorder.cancel()
         }
+    }
+
+    LaunchedEffect(blockedUid) {
+        // Blocked from another phone, perhaps: what needs the message box goes away with it.
+        if (blockedUid != null) {
+            emojiReactionTarget = null
+            viewModel.closeGifs()
+            viewModel.closeFormatEditor()
+            recorder.cancel()
+        }
+    }
+
+    state.report?.let { report ->
+        ReportScreen(
+            report,
+            onReason = viewModel::onReportReason,
+            onNote = viewModel::onReportNote,
+            onSend = viewModel::sendReport,
+            onClose = viewModel::closeReport,
+        )
+        return
+    }
+
+    // Over Chat info when opened from there, so Back returns to it.
+    viewModel.sharedLists?.let { lists ->
+        SharedListsScreen(lists, session, onClose = viewModel::closeLists)
+        return
     }
 
     val chat = state.chat
@@ -233,7 +289,12 @@ fun ChatThreadScreen(
             onInvitePerson = viewModel::invite,
             onPhoneChanged = viewModel::onInvitePhoneChanged,
             onInvite = viewModel::inviteByPhone,
+            onReport = { uid, name -> viewModel.startReport(ReportTarget(chatId, uid, name)) },
+            onSetBlocked = onSetBlocked,
+            removingUid = state.removingUid,
+            onRemoveMember = viewModel::removeMember,
             onLeave = viewModel::leave,
+            onOpenLists = { viewModel.openLists() },
             onMuteChanged = viewModel::setMuted,
             onThreadStyleChanged = viewModel::setThreadStyle,
             onBackgroundPicked = { uri -> viewModel.pickBackground { PickedBackground.from(appContext, uri) } },
@@ -272,6 +333,26 @@ fun ChatThreadScreen(
         return
     }
 
+    ChatAutoScrollEffects(
+        controller = autoScroll,
+        messages = state.messages,
+        pendingMedia = pendingMedia,
+        chat = state.chat,
+        currentUid = session.uid.orEmpty(),
+        names = names,
+        menuOpen = menuMessage != null,
+    )
+    if (state.hasOlderMessages) {
+        LoadOlderWhenNearTop(
+            listState = listState,
+            autoScroll = autoScroll,
+            // With the loading row.
+            rowCount = pendingMedia.size + state.messages.size + 1,
+            olderPageCount = state.olderPageCount,
+            onLoadOlder = viewModel::loadOlderMessages,
+        )
+    }
+
     Box(
         Modifier
             .fillMaxSize()
@@ -293,8 +374,10 @@ fun ChatThreadScreen(
             TopAppBar(
                 title = { ThreadTitle(state.chat, session, titleFor) },
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                    if (onBack != null) {
+                        IconButton(onClick = onBack) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                        }
                     }
                 },
                 actions = {
@@ -318,15 +401,37 @@ fun ChatThreadScreen(
                 .imePadding()
                 .onSizeChanged { threadHeight = it.height },
         ) {
+            Box(Modifier.weight(1f).fillMaxWidth()) {
             LazyColumn(
                 state = listState,
                 modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
+                    .fillMaxSize()
+                    .then(autoScroll.touchModifier)
                     .padding(horizontal = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(style.rowSpacing.dp),
+                // Newest first from the bottom up, so the chat opens at the newest message and the
+                // keyboard doesn't cover it. A chat that doesn't fill the screen starts at the top.
+                reverseLayout = true,
+                verticalArrangement = Arrangement.spacedBy(style.rowSpacing.dp, Alignment.Top),
             ) {
-                items(state.messages, key = { it.id }) { message ->
+                // Same key as the message it becomes, so that takes its place in the list.
+                items(pendingMedia.asReversed(), key = { it.id }, contentType = { "pending" }) { item ->
+                    val isFirstAfterSomeoneElse = item.id == pendingMedia.first().id &&
+                        ThreadGrouping.changesSender(state.messages.lastOrNull(), item.senderId)
+                    Box(Modifier.padding(top = if (isFirstAfterSomeoneElse) style.senderChangeSpacing.dp else 0.dp)) {
+                        PendingMediaBubble(
+                            item,
+                            voiceColors = if (style == ThreadStyle.BUBBLES) {
+                                threadBubbleColors(session.profileFor(item.senderId)?.avatarColor, outgoing = true)
+                            } else {
+                                plainVoiceColors()
+                            },
+                            onRetry = { MediaOutbox.shared.retry(item.id) },
+                            onDiscard = { MediaOutbox.shared.discard(item.id) },
+                            leadingInset = style.pendingMediaInset,
+                        )
+                    }
+                }
+                items(state.messages.asReversed(), key = { it.id }) { message ->
                     val outgoing = message.senderId == session.uid
                     val profile = session.profileFor(message.senderId)
                     val statusText = state.chat?.let { chat ->
@@ -362,8 +467,19 @@ fun ChatThreadScreen(
                             // `nowEpochMs` keeps ticking, so "Today" turns over at midnight.
                             DayDivider(RelativeTimestamp.dayTitle(message.createdAtEpochMs, state.nowEpochMs, zone))
                         }
+                        if (message.id == state.unread.dividerId) UnreadDivider()
                         if (message.type.isSystem) {
-                            SystemMessageRow(MessageHelpers.previewText(message))
+                            SystemMessageRow(
+                                MessageHelpers.previewText(message),
+                                icon = if (message.type == MessageType.LIST_CHANGE) Icons.Outlined.Checklist else null,
+                                onOpen = message.list?.takeUnless { state.accessLost }?.let { list ->
+                                    {
+                                        VoicePlayer.shared.pause()
+                                        recorder.interrupt()
+                                        viewModel.openLists(list)
+                                    }
+                                },
+                            )
                         } else if (style != ThreadStyle.BUBBLES) {
                             StyledMessageRow(
                                 style = style,
@@ -414,24 +530,26 @@ fun ChatThreadScreen(
                         }
                     }
                 }
-                // Same key as the message it becomes, so that takes its place in the list.
-                items(pendingMedia, key = { it.id }, contentType = { "pending" }) { item ->
-                    val isFirstAfterSomeoneElse = item.id == pendingMedia.first().id &&
-                        ThreadGrouping.changesSender(state.messages.lastOrNull(), item.senderId)
-                    Box(Modifier.padding(top = if (isFirstAfterSomeoneElse) style.senderChangeSpacing.dp else 0.dp)) {
-                        PendingMediaBubble(
-                            item,
-                            voiceColors = if (style == ThreadStyle.BUBBLES) {
-                                threadBubbleColors(session.profileFor(item.senderId)?.avatarColor, outgoing = true)
-                            } else {
-                                plainVoiceColors()
-                            },
-                            onRetry = { MediaOutbox.shared.retry(item.id) },
-                            onDiscard = { MediaOutbox.shared.discard(item.id) },
-                            leadingInset = style.pendingMediaInset,
-                        )
+                if (state.hasOlderMessages) {
+                    item(key = "loadingOlder") {
+                        Box(
+                            Modifier.fillMaxWidth().padding(vertical = 12.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
+                        }
                     }
                 }
+            }
+            JumpToLastRead(
+                listState = listState,
+                autoScroll = autoScroll,
+                state = state,
+                pendingCount = pendingMedia.size,
+                onLoadOlder = viewModel::loadOlderMessages,
+                onVisited = viewModel::unreadVisited,
+                modifier = Modifier.align(Alignment.BottomCenter).padding(horizontal = 12.dp, vertical = 8.dp),
+            )
             }
             if (state.accessLost) {
                 AccessLostNotice()
@@ -463,32 +581,44 @@ fun ChatThreadScreen(
                         modifier = Modifier.padding(horizontal = 16.dp).photoChip(opaque = true),
                     )
                 }
-                voice?.let { VoiceNotices(it) }
-                MessageComposer(
-                    draft = viewModel.draft,
-                    // Each feature adds its action here once it works.
-                    menu = ComposerMenu(
-                        onPhotoLibrary = {
-                            photoLibrary.launch(
-                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo),
-                            )
-                        },
-                        onTakePhoto = camera?.takePhoto,
-                        onTakeVideo = camera?.takeVideo,
-                        onGif = if (KlipyClient.shared != null) viewModel::openGifs else null,
-                        onFormat = {
-                            recorder.interrupt()
-                            viewModel.openFormatEditor()
-                        },
-                        hasFormatting = draftHasFormatting,
-                    ),
-                    availableHeight = { threadHeight },
-                    onDraftChanged = viewModel::onDraftChanged,
-                    onSend = viewModel::send,
-                    onPastePictures = receivePictures,
-                    voice = voice,
-                    modifier = Modifier.composerBar(),
-                )
+                if (blockedUid != null) {
+                    BlockedChatBar(
+                        name = session.profileFor(blockedUid)?.displayName ?: "this person",
+                        isWorking = session.changingBlockUid != null,
+                        onUnblock = { onSetBlocked(blockedUid, false) },
+                    )
+                } else {
+                    voice?.let { VoiceNotices(it) }
+                    MessageComposer(
+                        draft = viewModel.draft,
+                        // Each feature adds its action here once it works.
+                        menu = ComposerMenu(
+                            onPhotoLibrary = {
+                                photoLibrary.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo),
+                                )
+                            },
+                            onTakePhoto = camera?.takePhoto,
+                            onTakeVideo = camera?.takeVideo,
+                            onGif = if (KlipyClient.shared != null) viewModel::openGifs else null,
+                            onLists = {
+                                recorder.interrupt()
+                                viewModel.openLists()
+                            },
+                            onFormat = {
+                                recorder.interrupt()
+                                viewModel.openFormatEditor()
+                            },
+                            hasFormatting = draftHasFormatting,
+                        ),
+                        availableHeight = { threadHeight },
+                        onDraftChanged = viewModel::onDraftChanged,
+                        onSend = viewModel::send,
+                        onPastePictures = receivePictures,
+                        voice = voice,
+                        modifier = Modifier.composerBar(),
+                    )
+                }
             }
         }
         }
@@ -498,7 +628,9 @@ fun ChatThreadScreen(
         MessageMenuOverlay(
             target = menuTarget,
             outgoing = style == ThreadStyle.BUBBLES && message.senderId == session.uid,
+            canReact = blockedUid == null,
             current = message.tapbacks[session.uid.orEmpty()],
+            reactionCounts = session.profile?.reactionCounts.orEmpty(),
             onPick = { tapback ->
                 viewModel.toggleReaction(message, tapback)
                 reactionTarget = null
@@ -512,7 +644,7 @@ fun ChatThreadScreen(
                 selectableText = text
                 reactionTarget = null
             },
-            onEdit = if (MessageEditing.canEdit(message, session.uid)) {
+            onEdit = if (blockedUid == null && MessageEditing.canEdit(message, session.uid)) {
                 {
                     recorder.interrupt()
                     viewModel.startEditing(message)
@@ -524,6 +656,16 @@ fun ChatThreadScreen(
             onDelete = if (MessageDeletion.canDelete(message, session.uid)) {
                 {
                     deleteTarget = message
+                    reactionTarget = null
+                }
+            } else {
+                null
+            },
+            onReport = if (ModerationLogic.canReport(message, session.uid)) {
+                {
+                    recorder.interrupt()
+                    val name = session.profileFor(message.senderId)?.displayName ?: "this person"
+                    viewModel.startReport(ReportTarget(chatId, message.senderId, name, message.id))
                     reactionTarget = null
                 }
             } else {
@@ -581,7 +723,7 @@ fun ChatThreadScreen(
     }
 
     viewerTarget?.let { target ->
-        MediaViewer(target, onClose = { viewedMessageId = null })
+        CoveringBothPanes { MediaViewer(target, onClose = { viewedMessageId = null }) }
     }
     }
 }
@@ -627,6 +769,33 @@ private fun DayDivider(title: String) {
             textAlign = TextAlign.Center,
             modifier = Modifier.photoChip().semantics { heading() },
         )
+    }
+}
+
+/**
+ * Asks for older messages when the user gets near the oldest loaded one. Looks again after every
+ * page, in case that one didn't fill the space.
+ */
+@Composable
+private fun LoadOlderWhenNearTop(
+    listState: LazyListState,
+    autoScroll: ChatAutoScrollController,
+    rowCount: Int,
+    olderPageCount: Int,
+    onLoadOlder: () -> Unit,
+) {
+    LaunchedEffect(listState, autoScroll, rowCount, olderPageCount) {
+        snapshotFlow {
+            val layout = listState.layoutInfo
+            val rows = layout.visibleItemsInfo
+            // Until the new rows are laid out, the old layout would still say "near the top".
+            layout.totalItemsCount == rowCount && MessagePager.shouldLoadOlder(
+                // Not simply the last one: the order varies while the rows don't fill the screen.
+                rowsAbove = rowCount - 1 - (rows.maxOfOrNull { it.index } ?: 0),
+                visibleRows = rows.size,
+                isScrolledUp = !autoScroll.isAtBottom,
+            )
+        }.collect { if (it) onLoadOlder() }
     }
 }
 

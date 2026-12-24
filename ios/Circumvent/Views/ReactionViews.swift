@@ -4,6 +4,8 @@ import UIKit
 /// The reactions in the long-press menu, and a + that opens `EmojiReactionPicker`.
 struct ReactionPickerRow: View {
     let current: Tapback?
+    /// How often the user added each reaction: the most used come first.
+    var counts: [Tapback: Int] = [:]
     let onPick: (Tapback) -> Void
     let onMore: () -> Void
 
@@ -11,7 +13,7 @@ struct ReactionPickerRow: View {
 
     /// Two rows, so all of them fit next to each other on the narrowest iPhone.
     private var rows: [[Tapback]] {
-        let choices = TapbackLogic.menuChoices(current: current)
+        let choices = TapbackLogic.menuChoices(current: current, counts: counts)
         let perRow = (choices.count + 2) / 2
         return [Array(choices.prefix(perRow)), Array(choices.dropFirst(perRow))]
     }

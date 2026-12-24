@@ -9,6 +9,8 @@ data class UserProfile(
     val avatarColor: String,
     val photoURL: String? = null,
     val fcmTokens: Map<String, String> = emptyMap(),
+    /** How often this person added each reaction. Private to them. */
+    val reactionCounts: Map<Tapback, Int> = emptyMap(),
     val createdAtEpochMs: Long,
     val updatedAtEpochMs: Long,
 ) {

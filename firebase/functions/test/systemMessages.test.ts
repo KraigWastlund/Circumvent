@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import {describe, it} from "node:test";
 import {isMessageType} from "../src/push";
 import {
+  eventMessageId,
   isSystemMessageType,
-  memberAddedMessageId,
   memberAddedText,
   memberAddition,
   memberLabel,
@@ -78,12 +78,13 @@ describe("member added copy", () => {
 
 describe("system message identity", () => {
   it("derives a stable, path-safe id from the event", () => {
-    assert.equal(memberAddedMessageId("ab-1"), "memberAdded_ab-1");
-    assert.equal(memberAddedMessageId("a/b.c"), "memberAdded_a_b_c");
+    assert.equal(eventMessageId("memberAdded", "ab-1"), "memberAdded_ab-1");
+    assert.equal(eventMessageId("memberAdded", "a/b.c"), "memberAdded_a_b_c");
   });
 
   it("is a system type, not a user message type", () => {
     assert.equal(isSystemMessageType("memberAdded"), true);
+    assert.equal(isSystemMessageType("listChange"), true);
     assert.equal(isSystemMessageType("text"), false);
     assert.equal(isMessageType("memberAdded"), false);
   });

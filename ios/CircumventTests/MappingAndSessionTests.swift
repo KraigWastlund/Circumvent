@@ -278,6 +278,34 @@ final class SystemMessageTests: XCTestCase {
         XCTAssertEqual(MessageHelpers.previewText(for: message), "Kraig added Logan")
     }
 
+    func testMapsListLines() throws {
+        var data: [String: Any] = [
+            "senderId": "system",
+            "type": "listChange",
+            "text": "Brenda added Milk to Groceries",
+            "listId": "l1",
+            "listTitle": "Groceries",
+            "actorId": "brenda",
+            "createdAt": Date(timeIntervalSince1970: 1_000)
+        ]
+        let message = try XCTUnwrap(FirestoreMapper.message(id: "listChange_e1", chatId: "g1", data: data))
+        XCTAssertTrue(message.isSystem)
+        XCTAssertEqual(message.list, SharedListLink(id: "l1", title: "Groceries"))
+        XCTAssertEqual(MessageHelpers.previewText(for: message), "Brenda added Milk to Groceries")
+        XCTAssertFalse(MessageDeletion.canReact(to: message))
+        XCTAssertFalse(MessageReply.canReply(to: message))
+        XCTAssertFalse(MessagePins.canPin(message))
+
+        // "Kraig deleted the list Groceries" has nothing to open.
+        data["listId"] = nil
+        XCTAssertNil(try XCTUnwrap(FirestoreMapper.message(id: "e2", chatId: "g1", data: data)).list)
+
+        // Nobody can make their own message look like one.
+        data["listId"] = "l1"
+        data["type"] = "text"
+        XCTAssertNil(try XCTUnwrap(FirestoreMapper.message(id: "e3", chatId: "g1", data: data)).list)
+    }
+
     func testUnknownTypesAreStillSkipped() {
         // What builds before this one do with memberAdded.
         XCTAssertNil(FirestoreMapper.message(id: "x", chatId: "g1", data: [
@@ -480,5 +508,77 @@ final class SignInScreenTests: XCTestCase {
 
     func testSignInIconIsInTheAssetCatalog() {
         XCTAssertNotNil(UIImage(named: "YakYakIcon"))
+    }
+}
+
+/// Very long messages get a stack of their own in the thread (#170).
+final class ThreadSegmentsTests: XCTestCase {
+    private let long = String(repeating: "word ", count: 800)
+
+    private func message(_ id: String, _ text: String? = "hi", isDeleted: Bool = false) -> Message {
+        Message(
+            id: id, chatId: "c", senderId: "a", type: .text, text: text,
+            createdAt: Date(timeIntervalSince1970: 0), isDeleted: isDeleted
+        )
+    }
+
+    private func ids(_ segments: [ThreadSegments.Segment]) -> [[String]] {
+        segments.map { $0.messages.map(\.id) }
+    }
+
+    func testOrdinaryMessagesStayInOneSegment() {
+        var segments = ThreadSegments()
+        XCTAssertEqual(ids(segments.update([message("1"), message("2"), message("3", nil)])), [["1", "2", "3"]])
+        XCTAssertEqual(segments.update([]), [])
+    }
+
+    func testLongMessagesAreSetApartInOrder() {
+        var segments = ThreadSegments()
+        let messages = [message("1"), message("2", long), message("3", long), message("4"), message("5", long)]
+        let result = segments.update(messages)
+        XCTAssertEqual(ids(result), [["1"], ["2", "3"], ["4"], ["5"]])
+        XCTAssertEqual(result.map(\.isLong), [false, true, false, true])
+        XCTAssertEqual(Set(result.map(\.id)).count, 4)
+    }
+
+    func testOnlyTheNewestLongMessagesAreSetApart() {
+        var segments = ThreadSegments()
+        let messages = (0..<(ThreadSegments.maxLongMessages + 2)).map { message("\($0)", long) }
+        let result = segments.update(messages)
+        XCTAssertEqual(result.map(\.isLong), [false, true])
+        XCTAssertEqual(result.first?.messages.map(\.id), ["0", "1"])
+    }
+
+    func testWhatCountsAsLong() {
+        XCTAssertFalse(ThreadSegments.isLong(message("1", String(repeating: "a", count: 1200))))
+        XCTAssertTrue(ThreadSegments.isLong(message("1", String(repeating: "a", count: 1201))))
+        XCTAssertFalse(ThreadSegments.isLong(message("1", String(repeating: "a\n", count: 29))))
+        XCTAssertTrue(ThreadSegments.isLong(message("1", String(repeating: "a\n", count: 30))))
+        XCTAssertFalse(ThreadSegments.isLong(message("1", long, isDeleted: true)))
+    }
+
+    /// Otherwise rows on screen would be thrown away and built again.
+    func testSegmentsKeepTheirIdsWhenMessagesAreAdded() {
+        var segments = ThreadSegments()
+        let first = segments.update([message("5"), message("6", long), message("7")])
+        let sent = segments.update([message("5"), message("6", long), message("7"), message("8", long), message("9")])
+        XCTAssertEqual(sent.prefix(3).map(\.id), first.map(\.id))
+        let older = segments.update([
+            message("1"), message("2", long), message("4"),
+            message("5"), message("6", long), message("7"), message("8", long), message("9")
+        ])
+        XCTAssertEqual(ids(older), [["1"], ["2"], ["4", "5"], ["6"], ["7"], ["8"], ["9"]])
+        XCTAssertEqual(older.suffix(5).map(\.id), sent.map(\.id))
+        XCTAssertEqual(Set(older.map(\.id)).count, 7)
+    }
+
+    /// An edit can make a message long, or join two segments.
+    func testIdsStayUniqueWhenSegmentsSplitAndJoin() {
+        var segments = ThreadSegments()
+        let whole = segments.update([message("1"), message("2"), message("3")])
+        let split = segments.update([message("1"), message("2", long), message("3")])
+        XCTAssertEqual(split.first?.id, whole.first?.id)
+        XCTAssertEqual(Set(split.map(\.id)).count, 3)
+        XCTAssertEqual(segments.update([message("1"), message("2"), message("3")]).map(\.id), whole.map(\.id))
     }
 }

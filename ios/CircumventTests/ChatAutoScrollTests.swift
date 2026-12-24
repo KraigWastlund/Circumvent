@@ -86,7 +86,7 @@ final class ChatAutoScrollTests: XCTestCase {
         // A timer firing early (or stale) does not scroll yet.
         XCTAssertEqual(state.delayElapsed(now: at(10)), .scrollAt(at(20)))
         XCTAssertEqual(state.delayElapsed(now: at(20)), .scrollNow)
-        XCTAssertTrue(state.beginScrollToBottom())
+        XCTAssertTrue(state.beginScrollToBottom(now: at(0)))
         XCTAssertFalse(state.hasPendingScroll)
         XCTAssertEqual(state.delayElapsed(now: at(21)), .none)
     }
@@ -137,7 +137,7 @@ final class ChatAutoScrollTests: XCTestCase {
     func testOwnScrollAnimationDoesNotCountAsScrolledUp() {
         var state = makeScrolledUp(releasedAt: 0)
         XCTAssertEqual(state.newInformationBelowFold(now: at(30)), .scrollNow)
-        XCTAssertTrue(state.beginScrollToBottom())
+        XCTAssertTrue(state.beginScrollToBottom(now: at(0)))
         // Intermediate offsets of our animation.
         _ = state.geometryChanged(contentHeight: 2000, viewportHeight: viewport, distanceFromBottom: 600, now: at(30.1))
         XCTAssertTrue(state.isAtBottom)
@@ -160,7 +160,7 @@ final class ChatAutoScrollTests: XCTestCase {
         XCTAssertEqual(state.newInformationBelowFold(now: at(1)), .none)
         XCTAssertTrue(state.hasPendingScroll)
         XCTAssertEqual(state.setUserManipulating(false, now: at(2)), .scrollNow)
-        XCTAssertTrue(state.beginScrollToBottom())
+        XCTAssertTrue(state.beginScrollToBottom(now: at(0)))
         XCTAssertFalse(state.hasPendingScroll)
     }
 
@@ -183,7 +183,7 @@ final class ChatAutoScrollTests: XCTestCase {
         var state = makeAtBottom()
         XCTAssertEqual(state.newInformationBelowFold(now: at(0)), .scrollNow)
         _ = state.setUserManipulating(true, now: at(0.01))
-        XCTAssertFalse(state.beginScrollToBottom())
+        XCTAssertFalse(state.beginScrollToBottom(now: at(0)))
         XCTAssertTrue(state.hasPendingScroll)
     }
 
@@ -204,7 +204,7 @@ final class ChatAutoScrollTests: XCTestCase {
     func testKeyboardKeepsBottomVisibleWhenAtBottom() {
         var state = makeAtBottom()
         XCTAssertEqual(state.geometryChanged(contentHeight: 2000, viewportHeight: 300, distanceFromBottom: 300, now: t0), .scrollNow)
-        XCTAssertTrue(state.beginScrollToBottom())
+        XCTAssertTrue(state.beginScrollToBottom(now: at(0)))
         // Composer grows by a line.
         _ = state.geometryChanged(contentHeight: 2000, viewportHeight: 300, distanceFromBottom: 0, now: t0)
         XCTAssertEqual(state.geometryChanged(contentHeight: 2000, viewportHeight: 280, distanceFromBottom: 20, now: t0), .scrollNow)
@@ -258,6 +258,40 @@ final class ChatAutoScrollTests: XCTestCase {
             orderedIds: ["a", "b", "c"],
             rowBelowFold: ["b": false, "c": false]
         ))
+    }
+
+    func testChangeBetweenTheFoldAndALongMessageFurtherDownCounts() {
+        // "a" is on screen; "d" is very long, so it is laid out although it is far below.
+        let laidOut = ["a": false, "b": true, "d": true]
+        let ids = ["0", "a", "b", "c", "d"]
+        XCTAssertTrue(ChatAutoScroll.hasChangesBelowFold(changedIds: ["c"], orderedIds: ids, rowBelowFold: laidOut))
+        XCTAssertFalse(ChatAutoScroll.hasChangesBelowFold(changedIds: ["0"], orderedIds: ids, rowBelowFold: laidOut))
+    }
+
+    func testListMovedBySystemRightAfterOurScrollGoesBackToTheBottom() {
+        func scrolledToBottom() -> ChatAutoScroll {
+            var state = makeAtBottom()
+            XCTAssertTrue(state.beginScrollToBottom(now: at(0)))
+            _ = state.geometryChanged(contentHeight: 2000, viewportHeight: viewport, distanceFromBottom: 0, now: at(0.2))
+            return state
+        }
+        func moveUp(_ state: inout ChatAutoScroll, at time: TimeInterval) -> ChatAutoScroll.Action {
+            state.geometryChanged(contentHeight: 2000, viewportHeight: viewport, distanceFromBottom: 900, now: at(time))
+        }
+        var state = scrolledToBottom()
+        XCTAssertEqual(moveUp(&state, at: 0.8), .scrollNow)
+        XCTAssertTrue(state.isAtBottom)
+
+        // Later it is someone scrolling, e.g. with a tap on the status bar.
+        state = scrolledToBottom()
+        XCTAssertEqual(moveUp(&state, at: 2), .none)
+        XCTAssertFalse(state.isAtBottom)
+
+        // So is any move once the list was touched.
+        state = scrolledToBottom()
+        _ = state.setUserManipulating(true, now: at(0.3))
+        XCTAssertEqual(moveUp(&state, at: 0.4), .none)
+        XCTAssertFalse(state.isAtBottom)
     }
 
     func testNothingLaidOutYetCountsAsBelowFold() {

@@ -11,6 +11,9 @@ import com.ktw.circumvent.model.MessageType
 import com.ktw.circumvent.model.PhoneLookup
 import com.ktw.circumvent.model.PublicProfile
 import com.ktw.circumvent.model.ReadReceipt
+import com.ktw.circumvent.model.SharedList
+import com.ktw.circumvent.model.SharedListItem
+import com.ktw.circumvent.model.SharedListLink
 import com.ktw.circumvent.model.Tapback
 import com.ktw.circumvent.model.ThreadStyle
 import com.ktw.circumvent.model.UserProfile
@@ -27,6 +30,10 @@ val DocumentSnapshot.estimatedData: Map<String, Any?>?
     get() = getData(DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
 
 object FirestoreMapper {
+    /** The `uids` of a `blocks` document. */
+    fun blockedUids(data: Map<String, Any?>): List<String> =
+        (data["uids"] as? List<*>).orEmpty().filterIsInstance<String>().filter(String::isNotEmpty).distinct()
+
     fun epochMs(value: Any?): Long? = when (value) {
         is Timestamp -> value.toDate().time
         is Number -> value.toLong()
@@ -66,7 +73,7 @@ object FirestoreMapper {
             Tapback.fromWire(wire)?.let { uid to it }
         }.toMap()
 
-    fun chat(id: String, data: Map<String, *>): Chat? {
+    fun chat(id: String, data: Map<String, *>, keys: ChatKeys = ChatKeys.shared): Chat? {
         val memberIds = (data["memberIds"] as? List<*>)?.mapNotNull { it as? String } ?: return null
         val createdBy = data["createdBy"] as? String ?: return null
         val createdAt = epochMs(data["createdAt"]) ?: return null
@@ -83,7 +90,7 @@ object FirestoreMapper {
             createdBy = createdBy,
             createdAtEpochMs = createdAt,
             updatedAtEpochMs = updatedAt,
-            lastMessageText = data["lastMessageText"] as? String,
+            lastMessageText = (data["lastMessageText"] as? String)?.let { keys.open(it, id) ?: "New message" },
             lastMessageSenderId = data["lastMessageSenderId"] as? String,
             lastMessageAtEpochMs = epochMs(data["lastMessageAt"]),
             typingUserIds = typingAt.keys.sorted(),
@@ -117,7 +124,14 @@ object FirestoreMapper {
     fun isAwaitingServer(rawData: Map<String, *>): Boolean =
         rawData.containsKey("createdAt") && rawData["createdAt"] == null
 
-    fun message(id: String, chatId: String, data: Map<String, *>, isSending: Boolean = false): Message? {
+    /** Text that can't be decrypted (yet) becomes null, which shows as "New message". */
+    fun message(
+        id: String,
+        chatId: String,
+        data: Map<String, *>,
+        isSending: Boolean = false,
+        keys: ChatKeys = ChatKeys.shared,
+    ): Message? {
         val senderId = data["senderId"] as? String ?: return null
         val wireType = data["type"] as? String ?: return null
         val createdAt = epochMs(data["createdAt"]) ?: return null
@@ -144,7 +158,7 @@ object FirestoreMapper {
             chatId = chatId,
             senderId = senderId,
             type = type,
-            text = data["text"] as? String,
+            text = (data["text"] as? String)?.let { keys.open(it, chatId) },
             formatting = (data["formatting"] as? String).takeIf { type == MessageType.TEXT },
             isGifOrPoll = "gif" in data || "poll" in data,
             // The time itself is null until the server confirms the edit.
@@ -158,10 +172,35 @@ object FirestoreMapper {
             contentType = data["contentType"] as? String,
             waveform = data["waveform"] as? String,
             gif = if (type == MessageType.TEXT && data["deleted"] != true) GifMessage.decode(data[GifMessage.FIELD]) else null,
+            list = if (type == MessageType.LIST_CHANGE) sharedListLink(data) else null,
             createdAtEpochMs = createdAt,
             tapbacks = tapbacks,
             readReceipts = readReceipts,
             isSending = isSending,
+        )
+    }
+
+    /** From a line about a list. Null when it doesn't name one, as when that was deleted. */
+    private fun sharedListLink(data: Map<String, *>): SharedListLink? =
+        (data["listId"] as? String)?.takeIf { it.isNotEmpty() }
+            ?.let { SharedListLink(it, data["listTitle"] as? String ?: "List") }
+
+    fun sharedList(id: String, data: Map<String, *>): SharedList? {
+        val title = data["title"] as? String ?: return null
+        val createdAt = epochMs(data["createdAt"]) ?: return null
+        return SharedList(id, title, createdAt)
+    }
+
+    fun sharedListItem(id: String, data: Map<String, *>): SharedListItem? {
+        val text = data["text"] as? String ?: return null
+        val createdAt = epochMs(data["createdAt"]) ?: return null
+        return SharedListItem(
+            id = id,
+            text = text,
+            createdAtEpochMs = createdAt,
+            isDone = data["done"] as? Boolean ?: false,
+            doneBy = data["doneBy"] as? String,
+            doneAtEpochMs = epochMs(data["doneAt"]),
         )
     }
 
@@ -177,9 +216,18 @@ object FirestoreMapper {
             avatarColor = data["avatarColor"] as? String ?: AvatarPalette.colors.first(),
             photoURL = data["photoURL"] as? String,
             fcmTokens = stringMap(data["fcmTokens"]),
+            reactionCounts = reactionCounts(data["reactionCounts"]),
             createdAtEpochMs = createdAt,
             updatedAtEpochMs = updatedAt,
         )
+    }
+
+    private fun reactionCounts(value: Any?): Map<Tapback, Int> = buildMap {
+        (value as? Map<*, *>)?.forEach { (key, count) ->
+            val tapback = (key as? String)?.let(Tapback::fromWire) ?: return@forEach
+            val times = (count as? Number)?.toInt() ?: return@forEach
+            if (times > 0) put(tapback, times)
+        }
     }
 
     fun publicProfile(id: String, data: Map<String, *>): PublicProfile? {

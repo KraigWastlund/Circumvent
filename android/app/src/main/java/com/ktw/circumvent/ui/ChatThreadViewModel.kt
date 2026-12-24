@@ -12,6 +12,7 @@ import com.google.firebase.storage.StorageException
 import com.ktw.circumvent.data.ChatAccess
 import com.ktw.circumvent.data.ChatRepository
 import com.ktw.circumvent.data.KlipyClient
+import com.ktw.circumvent.data.ModerationRepository
 import com.ktw.circumvent.data.ServerErrors
 import com.ktw.circumvent.data.UserRepository
 import com.ktw.circumvent.data.VoiceRecorder
@@ -22,6 +23,7 @@ import com.ktw.circumvent.model.Chat
 import com.ktw.circumvent.model.GroupInvite
 import com.ktw.circumvent.model.Message
 import com.ktw.circumvent.model.PublicProfile
+import com.ktw.circumvent.model.SharedListLink
 import com.ktw.circumvent.model.Tapback
 import com.ktw.circumvent.model.ThreadStyle
 import com.ktw.circumvent.util.ChatIdentity
@@ -32,12 +34,18 @@ import com.ktw.circumvent.util.GifResult
 import com.ktw.circumvent.util.MediaException
 import com.ktw.circumvent.util.MemberSearch
 import com.ktw.circumvent.util.MemberSearchState
+import com.ktw.circumvent.util.ModerationLogic
 import com.ktw.circumvent.util.NewChatPeople
 import com.ktw.circumvent.util.PhoneNumberNormalizer
+import com.ktw.circumvent.util.ReportDraft
+import com.ktw.circumvent.util.ReportReason
+import com.ktw.circumvent.util.ReportTarget
 import com.ktw.circumvent.util.MessageDeletion
 import com.ktw.circumvent.util.MessageEditing
+import com.ktw.circumvent.util.MessagePager
 import com.ktw.circumvent.util.TapbackLogic
 import com.ktw.circumvent.util.TypingPresence
+import com.ktw.circumvent.util.UnreadJump
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -55,7 +63,12 @@ import kotlinx.coroutines.withContext
 data class ThreadState(
     val chat: Chat? = null,
     val invites: List<GroupInvite> = emptyList(),
+    /** The loaded part of the chat, oldest first. */
     val messages: List<Message> = emptyList(),
+    val hasOlderMessages: Boolean = false,
+    val olderPageCount: Int = 0,
+    /** Where the user left off, when they came back to messages they hadn't read. */
+    val unread: UnreadJump = UnreadJump(),
     /** The messages can't be read. They are retried, and [messages] keeps what it had. */
     val messagesFailed: Boolean = false,
     /** The first is the one being edited. More only when saving failed during another edit. */
@@ -67,8 +80,12 @@ data class ThreadState(
     val accessLost: Boolean = false,
     /** A background is being prepared, uploaded or removed. */
     val isSavingBackground: Boolean = false,
+    /** The member being removed from the group. */
+    val removingUid: String? = null,
     /** Group info (or Chat info), while it is open. */
     val info: ChatInfoState? = null,
+    /** The report screen, while it is open. */
+    val report: ReportDraft? = null,
     val nowEpochMs: Long = System.currentTimeMillis(),
 )
 
@@ -77,6 +94,7 @@ class ChatThreadViewModel(
     private val currentUid: String,
     private val chats: ChatRepository = ChatRepository(),
     private val users: UserRepository = UserRepository(),
+    private val moderation: ModerationRepository = ModerationRepository(),
 ) : ViewModel() {
     private val _state = MutableStateFlow(ThreadState())
     val state: StateFlow<ThreadState> = _state.asStateFlow()
@@ -94,9 +112,37 @@ class ChatThreadViewModel(
     /** The draft in the formatting editor, while that is open. */
     var formatEditor by mutableStateOf<FormattedTextEditor?>(null)
         private set
+    /** The chat's shared lists, while they are open. */
+    var sharedLists by mutableStateOf<SharedLists?>(null)
+        private set
     private var lastTypingPublishAt: Long? = null
     private var ticker: Job? = null
     private var searchJob: Job? = null
+
+    /** The chat is on screen: not in the background and not behind the lock screen. */
+    private var isOnScreen = false
+    private val pager = MessagePager(
+        scope = viewModelScope,
+        listen = { range, onChange ->
+            chats.listenToMessages(
+                chatId,
+                range,
+                viewModelScope,
+                onProblem = { problem -> _state.update { it.copy(messagesFailed = problem != null) } },
+                onChange = onChange,
+            )
+        },
+        onChange = { loaded ->
+            _state.update {
+                it.copy(
+                    messages = loaded.messages,
+                    hasOlderMessages = loaded.hasOlder,
+                    olderPageCount = loaded.olderPageCount,
+                    unread = it.unread.messagesChanged(loaded.messages, loaded.hasOlder, currentUid),
+                )
+            }
+        },
+    )
 
     init {
         viewModelScope.launch {
@@ -111,20 +157,18 @@ class ChatThreadViewModel(
                 .keepListening()
                 .collect { chat ->
                     if (chat != null) {
+                        val isFirst = _state.value.chat == null
                         _state.update {
                             it.copy(chat = chat, info = it.info?.copy(name = it.info.name.followingTitle(chat.title)))
+                        }
+                        if (isFirst) {
+                            noteUnread()
+                            markRead()
                         }
                     }
                 }
         }
-        viewModelScope.launch {
-            chats.observeMessages(chatId)
-                .keepListening { problem -> _state.update { it.copy(messagesFailed = problem != null) } }
-                .collect { messages ->
-                    _state.update { it.copy(messages = messages) }
-                    markRead()
-                }
-        }
+        pager.start()
         viewModelScope.launch {
             chats.observeInvites(chatId).keepListening()
                 .collect { invites -> _state.update { it.copy(invites = invites) } }
@@ -135,8 +179,10 @@ class ChatThreadViewModel(
                 _state.update { it.copy(nowEpochMs = System.currentTimeMillis()) }
             }
         }
-        markRead()
     }
+
+    /** Loads the messages before the oldest loaded one, unless that is already happening. */
+    fun loadOlderMessages() = pager.loadOlder()
 
     fun onDraftChanged(value: String) {
         val trimmed = value.trim()
@@ -225,6 +271,8 @@ class ChatThreadViewModel(
                     _state.update { it.copy(error = ChatAccess.errorText("save that reaction", error)) }
                 }
         }
+        // By itself, so a count that can't be saved never keeps a reaction from being sent.
+        if (next != null) viewModelScope.launch { runCatching { users.countReaction(currentUid, next) } }
     }
 
     fun startEditing(message: Message) {
@@ -279,7 +327,37 @@ class ChatThreadViewModel(
         }
     }
 
+    /** The user opened the chat or came back to the app with it open. */
+    fun cameOnScreen() {
+        isOnScreen = true
+        noteUnread()
+        markRead()
+    }
+
+    fun wentOffScreen() {
+        isOnScreen = false
+    }
+
+    /** Before [markRead], which moves on what was read. */
+    private fun noteUnread() {
+        _state.update {
+            val chat = it.chat ?: return
+            val unread = it.unread.cameBack(chat.lastReadAtEpochMs[currentUid], System.currentTimeMillis())
+            it.copy(unread = unread.messagesChanged(it.messages, it.hasOlderMessages, currentUid))
+        }
+    }
+
+    /** The user has been where they left off. */
+    fun unreadVisited() {
+        _state.update { it.copy(unread = it.unread.visited()) }
+    }
+
+    /**
+     * Only while the chat is on screen: a message that arrives just after the phone is locked
+     * hasn't been read. And only once what was unread has been noted, which needs the chat.
+     */
     fun markRead() {
+        if (!isOnScreen || _state.value.chat == null) return
         viewModelScope.launch {
             runCatching { chats.markRead(chatId, currentUid) }
         }
@@ -342,6 +420,16 @@ class ChatThreadViewModel(
             }
             _state.update { it.copy(isSavingBackground = false) }
         }
+    }
+
+    /** @param link Opens only this list, from the thread line about it. */
+    fun openLists(link: SharedListLink? = null) {
+        if (sharedLists == null) sharedLists = SharedLists(link, SharedListSource(chatId, currentUid, viewModelScope))
+    }
+
+    fun closeLists() {
+        sharedLists?.stop()
+        sharedLists = null
     }
 
     fun openInfo() {
@@ -464,10 +552,59 @@ class ChatThreadViewModel(
         }
     }
 
+    fun startReport(target: ReportTarget) {
+        _state.update { it.copy(report = ReportDraft(target)) }
+    }
+
+    fun onReportReason(reason: ReportReason) = updateReport { it.copy(reason = reason) }
+
+    fun onReportNote(note: String) = updateReport { it.copy(note = note) }
+
+    fun closeReport() {
+        _state.update { it.copy(report = null) }
+    }
+
+    fun sendReport() {
+        val report = _state.value.report ?: return
+        val reason = report.reason ?: return
+        if (!report.canSend) return
+        updateReport { it.copy(isSending = true, error = null) }
+        viewModelScope.launch {
+            val problem = runCatching { moderation.report(report.target, reason, report.note) }.exceptionOrNull()
+                ?.let { ServerErrors.text(it, "Something went wrong. Try again.") }
+            updateReport { it.copy(isSending = false, isSent = problem == null, error = problem) }
+        }
+    }
+
+    private fun updateReport(change: (ReportDraft) -> ReportDraft) {
+        _state.update { it.copy(report = it.report?.let(change)) }
+    }
+
+    /** The chat listener takes them off the list. [name] is for the error. */
+    fun removeMember(uid: String, name: String) {
+        val current = _state.value
+        val chat = current.chat ?: return
+        if (current.removingUid != null || current.info?.isLeaving == true) return
+        // They may have left while the question was on screen.
+        if (!ModerationLogic.canRemove(uid, chat, currentUid)) return
+        _state.update { it.copy(removingUid = uid, info = it.info?.copy(error = null)) }
+        viewModelScope.launch {
+            runCatching { chats.removeMember(chatId, uid) }.onFailure { error ->
+                val message = ChatAccess.errorText(
+                    "remove $name",
+                    error.isPermissionDenied,
+                    "Check your connection and try again.",
+                )
+                _state.update { it.withInfoError(message) }
+            }
+            _state.update { it.copy(removingUid = null) }
+        }
+    }
+
     fun leave() {
         val chat = _state.value.chat ?: return
         val info = _state.value.info ?: return
-        if (info.isLeaving || info.name.isSaving) return
+        if (info.isLeaving || info.name.isSaving || _state.value.removingUid != null) return
         updateInfo { it.copy(isLeaving = true, error = null) }
         viewModelScope.launch {
             runCatching { chats.leaveGroup(chat, currentUid) }
@@ -478,6 +615,7 @@ class ChatThreadViewModel(
 
     override fun onCleared() {
         ticker?.cancel()
+        pager.stop()
         super.onCleared()
     }
 

@@ -66,6 +66,70 @@ enum ThreadDays {
     }
 }
 
+/// Splits the thread into stretches of ordinary messages, each shown in a lazy stack, and
+/// stretches of very long ones, shown in a plain stack.
+///
+/// A lazy stack guesses the height of rows it hasn't laid out from those it has. One message
+/// that is several screens tall makes it think every row is, and scrolling away from that
+/// message then lays out a hundred or more rows at once to find its place: the thread freezes.
+/// Long messages aren't lazy at all because the list has to know their height to scroll to
+/// the bottom or to a message.
+struct ThreadSegments {
+    struct Segment: Identifiable, Equatable {
+        let id: Int
+        let isLong: Bool
+        var messages: [Message]
+    }
+
+    /// Around a screen of text.
+    static let longTextLength = 1200
+    static let longLineCount = 30
+    /// Only the newest are set apart: they stay in memory, also when scrolled away. In a chat
+    /// with this many, long rows are what the lazy stack should expect anyway.
+    static let maxLongMessages = 20
+
+    private var segmentIds: [String: Int] = [:]
+    private var nextId = 0
+
+    static func isLong(_ message: Message) -> Bool {
+        guard !message.isDeleted, let text = message.text else { return false }
+        let units = text.utf16
+        return units.count > longTextLength || units.lazy.filter { $0 == 10 }.count >= longLineCount
+    }
+
+    /// The segments in order, none of them empty. A segment keeps its id while messages are
+    /// added before or after it, so its rows stay the same views.
+    mutating func update(_ messages: [Message]) -> [Segment] {
+        let longIds = Set(messages.reversed().lazy.filter(Self.isLong).prefix(Self.maxLongMessages).map(\.id))
+        var groups: [(isLong: Bool, messages: [Message])] = []
+        for message in messages {
+            let isLong = longIds.contains(message.id)
+            if groups.last?.isLong == isLong {
+                groups[groups.count - 1].messages.append(message)
+            } else {
+                groups.append((isLong, [message]))
+            }
+        }
+        var used = Set<Int>()
+        var newIds: [String: Int] = [:]
+        var segments: [Segment] = []
+        for group in groups {
+            let id: Int
+            if let known = group.messages.compactMap({ segmentIds[$0.id] }).first(where: { !used.contains($0) }) {
+                id = known
+            } else {
+                id = nextId
+                nextId += 1
+            }
+            used.insert(id)
+            for message in group.messages { newIds[message.id] = id }
+            segments.append(Segment(id: id, isLong: group.isLong, messages: group.messages))
+        }
+        segmentIds = newIds
+        return segments
+    }
+}
+
 /// Reaction counts under a message; tap one to see who reacted.
 struct TapbackSummaryRow: View {
     @Environment(\.threadSurface) private var surface
@@ -193,13 +257,33 @@ enum ProfileAccent {
 }
 
 /// Centered, subtle line for a chat event ("Kraig added Logan"). Looks the same in every
-/// thread style and has no actions.
+/// thread style. Its only action is opening the shared list it is about.
 struct SystemMessageRow: View {
     let text: String
+    var systemImage: String?
+    var onOpen: (() -> Void)?
     @Environment(\.threadSurface) private var surface
 
     var body: some View {
-        Text(text)
+        if let onOpen {
+            Button(action: onOpen) {
+                line.contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint("Opens the list.")
+        } else {
+            line
+        }
+    }
+
+    private var label: Text {
+        guard let systemImage else { return Text(text) }
+        return Text("\(Image(systemName: systemImage)) \(text)")
+    }
+
+    private var line: some View {
+        label
+            .accessibilityLabel(text)
             .font(.caption)
             .foregroundStyle(surface.captionStyle)
             .multilineTextAlignment(.center)
@@ -223,6 +307,66 @@ struct DayDividerRow: View {
             .frame(maxWidth: .infinity)
             .padding(.vertical, 6)
             .accessibilityAddTraits(.isHeader)
+    }
+}
+
+/// Above the first message that arrived since the user last read the thread.
+struct UnreadDividerRow: View {
+    @Environment(\.threadSurface) private var surface
+
+    var body: some View {
+        HStack(spacing: 8) {
+            line
+            Text("Unread")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(surface.captionStyle)
+                .modifier(PhotoChip())
+                .layoutPriority(1)
+            line
+        }
+        .padding(.vertical, 6)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Unread messages")
+        .accessibilityAddTraits(.isHeader)
+    }
+
+    private var line: some View {
+        Rectangle()
+            .fill(Color.accentFill)
+            .frame(height: 1)
+    }
+}
+
+/// Floats over the thread while the last read message is further up.
+struct JumpToLastReadButton: View {
+    /// Older messages are loading on the way there.
+    let isLoading: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 6) {
+                if isLoading {
+                    ProgressView()
+                        .controlSize(.small)
+                        .tint(.onAccentFill)
+                } else {
+                    Image(systemName: "arrow.up")
+                }
+                Text("Last read")
+            }
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(Color.onAccentFill)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+            .background(Color.accentFill, in: Capsule())
+            .shadow(color: .black.opacity(0.25), radius: 4, y: 2)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(isLoading)
+        .accessibilityLabel(isLoading ? "Loading older messages" : "Jump to last read message")
     }
 }
 

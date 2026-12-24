@@ -69,9 +69,9 @@ The submodule is built with `android/kraigkit.gradle.kts` instead of its own bui
 
 The text of messages is stored encrypted, so the Firebase console shows no readable messages: `text` and the `poll` question and choices of a message, `lastMessageText` of a chat, and the message copied into a report. Photos, videos, voice messages, GIFs, names, lists and events are not encrypted, nor is a preview the app made up, such as "Photo".
 
-This is **not** end-to-end encryption. The master key is the secret `MESSAGE_KEY` in Secret Manager, and anyone who can read that secret can read the messages. Each chat has its own key, worked out from the master key and the chat's ID. The `getChatKeys` function gives members the keys of their own chats; the iPhone keeps them in the keychain (shared with the share extension), so reading and writing work offline. The master key never leaves the server.
+This is **not** end-to-end encryption. The master key is the secret `MESSAGE_KEY` in Secret Manager, and anyone who can read that secret can read the messages. Each chat has its own key, worked out from the master key and the chat's ID. The `getChatKeys` function gives members the keys of their own chats; the iPhone keeps them in the keychain (shared with the share extension), so reading and writing work offline. Android keeps them in a file encrypted with an Android Keystore key (`ChatKeys.kt`, `ChatKeyStore.kt`) that isn't backed up. The master key never leaves the server.
 
-- Format: `yy1:` + base64(12-byte nonce + AES-256-GCM ciphertext + 16-byte tag). Chat key: HKDF-SHA256 of the master key, no salt, info `yakyak/chat-text/1/{chatId}`, 32 bytes. `messageCrypto.ts` and `MessageCipher.swift` must match; both have tests with the same values. Anything without that form is plain text from before and is shown as it is.
+- Format: `yy1:` + base64(12-byte nonce + AES-256-GCM ciphertext + 16-byte tag). Chat key: HKDF-SHA256 of the master key, no salt, info `yakyak/chat-text/1/{chatId}`, 32 bytes. `messageCrypto.ts`, `MessageCipher.swift` and `MessageCipher.kt` must match; all have tests with the same values. Anything without that form is plain text from before and is shown as it is.
 - Apps encrypt before writing. If plain text arrives anyway, from an older version or a phone without the chat's key, `onMessageWritten` encrypts it within moments.
 - Nothing is encrypted until `config/messageEncryption` says so. Versions without this feature show the encrypted text, so turn it on only when everyone has updated.
 
@@ -89,11 +89,13 @@ node firebase/scripts/message-encryption.mjs reports --project circumvent-ktw   
 node firebase/scripts/message-encryption.mjs disable --project circumvent-ktw           # new messages are plain again; encrypted ones stay readable
 ```
 
-## Shared lists (iOS)
+## Shared lists
 
 - Lists in Chat Info or the composer's + menu shows the chat's shared lists, such as groceries. Any member can make or delete a list and add, check off, uncheck and remove items; everyone sees changes live.
 - Lists live in `chats/{chatId}/lists/{listId}` and their items in the `items` subcollection. Items show who checked them off. Changes made offline are sent later, except deleting a list, which needs a connection.
-- List changes don't send push notifications or move the chat up the chat list. In a 1:1 chat where someone is blocked, lists are read-only.
+- The thread shows a line for each change, such as "Brenda added Milk to Groceries"; tapping it opens the list. The `onSharedListWritten` and `onSharedListItemWritten` functions post them. Changes one person makes to one list within five minutes of each other share a line ("Brenda updated Groceries"); creating and deleting a list always get their own.
+- List changes don't send push notifications, count as unread or move the chat up the chat list. In a 1:1 chat where someone is blocked, lists are read-only.
+- Android works the same (`SharedLists.kt`, `SharedListScreens.kt`, `SharedListRepository.kt`), with buttons instead of swipes for deleting a list and removing an item.
 
 ## GIFs
 
@@ -184,6 +186,17 @@ When you bump the build number, add an entry for the new build at the top of tha
 
 Write `notes` for users: what they can do now, in a few short lines. Leave out "To test" steps and any mention of builds, older versions, or TestFlight. The build's TestFlight "What to Test" is a separate text: it covers the same changes and can add tester steps. `ReleaseNotesTests` fails if the current build has no entry or if an entry contains tester wording.
 
+## Release notes (Android)
+
+Settings > What's New on Android has its own list, in `android/app/src/main/java/com/ktw/circumvent/util/ReleaseNotes.kt`. It covers only Android builds, and Android build numbers are separate from the iPhone's.
+
+For each build Kraig installs, in one commit:
+
+1. Raise `versionCode` in `android/app/build.gradle.kts` by 1. Change `versionName` only for a new version.
+2. Add a `ReleaseNote` at the top of the list with that build number, the version and the date. Leave older entries alone.
+
+Write `notes` the same way as for the iPhone: what users can do now, in a few short lines, without tester steps or build numbers. `ReleaseNotesTest` fails if the current build has no entry or if an entry contains tester wording.
+
 ## Local build and test
 
 ### iOS (`ios/`)
@@ -271,6 +284,9 @@ npx -y firebase-tools@latest --project demo-circumvent emulators:exec --only fir
 # Birthdays and events on profiles
 npx -y firebase-tools@latest --project demo-circumvent emulators:exec --only firestore "npm run test:profile-events"
 
+# Thread lines about shared lists
+npx -y firebase-tools@latest --project demo-circumvent emulators:exec --only firestore "npm run test:shared-list-lines"
+
 # Start local emulators
 npx -y firebase-tools@latest emulators:start
 ```
@@ -286,7 +302,7 @@ Enable the Phone sign-in provider in Firebase Authentication, and add Auth test 
 
 ## Deleting an account
 
-Settings > Delete Account calls the `deleteMyAccount` Cloud Function, which deletes the profile, public card, phone lookup, push tokens, profile photo, alert sounds, complimentary Plus unlock, requests to join groups, private and profile birthdays and events (with their copies in chats), and sign-in account, and takes the person out of their groups. Every step can be repeated, so the app offers to try again after a failure. `deletedAccounts/{uid}` stays behind (uid and time only) so a device that is still signed in can't recreate the profile. Signing up again with the same number makes a new account. In 1:1 chats the uid stays and the phone number becomes "Deleted account". Messages and photos already sent, and birthdays and events added to a chat by hand, are kept.
+Settings > Delete Account, on iPhone and Android, calls the `deleteMyAccount` Cloud Function, which deletes the profile, public card, phone lookup, push tokens, profile photo, alert sounds, complimentary Plus unlock, requests to join groups, private and profile birthdays and events (with their copies in chats), and sign-in account, and takes the person out of their groups. Every step can be repeated, so the app offers to try again after a failure. `deletedAccounts/{uid}` stays behind (uid and time only) so a device that is still signed in can't recreate the profile. Signing up again with the same number makes a new account. In 1:1 chats the uid stays and the phone number becomes "Deleted account". Messages and photos already sent, and birthdays and events added to a chat by hand, are kept.
 
 ## Security rules
 

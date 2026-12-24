@@ -1,5 +1,29 @@
 [
   {
+    "build": 40,
+    "version": "1.0",
+    "date": "2026-12-23",
+    "notes": "Fixed: a chat could freeze when you started scrolling on a message with a link in it. You can now scroll from anywhere on the message. Tapping a link still opens it, and touch and hold still shows the reactions. Scrolling past very long messages is also smoother."
+  },
+  {
+    "build": 39,
+    "version": "1.0",
+    "date": "2026-12-23",
+    "notes": "New: when you touch and hold a message, the quick reactions now start with the emojis you use most. The usual ones fill the remaining spots, and emojis you pick with the + button count too. Counting starts with this update, and the order is the same on your iPhone and iPad."
+  },
+  {
+    "build": 38,
+    "version": "1.0",
+    "date": "2026-12-23",
+    "notes": "New: the chat now shows a line when someone creates, changes or deletes a shared list, such as \"Brenda added Milk to Groceries\". Tap the line to open the list. Several quick changes by one person share one line, and list changes don't send notifications."
+  },
+  {
+    "build": 37,
+    "version": "1.0",
+    "date": "2026-12-23",
+    "notes": "New: when you come back to a chat and the messages you missed start above the top of the screen, tap the Last read button to jump to where you left off. An Unread line shows where the new messages start."
+  },
+  {
     "build": 36,
     "version": "1.0",
     "date": "2026-12-23",

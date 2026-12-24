@@ -81,6 +81,15 @@ class ThemeColorsTest {
     }
 
     @Test
+    fun textIsReadableOnTheOpenChatsRow() {
+        schemes.forEach { (mode, scheme) ->
+            with(scheme) { listOf(onSurface, onSurfaceVariant, primary) }.forEach { text ->
+                assertReadable("$mode open chat's row", text, scheme.secondaryContainer)
+            }
+        }
+    }
+
+    @Test
     fun textFieldBordersAreVisible() {
         schemes.forEach { (mode, scheme) ->
             val contrast = contrast(scheme.outline, scheme.background)

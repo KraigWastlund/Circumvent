@@ -28,6 +28,9 @@ struct Message: Identifiable, Codable, Equatable, Hashable, Sendable {
     var replyToId: String?
     /// Members mentioned with "@Name": uid -> the name as written in `text`; see `MessageMentions`.
     var mentions: [String: String]
+    /// The shared list a `.listChange` line is about, to open when it's tapped; nil when the line
+    /// says it was deleted.
+    var list: SharedListLink?
     var createdAt: Date
     /// When the sender last changed the text; nil when it was never edited.
     var editedAt: Date?
@@ -61,6 +64,7 @@ struct Message: Identifiable, Codable, Equatable, Hashable, Sendable {
         pollVotes: [String: Int] = [:],
         replyToId: String? = nil,
         mentions: [String: String] = [:],
+        list: SharedListLink? = nil,
         createdAt: Date,
         editedAt: Date? = nil,
         tapbacks: [String: Tapback] = [:],
@@ -89,6 +93,7 @@ struct Message: Identifiable, Codable, Equatable, Hashable, Sendable {
         self.pollVotes = pollVotes
         self.replyToId = replyToId
         self.mentions = mentions
+        self.list = list
         self.createdAt = createdAt
         self.editedAt = editedAt
         self.tapbacks = tapbacks
@@ -99,7 +104,8 @@ struct Message: Identifiable, Codable, Equatable, Hashable, Sendable {
         self.isSending = isSending
     }
 
-    /// Chat event such as "Kraig added Logan": no sender, reactions, receipts or deletion.
+    /// Chat event such as "Kraig added Logan" or "Kraig created the list Groceries": no sender,
+    /// reactions, receipts or deletion.
     var isSystem: Bool { type.isSystem }
 
     var isEdited: Bool { !isDeleted && editedAt != nil }

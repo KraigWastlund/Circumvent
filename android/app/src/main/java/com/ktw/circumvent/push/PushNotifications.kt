@@ -87,6 +87,11 @@ object PushNotifications {
     suspend fun removeTokenForSignOut(context: Context) {
         val uid = FirebaseAuth.getInstance().currentUser?.uid ?: return
         runCatching { users.removeFcmToken(uid, deviceId(context)) }
+        deleteDeviceToken()
+    }
+
+    /** Stops pushes to this phone. Enough by itself once the account, with the token stored in it, is gone. */
+    suspend fun deleteDeviceToken() {
         runCatching { FirebaseMessaging.getInstance().deleteToken().await() }
     }
 

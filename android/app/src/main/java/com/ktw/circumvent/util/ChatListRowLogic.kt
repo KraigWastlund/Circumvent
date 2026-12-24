@@ -6,7 +6,6 @@ import com.ktw.circumvent.model.Chat
 object ChatListRowLogic {
     const val MAX_CLUSTER_CIRCLES = 4
     private const val DELETED_MESSAGE = "Message deleted"
-    private const val DELETED_ACCOUNT = "Deleted account"
 
     /**
      * [memberIds] get their own circle, in a stable order. [overflow] members are left out and
@@ -37,7 +36,7 @@ object ChatListRowLogic {
         if (text == DELETED_MESSAGE || text.startsWith("$DELETED_MESSAGE by ")) return null
         if (senderId == currentUid) return "You"
         val name = known(nameOf(senderId)) ?: return null
-        if (name == DELETED_ACCOUNT) return name
+        if (name == AccountDeletion.DELETED_NAME) return name
         val first = firstName(name)
         val isShared = chat.memberIds.any { uid ->
             uid != senderId && uid != currentUid &&

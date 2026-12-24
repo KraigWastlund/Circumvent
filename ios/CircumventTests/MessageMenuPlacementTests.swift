@@ -167,9 +167,9 @@ final class MessageMenuPlacementTests: XCTestCase {
         // Lifting the finger after the long press must not release it.
         XCTAssertEqual(state.setUserManipulating(true, now: now), .none)
         XCTAssertEqual(state.setUserManipulating(false, now: now), .none)
-        XCTAssertFalse(state.beginScrollToBottom())
+        XCTAssertFalse(state.beginScrollToBottom(now: Date()))
         XCTAssertEqual(state.setMenuOpen(false, now: now), .scrollNow)
-        XCTAssertTrue(state.beginScrollToBottom())
+        XCTAssertTrue(state.beginScrollToBottom(now: Date()))
     }
 
     func testClosingTheMenuWithNothingNewDoesNotScroll() {

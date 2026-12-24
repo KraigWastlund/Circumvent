@@ -54,7 +54,7 @@ extension MessageReply {
         case .image: return "photo"
         case .video: return "video"
         case .audio: return "mic"
-        case .text, .memberAdded: return nil
+        case .text, .memberAdded, .listChange: return nil
         }
     }
 }

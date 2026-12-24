@@ -150,6 +150,28 @@ class M2LogicTest {
     }
 
     @Test
+    fun quickReactionsShowTheMostUsedFirst() {
+        fun emoji(value: String) = requireNotNull(Tapback.fromWire(value))
+        assertEquals(Tapback.quickPicks, TapbackLogic.quickPicks(emptyMap()))
+        // The defaults fill the row, without repeating what is already there.
+        assertEquals(
+            listOf("🔥", "❤️", "🎉", "👍", "😂", "👎", "😮", "😢", "🙏"),
+            TapbackLogic.quickPicks(
+                mapOf(Tapback.PARTY to 2, emoji("🔥") to 5, Tapback.HEART to 2, emoji("✅") to 0),
+            ).map { it.emoji },
+        )
+
+        // More different ones than there are spots: the least used are left out.
+        val animals = listOf("🐶", "🐱", "🐭", "🐹", "🐰", "🦊", "🐻", "🐼", "🐨", "🐯").map(::emoji)
+        val counts = animals.withIndex().associate { (index, animal) -> animal to 20 - index }
+        assertEquals(animals.take(9), TapbackLogic.quickPicks(counts))
+        // The user's own reaction is still offered, so it can be removed.
+        assertEquals(animals.take(9) + Tapback.HEART, TapbackLogic.menuChoices(Tapback.HEART, counts))
+        assertEquals(animals.take(9), TapbackLogic.menuChoices(animals[0], counts))
+        assertEquals(animals.take(9), TapbackLogic.menuChoices(null, counts))
+    }
+
+    @Test
     fun notificationTitleFallsBackToAppName() {
         assertEquals("Family", NotificationRouting.title("Family", "Other"))
         assertEquals("Family", NotificationRouting.title(null, "Family"))

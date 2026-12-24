@@ -2,11 +2,14 @@ package com.ktw.circumvent.ui
 
 import android.net.Uri
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -17,9 +20,17 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.outlined.Block
+import androidx.compose.material.icons.outlined.Checklist
+import androidx.compose.material.icons.outlined.Feedback
+import androidx.compose.material.icons.outlined.PersonRemove
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -32,14 +43,18 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -57,6 +72,7 @@ import com.ktw.circumvent.model.notYetIn
 import com.ktw.circumvent.util.DirectoryPerson
 import com.ktw.circumvent.util.MemberSearch
 import com.ktw.circumvent.util.MemberSearchState
+import com.ktw.circumvent.util.ModerationLogic
 import com.ktw.circumvent.util.NewChatPeople
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -73,7 +89,12 @@ fun ChatInfoScreen(
     onInvitePerson: (DirectoryPerson) -> Unit,
     onPhoneChanged: (String) -> Unit,
     onInvite: () -> Unit,
+    onReport: (uid: String, name: String) -> Unit,
+    onSetBlocked: (uid: String, blocked: Boolean) -> Unit,
+    removingUid: String?,
+    onRemoveMember: (uid: String, name: String) -> Unit,
     onLeave: () -> Unit,
+    onOpenLists: () -> Unit,
     onMuteChanged: (Boolean) -> Unit,
     onThreadStyleChanged: (ThreadStyle) -> Unit,
     onBackgroundPicked: (Uri) -> Unit,
@@ -85,6 +106,40 @@ fun ChatInfoScreen(
     BackHandler(onBack = onBack)
     val openInvites = invites.notYetIn(chat)
     var confirmLeave by rememberSaveable { mutableStateOf(false) }
+
+    /** The member waiting for the "Block?" question. */
+    var confirmBlockUid by rememberSaveable { mutableStateOf<String?>(null) }
+
+    confirmBlockUid?.let { uid ->
+        BlockDialog(
+            name = session.profileFor(uid)?.displayName ?: "this person",
+            onBlock = {
+                confirmBlockUid = null
+                onSetBlocked(uid, true)
+            },
+            onDismiss = { confirmBlockUid = null },
+        )
+    }
+
+    /** The member waiting for the "Remove?" question, which closes if they leave meanwhile. */
+    var confirmRemoveUid by rememberSaveable { mutableStateOf<String?>(null) }
+
+    val removalIsPointless = confirmRemoveUid?.let { !ModerationLogic.canRemove(it, chat, session.uid) } == true
+    LaunchedEffect(removalIsPointless) {
+        if (removalIsPointless) confirmRemoveUid = null
+    }
+
+    confirmRemoveUid?.takeUnless { removalIsPointless }?.let { uid ->
+        val name = session.profileFor(uid)?.displayName ?: "this person"
+        RemoveMemberDialog(
+            name = name,
+            onRemove = {
+                confirmRemoveUid = null
+                onRemoveMember(uid, name)
+            },
+            onDismiss = { confirmRemoveUid = null },
+        )
+    }
 
     if (confirmLeave) {
         AlertDialog(
@@ -164,6 +219,19 @@ fun ChatInfoScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .clickable(role = Role.Button, onClick = onOpenLists)
+                            .heightIn(min = 48.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(Icons.Outlined.Checklist, contentDescription = null)
+                        Text("Lists", modifier = Modifier.weight(1f).padding(horizontal = 12.dp))
+                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null)
+                    }
+                }
+                item {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
                             .padding(bottom = 16.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -186,7 +254,26 @@ fun ChatInfoScreen(
                     )
                 }
                 item { Text("Members", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(bottom = 8.dp)) }
-                items(chat.memberIds) { uid -> PersonRow(session.profileFor(uid)) }
+                items(chat.memberIds) { uid ->
+                    val isBlocked = uid in session.blockedUids
+                    PersonRow(session.profileFor(uid), isBlocked) {
+                        if (uid != session.uid) {
+                            val name = session.profileFor(uid)?.displayName ?: "this person"
+                            MemberMenu(
+                                name = name,
+                                isBlocked = isBlocked,
+                                isWorking = session.changingBlockUid == uid || removingUid == uid,
+                                canChangeBlock = session.changingBlockUid == null,
+                                onReport = { onReport(uid, name) },
+                                onBlock = { confirmBlockUid = uid },
+                                onUnblock = { onSetBlocked(uid, false) },
+                                canRemove = ModerationLogic.canRemove(uid, chat, session.uid),
+                                isRemoveEnabled = removingUid == null && !info.isLeaving,
+                                onRemove = { confirmRemoveUid = uid },
+                            )
+                        }
+                    }
+                }
                 if (openInvites.isNotEmpty()) {
                     item {
                         Column(Modifier.padding(top = 16.dp, bottom = 8.dp)) {
@@ -198,7 +285,7 @@ fun ChatInfoScreen(
                             )
                         }
                     }
-                    items(openInvites) { PersonRow(session.profileFor(it.uid)) }
+                    items(openInvites) { PersonRow(session.profileFor(it.uid), it.uid in session.blockedUids) }
                 }
                 if (chat.isGroup) {
                     memberSearch(chat, openInvites, info.search, onSearchChanged, onInvitePerson)
@@ -222,7 +309,7 @@ fun ChatInfoScreen(
                         }
                         TextButton(
                             onClick = { confirmLeave = true },
-                            enabled = !info.isLeaving && !info.name.isSaving,
+                            enabled = !info.isLeaving && !info.name.isSaving && removingUid == null,
                             modifier = Modifier.padding(top = 16.dp),
                         ) {
                             Text(
@@ -337,9 +424,77 @@ private fun LazyListScope.memberSearch(
 }
 
 @Composable
-private fun PersonRow(profile: PublicProfile?) {
+private fun PersonRow(profile: PublicProfile?, isBlocked: Boolean, action: @Composable () -> Unit = {}) {
     Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         AvatarCircle(profile?.displayName ?: "Member", profile?.avatarColor ?: AvatarPalette.colors.first(), 36, profile?.photoURL)
-        Text(profile?.displayName ?: "Family member", modifier = Modifier.padding(start = 12.dp))
+        Column(Modifier.weight(1f).padding(start = 12.dp)) {
+            Text(profile?.displayName ?: "Family member")
+            if (isBlocked) {
+                Text("Blocked", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            }
+        }
+        action()
+    }
+}
+
+/** What can be done about another member. */
+@Composable
+private fun MemberMenu(
+    name: String,
+    isBlocked: Boolean,
+    isWorking: Boolean,
+    /** Blocks change one at a time. */
+    canChangeBlock: Boolean,
+    onReport: () -> Unit,
+    onBlock: () -> Unit,
+    onUnblock: () -> Unit,
+    canRemove: Boolean,
+    isRemoveEnabled: Boolean,
+    onRemove: () -> Unit,
+) {
+    var isOpen by remember { mutableStateOf(false) }
+    Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+        if (isWorking) {
+            CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
+            return@Box
+        }
+        IconButton(onClick = { isOpen = true }) {
+            Icon(Icons.Filled.MoreVert, contentDescription = "Options for $name")
+        }
+        DropdownMenu(expanded = isOpen, onDismissRequest = { isOpen = false }) {
+            DropdownMenuItem(
+                text = { Text("Report") },
+                leadingIcon = { Icon(Icons.Outlined.Feedback, contentDescription = null) },
+                onClick = {
+                    isOpen = false
+                    onReport()
+                },
+            )
+            DropdownMenuItem(
+                text = {
+                    Text(
+                        if (isBlocked) "Unblock" else "Block",
+                        color = if (isBlocked) Color.Unspecified else MaterialTheme.colorScheme.error,
+                    )
+                },
+                leadingIcon = { Icon(Icons.Outlined.Block, contentDescription = null) },
+                enabled = canChangeBlock,
+                onClick = {
+                    isOpen = false
+                    if (isBlocked) onUnblock() else onBlock()
+                },
+            )
+            if (canRemove) {
+                DropdownMenuItem(
+                    text = { Text("Remove from Group", color = MaterialTheme.colorScheme.error) },
+                    leadingIcon = { Icon(Icons.Outlined.PersonRemove, contentDescription = null) },
+                    enabled = isRemoveEnabled,
+                    onClick = {
+                        isOpen = false
+                        onRemove()
+                    },
+                )
+            }
+        }
     }
 }

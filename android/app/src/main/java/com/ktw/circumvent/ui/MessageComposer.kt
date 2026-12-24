@@ -15,6 +15,7 @@ import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.outlined.AddCircleOutline
+import androidx.compose.material.icons.outlined.Checklist
 import androidx.compose.material.icons.outlined.GifBox
 import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.PhotoLibrary
@@ -63,6 +64,7 @@ class ComposerMenu(
     private val onTakePhoto: (() -> Unit)? = null,
     private val onTakeVideo: (() -> Unit)? = null,
     private val onGif: (() -> Unit)? = null,
+    private val onLists: (() -> Unit)? = null,
     private val onFormat: (() -> Unit)? = null,
     /** The draft has formatting, which the message box itself doesn't show. */
     val hasFormatting: Boolean = false,
@@ -74,6 +76,7 @@ class ComposerMenu(
             onTakePhoto?.let { ComposerMenuItem("Take Photo", Icons.Outlined.PhotoCamera, it) },
             onTakeVideo?.let { ComposerMenuItem("Take Video", Icons.Outlined.Videocam, it) },
             onGif?.let { ComposerMenuItem("GIF", Icons.Outlined.GifBox, it) },
+            onLists?.let { ComposerMenuItem("Lists", Icons.Outlined.Checklist, it) },
             onFormat?.let {
                 ComposerMenuItem(if (hasFormatting) "Edit Formatting" else "Format Text", Icons.Outlined.TextFormat, it)
             },

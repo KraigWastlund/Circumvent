@@ -12,6 +12,7 @@
     "test:join-links": "npm --prefix functions run build && node --test tests/joinLinks.emulator.test.mjs",
     "test:event-reminders": "npm --prefix functions run build && node --test tests/eventReminders.emulator.test.mjs",
     "test:profile-events": "npm --prefix functions run build && node --test tests/profileEvents.emulator.test.mjs",
+    "test:shared-list-lines": "npm --prefix functions run build && node --test tests/sharedListLines.emulator.test.mjs",
     "test:message-encryption": "npm --prefix functions run build && node --test tests/messageEncryption.emulator.test.mjs"
   },
   "devDependencies": {

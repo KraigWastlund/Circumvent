@@ -183,6 +183,7 @@ enum FirestoreMapper {
             pollVotes: PollMessage.decodeVotes(data[PollMessage.votesField], for: poll),
             replyToId: MessageReply.decode(data[MessageReply.field]),
             mentions: type == .text ? MessageMentions.decode(data[MessageMentions.field]) : [:],
+            list: type == .listChange ? SharedListLink(message: data) : nil,
             createdAt: createdAt,
             editedAt: date(from: data["editedAt"]),
             tapbacks: tapbacks,
@@ -214,9 +215,20 @@ enum FirestoreMapper {
             avatarColor: data["avatarColor"] as? String ?? AvatarPalette.colors[0],
             photoURL: data["photoURL"] as? String,
             fcmTokens: stringMap(data["fcmTokens"]),
+            reactionCounts: reactionCounts(data["reactionCounts"]),
             createdAt: createdAt,
             updatedAt: updatedAt
         )
+    }
+
+    private static func reactionCounts(_ value: Any?) -> [Tapback: Int] {
+        var counts: [Tapback: Int] = [:]
+        for (key, count) in value as? [String: Any] ?? [:] {
+            guard let tapback = Tapback.fromWire(key),
+                  let count = (count as? NSNumber)?.intValue, count > 0 else { continue }
+            counts[tapback] = count
+        }
+        return counts
     }
 
     static func publicProfile(id: String, data: [String: Any]) -> PublicProfile? {

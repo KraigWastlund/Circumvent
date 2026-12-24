@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Edit
@@ -29,6 +30,8 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -39,6 +42,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -71,7 +75,18 @@ fun ChatListScreen(
     onNewChat: () -> Unit,
     onSettings: () -> Unit,
     onRefresh: () -> Unit,
+    /** The chat open beside the list, which is highlighted. */
+    openChatId: String? = null,
 ) {
+    val listState = rememberLazyListState()
+    // The list otherwise stays with the row that was first, so a chat moving up to the top, such as
+    // the one being written in beside the list, would go out of sight.
+    remember(session.invites.map { it.chatId }, session.chats.map { it.id }) {
+        Snapshot.withoutReadObservation {
+            val isAtTop = listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0
+            if (isAtTop) listState.requestScrollToItem(0)
+        }
+    }
     Scaffold(
         topBar = {
             TopAppBar(
@@ -98,7 +113,7 @@ fun ChatListScreen(
                 modifier = Modifier.fillMaxSize(),
             ) {
                 // Also a list without chats, because only something that scrolls can be pulled down.
-                LazyColumn(Modifier.fillMaxSize()) {
+                LazyColumn(Modifier.fillMaxSize(), state = listState) {
                     // First, because the invite it is about can be gone, leaving an empty list.
                     session.inviteError?.let { error ->
                         item {
@@ -130,6 +145,7 @@ fun ChatListScreen(
                             chat = chat,
                             title = titleFor(chat),
                             session = session,
+                            isOpen = chat.id == openChatId,
                             onClick = { onOpenChat(chat.id) },
                         )
                     }
@@ -195,18 +211,20 @@ private const val ROW_AVATAR_SIZE = 54
 private const val LARGE_FONT_SCALE = 1.3f
 
 @Composable
-private fun ChatRow(chat: Chat, title: String, session: SessionState, onClick: () -> Unit) {
+private fun ChatRow(chat: Chat, title: String, session: SessionState, isOpen: Boolean, onClick: () -> Unit) {
+    val background = if (isOpen) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.background
     val currentUid = session.uid.orEmpty()
     val unread = ReadReceiptLogic.isUnread(chat, currentUid)
     val muted = chat.isMutedBy(currentUid)
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .then(if (isOpen) Modifier.background(background).semantics { selected = true } else Modifier)
             .clickable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        RowAvatar(chat, title, session)
+        RowAvatar(chat, title, session, background)
         Column(
             modifier = Modifier.padding(start = 14.dp).weight(1f),
             verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -232,7 +250,7 @@ private fun ChatRow(chat: Chat, title: String, session: SessionState, onClick: (
             }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    preview(chat, session),
+                    preview(chat, session, background.toArgb()),
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = if (unread) FontWeight.Medium else FontWeight.Normal,
                     color = if (unread) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -255,7 +273,7 @@ private fun ChatRow(chat: Chat, title: String, session: SessionState, onClick: (
 }
 
 @Composable
-private fun RowAvatar(chat: Chat, title: String, session: SessionState) {
+private fun RowAvatar(chat: Chat, title: String, session: SessionState, background: Color) {
     if (chat.isGroup) {
         val currentUid = session.uid.orEmpty()
         val description = ChatListRowLogic.clusterDescription(chat, currentUid) { session.profileFor(it)?.displayName }
@@ -264,6 +282,7 @@ private fun RowAvatar(chat: Chat, title: String, session: SessionState) {
             profileFor = session::profileFor,
             size = ROW_AVATAR_SIZE,
             modifier = Modifier.clearAndSetSemantics { contentDescription = description },
+            background = background,
         )
     } else {
         val other = otherMember(chat, session)
@@ -314,11 +333,10 @@ private fun iconBaseline(icon: Measured): Int = icon.measuredHeight * 7 / 8
 
 /** The last message; in a group it starts with the sender's name in their color. */
 @Composable
-private fun preview(chat: Chat, session: SessionState): AnnotatedString {
+private fun preview(chat: Chat, session: SessionState, background: Int): AnnotatedString {
     val text = chat.lastMessageText?.ifBlank { null } ?: return AnnotatedString("No messages yet")
     val sender = ChatListRowLogic.senderLabel(chat, session.uid.orEmpty()) { session.profileFor(it)?.displayName }
         ?: return AnnotatedString(text)
-    val background = MaterialTheme.colorScheme.background.toArgb()
     val color = session.profileFor(chat.lastMessageSenderId)?.avatarColor
         ?.let(RgbColor::parse)
         ?.readableOn(RgbColor(background.red, background.green, background.blue))

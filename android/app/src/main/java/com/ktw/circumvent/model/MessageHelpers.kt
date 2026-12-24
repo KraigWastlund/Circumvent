@@ -18,6 +18,10 @@ object MessageHelpers {
                 val trimmed = message.text?.trim().orEmpty()
                 trimmed.ifEmpty { "Someone was added" }
             }
+            MessageType.LIST_CHANGE -> {
+                val trimmed = message.text?.trim().orEmpty()
+                trimmed.ifEmpty { "A list was updated" }
+            }
         }
     }
 

@@ -26,6 +26,8 @@ struct ChatAutoScroll: Equatable {
     static let bottomTolerance: CGFloat = 80
     /// How long after the user's last touch / scroll a scrolled-up list may be moved for them.
     static let idleGrace: TimeInterval = 20
+    /// How long after our own scroll to the bottom the list may still be moved by the system.
+    static let settleTime: TimeInterval = 1.5
 
     /// What the view should do.
     enum Action: Equatable {
@@ -52,6 +54,10 @@ struct ChatAutoScroll: Equatable {
     private(set) var lastUserInteraction: Date?
     /// Our own scroll to the bottom is in flight; its intermediate offsets are not the user scrolling up.
     private var programmaticScrollInFlight = false
+    /// Until then, or until the user touches the list, leaving the bottom is not the user
+    /// scrolling up. With a very long message just added, SwiftUI sometimes moves the list a few
+    /// screens up shortly after it has come to rest at the bottom.
+    private var settlesUntil: Date?
     /// Our own scroll to a quoted or found message is in flight; nothing may pull the list back down.
     private(set) var jumpInFlight = false
     private var contentHeight: CGFloat?
@@ -88,6 +94,9 @@ struct ChatAutoScroll: Equatable {
             isAtBottom = true
             programmaticScrollInFlight = false
         } else if !sizeChanged && !firstMeasurement && !programmaticScrollInFlight {
+            if isAtBottom, !isUserManipulating, let settlesUntil, now < settlesUntil {
+                return newInformationBelowFold(now: now)
+            }
             // Offset-only change while not ours: the user scrolled away from the bottom.
             isAtBottom = false
         }
@@ -106,6 +115,7 @@ struct ChatAutoScroll: Equatable {
         lastUserInteraction = now
         if manipulating {
             programmaticScrollInFlight = false
+            settlesUntil = nil
             if jumpInFlight {
                 jumpInFlight = false
                 isAtBottom = distanceFromBottom <= Self.bottomTolerance
@@ -129,7 +139,7 @@ struct ChatAutoScroll: Equatable {
 
     /// Call right before actually scrolling to the bottom. Returns false (and keeps the scroll
     /// pending) when the user grabbed the list or opened a message's menu in the meantime.
-    mutating func beginScrollToBottom() -> Bool {
+    mutating func beginScrollToBottom(now: Date) -> Bool {
         guard !isUserManipulating, !isMenuOpen else {
             hasPendingScroll = true
             return false
@@ -137,6 +147,8 @@ struct ChatAutoScroll: Equatable {
         hasPendingScroll = false
         isAtBottom = true
         programmaticScrollInFlight = true
+        // Not extended by the scrolls it causes, so they come to an end.
+        if settlesUntil.map({ now >= $0 }) ?? true { settlesUntil = now.addingTimeInterval(Self.settleTime) }
         return true
     }
 
@@ -145,6 +157,7 @@ struct ChatAutoScroll: Equatable {
     mutating func beginJump(now: Date) {
         jumpInFlight = true
         programmaticScrollInFlight = false
+        settlesUntil = nil
         hasPendingScroll = false
         isAtBottom = false
         lastUserInteraction = now
@@ -216,7 +229,8 @@ struct ChatAutoScroll: Equatable {
     ///   - orderedIds: All rows top to bottom.
     ///   - rowBelowFold: For rows currently laid out (lazy list): true when part of the row
     ///     is hidden below the visible area. Rows not laid out are treated as below the fold
-    ///     when they come after every laid-out row, otherwise as above it.
+    ///     when they come after every laid-out row or after one that is below it (very long
+    ///     messages are always laid out), otherwise as above it.
     static func hasChangesBelowFold(
         changedIds: [String],
         orderedIds: [String],
@@ -226,6 +240,7 @@ struct ChatAutoScroll: Equatable {
         var indexById: [String: Int] = [:]
         for (index, id) in orderedIds.enumerated() { indexById[id] = index }
         let lastLaidOut = rowBelowFold.keys.compactMap { indexById[$0] }.max()
+        let firstBelow = rowBelowFold.filter(\.value).keys.compactMap { indexById[$0] }.min()
         for id in changedIds {
             if let below = rowBelowFold[id] {
                 if below { return true }
@@ -233,6 +248,7 @@ struct ChatAutoScroll: Equatable {
             }
             guard let index = indexById[id] else { continue }
             if lastLaidOut.map({ index > $0 }) ?? true { return true }
+            if let firstBelow, index > firstBelow { return true }
         }
         return false
     }
