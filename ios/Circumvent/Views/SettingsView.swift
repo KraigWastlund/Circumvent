@@ -20,6 +20,7 @@ struct SettingsView: View {
     @State private var showPaywall = false
     /// Device-only voice message setting.
     @LiveModeStorage private var liveMode
+    @LabsStorage private var recordLayout: ComposerRecordLayout
     /// Device-only light or dark setting. Applied in `CircumventApp`.
     @AppStorage(AppAppearance.storageKey) private var appearance = AppAppearance.system
 
@@ -124,8 +125,8 @@ struct SettingsView: View {
                     Text("Voice Messages")
                 } footer: {
                     Text(liveMode
-                         ? "Hold the mic or video button to record and let go to send. Slide left to cancel. New voice messages play as they arrive while you're viewing that chat."
-                         : "Tap the mic or video button to start recording, then tap Send. Turn on Live Mode to hold to record and play new voice messages automatically while you're viewing that chat.")
+                         ? "\(recordHint) and let go to send. Slide left to cancel. New voice messages play as they arrive while you're viewing that chat."
+                         : "\(recordHint), then tap Send. Turn on Live Mode to hold to record and play new voice messages automatically while you're viewing that chat.")
                         .foregroundStyle(Color.smallPrint)
                 }
 
@@ -219,6 +220,8 @@ struct SettingsView: View {
 
                 SimulateFreeSection()
 
+                LabsSection()
+
                 Section {
                     Toggle(isOn: $crashReportsEnabled) {
                         SettingsToggleLabel(
@@ -235,10 +238,7 @@ struct SettingsView: View {
                 } header: {
                     Text("Diagnostics")
                 } footer: {
-                    Text(verbatim: versionFooter)
-                        .foregroundStyle(Color.smallPrint)
-                        .frame(maxWidth: .infinity, alignment: .center)
-                        .padding(.top, 8)
+                    LabsVersionFooter()
                 }
             }
             .appScreenBackground(grouped: true)
@@ -277,6 +277,16 @@ struct SettingsView: View {
         .onDisappear(perform: saveAfterClose)
     }
 
+    /// How a recording starts.
+    private var recordHint: String {
+        switch (recordLayout, liveMode) {
+        case (.fiveButtons, true): return "Hold the mic or video button to record"
+        case (.fiveButtons, false): return "Tap the mic or video button to start recording"
+        case (.fourButtons, true): return "Hold the record button, slide up to the mic or camera to record,"
+        case (.fourButtons, false): return "Tap the record button, then the mic or camera to start recording"
+        }
+    }
+
     private var edit: ProfileEdit {
         ProfileEdit(displayName: displayName, avatarColor: avatarColor)
     }
@@ -309,10 +319,6 @@ struct SettingsView: View {
               let unsaved = edit.unsaved(comparedTo: saved) else { return }
         let session = appSession
         Task { await session.saveProfileAfterClose(unsaved) }
-    }
-
-    private var versionFooter: String {
-        "Yak Yak \(AppVersion.display)"
     }
 }
 
