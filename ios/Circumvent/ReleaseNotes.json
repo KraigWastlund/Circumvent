@@ -1,5 +1,11 @@
 [
   {
+    "build": 51,
+    "version": "1.0",
+    "date": "2026-12-24",
+    "notes": "Fixed: in Choose a Reaction, tapping the emoji box no longer brings up an AutoFill button that covers the title. An emoji you pick is now added as your reaction however you enter it, whether you tap it on the keyboard or find it with Search Emoji."
+  },
+  {
     "build": 50,
     "version": "1.0",
     "date": "2026-12-24",
