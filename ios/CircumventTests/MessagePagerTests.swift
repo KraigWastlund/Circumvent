@@ -337,7 +337,7 @@ private final class PlaceModel: ObservableObject {
     init(rowHeight: @escaping (Int) -> CGFloat) { self.rowHeight = rowHeight }
 }
 
-/// Same structure as the message list in `ChatThreadView`.
+/// Same structure as the message list in `ChatThreadView`, with one message per segment.
 private struct PlaceView: View {
     @ObservedObject var model: PlaceModel
 

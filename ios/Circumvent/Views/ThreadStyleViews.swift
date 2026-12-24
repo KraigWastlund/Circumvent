@@ -66,14 +66,17 @@ enum ThreadDays {
     }
 }
 
-/// Splits the thread into stretches of ordinary messages, each shown in a lazy stack, and
-/// stretches of very long ones, shown in a plain stack.
+/// Splits the thread into the rows of its lazy stack: a few messages each, and very long
+/// messages on their own.
 ///
-/// A lazy stack guesses the height of rows it hasn't laid out from those it has. One message
-/// that is several screens tall makes it think every row is, and scrolling away from that
-/// message then lays out a hundred or more rows at once to find its place: the thread freezes.
-/// Long messages aren't lazy at all because the list has to know their height to scroll to
-/// the bottom or to a message.
+/// A lazy stack guesses the height of rows it hasn't laid out from those it has. With one row
+/// per message, a message several screens tall makes it think every row is, and scrolling away
+/// from that message then lays out a hundred or more rows at once to find its place: the thread
+/// freezes (#170). A handful of messages is about as tall as a long one, so the guess stays close.
+///
+/// It has to be one lazy stack with nothing else beside it. With several, or with long messages
+/// between them, SwiftUI loses its place when the thread updates and jumps away from the bottom,
+/// on any letter typed in the message box (#175).
 struct ThreadSegments {
     struct Segment: Identifiable, Equatable {
         let id: Int
@@ -84,9 +87,7 @@ struct ThreadSegments {
     /// Around a screen of text.
     static let longTextLength = 1200
     static let longLineCount = 30
-    /// Only the newest are set apart: they stay in memory, also when scrolled away. In a chat
-    /// with this many, long rows are what the lazy stack should expect anyway.
-    static let maxLongMessages = 20
+    static let maxMessages = 10
 
     private var segmentIds: [String: Int] = [:]
     private var nextId = 0
@@ -97,17 +98,23 @@ struct ThreadSegments {
         return units.count > longTextLength || units.lazy.filter { $0 == 10 }.count >= longLineCount
     }
 
-    /// The segments in order, none of them empty. A segment keeps its id while messages are
-    /// added before or after it, so its rows stay the same views.
+    /// The segment a message was in at the last update.
+    func segmentId(of messageId: String) -> Int? {
+        segmentIds[messageId]
+    }
+
+    /// The segments in order, none of them empty. Messages stay in their segment and it keeps
+    /// its id while others are added before or after it, so its rows stay the same views.
     mutating func update(_ messages: [Message]) -> [Segment] {
-        let longIds = Set(messages.reversed().lazy.filter(Self.isLong).prefix(Self.maxLongMessages).map(\.id))
-        var groups: [(isLong: Bool, messages: [Message])] = []
+        var groups: [(known: Int?, isLong: Bool, messages: [Message])] = []
         for message in messages {
-            let isLong = longIds.contains(message.id)
-            if groups.last?.isLong == isLong {
+            let isLong = Self.isLong(message)
+            let known = segmentIds[message.id]
+            if let last = groups.last, !isLong, !last.isLong,
+               known.map({ $0 == last.known }) ?? (last.messages.count < Self.maxMessages) {
                 groups[groups.count - 1].messages.append(message)
             } else {
-                groups.append((isLong, [message]))
+                groups.append((known, isLong, [message]))
             }
         }
         var used = Set<Int>()
@@ -115,7 +122,7 @@ struct ThreadSegments {
         var segments: [Segment] = []
         for group in groups {
             let id: Int
-            if let known = group.messages.compactMap({ segmentIds[$0.id] }).first(where: { !used.contains($0) }) {
+            if let known = group.known, !used.contains(known) {
                 id = known
             } else {
                 id = nextId
