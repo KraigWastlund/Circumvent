@@ -3,9 +3,9 @@ import Foundation
 import Observation
 import UIKit
 
-/// Records one quick video message at a time, starting with the front camera, with a live
-/// preview and switching cameras while recording. Anything that interrupts it (a call, the
-/// app going to the background) discards the clip and turns the camera off.
+/// Records one quick video message at a time with the front camera, with a live preview.
+/// Anything that interrupts it (a call, the app going to the background) discards the clip and
+/// turns the camera off, unless the clip already has its full length.
 @MainActor
 @Observable
 final class VideoMessageRecorder {
@@ -25,36 +25,33 @@ final class VideoMessageRecorder {
 
     private(set) var phase: Phase = .idle
     private(set) var elapsed: TimeInterval = 0
-    /// Nothing more is recorded. The clip waits to be sent or cancelled.
+    /// The camera is off and the clip waits to be sent or cancelled.
     private(set) var reachedLimit = false
     private(set) var hasSound = false
-    private(set) var isSwitchingCamera = false
     private(set) var previewLayer: AVCaptureVideoPreviewLayer?
 
-    /// The camera is on for the user: show the preview.
+    /// A clip is being recorded, or waits to be sent or cancelled.
     var isActive: Bool { phase == .starting || phase == .recording }
-    var canSwitchCamera: Bool { rotations.count > 1 && phase == .recording && !reachedLimit && !isSwitchingCamera }
 
-    static let isAvailable = camera(.front) != nil || camera(.back) != nil
+    static let isAvailable = frontCamera != nil
 
-    private var position: AVCaptureDevice.Position = .front
-    /// For each camera, how to turn its picture so it is upright.
-    private var rotations: [AVCaptureDevice.Position: AVCaptureDevice.RotationCoordinator] = [:]
+    /// How to turn the picture so it is upright.
+    @ObservationIgnored private var rotation: AVCaptureDevice.RotationCoordinator?
     @ObservationIgnored private var engine: VideoMessageEngine?
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
     @ObservationIgnored private var onLimit: () -> Void = {}
     @ObservationIgnored private var onFailure: (Failure) -> Void = { _ in }
 
-    static func camera(_ position: AVCaptureDevice.Position) -> AVCaptureDevice? {
-        AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: position)
+    /// The only camera ever used for these.
+    private static var frontCamera: AVCaptureDevice? {
+        AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .front)
     }
 
     /// Call only after camera permission is granted. Without microphone permission the video
     /// has no sound. `onFailure` comes after the clip was discarded.
     func start(onLimit: @escaping () -> Void, onFailure: @escaping (Failure) -> Void) {
         guard phase == .idle else { return }
-        let cameras = [Self.camera(.front), Self.camera(.back)].compactMap { $0 }
-        guard let first = cameras.first else {
+        guard let camera = Self.frontCamera else {
             onFailure(.cameraFailed)
             return
         }
@@ -74,25 +71,12 @@ final class VideoMessageRecorder {
         self.onLimit = onLimit
         self.onFailure = onFailure
         previewLayer = layer
-        rotations = Dictionary(uniqueKeysWithValues: cameras.map {
-            ($0.position, AVCaptureDevice.RotationCoordinator(device: $0, previewLayer: layer))
-        })
-        position = first.position
+        rotation = AVCaptureDevice.RotationCoordinator(device: camera, previewLayer: layer)
         elapsed = 0
         reachedLimit = false
-        isSwitchingCamera = false
         phase = .starting
         observeInterruptions(of: engine.session)
-        engine.start(camera: first, angle: captureAngle, withSound: hasSound)
-    }
-
-    func switchCamera() {
-        guard canSwitchCamera, let engine else { return }
-        let next: AVCaptureDevice.Position = position == .front ? .back : .front
-        guard let camera = Self.camera(next), let angle = rotations[next]?.videoRotationAngleForHorizonLevelCapture
-        else { return }
-        isSwitchingCamera = true
-        engine.switchCamera(to: camera, angle: angle)
+        engine.start(camera: camera, angle: captureAngle, withSound: hasSound)
     }
 
     /// Throws the clip away.
@@ -114,7 +98,7 @@ final class VideoMessageRecorder {
     }
 
     private var captureAngle: CGFloat {
-        rotations[position]?.videoRotationAngleForHorizonLevelCapture ?? 90
+        rotation?.videoRotationAngleForHorizonLevelCapture ?? 90
     }
 
     private func handle(_ event: VideoMessageEngine.Event) {
@@ -125,6 +109,7 @@ final class VideoMessageRecorder {
             // Read again: by now the phone knows how it is held.
             engine?.record(angle: captureAngle)
         case .progress(let seconds):
+            guard !reachedLimit else { return }
             phase = .recording
             // Tenths are all the timer needs.
             let rounded = (seconds * 10).rounded(.down) / 10
@@ -133,11 +118,8 @@ final class VideoMessageRecorder {
             guard !reachedLimit else { return }
             elapsed = VideoMessageLimits.maxDuration
             reachedLimit = true
+            engine?.stop()
             onLimit()
-        case .switched(let newPosition):
-            position = newPosition
-            isSwitchingCamera = false
-            turnPreview()
         case .failed:
             fail(.cameraFailed)
         }
@@ -145,13 +127,14 @@ final class VideoMessageRecorder {
 
     private func turnPreview() {
         guard let connection = previewLayer?.connection,
-              let angle = rotations[position]?.videoRotationAngleForHorizonLevelPreview,
+              let angle = rotation?.videoRotationAngleForHorizonLevelPreview,
               connection.isVideoRotationAngleSupported(angle) else { return }
         connection.videoRotationAngle = angle
     }
 
+    /// A clip with its full length is kept: nothing about it needs the camera any more.
     private func fail(_ failure: Failure) {
-        guard isActive else { return }
+        guard isActive, !reachedLimit else { return }
         let report = onFailure
         cancel()
         report(failure)
@@ -165,10 +148,9 @@ final class VideoMessageRecorder {
         onLimit = {}
         onFailure = { _ in }
         previewLayer = nil
-        rotations = [:]
+        rotation = nil
         elapsed = 0
         reachedLimit = false
-        isSwitchingCamera = false
         phase = .idle
         VoicePlayer.shared.isRecording = false
         if hasSound { VoiceAudioSession.deactivate() }
@@ -205,7 +187,6 @@ private final class VideoMessageEngine: NSObject, @unchecked Sendable {
         case running
         case progress(TimeInterval)
         case reachedLimit
-        case switched(AVCaptureDevice.Position)
         case failed
     }
 
@@ -216,11 +197,16 @@ private final class VideoMessageEngine: NSObject, @unchecked Sendable {
     private let queue = DispatchQueue(label: "com.ktw.circumvent.video-message", qos: .userInitiated)
     private let videoOutput = AVCaptureVideoDataOutput()
     private let audioOutput = AVCaptureAudioDataOutput()
-    private var cameraInput: AVCaptureDeviceInput?
     private var writer: VideoMessageWriter?
     private var angle: CGFloat = 90
     /// Frames still on their way from before the picture was turned.
     private var framesToSkip = 0
+    /// Recording is over; `isSaved` follows once `clip` is written, or nil if there is none.
+    private var isClosed = false
+    private var isSaved = false
+    private var isCancelled = false
+    private var clip: URL?
+    private var onSaved: (@MainActor (URL?) -> Void)?
 
     func start(camera: AVCaptureDevice, angle: CGFloat, withSound: Bool) {
         queue.async { [self] in
@@ -236,7 +222,7 @@ private final class VideoMessageEngine: NSObject, @unchecked Sendable {
 
     func record(angle: CGFloat) {
         queue.async { [self] in
-            guard writer == nil else { return }
+            guard writer == nil, !isClosed, !isCancelled else { return }
             if angle != self.angle {
                 self.angle = angle
                 turnFrames()
@@ -249,47 +235,60 @@ private final class VideoMessageEngine: NSObject, @unchecked Sendable {
         }
     }
 
-    /// Keeps the current camera if the other one can't be used.
-    func switchCamera(to camera: AVCaptureDevice, angle: CGFloat) {
-        queue.async { [self] in
-            guard let old = cameraInput else { return }
-            if let new = try? AVCaptureDeviceInput(device: camera) {
-                session.beginConfiguration()
-                session.removeInput(old)
-                if session.canAddInput(new) {
-                    session.addInput(new)
-                    cameraInput = new
-                    self.angle = angle
-                } else if session.canAddInput(old) {
-                    session.addInput(old)
-                }
-                turnFrames()
-                session.commitConfiguration()
-            }
-            send(.switched(cameraInput?.device.position ?? camera.position))
-        }
+    /// Turns the camera off and saves the clip, which then waits for `finish` or `cancel`.
+    func stop() {
+        queue.async { [self] in close() }
     }
 
     func finish(_ completion: @escaping @MainActor (URL?) -> Void) {
         queue.async { [self] in
-            let writer = self.writer
-            self.writer = nil
-            session.stopRunning()
-            guard let writer else {
-                Self.onMain { completion(nil) }
-                return
-            }
-            writer.finish { url in Self.onMain { completion(url) } }
+            onSaved = completion
+            close()
+            deliver()
         }
     }
 
     func cancel(_ completion: @escaping @MainActor () -> Void) {
         queue.async { [self] in
+            isCancelled = true
             writer?.cancel()
             writer = nil
             session.stopRunning()
+            removeSavedClip()
             Self.onMain(completion)
         }
+    }
+
+    private func close() {
+        guard !isClosed else { return }
+        isClosed = true
+        session.stopRunning()
+        guard let writer else {
+            isSaved = true
+            return
+        }
+        self.writer = nil
+        writer.finish { url in
+            self.queue.async { [self] in
+                clip = url
+                isSaved = true
+                if isCancelled { removeSavedClip() } else { deliver() }
+            }
+        }
+    }
+
+    /// Hands the clip over once it is both saved and asked for.
+    private func deliver() {
+        guard isSaved, let onSaved else { return }
+        self.onSaved = nil
+        let url = clip
+        clip = nil
+        Self.onMain { onSaved(url) }
+    }
+
+    private func removeSavedClip() {
+        if let clip { try? FileManager.default.removeItem(at: clip) }
+        clip = nil
     }
 
     private func configure(camera: AVCaptureDevice, withSound: Bool) -> Bool {
@@ -300,7 +299,6 @@ private final class VideoMessageEngine: NSObject, @unchecked Sendable {
         guard let input = try? AVCaptureDeviceInput(device: camera), session.canAddInput(input),
               session.canAddOutput(videoOutput) else { return false }
         session.addInput(input)
-        cameraInput = input
         session.sessionPreset = session.canSetSessionPreset(.hd1280x720) ? .hd1280x720 : .high
         videoOutput.videoSettings = [
             kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
@@ -319,8 +317,7 @@ private final class VideoMessageEngine: NSObject, @unchecked Sendable {
         return true
     }
 
-    /// The frames themselves are turned, since one file can't have a different rotation for
-    /// each camera. Not mirrored, like videos from the Camera app.
+    /// The frames themselves are turned. Not mirrored, like videos from the Camera app.
     private func turnFrames() {
         guard let connection = videoOutput.connection(with: .video) else { return }
         if connection.isVideoRotationAngleSupported(angle) { connection.videoRotationAngle = angle }

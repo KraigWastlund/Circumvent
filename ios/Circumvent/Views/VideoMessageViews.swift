@@ -1,16 +1,17 @@
 import AVFoundation
 import SwiftUI
 
-/// The composer's video button: hold to record, release to send, slide left to cancel,
-/// whatever Live Mode is set to. Asks for the camera and microphone the first time.
+/// The composer's video button: a tap starts recording, or in Live Mode hold to record, release to
+/// send, slide left to cancel. Asks for the camera and microphone the first time.
 struct VideoMessageButton: View {
+    let mode: VoiceRecordingMode
     let isHolding: Bool
-    /// `isHold` is false for VoiceOver, which can't hold: Send or the time limit ends it then.
+    /// `isHold` is false for a tap: Send or Cancel ends it then.
     let onStart: (_ isHold: Bool) -> Void
     let onHoldChanged: (CGFloat) -> Void
     let onHoldEnded: () -> Void
     let onHoldInterrupted: () -> Void
-    /// Permission was just given, which ended the press.
+    /// Permission was just given, which ended the hold.
     let onReady: () -> Void
 
     @Environment(\.openURL) private var openURL
@@ -18,7 +19,8 @@ struct VideoMessageButton: View {
     @State private var isAsking = false
 
     var body: some View {
-        HoldToRecordButton(
+        RecordButton(
+            mode: mode,
             systemImage: "video.fill",
             iconSize: 18,
             label: "Record video message",
@@ -61,13 +63,13 @@ struct VideoMessageButton: View {
             }
             // Without the microphone the video just has no sound.
             if MicrophonePermission.current == .undetermined { _ = await MicrophonePermission.request() }
-            // The questions ended the press; start fresh on the next one.
+            // The questions ended the hold; start fresh on the next one.
             if isHold { onReady() } else { onStart(false) }
         }
     }
 }
 
-/// What the camera sees, above the composer while recording, with the button to switch cameras.
+/// What the camera sees, above the composer while recording.
 struct VideoMessagePreview: View {
     let recorder: VideoMessageRecorder
 
@@ -92,21 +94,6 @@ struct VideoMessagePreview: View {
                     .background(.black.opacity(0.55), in: Capsule())
                     .padding(8)
             }
-        }
-        .overlay(alignment: .bottomTrailing) {
-            Button { recorder.switchCamera() } label: {
-                Image(systemName: "arrow.triangle.2.circlepath.camera.fill")
-                    .font(.system(size: 17))
-                    .foregroundStyle(.white)
-                    .frame(width: 40, height: 40)
-                    .background(.black.opacity(0.55), in: Circle())
-                    .padding(8)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .opacity(recorder.canSwitchCamera ? 1 : 0.5)
-            .disabled(!recorder.canSwitchCamera)
-            .accessibilityLabel("Switch camera")
         }
         .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
         // Smaller when there is little room, such as over the keyboard on a small iPhone.
@@ -140,7 +127,13 @@ struct VideoRecordingBar: View {
                 .buttonStyle(.borderless)
                 .accessibilityLabel("Cancel recording")
             }
-            RecordingDot()
+            if recorder.reachedLimit {
+                Image(systemName: "stop.circle.fill")
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+            } else {
+                RecordingDot()
+            }
             Text("\(MediaDuration.label(seconds: recorder.elapsed)) / \(MediaDuration.label(seconds: VideoMessageLimits.maxDuration))")
                 .font(.subheadline.monospacedDigit())
                 .lineLimit(1)
@@ -148,6 +141,12 @@ struct VideoRecordingBar: View {
             Spacer(minLength: 4)
             if isHolding {
                 SlideToCancelHint(offset: slideOffset, threshold: slideThreshold)
+            } else if recorder.reachedLimit {
+                Text("Tap Send to send")
+                    .font(.caption)
+                    .foregroundStyle(Color.smallPrint)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
             }
         }
         .padding(.horizontal, 10)
