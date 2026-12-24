@@ -1,5 +1,11 @@
 [
   {
+    "build": 49,
+    "version": "1.0",
+    "date": "2026-12-23",
+    "notes": "New: notifications for direct messages now show the sender's profile photo, or their colored initials if they don't have one, with a small Yak Yak icon. Group notifications look the same as before. In Group info, Choose from Contacts lets you pick people from your contacts to invite to the group. Anyone who isn't on Yak Yak yet can be sent a message about it."
+  },
+  {
     "build": 48,
     "version": "1.0",
     "date": "2026-12-23",
