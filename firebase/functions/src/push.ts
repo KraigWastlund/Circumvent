@@ -36,7 +36,7 @@ export interface PushMessage {
   data: {chatId: string; messageId: string; senderId: string; type: string};
   android: {
     priority: "high";
-    notification: {channelId: string; sound: string};
+    notification: {channelId: string; sound: string; tag: string};
   };
   apns: {
     payload: {
@@ -297,6 +297,19 @@ export function unreadChatCount(chats: Array<Record<string, unknown>>, uid: stri
   }).length;
 }
 
+/** Android channel for mentions in muted chats: they alert, but add no dot to the icon. */
+const MUTED_CHANNEL = "messages_muted";
+
+/**
+ * Names an Android notification after its chat, so the app can clear it once the chat is
+ * read. Leave `sentAtMs` out for join requests, which only opening the chat clears. Event
+ * reminders get no tag, because the chat doesn't show them. `id` keeps notifications from
+ * replacing each other. Keep the same as ChatNotificationTag in the Android app.
+ */
+export function chatNotificationTag(chatId: string, sentAtMs: number | undefined, id: string): string {
+  return `chat/${chatId}/${sentAtMs ?? "-"}/${id}`;
+}
+
 /** One message per device, because the badge differs from person to person. */
 export function buildPushMessages(input: {
   devices: DeviceToken[];
@@ -310,9 +323,15 @@ export function buildPushMessages(input: {
   messageId: string;
   /** The iOS app plays this person's sound while it is open. */
   senderId: string;
+  /** When the message was saved, on the server's clock like lastReadAt. */
+  sentAtMs?: number;
+  /** The chat's mutedBy map. */
+  mutedBy?: unknown;
   type?: unknown;
 }): PushMessage[] {
   const type = isMessageType(input.type) ? input.type : "text";
+  const muted = mutedUids(input.mutedBy);
+  const tag = chatNotificationTag(input.chatId, input.sentAtMs, input.messageId);
   return input.devices.map(({uid, token}) => {
     const badge = input.badges.get(uid);
     return {
@@ -326,7 +345,7 @@ export function buildPushMessages(input: {
       },
       android: {
         priority: "high",
-        notification: {channelId: "messages", sound: "default"},
+        notification: {channelId: muted.has(uid) ? MUTED_CHANNEL : "messages", sound: "default", tag},
       },
       apns: {
         payload: {

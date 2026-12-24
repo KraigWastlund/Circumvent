@@ -5,7 +5,8 @@
  *
  * Keep the date rules in step with FamilyEvent.swift in the iOS app.
  */
-import type {DeviceToken} from "./push";
+import {randomUUID} from "node:crypto";
+import {chatNotificationTag, type DeviceToken} from "./push";
 
 /** A reminder this late (say, after an outage) is dropped instead of sent. */
 export const MAX_REMINDER_DELAY_MS = 12 * 60 * 60 * 1000;
@@ -202,11 +203,13 @@ export function buildReminderMessages(
   chatId: string | undefined,
   type = "eventReminder",
 ) {
+  // Opening the chat clears what has this tag. Event reminders stay: the chat doesn't show them.
+  const tag = chatId && type !== "eventReminder" ? {tag: chatNotificationTag(chatId, undefined, randomUUID())} : {};
   return devices.map(({token}) => ({
     token,
     notification: copy,
     data: {type, ...(chatId ? {chatId} : {})},
-    android: {priority: "high" as const, notification: {channelId: "messages", sound: "default"}},
+    android: {priority: "high" as const, notification: {channelId: "messages", sound: "default", ...tag}},
     apns: {payload: {aps: {alert: copy, sound: "default"}}},
   }));
 }
