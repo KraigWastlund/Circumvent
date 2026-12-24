@@ -3,6 +3,7 @@ package com.ktw.circumvent.ui
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -12,6 +13,7 @@ import com.google.firebase.storage.StorageException
 import com.ktw.circumvent.data.ChatAccess
 import com.ktw.circumvent.data.ChatRepository
 import com.ktw.circumvent.data.KlipyClient
+import com.ktw.circumvent.data.MessageDrafts
 import com.ktw.circumvent.data.ModerationRepository
 import com.ktw.circumvent.data.ServerErrors
 import com.ktw.circumvent.data.UserRepository
@@ -53,6 +55,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.onCompletion
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.update
@@ -95,10 +98,12 @@ class ChatThreadViewModel(
     private val chats: ChatRepository = ChatRepository(),
     private val users: UserRepository = UserRepository(),
     private val moderation: ModerationRepository = ModerationRepository(),
+    drafts: MessageDrafts = MessageDrafts.shared,
 ) : ViewModel() {
     private val _state = MutableStateFlow(ThreadState())
     val state: StateFlow<ThreadState> = _state.asStateFlow()
-    val draft = ComposerDraft()
+    private val savedDraft = drafts.open(currentUid, chatId)
+    val draft = ComposerDraft().apply { set(savedDraft.text) }
 
     /** Here so that a recording goes on when the phone is turned. */
     val recorder by lazy { VoiceRecorder.of(FirebaseApp.getInstance().applicationContext, viewModelScope) }
@@ -170,6 +175,13 @@ class ChatThreadViewModel(
         }
         pager.start()
         viewModelScope.launch {
+            // Once typing pauses. Leaving the chat or the app saves right away.
+            snapshotFlow { currentDraft }.collectLatest {
+                delay(DRAFT_SAVE_DELAY_MS)
+                saveDraft()
+            }
+        }
+        viewModelScope.launch {
             chats.observeInvites(chatId).keepListening()
                 .collect { invites -> _state.update { it.copy(invites = invites) } }
         }
@@ -198,6 +210,11 @@ class ChatThreadViewModel(
         }
     }
 
+    /** While the formatting editor is open, the message box still has what was there before. */
+    private val currentDraft: FormattedText get() = formatEditor?.text ?: draft.formatted
+
+    private fun saveDraft() = savedDraft.save(currentDraft)
+
     fun send() {
         val limit = MessageEditing.limitText(draft.formatted)
         _state.update { it.copy(error = limit) }
@@ -206,6 +223,8 @@ class ChatThreadViewModel(
 
     private fun send(message: FormattedText) {
         lastTypingPublishAt = null
+        // Right away, so that a sent message can't come back as a draft.
+        saveDraft()
         viewModelScope.launch {
             runCatching { chats.sendText(chatId, currentUid, message) }
                 .onFailure { error ->
@@ -336,6 +355,7 @@ class ChatThreadViewModel(
 
     fun wentOffScreen() {
         isOnScreen = false
+        saveDraft()
     }
 
     /** Before [markRead], which moves on what was read. */
@@ -610,16 +630,22 @@ class ChatThreadViewModel(
             runCatching { chats.leaveGroup(chat, currentUid) }
                 .onSuccess { _state.update { it.copy(left = true) } }
                 .onFailure { _state.update { it.withFailedLeave() } }
+            if (_state.value.left) {
+                draft.set(FormattedText.plain(""))
+                saveDraft()
+            }
         }
     }
 
     override fun onCleared() {
         ticker?.cancel()
         pager.stop()
+        saveDraft()
         super.onCleared()
     }
 
     companion object {
+        private const val DRAFT_SAVE_DELAY_MS = 500L
         private const val NAME_SAVE_WAIT_MS = 3_000L
         private const val INVITE_FAILED = "Couldn't send the invite. Check your connection and try again."
 

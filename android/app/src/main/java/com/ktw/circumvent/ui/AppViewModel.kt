@@ -9,6 +9,7 @@ import com.ktw.circumvent.data.BirthdayRepository
 import com.ktw.circumvent.data.ChatKeys
 import com.ktw.circumvent.data.ChatRepository
 import com.ktw.circumvent.data.MediaOutbox
+import com.ktw.circumvent.data.MessageDrafts
 import com.ktw.circumvent.data.ModerationRepository
 import com.ktw.circumvent.data.PublicProfileListeners
 import com.ktw.circumvent.data.Reading
@@ -443,6 +444,7 @@ class AppViewModel(
         blocksJob?.cancel()
         publicProfileListeners.stop()
         MediaOutbox.shared.keepOnly(uid)
+        MessageDrafts.shared.keepOnly(uid)
         _state.value = SessionState(uid = uid, phoneNumber = phone, profileLoaded = uid == null)
         if (uid.isNullOrBlank()) {
             ChatKeys.shared.forget()
