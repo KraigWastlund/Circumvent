@@ -33,6 +33,7 @@ import {
   finishDueGame,
   GAME_KIND,
   GAME_NAME,
+  gameSecretsId,
   handleJoinGame,
   handleStartGame,
   handleSubmitGame,
@@ -1016,7 +1017,7 @@ function gameDeps(card: CardSettings = {starterName: "", encrypt: false}) {
   const messageRef = (chatId: string, gameId: string) => chatRef(chatId).collection("messages").doc(gameId);
   const gameRef = (chatId: string, gameId: string) => chatRef(chatId).collection("games").doc(gameId);
   const resultsRef = (chatId: string, gameId: string) => gameRef(chatId, gameId).collection("results").doc("current");
-  const secretsRef = (chatId: string, gameId: string) => db.collection("gameSecrets").doc(`${chatId}_${gameId}`);
+  const secretsRef = (chatId: string, gameId: string) => db.collection("gameSecrets").doc(gameSecretsId(chatId, gameId));
   const historyRef = (chatId: string) => db.collection("triviaHistory").doc(chatId);
   const startCountRef = (uid: string) => db.collection("gameRateLimits").doc(uid);
   return {

@@ -100,11 +100,11 @@ struct GameSheet: View {
     @State private var asksToLeave = false
 
     init(
-        play: @autoclosure @escaping () -> GamePlay, followed: FollowedGame?, uid: String,
+        play: GamePlay, followed: FollowedGame?, uid: String,
         name: @escaping (String) -> String?,
         listenToCard: @escaping (@escaping (Message?) -> Void) -> () -> Void
     ) {
-        _play = State(wrappedValue: play())
+        _play = State(wrappedValue: play)
         self.followed = followed
         self.uid = uid
         self.name = name

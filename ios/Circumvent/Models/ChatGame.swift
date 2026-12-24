@@ -9,12 +9,13 @@ enum GameCard: Codable, Equatable, Hashable, Sendable {
     case unsupported
 
     static let field = "game"
+    static let triviaKind = "trivia"
     static let previewText = "Trivia"
     static let symbol = "questionmark.bubble"
 
     static func decode(_ value: Any?) -> GameCard? {
         guard let value else { return nil }
-        guard let map = value as? [String: Any], map["kind"] as? String == "trivia",
+        guard let map = value as? [String: Any], map["kind"] as? String == triviaKind,
               let id = map["id"] as? String, MediaPaths.isValidObjectId(id) else { return .unsupported }
         return .trivia(gameId: id)
     }
@@ -32,6 +33,11 @@ struct TriviaGame: Equatable, Sendable {
     /// In the order they played.
     var playedIds: [String] = []
 
+    /// Whether this person has a place, or can still take one.
+    func hasPlace(for uid: String) -> Bool {
+        playerIds.contains(uid) || playerIds.count < Self.maxPlayers
+    }
+
     /// Everyone with the most right answers, in the order they played. Not stored, so it stays
     /// right when someone deletes their account. Keep the same as `winnersOf` in `games.ts`.
     static func winners(playedIds: [String], scores: [String: Int]) -> [String] {
@@ -42,7 +48,7 @@ struct TriviaGame: Equatable, Sendable {
 
 extension TriviaGame {
     init?(data: [String: Any]) {
-        guard data["kind"] as? String == "trivia",
+        guard data["kind"] as? String == GameCard.triviaKind,
               let status = data["status"] as? String, ["open", "finished"].contains(status),
               let playerIds = data["playerIds"] as? [String],
               let playedIds = data["playedIds"] as? [String] else { return nil }
@@ -339,7 +345,7 @@ struct GameCardState: Equatable, Sendable {
             )
         } else if game.playedIds.contains(uid) {
             self.init(status: "\(played). Waiting for the others.", action: Self.seeResults)
-        } else if game.playerIds.contains(uid) || game.playerIds.count < TriviaGame.maxPlayers {
+        } else if game.hasPlace(for: uid) {
             self.init(status: played, action: Self.play)
         } else {
             self.init(status: "\(played). This game is full.")

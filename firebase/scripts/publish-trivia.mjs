@@ -22,8 +22,7 @@ const TOPICS = [
   "animals-nature", "food", "places", "history", "science-space", "sports", "movies-music", "books-words",
 ];
 const FIELDS = ["id", "topic", "text", "choices", "answer"];
-/** A game needs this many. */
-const MINIMUM = 10;
+const QUESTIONS_PER_GAME = 10;
 
 function stop(...lines) {
   for (const line of lines) console.error(line);
@@ -94,7 +93,7 @@ function check(questions) {
     const problem = problemWith(question);
     if (problem) problems.push(`${id} ${problem}.`);
   });
-  if (questions.length < MINIMUM) problems.push(`A game needs ${MINIMUM} questions, and the file has ${questions.length}.`);
+  if (questions.length < QUESTIONS_PER_GAME) problems.push(`A game needs ${QUESTIONS_PER_GAME} questions, and the file has ${questions.length}.`);
   if (problems.length > 0) stop(...problems, "Nothing was changed.");
 }
 

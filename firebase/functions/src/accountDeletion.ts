@@ -17,6 +17,7 @@
 import type {Auth} from "firebase-admin/auth";
 import {FieldPath, FieldValue, type Firestore} from "firebase-admin/firestore";
 import {HttpsError} from "firebase-functions/https";
+import {gameSecretsId} from "./games";
 import {requireAuthUid, type CallableRequestLike} from "./members";
 
 /**
@@ -125,7 +126,7 @@ export async function leaveGames(db: Firestore, uid: string): Promise<void> {
   const games = await db.collectionGroup("games").where("playerIds", "array-contains", uid).get();
   for (const {ref} of games.docs) {
     const resultsRef = ref.collection("results").doc("current");
-    const secretsRef = db.collection("gameSecrets").doc(`${ref.parent.parent?.id}_${ref.id}`);
+    const secretsRef = db.collection("gameSecrets").doc(gameSecretsId(ref.parent.parent?.id ?? "", ref.id));
     await db.runTransaction(async (tx) => {
       // Read first, so this takes turns with someone else's answers to the same game.
       const [game, results, secrets] = await tx.getAll(ref, resultsRef, secretsRef);

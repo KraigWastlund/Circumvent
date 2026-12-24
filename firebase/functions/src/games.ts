@@ -17,7 +17,7 @@ import {
   type CallableRequestLike,
   type RateLimitState,
 } from "./members";
-import {isDirectChat, mutedUids, stringList} from "./push";
+import {mutedUids, stringList} from "./push";
 import {memberLabel} from "./systemMessages";
 
 type Data = Record<string, unknown>;
@@ -208,6 +208,11 @@ export interface GameTransaction {
   finishGame(chatId: string, gameId: string): void;
 }
 
+/** Document ID of a game's right answers and picks, in gameSecrets. */
+export function gameSecretsId(chatId: string, gameId: string): string {
+  return `${chatId}_${gameId}`;
+}
+
 export interface GameDeps {
   runTransaction<T>(fn: (tx: GameTransaction) => Promise<T>): Promise<T>;
   now(): Date;
@@ -307,7 +312,7 @@ function endingOf(
   return {
     chatId,
     gameId,
-    title: (isDirectChat(chat) ? undefined : trimmed(chat.title)) ?? GAME_NAME,
+    title: trimmed(chat.title) ?? GAME_NAME,
     recipients: playedIds.filter((uid) => uid !== endedBy && memberIds.includes(uid) && !muted.has(uid)),
     winners,
     score: scores[winners[0]],

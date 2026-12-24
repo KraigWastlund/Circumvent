@@ -31,7 +31,7 @@ final class GameRepository: GamePlaying {
 
     /// Starts a game of Trivia, which posts its card, and returns its id.
     func start(chatId: String) async throws -> String {
-        let reply: StartReply = try await call("startGame", StartRequest(chatId: chatId, kind: "trivia"))
+        let reply: StartReply = try await call("startGame", StartRequest(chatId: chatId, kind: GameCard.triviaKind))
         return reply.gameId
     }
 

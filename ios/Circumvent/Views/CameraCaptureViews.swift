@@ -167,7 +167,7 @@ struct AttachmentMenu: View, Equatable {
             }
             Menu {
                 Button(action: onTrivia) {
-                    Label("Trivia", systemImage: GameCard.symbol)
+                    Label(GameCard.previewText, systemImage: GameCard.symbol)
                 }
             } label: {
                 Label("Game", systemImage: "gamecontroller")

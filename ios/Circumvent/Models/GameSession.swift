@@ -164,7 +164,7 @@ enum GameScreenContent: Equatable, Sendable {
             } else {
                 self = .ready(Ready(
                     played: TriviaText.played(game.playedIds.count),
-                    canPlay: game.playerIds.contains(uid) || game.playerIds.count < TriviaGame.maxPlayers,
+                    canPlay: game.hasPlace(for: uid),
                     isJoining: session.phase == .joining,
                     errorText: session.errorText
                 ))
