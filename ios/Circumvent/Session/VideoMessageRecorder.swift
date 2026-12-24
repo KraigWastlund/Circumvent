@@ -228,10 +228,7 @@ private final class VideoMessageEngine: NSObject, @unchecked Sendable {
                 turnFrames()
                 framesToSkip = 3
             }
-            let hasAudio = session.outputs.contains(audioOutput)
-            writer = VideoMessageWriter(
-                audioSettings: hasAudio ? audioOutput.recommendedAudioSettingsForAssetWriter(writingTo: .mp4) : nil
-            )
+            writer = VideoMessageWriter(hasSound: session.outputs.contains(audioOutput))
         }
     }
 
@@ -299,6 +296,7 @@ private final class VideoMessageEngine: NSObject, @unchecked Sendable {
         guard let input = try? AVCaptureDeviceInput(device: camera), session.canAddInput(input),
               session.canAddOutput(videoOutput) else { return false }
         session.addInput(input)
+        // Wide, unlike the 480p preset, which is 4:3. The writer scales the frames down to 480p.
         session.sessionPreset = session.canSetSessionPreset(.hd1280x720) ? .hd1280x720 : .high
         videoOutput.videoSettings = [
             kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
