@@ -1,5 +1,11 @@
 [
   {
+    "build": 47,
+    "version": "1.0",
+    "date": "2026-12-23",
+    "notes": "New: a message you typed but didn't send now stays in the message box when you leave a chat and come back, even if you close the app. Its formatting and the message you were replying to are kept too. Drafts stay on the device you typed them on."
+  },
+  {
     "build": 46,
     "version": "1.0",
     "date": "2026-12-23",
