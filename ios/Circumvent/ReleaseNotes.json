@@ -1,5 +1,11 @@
 [
   {
+    "build": 53,
+    "version": "1.0",
+    "date": "2026-12-24",
+    "notes": "Changed: adding a reaction with + now uses the native iOS emoji keyboard, right over the chat. The leftover bar above it is gone. Tap an emoji to react. To close it without reacting, tap in the chat or swipe the keyboard down."
+  },
+  {
     "build": 52,
     "version": "1.0",
     "date": "2026-12-24",
