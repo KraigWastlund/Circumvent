@@ -360,6 +360,22 @@ final class M2LogicTests: XCTestCase {
         XCTAssertEqual(menu?.children.count, 0)
     }
 
+    @MainActor
+    func testEmojiFieldTakesFocusWithoutShowingOrTakingTouches() throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = UIViewController()
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+        let field = EmojiTextField(frame: CGRect(x: 0, y: 0, width: 1, height: 1))
+        window.rootViewController?.view.addSubview(field)
+
+        XCTAssertTrue(field.isFirstResponder)
+        XCTAssertEqual(field.caretRect(for: field.beginningOfDocument), .zero)
+        XCTAssertEqual(field.borderStyle, .none)
+        XCTAssertNil(field.hitTest(.zero, with: nil))
+    }
+
     func testReactionPillsWrapWhenTheyRunOutOfWidth() {
         let sizes = Array(repeating: CGSize(width: 30, height: 20), count: 5)
         XCTAssertEqual(WrappingRow.arrange(sizes, spacing: 4, maxWidth: nil).size, CGSize(width: 166, height: 20))
