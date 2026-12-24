@@ -1,6 +1,7 @@
 package com.ktw.circumvent
 
 import android.Manifest
+import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
@@ -9,6 +10,8 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import com.ktw.circumvent.data.AppearanceSetting
+import com.ktw.circumvent.data.AvatarImages
 import com.ktw.circumvent.data.FirebaseBootstrap
 import com.ktw.circumvent.push.PushNotifications
 import com.ktw.circumvent.ui.AppViewModel
@@ -23,12 +26,19 @@ class MainActivity : ComponentActivity() {
         ActivityResultContracts.RequestPermission(),
     ) { /* The in-app chat still works if the user declines. */ }
 
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(newBase)
+        AppearanceSetting(newBase).applyTo(this)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        FirebaseBootstrap.enableOfflinePersistence()
+        FirebaseBootstrap.configure()
+        AvatarImages.keepOnDisk(this)
         PushNotifications.ensureChannel(this)
         enableEdgeToEdge()
-        consumeChatIntent(intent)
+        // Turning the device starts over with the same intent. The chat it opened may be closed by now.
+        if (savedInstanceState == null) consumeChatIntent(intent)
         setContent {
             CircumventTheme {
                 CircumventRoot(
