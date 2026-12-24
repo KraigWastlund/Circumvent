@@ -549,6 +549,7 @@ struct ChatThreadView: View {
             pinsListener?.remove()
             joinRequestsListener?.remove()
             messagePager?.stop()
+            mediaOutbox.stopWatchingDelivery(chatId: chatId)
             quotedOriginals.stop()
             effects.stop()
             // On iPad, switching chats can show the next one before this one goes away.
@@ -1640,7 +1641,9 @@ struct ChatThreadView: View {
         let replyToId = takeReplyTarget()
         Task {
             do {
-                try await repository.sendGif(gif, chatId: chatId, senderId: uid, replyToId: replyToId)
+                try await mediaOutbox.confirmingDelivery(chatId: chatId) { id in
+                    try await repository.sendGif(gif, chatId: chatId, senderId: uid, replyToId: replyToId, messageId: id)
+                }
             } catch {
                 restoreReplyTarget(replyToId)
                 errorMessage = ChatAccess.sendErrorText(error, what: "that GIF")
@@ -1655,7 +1658,9 @@ struct ChatThreadView: View {
         let replyToId = takeReplyTarget()
         Task {
             do {
-                try await repository.sendPoll(poll, chatId: chatId, senderId: uid, replyToId: replyToId)
+                try await mediaOutbox.confirmingDelivery(chatId: chatId) { id in
+                    try await repository.sendPoll(poll, chatId: chatId, senderId: uid, replyToId: replyToId, messageId: id)
+                }
             } catch {
                 // Back in the composer the next time it opens.
                 pollDraft = PollDraft(poll)
@@ -1782,6 +1787,7 @@ struct ChatThreadView: View {
             watchOriginalsNotLoaded()
             dropTargetsDeletedRemotely(messages)
             mediaOutbox.reconcile(chatId: chatId, messageIds: messages.map(\.id))
+            mediaOutbox.watchDelivery(chatId: chatId, messages: messages)
         }
     }
 
@@ -2067,10 +2073,12 @@ struct ChatThreadView: View {
         let auth = appSession.auth
         Task {
             do {
-                try await repository.sendText(
-                    chatId: chatId, senderId: uid, text: message, effect: effect, replyToId: replyToId,
-                    mentions: mentions
-                )
+                try await mediaOutbox.confirmingDelivery(chatId: chatId) { id in
+                    try await repository.sendText(
+                        chatId: chatId, senderId: uid, text: message, effect: effect, replyToId: replyToId,
+                        mentions: mentions, messageId: id
+                    )
+                }
             } catch {
                 // For when this chat was left in the meantime. Never over something typed since.
                 let store = MessageDraftStore()
