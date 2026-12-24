@@ -110,6 +110,7 @@ struct ChatThreadView: View {
     private static let failedReplyText =
         "Your reply from the notification wasn't sent. It's in the message box so you can try again."
     private static let bottomAnchorId = "chat-thread-bottom"
+    private static let jumpButtonBottomSpacing: CGFloat = 4
     private static let scrollSpace = "chat-thread-scroll"
     /// Hold-to-record: drag the mic this far left to cancel.
     private static let slideToCancelDistance: CGFloat = 110
@@ -221,6 +222,12 @@ struct ChatThreadView: View {
                         }
                         .padding(.horizontal, 12)
                         .padding(.vertical, 8)
+                        if showsJumpToLastRead {
+                            // Room for the button, so it doesn't cover the newest message.
+                            JumpToLastReadButton(isLoading: false) {}
+                                .padding(.bottom, Self.jumpButtonBottomSpacing)
+                                .hidden()
+                        }
                         // Always-present target so "scroll to bottom" includes the padding.
                         Color.clear
                             .frame(height: 1)
@@ -255,6 +262,8 @@ struct ChatThreadView: View {
                 .onAppear {
                     // Re-arm a delayed scroll that was cancelled when the thread went off screen.
                     perform(autoScroll.state.delayElapsed(now: Date()), proxy: proxy)
+                    // Cancelled then too.
+                    checkLastReadPosition()
                 }
                 .onDisappear {
                     autoScroll.cancelDelayedScroll()
@@ -298,13 +307,18 @@ struct ChatThreadView: View {
                     // Typing updates also change it but show nothing new in the list.
                     rowsChanged(statusChangedIds(oldChat: oldValue, newChat: newValue), proxy: proxy)
                 }
-                .overlay(alignment: .top) {
-                    if showsJumpToLastRead {
-                        JumpToLastReadButton(isLoading: isFindingLastRead) { jumpToLastRead(proxy: proxy) }
-                            .padding(.top, 4)
-                            .padding(.horizontal, 12)
-                            .transition(.opacity)
+                // The list ends where the composer and the bars above it begin.
+                .overlay(alignment: .bottom) {
+                    ZStack {
+                        if showsJumpToLastRead {
+                            JumpToLastReadButton(isLoading: isFindingLastRead) { jumpToLastRead(proxy: proxy) }
+                                .padding(.bottom, Self.jumpButtonBottomSpacing)
+                                .padding(.horizontal, 12)
+                                .transition(.opacity)
+                        }
                     }
+                    // Only the button: the room for it in the list must not grow bit by bit.
+                    .animation(.easeOut(duration: 0.2), value: showsJumpToLastRead)
                 }
             }
 
@@ -1207,54 +1221,68 @@ struct ChatThreadView: View {
         guard let uid = appSession.auth.userId, let currentChat else { return }
         // The thread's own copy stops updating while it is off screen.
         let listed = appSession.chatList.first { $0.id == chatId }
-        let readAt = [currentChat, listed].compactMap { $0?.lastReadAt[uid] }.max()
+        let marked = [currentChat, listed].compactMap { $0?.lastReadAt[uid] }.max()
+        let readAt = [marked, appSession.unfinishedReadAt[chatId]].compactMap { $0 }.min()
         hasNotedUnread = true
         unreadJump.cameBack(readAt: readAt, now: Date())
-        updateUnreadJump()
+        // The loaded messages can be from before the app was in the background.
+        updateUnreadJump(isConfirmed: false)
     }
 
-    private func updateUnreadJump() {
+    private func updateUnreadJump(isConfirmed: Bool) {
         guard let uid = appSession.auth.userId else { return }
         var next = unreadJump
-        next.messagesChanged(messages, hasOlder: hasOlderMessages, currentUid: uid)
+        next.messagesChanged(messages, hasOlder: hasOlderMessages, currentUid: uid, isConfirmed: isConfirmed)
         if next != unreadJump { unreadJump = next }
+        appSession.unfinishedReadAt[chatId] = unreadJump.unfinishedReadAt
         checkLastReadPosition()
     }
 
     /// Shows or hides the button. Runs on every scroll frame.
     private func checkLastReadPosition() {
         guard unreadJump.isWaiting else { return }
-        // Scrolled up to it, maybe just past it.
-        if autoScroll.state.isUserManipulating,
+        // Scrolled up to it, maybe just past it. Not when missed messages were just added below
+        // it and the list goes to the bottom once the user lets go.
+        if autoScroll.state.isUserManipulating, !autoScroll.state.isHeadedToBottom,
            unreadJump.isOnScreen(rowFrames: autoScroll.rowFrames, viewportHeight: autoScroll.viewportHeight) {
             lastReadSeen()
             return
         }
         // Other than that only where the list comes to rest counts: a thread that opens, or gets
         // new messages, passes other places on its way to the bottom.
-        autoScroll.whenSettled {
+        autoScroll.whenSettled(isReady: isListInPlace) { isInPlace in
             guard unreadJump.isWaiting else { return }
+            if isInPlace, autoScroll.state.isAtBottom {
+                autoScroll.dropStaleFrames(orderedIds: messages.map(\.id))
+            }
             switch unreadJump.position(
                 orderedIds: messages.map(\.id),
                 rowFrames: autoScroll.rowFrames,
                 viewportHeight: autoScroll.viewportHeight
             ) {
-            case .above: setShowsJumpToLastRead(true)
-            case .onScreen: lastReadSeen()
-            case .below: setShowsJumpToLastRead(false)
-            case .unknown: break
+            case .above: showsJumpToLastRead = true
+            // Seen for good, so only where the list is meant to be.
+            case .onScreen where isInPlace: lastReadSeen()
+            case .below: showsJumpToLastRead = false
+            case .onScreen, .unknown: return
             }
+            if unreadJump.isWaiting, !unreadJump.isPlaced { unreadJump.placed() }
+            appSession.unfinishedReadAt[chatId] = unreadJump.unfinishedReadAt
         }
+    }
+
+    /// The list isn't on its way anywhere, and the newest message is laid out if it should be.
+    private func isListInPlace() -> Bool {
+        let state = autoScroll.state
+        guard !state.isHeadedToBottom, !state.jumpInFlight, !autoScroll.scrollScheduled else { return false }
+        guard state.isAtBottom, pendingMedia.isEmpty, let last = messages.last else { return true }
+        return autoScroll.rowFrames[last.id] != nil
     }
 
     private func lastReadSeen() {
         unreadJump.visited()
-        setShowsJumpToLastRead(false)
-    }
-
-    private func setShowsJumpToLastRead(_ shows: Bool) {
-        guard shows != showsJumpToLastRead else { return }
-        withAnimation(.easeOut(duration: 0.2)) { showsJumpToLastRead = shows }
+        showsJumpToLastRead = false
+        appSession.unfinishedReadAt[chatId] = unreadJump.unfinishedReadAt
     }
 
     /// Scrolls to where the user left off, loading back to it first.
@@ -1644,7 +1672,7 @@ struct ChatThreadView: View {
             let messages = mediaOutbox.confirmingDelivered(loaded)
             if hasOlder != hasOlderMessages { hasOlderMessages = hasOlder }
             if messages != self.messages { self.messages = messages }
-            updateUnreadJump()
+            updateUnreadJump(isConfirmed: pager.isConfirmed)
             // People who left the group or deleted their account aren't in memberIds.
             let senders = Set(messages.filter { !$0.isSystem }.map(\.senderId))
             Task { await appSession.prefetchProfiles(uids: senders) }
@@ -1891,6 +1919,13 @@ final class ChatAutoScrollTracker {
         rowFrames[id] = nil
     }
 
+    /// Call when the list rests at the bottom.
+    func dropStaleFrames(orderedIds: [String]) {
+        let frames = ChatAutoScroll.framesUpFromBottom(orderedIds: orderedIds, rowFrames: rowFrames)
+        // Empty when the last message is further up, above media that is still being sent.
+        if !frames.isEmpty { rowFrames = frames }
+    }
+
     /// Call when rows were added above, before `rowFrames` has their new positions.
     func keepPlace(_ proxy: ScrollViewProxy) {
         guard let place = ChatAutoScroll.placeToKeep(rowFrames: rowFrames, viewportHeight: viewportHeight),
@@ -1970,20 +2005,28 @@ final class ChatAutoScrollTracker {
     }
 
     private var settledTask: Task<Void, Never>?
-    private var lastMove = Date.distantPast
+    private var hasMoved = false
 
-    /// Runs `action` once the list has been still for a moment. Call on every move; only the
-    /// first call's action is kept until it has run.
-    func whenSettled(_ action: @escaping () -> Void) {
-        lastMove = Date()
+    /// Runs `action` once the list has been still for a moment and `isReady`, or has been still
+    /// for 3 seconds without that. Call on every move; only the first call's action is kept
+    /// until it has run.
+    func whenSettled(isReady: @escaping () -> Bool, _ action: @escaping (_ isReady: Bool) -> Void) {
+        hasMoved = true
         guard settledTask == nil else { return }
         settledTask = Task { @MainActor [weak self] in
-            while let self, Date().timeIntervalSince(self.lastMove) < 0.3 {
+            // Counts looks at the list, not time: laying out many new rows can take longer than
+            // the wait, and they haven't moved the list until that is done.
+            var stillCount = 0
+            var ready = false
+            while !ready, stillCount < 30 {
                 try? await Task.sleep(for: .milliseconds(100))
-                guard !Task.isCancelled else { return }
+                guard !Task.isCancelled, let self else { return }
+                stillCount = self.hasMoved ? 0 : stillCount + 1
+                self.hasMoved = false
+                ready = stillCount >= 3 && isReady()
             }
             self?.settledTask = nil
-            action()
+            action(ready)
         }
     }
 

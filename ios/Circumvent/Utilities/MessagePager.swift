@@ -110,6 +110,9 @@ final class MessagePager {
         return !last.isLoaded || last.isFull
     }
 
+    /// The server confirmed the newest messages; the local copy can miss some.
+    var isConfirmed: Bool { !newestIsFromCache }
+
     var isLoadingOlder: Bool {
         olderPages.last.map { !$0.isLoaded } ?? false
     }

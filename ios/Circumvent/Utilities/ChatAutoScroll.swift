@@ -52,6 +52,10 @@ struct ChatAutoScroll: Equatable {
     private(set) var isAtBottom = true
     /// End (or start) of the user's most recent touch / drag / fling. nil = not touched yet this session.
     private(set) var lastUserInteraction: Date?
+    /// The list belongs at the bottom but isn't there yet: it is opening, or rows were just added.
+    var isHeadedToBottom: Bool {
+        isAtBottom && (hasPendingScroll || distanceFromBottom > Self.bottomTolerance)
+    }
     /// Our own scroll to the bottom is in flight; its intermediate offsets are not the user scrolling up.
     private var programmaticScrollInFlight = false
     /// Until then, or until the user touches the list, leaving the bottom is not the user
@@ -199,6 +203,21 @@ struct ChatAutoScroll: Equatable {
     static func hasOlderRowsAdded<Row: Identifiable>(old: [Row], new: [Row]) -> Bool {
         guard let first = old.first, let newFirst = new.first, first.id != newFirst.id else { return false }
         return new.contains { $0.id == first.id }
+    }
+
+    /// The rows that are really laid out while the list rests at the bottom: from the last one
+    /// up, each right above the next. A lazy list can leave the frame of a row it dropped behind,
+    /// from when that row was on screen.
+    /// - Parameter orderedIds: All rows top to bottom.
+    static func framesUpFromBottom(orderedIds: [String], rowFrames: [String: CGRect]) -> [String: CGRect] {
+        var result: [String: CGRect] = [:]
+        var top = CGFloat.infinity
+        for id in orderedIds.reversed() {
+            guard let frame = rowFrames[id], frame.maxY <= top + 1 else { break }
+            result[id] = frame
+            top = frame.minY
+        }
+        return result
     }
 
     /// Which row to hold still while rows are added above, and the scroll anchor that keeps it

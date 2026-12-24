@@ -42,6 +42,9 @@ final class AppSession {
     var openedJoinLink: OpenedJoinLink?
     /// Search result being opened. Its chat takes it and scrolls there.
     var messageToOpen: MessageLocation?
+    /// Per chat, what was read before a visit that ended before the missed messages were shown.
+    /// See `UnreadJump.unfinishedReadAt`.
+    @ObservationIgnored var unfinishedReadAt: [String: Date] = [:]
     private(set) var accountDeletion: AccountDeletion = .idle
     /// People the signed-in user blocked, oldest first.
     private(set) var blockedUids: [String] = []
@@ -91,6 +94,7 @@ final class AppSession {
         profile = nil
         profileLoaded = false
         chatList = []
+        unfinishedReadAt = [:]
         groupInvites = []
         chatListError = nil
         chatListLoaded = false

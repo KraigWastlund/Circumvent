@@ -36,6 +36,27 @@ struct UnreadJump: Equatable {
     /// `newestUnreadId` of the spot when the user saw it. More missed messages can still load
     /// after that and push it off screen again.
     private var visitedUpTo: String?
+    /// When `newestUnreadId` of the spot was sent.
+    private var newestUnreadAt: Date?
+    /// The server has confirmed the loaded messages since the user came back. Until then what
+    /// they missed may not have arrived.
+    private var isConfirmed = false
+    /// It was decided where the spot is in the thread, now that the thread is at rest.
+    private(set) var isPlaced = false
+
+    /// What was read before this visit, while the visit hasn't got as far as showing what was
+    /// missed. The thread is marked read long before that, so a thread that is built again in
+    /// the meantime can't get this from the chat.
+    var unfinishedReadAt: Date? {
+        isConfirmed && (isPlaced || !isWaiting) ? nil : readUpTo
+    }
+
+    /// What was read before this visit, or the newest missed message if they have been to the spot.
+    private var readUpTo: Date? {
+        guard let window else { return nil }
+        guard !isWaiting, let newestUnreadAt else { return window.readAt }
+        return max(window.readAt, newestUnreadAt)
+    }
 
     /// There is a spot the user hasn't been to yet.
     var isWaiting: Bool { spot != nil && spot?.newestUnreadId != visitedUpTo }
@@ -48,26 +69,42 @@ struct UnreadJump: Equatable {
     mutating func cameBack(readAt: Date?, now: Date) {
         // Just a look at Control Center, say, doesn't take away a spot they still want to go to.
         guard let readAt, !isWaiting else { return }
-        window = Window(readAt: readAt, cameBackAt: now)
+        // The last visit marked the chat read, but what was missed hadn't arrived yet. The app
+        // can become active twice in a row, for example when it is opened from a notification.
+        let unfinished = isConfirmed ? nil : readUpTo
+        window = Window(readAt: min(readAt, unfinished ?? readAt), cameBackAt: now)
+        isConfirmed = false
+        isPlaced = false
     }
 
     /// Call when messages load or change. An earlier spot stays until there is a new one.
-    /// - Parameter messages: The loaded part of the chat, oldest first.
-    mutating func messagesChanged(_ messages: [Message], hasOlder: Bool, currentUid: String) {
+    /// - Parameters:
+    ///   - messages: The loaded part of the chat, oldest first.
+    ///   - isConfirmed: These just came from the server, not from the local copy.
+    mutating func messagesChanged(
+        _ messages: [Message], hasOlder: Bool, currentUid: String, isConfirmed: Bool = true
+    ) {
         guard let window else { return }
+        if isConfirmed { self.isConfirmed = true }
         let missed = messages.prefix { $0.createdAt <= window.cameBackAt }
         // Whoever wrote something, on another device say, had read what was above it.
         let lastRead = missed.lastIndex { $0.createdAt <= window.readAt || $0.senderId == currentUid }
         let unread = missed[(lastRead.map { $0 + 1 } ?? missed.startIndex)...]
         // "Kraig added Logan" doesn't make a chat unread.
         guard let first = unread.firstIndex(where: { !$0.isSystem }),
-              let newest = unread.last(where: { !$0.isSystem }) else { return }
+              let newest = unread.lastIndex(where: { !$0.isSystem }) else { return }
+        newestUnreadAt = messages[newest].createdAt
         spot = Spot(
             lastReadId: first > messages.startIndex ? messages[first - 1].id : nil,
             firstUnreadId: messages[first].id,
-            newestUnreadId: newest.id,
+            newestUnreadId: messages[newest].id,
             isLoaded: lastRead != nil || !hasOlder
         )
+    }
+
+    /// Call when the thread is at rest and `position` was known.
+    mutating func placed() {
+        isPlaced = true
     }
 
     /// Call when the spot was on screen.
