@@ -164,6 +164,9 @@ extension NotificationReplySender.Actions {
                     PushNotificationService.shared.updateBadge(
                         count: ReadReceiptLogic.badgeCount(chats: list, currentUid: reply.uid)
                     )
+                    PushNotificationService.shared.clearReadNotifications(
+                        readAt: ReadReceiptLogic.readTimes(chats: list, currentUid: reply.uid)
+                    )
                 }
             },
             showNotice: { id, chatId, text, notice in

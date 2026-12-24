@@ -35,6 +35,22 @@ enum NotificationRouting {
         userInfo["type"] as? String == "eventReminder"
     }
 
+    /// Whether opening `openedChatId` deals with a notification: everything about that chat
+    /// except its reminders, which the chat itself doesn't show.
+    static func isCleared(_ userInfo: [AnyHashable: Any], byOpening openedChatId: String) -> Bool {
+        chatId(from: userInfo) == openedChatId && !isReminder(userInfo)
+    }
+
+    /// Whether a notification is for a message this person has read, maybe on another device.
+    /// `readAt` is when they last read each chat. Notifications that aren't for a message, like
+    /// a reply that wasn't sent, stay: reading the chat elsewhere doesn't deal with those.
+    static func isRead(_ userInfo: [AnyHashable: Any], deliveredAt: Date, readAt: [String: Date]) -> Bool {
+        guard let messageId = userInfo["messageId"] as? String, !messageId.isEmpty,
+              let chatId = chatId(from: userInfo), let chatReadAt = readAt[chatId]
+        else { return false }
+        return deliveredAt <= chatReadAt
+    }
+
     static func shouldSuppressForegroundBanner(viewingChatId: String?, payloadChatId: String?) -> Bool {
         guard let viewingChatId, let payloadChatId, !viewingChatId.isEmpty, !payloadChatId.isEmpty else {
             return false

@@ -285,6 +285,34 @@ final class M2LogicTests: XCTestCase {
         XCTAssertFalse(NotificationRouting.shouldSuppressForegroundBanner(viewingChatId: "c1", payloadChatId: "c2"))
         XCTAssertFalse(NotificationRouting.shouldSuppressForegroundBanner(viewingChatId: nil, payloadChatId: "c1"))
     }
+
+    func testOpeningAChatClearsItsNotificationsButNotReminders() {
+        XCTAssertTrue(NotificationRouting.isCleared(["chatId": "c1", "messageId": "m1", "type": "text"], byOpening: "c1"))
+        XCTAssertTrue(NotificationRouting.isCleared(["chatId": "c1", "type": "joinRequest"], byOpening: "c1"))
+        XCTAssertFalse(NotificationRouting.isCleared(["chatId": "c2", "messageId": "m1", "type": "text"], byOpening: "c1"))
+        XCTAssertFalse(NotificationRouting.isCleared(["chatId": "c1", "type": "eventReminder"], byOpening: "c1"))
+        XCTAssertFalse(NotificationRouting.isCleared([:], byOpening: "c1"))
+    }
+
+    func testMessagesReadOnAnotherDeviceClearTheirNotifications() {
+        let read = Date(timeIntervalSince1970: 1_000)
+        func chat(_ id: String, lastReadAt: [String: Date]) -> Chat {
+            Chat(id: id, memberIds: ["me", "brenda"], createdBy: "me", createdAt: read, updatedAt: read, lastReadAt: lastReadAt)
+        }
+        let readAt = ReadReceiptLogic.readTimes(
+            chats: [chat("c1", lastReadAt: ["me": read, "brenda": read.addingTimeInterval(60)]), chat("c2", lastReadAt: ["brenda": read])],
+            currentUid: "me"
+        )
+        XCTAssertEqual(readAt, ["c1": read])
+
+        let push: [AnyHashable: Any] = ["chatId": "c1", "messageId": "m1", "type": "text"]
+        XCTAssertTrue(NotificationRouting.isRead(push, deliveredAt: read.addingTimeInterval(-5), readAt: readAt))
+        // Arrived after the chat was last read.
+        XCTAssertFalse(NotificationRouting.isRead(push, deliveredAt: read.addingTimeInterval(5), readAt: readAt))
+        // Never read, and not about a message (a reminder, or a reply that wasn't sent).
+        XCTAssertFalse(NotificationRouting.isRead(["chatId": "c2", "messageId": "m1"], deliveredAt: .distantPast, readAt: readAt))
+        XCTAssertFalse(NotificationRouting.isRead(["chatId": "c1"], deliveredAt: .distantPast, readAt: readAt))
+    }
 }
 
 /// The message box itself, with dictation played by direct writes into its text view.

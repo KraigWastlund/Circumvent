@@ -1788,9 +1788,10 @@ struct ChatThreadView: View {
     }
 
     /// Only while the app is on screen: a message arriving just after the phone is locked
-    /// hasn't been read, and must stay in the badge.
+    /// hasn't been read, and must stay in the badge and in Notification Center.
     private func markRead() {
         guard scenePhase == .active, hasNotedUnread, !accessLost, !hasLeft, let uid = appSession.auth.userId else { return }
+        PushNotificationService.shared.clearNotifications(openedChatId: chatId)
         Task { try? await repository.markRead(chatId: chatId, uid: uid) }
     }
 

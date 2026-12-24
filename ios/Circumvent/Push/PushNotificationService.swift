@@ -85,6 +85,29 @@ final class PushNotificationService: NSObject, UNUserNotificationCenterDelegate,
         UNUserNotificationCenter.current().setBadgeCount(count)
     }
 
+    /// Takes a chat's notifications off the lock screen and out of Notification Center.
+    func clearNotifications(openedChatId: String) {
+        removeDelivered { NotificationRouting.isCleared($0.request.content.userInfo, byOpening: openedChatId) }
+    }
+
+    /// The same for messages already read, including on another device. `readAt` is when this
+    /// person last read each chat.
+    func clearReadNotifications(readAt: [String: Date]) {
+        guard !readAt.isEmpty else { return }
+        removeDelivered {
+            NotificationRouting.isRead($0.request.content.userInfo, deliveredAt: $0.date, readAt: readAt)
+        }
+    }
+
+    private func removeDelivered(where shouldRemove: @escaping (UNNotification) -> Bool) {
+        let center = UNUserNotificationCenter.current()
+        center.getDeliveredNotifications { delivered in
+            let ids = delivered.filter(shouldRemove).map(\.request.identifier)
+            guard !ids.isEmpty else { return }
+            center.removeDeliveredNotifications(withIdentifiers: ids)
+        }
+    }
+
     func messaging(_ messaging: Messaging, didReceiveRegistrationToken fcmToken: String?) {
         guard let fcmToken, let uid = Auth.auth().currentUser?.uid else { return }
         Task {

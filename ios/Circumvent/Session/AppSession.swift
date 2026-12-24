@@ -67,6 +67,8 @@ final class AppSession {
     /// from an older listener are ignored.
     private var chatListenerGeneration = 0
     private var chatListenerFailed = false
+    /// The read times notifications were last cleared for.
+    @ObservationIgnored private var clearedReadAt: [String: Date] = [:]
     private var chatRetryAttempt = 0
     private var chatRetryTask: Task<Void, Never>?
     private var chatRefreshWaiters: [CheckedContinuation<Void, Never>] = []
@@ -445,6 +447,9 @@ final class AppSession {
             self.cancelChatRetry()
             self.finishChatRefresh()
             self.updateBadge()
+            // Not on every change to a chat, such as someone typing.
+            let readAt = ReadReceiptLogic.readTimes(chats: chats, currentUid: uid)
+            if readAt != self.clearedReadAt { self.clearReadNotifications() }
             Task { await self.prefetchProfiles(for: chats) }
         }, onError: { [weak self] error in
             guard let self, generation == self.chatListenerGeneration else { return }
@@ -493,6 +498,14 @@ final class AppSession {
         PushNotificationService.shared.updateBadge(
             count: ReadReceiptLogic.badgeCount(chats: chatList, currentUid: uid)
         )
+    }
+
+    /// Removes notifications for messages read here or on another device. Also called when the
+    /// app comes to the foreground, because pushes may have arrived since the list last changed.
+    func clearReadNotifications() {
+        guard chatListLoaded, let uid = auth.userId else { return }
+        clearedReadAt = ReadReceiptLogic.readTimes(chats: chatList, currentUid: uid)
+        PushNotificationService.shared.clearReadNotifications(readAt: clearedReadAt)
     }
 
     private func scheduleChatRetry(uid: String) {

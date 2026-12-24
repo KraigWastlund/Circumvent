@@ -21,6 +21,11 @@ enum ReadReceiptLogic {
         chats.filter { !$0.isMuted(by: currentUid) && isUnread(chat: $0, currentUid: currentUid) }.count
     }
 
+    /// When this person last read each chat, by chat id.
+    static func readTimes(chats: [Chat], currentUid: String) -> [String: Date] {
+        chats.reduce(into: [:]) { $0[$1.id] = $1.lastReadAt[currentUid] }
+    }
+
     static func readers(
         of message: Message,
         chat: Chat,
