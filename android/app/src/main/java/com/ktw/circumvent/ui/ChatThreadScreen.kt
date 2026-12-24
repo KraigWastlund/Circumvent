@@ -438,6 +438,7 @@ fun ChatThreadScreen(
             LazyColumn(
                 state = listState,
                 modifier = Modifier
+                    .swipeDownClosesKeyboard()
                     .fillMaxSize()
                     // Messages pulled aside stay off the chat list beside this one.
                     .clipToBounds()
