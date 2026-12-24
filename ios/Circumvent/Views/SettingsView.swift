@@ -124,8 +124,8 @@ struct SettingsView: View {
                     Text("Voice Messages")
                 } footer: {
                     Text(liveMode
-                         ? "Hold the mic button while you talk and let go to send. Slide left to cancel. New voice messages play as they arrive while you're viewing that chat."
-                         : "Tap the mic button to start recording, then tap Send. Turn on Live Mode to hold to record and play new voice messages automatically while you're viewing that chat.")
+                         ? "Hold the mic or video button to record and let go to send. Slide left to cancel. New voice messages play as they arrive while you're viewing that chat."
+                         : "Tap the mic or video button to start recording, then tap Send. Turn on Live Mode to hold to record and play new voice messages automatically while you're viewing that chat.")
                         .foregroundStyle(Color.smallPrint)
                 }
 

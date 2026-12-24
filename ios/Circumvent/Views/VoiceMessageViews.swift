@@ -343,9 +343,12 @@ struct SlideToCancelHint: View {
     }
 }
 
-/// Mic button next to Send. Tap mode: a plain button. Hold mode: `HoldToRecordButton`.
-struct VoiceMicButton: View {
+/// Mic or video button next to Send. Tap mode: a plain button. Hold mode: `HoldToRecordButton`.
+struct RecordButton: View {
     let mode: VoiceRecordingMode
+    let systemImage: String
+    var iconSize: CGFloat = 20
+    let label: String
     let isHolding: Bool
     let onTap: () -> Void
     let onHoldBegan: () -> Void
@@ -356,12 +359,13 @@ struct VoiceMicButton: View {
     var body: some View {
         switch mode {
         case .tapToggle:
-            Button(action: onTap) { RecordButtonIcon(systemImage: "mic.fill") }
-                .accessibilityLabel("Record voice message")
+            Button(action: onTap) { RecordButtonIcon(systemImage: systemImage, size: iconSize) }
+                .accessibilityLabel(label)
         case .holdToRecord:
             HoldToRecordButton(
-                systemImage: "mic.fill",
-                label: "Record voice message",
+                systemImage: systemImage,
+                iconSize: iconSize,
+                label: label,
                 isHolding: isHolding,
                 onTap: onTap,
                 onHoldBegan: onHoldBegan,
@@ -377,7 +381,7 @@ struct VoiceMicButton: View {
 /// cancels (incoming call, app switch, Control Center…) reports `onHoldInterrupted`.
 struct HoldToRecordButton: View {
     let systemImage: String
-    var iconSize: CGFloat = 20
+    let iconSize: CGFloat
     let label: String
     let isHolding: Bool
     /// VoiceOver, which can't hold.

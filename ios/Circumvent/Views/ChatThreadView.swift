@@ -649,7 +649,7 @@ struct ChatThreadView: View {
                 }
             }
 
-            if videoRecorder.isActive {
+            if videoRecorder.isActive, !videoRecorder.reachedLimit {
                 VideoMessagePreview(recorder: videoRecorder)
             }
 
@@ -705,8 +705,9 @@ struct ChatThreadView: View {
                     }
                 }
                 // Left of the mic, so the mic and Send stay where they always were.
-                if VideoMessageRecorder.isAvailable, !recorder.isActive {
+                if VideoMessageRecorder.isAvailable, !isRecording || videoHoldActive {
                     VideoMessageButton(
+                        mode: liveMode ? .holdToRecord : .tapToggle,
                         isHolding: videoHoldActive,
                         onStart: startVideoMessage,
                         onHoldChanged: videoHoldChanged,
@@ -715,9 +716,11 @@ struct ChatThreadView: View {
                         onReady: { showVoiceHint(Self.videoHoldHint) }
                     )
                 }
-                if !recorder.isActive || holdActive {
-                    VoiceMicButton(
+                if !isRecording || holdActive || videoHoldActive {
+                    RecordButton(
                         mode: liveMode ? .holdToRecord : .tapToggle,
+                        systemImage: "mic.fill",
+                        label: "Record voice message",
                         isHolding: holdActive,
                         onTap: { startRecording(hold: false) },
                         onHoldBegan: { startRecording(hold: true) },
@@ -1638,7 +1641,7 @@ struct ChatThreadView: View {
         videoHoldOffset = 0
         // Before the microphone is on, which mutes haptics.
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-        videoRecorder.start(onLimit: videoSlideOrLimitChanged) { failure in
+        videoRecorder.start(onLimit: videoReachedLimit) { failure in
             videoHoldActive = false
             switch failure {
             case .interrupted: showVoiceHint("Recording cancelled")
@@ -1653,10 +1656,19 @@ struct ChatThreadView: View {
         videoSlideOrLimitChanged()
     }
 
+    /// A held button sends the clip. Otherwise it waits for Send or Cancel, like a voice message.
+    private func videoReachedLimit() {
+        if videoHoldActive {
+            videoSlideOrLimitChanged()
+        } else {
+            AccessibilityNotification.Announcement("Recording stopped. Send or cancel it.").post()
+        }
+    }
+
     /// The held button moved, or the clip has its full length.
     private func videoSlideOrLimitChanged() {
         switch VideoMessageHold.action(
-            offset: videoHoldActive ? videoHoldOffset : 0,
+            offset: videoHoldOffset,
             cancelDistance: Self.slideToCancelDistance,
             reachedLimit: videoRecorder.reachedLimit
         ) {

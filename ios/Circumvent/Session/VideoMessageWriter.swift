@@ -1,8 +1,7 @@
 import AVFoundation
 import Foundation
 
-/// Writes camera frames and microphone sound into one MP4 of at most `maxDuration`. The file
-/// goes on when the camera is switched, which `AVCaptureMovieFileOutput` can't do.
+/// Writes camera frames and microphone sound into one MP4 of at most `maxDuration`.
 /// Not thread-safe: use it from one queue.
 final class VideoMessageWriter {
     enum VideoResult: Equatable {
@@ -30,8 +29,7 @@ final class VideoMessageWriter {
             .appendingPathComponent("circumvent-video-message-\(UUID().uuidString).mp4")
     }
 
-    /// The first frame starts the clip and sets its size. Later frames of another shape are
-    /// cropped to it.
+    /// The first frame starts the clip and sets its size.
     func appendVideo(_ frame: CMSampleBuffer) -> VideoResult {
         guard !isOver else { return .reachedLimit }
         let time = CMSampleBufferGetPresentationTimeStamp(frame)
@@ -91,7 +89,6 @@ final class VideoMessageWriter {
             AVVideoCodecKey: AVVideoCodecType.h264,
             AVVideoWidthKey: Int(size.width),
             AVVideoHeightKey: Int(size.height),
-            AVVideoScalingModeKey: AVVideoScalingModeResizeAspectFill,
             // High, because the outbox compresses the clip again like any other video.
             AVVideoCompressionPropertiesKey: [AVVideoAverageBitRateKey: 10_000_000]
         ])

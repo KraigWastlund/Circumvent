@@ -1,8 +1,8 @@
 import Foundation
 
-/// Limits of a quick video message, recorded by holding the composer's video button.
+/// Limits of a quick video message, recorded with the composer's video button.
 enum VideoMessageLimits {
-    /// Recording stops, and the clip is sent, at this length.
+    /// Recording stops at this length. A held button then sends the clip; otherwise it waits for Send.
     static let maxDuration: TimeInterval = 5
     /// Shorter recordings are dropped as accidental taps.
     static let minDuration: TimeInterval = 0.5

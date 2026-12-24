@@ -24,16 +24,11 @@ final class VideoMessageTests: XCTestCase {
 
     // MARK: Writer
 
-    func testClipStopsAtLimitAndKeepsItsShapeWhenTheCameraIsSwitched() async throws {
+    func testClipStopsAtLimitAndCanBeSent() async throws {
         let writer = VideoMessageWriter(audioSettings: nil, maxDuration: 1)
         var results: [VideoMessageWriter.VideoResult] = []
         for index in 0..<40 {
-            // The second camera delivers frames of another shape, after a pause.
-            let isSecond = index >= 15
-            let frame = try makeFrame(
-                width: isSecond ? 320 : 180, height: isSecond ? 180 : 320,
-                time: 100 + Double(index) / 30 + (isSecond ? 0.2 : 0)
-            )
+            let frame = try makeFrame(width: 180, height: 320, time: 100 + Double(index) / 30)
             results.append(writer.appendVideo(frame))
             try await Task.sleep(for: .milliseconds(5))
         }
