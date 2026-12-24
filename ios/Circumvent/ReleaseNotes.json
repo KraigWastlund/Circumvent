@@ -1,5 +1,11 @@
 [
   {
+    "build": 50,
+    "version": "1.0",
+    "date": "2026-12-24",
+    "notes": "New: send a message with an effect. Press and hold the Send button, pick an effect to see a preview, then send. There are 14: Confetti, Balloons, Fireworks, Boom, Hearts, Kiss, Lasers, Disco, Shout, Slam, Snow, Stars, Spotlight and Invisible Ink. You can also add one in Format Text, or change or remove it by editing the message. An effect plays once when the message arrives; tap the message to play it again. Invisible Ink hides the message in the chat until it's tapped, but its words still show in notifications and the chat list."
+  },
+  {
     "build": 49,
     "version": "1.0",
     "date": "2026-12-23",
