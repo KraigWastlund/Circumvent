@@ -376,14 +376,24 @@ struct ChatThreadView: View {
             }
         }
         .overlayPreferenceValue(MessageMenuAnchorKey.self) { anchors in
-            if let reactionTarget {
-                GeometryReader { geometry in
-                    messageMenu(for: reactionTarget, messageFrame: MessageMenuPlacement.visiblePart(
-                        of: anchors.message.map { geometry[$0] },
-                        in: anchors.viewport.map { geometry[$0] }
-                    ))
+            GeometryReader { geometry in
+                // By id, so opening on another message while one closes does not slide the menu over.
+                ForEach(reactionTarget.map { [$0] } ?? []) { target in
+                    messageMenu(
+                        for: target,
+                        messageFrame: MessageMenuPlacement.visiblePart(
+                            of: anchors.message.map { geometry[$0] },
+                            in: anchors.viewport.map { geometry[$0] }
+                        ),
+                        containerSize: geometry.size
+                    )
                 }
             }
+            // Only the menu: the thread itself must not animate along.
+            .animation(
+                MessageMenuTransition.animation(isOpening: reactionTarget != nil),
+                value: reactionTarget?.id
+            )
         }
         .sheet(isPresented: $showPins, onDismiss: {
             pinIdToOpen = pickedPinId
@@ -685,9 +695,12 @@ struct ChatThreadView: View {
     }
 
     /// Reactions and actions for the long-pressed message.
-    private func messageMenu(for reactionTarget: Message, messageFrame: CGRect?) -> some View {
+    private func messageMenu(
+        for reactionTarget: Message, messageFrame: CGRect?, containerSize: CGSize
+    ) -> some View {
         let copyableText = MessageHelpers.copyableText(for: reactionTarget)
         return TapbackPickerOverlay(
+            containerSize: containerSize,
             messageFrame: messageFrame,
             alignsTrailing: threadStyle == .bubbles && reactionTarget.senderId == appSession.auth.userId,
             current: reactionTarget.tapbacks[appSession.auth.userId ?? ""],

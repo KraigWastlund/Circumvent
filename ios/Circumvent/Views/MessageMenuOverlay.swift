@@ -48,6 +48,16 @@ enum MessageMenuPlacement {
         )
     }
 
+    /// The point in `container` that the menu grows out of and shrinks back into: the middle of
+    /// the message, on the side the menu lines up with.
+    static func growthAnchor(message: CGRect?, container: CGSize, alignsTrailing: Bool) -> UnitPoint {
+        guard let message, container.width > 0, container.height > 0 else { return .center }
+        return UnitPoint(
+            x: (alignsTrailing ? message.maxX : message.minX) / container.width,
+            y: message.midY / container.height
+        )
+    }
+
     /// The part of the message that is on screen, or nil if it is scrolled out of view.
     static func visiblePart(of message: CGRect?, in viewport: CGRect?) -> CGRect? {
         guard let message else { return nil }
@@ -112,10 +122,35 @@ extension View {
     }
 }
 
+// MARK: - Appearing and disappearing
+
+/// Fades, and also grows and shrinks when there is a `growthAnchor`.
+struct MessageMenuTransition: Transition {
+    var growthAnchor: UnitPoint?
+
+    func body(content: Content, phase: TransitionPhase) -> some View {
+        content
+            .scaleEffect(phase.isIdentity || growthAnchor == nil ? 1 : 0.6, anchor: growthAnchor ?? .center)
+            .opacity(phase.isIdentity ? 1 : 0)
+            // A closing menu must not catch a second tap or hold up the thread.
+            .allowsHitTesting(phase != .didDisappear)
+    }
+
+    static func animation(isOpening: Bool) -> Animation {
+        isOpening ? .spring(duration: 0.3, bounce: 0.2) : .easeOut(duration: 0.2)
+    }
+}
+
 // MARK: - Menu
 
 /// Long-press menu next to the pressed message. Everything but that message is dimmed.
+///
+/// The dimming and the menu are two separate views, not one stack, so each gets its own
+/// transition. Put this directly in the `ForEach` or `if` that shows and hides it.
 struct TapbackPickerOverlay: View {
+    /// The space to fill. A fixed size keeps a closing menu in place when the keyboard comes up
+    /// for a reply meanwhile.
+    let containerSize: CGSize
     /// Visible part of the pressed message, in this view's coordinates.
     var messageFrame: CGRect? = nil
     /// The message hugs the right side of the thread, so the menu does too.
@@ -143,17 +178,39 @@ struct TapbackPickerOverlay: View {
     var onReport: (() -> Void)? = nil
     let onDismiss: () -> Void
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     private var highlightFrame: CGRect? {
         messageFrame?.insetBy(dx: -4, dy: -4)
     }
 
+    private var growthAnchor: UnitPoint {
+        MessageMenuPlacement.growthAnchor(
+            message: messageFrame, container: containerSize, alignsTrailing: alignsTrailing
+        )
+    }
+
+    @ViewBuilder
     var body: some View {
+        backdrop
+            .frame(width: containerSize.width, height: containerSize.height)
+            .transition(MessageMenuTransition())
+        MessageMenuLayout(messageFrame: messageFrame, alignsTrailing: alignsTrailing) {
+            fittedMenu
+        }
+        .frame(width: containerSize.width, height: containerSize.height)
+        .accessibilityElement(children: .contain)
+        .accessibilityAddTraits(.isModal)
+        .accessibilityAction(.escape, onDismiss)
+        .transition(MessageMenuTransition(growthAnchor: reduceMotion ? nil : growthAnchor))
+    }
+
+    private var backdrop: some View {
         ZStack(alignment: .topLeading) {
             Color.clear
                 .contentShape(Rectangle())
                 .ignoresSafeArea()
                 .onTapGesture(perform: onDismiss)
-                .accessibilityHidden(true)
             DimmingShape(hole: highlightFrame)
                 .fill(.black.opacity(0.35), style: FillStyle(eoFill: true))
                 .allowsHitTesting(false)
@@ -163,15 +220,9 @@ struct TapbackPickerOverlay: View {
                     .frame(width: highlightFrame.width, height: highlightFrame.height)
                     .offset(x: highlightFrame.minX, y: highlightFrame.minY)
                     .allowsHitTesting(false)
-                    .accessibilityHidden(true)
-            }
-            MessageMenuLayout(messageFrame: messageFrame, alignsTrailing: alignsTrailing) {
-                fittedMenu
             }
         }
-        .accessibilityElement(children: .contain)
-        .accessibilityAddTraits(.isModal)
-        .accessibilityAction(.escape, onDismiss)
+        .accessibilityHidden(true)
     }
 
     /// Scrolls when large text with the keyboard up needs more height than there is.
