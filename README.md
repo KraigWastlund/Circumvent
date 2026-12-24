@@ -241,7 +241,7 @@ Add your debug/release SHA-1 and SHA-256 fingerprints to the Firebase Android ap
 Send Feedback calls the `feedbackToGithub` function, which only answers copies of the app that Firebase App Check knows:
 
 - **Builds installed directly (debug):** each phone needs its debug token added once. Tap Send in Send Feedback, run `adb logcat -d | grep "debug secret"`, and add the token in Firebase console > App Check > Apps > the Android app > Manage debug tokens. Clearing the app's data or reinstalling makes a new one. Never commit or share a token.
-- **Store builds (release):** use Play Integrity, which has to be registered in App Check with the SHA-256 of the Play app signing key, and linked to `circumvent-ktw` in Play Console.
+- **Google Play builds (release):** use Play Integrity. The Play Integrity API is on for `circumvent-ktw`, the Android app is registered for it in App Check, and the Firebase Android app lists the SHA-256 fingerprints. Also link the project once in Play Console: Yak Yak > App integrity > Play Integrity API > Link Cloud project > `circumvent-ktw`.
 
 ### Firebase (`firebase/`)
 
