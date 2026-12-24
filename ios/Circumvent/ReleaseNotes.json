@@ -1,5 +1,11 @@
 [
   {
+    "build": 44,
+    "version": "1.0",
+    "date": "2026-12-23",
+    "notes": "New: the menu you get when you touch and hold a message now opens and closes with an animation. It grows out of the message, and shrinks back into it when you close it. If Reduce Motion is on, it just fades in and out."
+  },
+  {
     "build": 43,
     "version": "1.0",
     "date": "2026-12-23",
