@@ -98,7 +98,7 @@ class VideoClipControls(val recorder: VideoClipRecorder, val isLiveMode: Boolean
     internal var showPreviewOn: (Preview.SurfaceProvider?) -> Unit = {}
     internal var vibrate: () -> Unit = {}
 
-    /** Gets a source for `MediaOutbox.send`. */
+    /** Gets a source for `MediaOutbox.sendClip`. */
     internal var onRecorded: (String) -> Unit = {}
     internal var onError: (String) -> Unit = {}
     private var wasAskedByHolding = true

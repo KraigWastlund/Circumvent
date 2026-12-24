@@ -2,6 +2,13 @@ package com.ktw.circumvent.data
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.graphics.SurfaceTexture
+import android.hardware.camera2.CameraCharacteristics
+import androidx.annotation.OptIn
+import androidx.camera.camera2.interop.Camera2CameraInfo
+import androidx.camera.camera2.interop.ExperimentalCamera2Interop
+import androidx.camera.core.AspectRatio
+import androidx.camera.core.CameraInfo
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.Preview
 import androidx.camera.core.resolutionselector.AspectRatioStrategy
@@ -18,6 +25,7 @@ import androidx.camera.video.VideoRecordEvent
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.LifecycleOwner
 import com.ktw.circumvent.util.MediaLimits
+import com.ktw.circumvent.util.VideoQuality
 import java.io.File
 
 /** Films with CameraX, only ever with the front camera. */
@@ -57,16 +65,7 @@ private class PhoneClipSession(
                 .build(),
         )
         .build()
-    private val recorder = Recorder.Builder()
-        .setQualitySelector(
-            QualitySelector.fromOrderedList(
-                listOf(Quality.HD, Quality.SD),
-                FallbackStrategy.higherQualityOrLowerThan(Quality.SD),
-            ),
-        )
-        .build()
-    private val video = VideoCapture.withOutput(recorder)
-
+    private var video: VideoCapture<Recorder>? = null
     private var provider: ProcessCameraProvider? = null
     private var recording: Recording? = null
 
@@ -86,6 +85,8 @@ private class PhoneClipSession(
     @SuppressLint("MissingPermission")
     private fun begin(provider: ProcessCameraProvider) {
         this.provider = provider
+        val recorder = recorder(provider.getCameraInfo(CameraSelector.DEFAULT_FRONT_CAMERA))
+        val video = VideoCapture.withOutput(recorder).also { this.video = it }
         provider.bindToLifecycle(screen, CameraSelector.DEFAULT_FRONT_CAMERA, preview, video)
         val options = FileOutputOptions.Builder(file)
             .setDurationLimitMillis(MediaLimits.MAX_CLIP_SECONDS * 1000L)
@@ -94,6 +95,27 @@ private class PhoneClipSession(
             .run { if (withSound) withAudioEnabled() else this }
             .start(mainThread, ::onEvent)
     }
+
+    /** Small enough to send as it is; see `MediaProcessor.recordedClip`. */
+    private fun recorder(camera: CameraInfo) = Recorder.Builder()
+        .setQualitySelector(
+            QualitySelector.from(Quality.SD, FallbackStrategy.higherQualityOrLowerThan(Quality.SD)),
+        )
+        .setTargetVideoEncodingBitRate(VideoQuality.CLIP.bitrate)
+        .apply { if (hasWide480p(camera)) setAspectRatio(AspectRatio.RATIO_16_9) }
+        .build()
+
+    /**
+     * Whether it films 480p in the shape of the preview. When it doesn't, asking for that shape could
+     * give 360p; without it, every phone has a 480p that is a little less narrow.
+     */
+    @OptIn(ExperimentalCamera2Interop::class)
+    private fun hasWide480p(camera: CameraInfo): Boolean = runCatching {
+        Camera2CameraInfo.from(camera)
+            .getCameraCharacteristic(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
+            ?.getOutputSizes(SurfaceTexture::class.java)
+            ?.any { it.height == 480 && it.width in 848..864 }
+    }.getOrNull() ?: false
 
     private fun onEvent(event: VideoRecordEvent) {
         when (event) {
@@ -137,6 +159,6 @@ private class PhoneClipSession(
     private fun letGo() {
         isOver = true
         focus.letGo()
-        provider?.unbind(preview, video)
+        provider?.unbind(*listOfNotNull(preview, video).toTypedArray())
     }
 }

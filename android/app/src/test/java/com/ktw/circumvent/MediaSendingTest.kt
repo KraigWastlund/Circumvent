@@ -6,6 +6,7 @@ import com.ktw.circumvent.data.PreparedMedia
 import com.ktw.circumvent.data.VoiceRecording
 import com.ktw.circumvent.model.Message
 import com.ktw.circumvent.model.MessageType
+import com.ktw.circumvent.util.ClipFormat
 import com.ktw.circumvent.util.ImageSizing
 import com.ktw.circumvent.util.MediaException
 import com.ktw.circumvent.util.MediaKind
@@ -38,6 +39,10 @@ class MediaSendingTest {
         val closed = mutableListOf<String>()
         var prepareError: Exception? = null
         var uploadError: Exception? = null
+
+        /** False for a clip that the camera made too big, or in another format. */
+        var clipIsFine = true
+        val converted = mutableListOf<String>()
         var preparing = CompletableDeferred(Unit)
         var uploading = CompletableDeferred(Unit)
         var sending = CompletableDeferred(Unit)
@@ -50,8 +55,18 @@ class MediaSendingTest {
             prepared += source
             preparing.await()
             prepareError?.let { throw it }
-            return PreparedMedia(PreparedMedia.Content.Bytes(ByteArray(3)), 3, 30, 40, null, ByteArray(1), null)
+            return media()
         }
+
+        override suspend fun recordedClip(source: String) = if (clipIsFine) media() else null
+
+        override suspend fun convertClip(source: String): PreparedMedia {
+            converted += source
+            return media()
+        }
+
+        private fun media() =
+            PreparedMedia(PreparedMedia.Content.Bytes(ByteArray(3)), 3, 30, 40, null, ByteArray(1), null)
 
         override suspend fun upload(
             media: PreparedMedia,
@@ -255,5 +270,64 @@ class MediaSendingTest {
         assertNull(hd.scaledSize(1280, 720))
         assertNull(hd.scaledSize(640, 480))
         assertEquals(ImageSizing.Size(960, 540), VideoQuality.STEPS.last().scaledSize(1280, 720))
+    }
+
+    @Test
+    fun clipsAreSentUnchangedWithoutWaitingForAnotherVideo() = runTest {
+        val steps = FakeSteps().apply { preparing = CompletableDeferred() }
+        val outbox = MediaOutbox(steps, this)
+        outbox.send("video-long", "c1", "alice")
+        outbox.sendClip("video-clip", "c1", "alice")
+        runCurrent()
+        assertEquals(listOf("m2"), steps.sent.map { it.objectId })
+        assertEquals(MediaKind.VIDEO, steps.sent.single().kind)
+        assertEquals(listOf("video-long"), steps.prepared)
+        assertEquals(emptyList<String>(), steps.converted)
+        assertEquals(listOf("video-clip"), steps.closed)
+        steps.preparing.complete(Unit)
+        runCurrent()
+        assertEquals(listOf("m2", "m1"), steps.sent.map { it.objectId })
+    }
+
+    @Test
+    fun clipsThatAreNotFineAreConvertedOnce() = runTest {
+        val steps = FakeSteps().apply {
+            clipIsFine = false
+            uploadError = MediaException("Upload failed.")
+        }
+        val outbox = MediaOutbox(steps, this)
+        outbox.sendClip("video-clip", "c1", "alice")
+        runCurrent()
+        steps.uploadError = null
+        outbox.retry("m1")
+        runCurrent()
+        assertEquals(listOf("m1"), steps.sent.map { it.objectId })
+        assertEquals(listOf("video-clip"), steps.converted)
+        assertEquals(emptyList<String>(), steps.prepared)
+    }
+
+    @Test
+    fun onlySmallH264ClipsAreSentAsTheyAre() {
+        val clip = ClipFormat(listOf("video/avc", "audio/mp4a-latm"), 700_000, hasLocation = false)
+        assertTrue(clip.canSendAsIs)
+        // Without the microphone.
+        assertTrue(clip.copy(trackTypes = listOf("video/avc")).canSendAsIs)
+        assertFalse(clip.copy(trackTypes = listOf("video/hevc", "audio/mp4a-latm")).canSendAsIs)
+        assertFalse(clip.copy(trackTypes = listOf("video/avc", "audio/3gpp")).canSendAsIs)
+        assertFalse(clip.copy(trackTypes = listOf("audio/mp4a-latm")).canSendAsIs)
+        assertFalse(clip.copy(sizeBytes = MediaLimits.CLIP_MAX_BYTES + 1).canSendAsIs)
+        assertFalse(clip.copy(sizeBytes = 0).canSendAsIs)
+        assertFalse(clip.copy(hasLocation = true).canSendAsIs)
+    }
+
+    @Test
+    fun clipsAre480pAndOtherVideosKeepTheirQuality() {
+        assertEquals(ImageSizing.Size(480, 854), VideoQuality.CLIP.scaledSize(720, 1280))
+        assertNull(VideoQuality.CLIP.scaledSize(480, 720))
+        assertTrue(VideoQuality.CLIP.bitrate in 900_000..1_200_000)
+        assertEquals(
+            listOf(VideoQuality(1280, 720, 5_000_000), VideoQuality(960, 540, 2_500_000)),
+            VideoQuality.STEPS,
+        )
     }
 }

@@ -25,6 +25,9 @@ class CameraFiles(private val folder: File) {
         sending[source] = file
     }
 
+    /** The file of [source], or null for one that isn't kept here. */
+    fun file(source: String): File? = sending[source]
+
     /** Deletes the file of [source]. Does nothing for one that isn't kept here. */
     fun release(source: String) {
         sending.remove(source)?.delete()

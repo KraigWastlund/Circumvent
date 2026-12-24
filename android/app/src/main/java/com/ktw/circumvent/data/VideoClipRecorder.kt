@@ -47,7 +47,7 @@ interface ClipCamera {
 class VideoClipRecorder(
     private val camera: ClipCamera,
     private val files: CameraFiles,
-    /** The address that `MediaOutbox.send` takes for a file. */
+    /** The address that `MediaOutbox.sendClip` takes for a file. */
     private val sourceOf: (File) -> String,
     private val scope: CoroutineScope,
     private val now: () -> Long,

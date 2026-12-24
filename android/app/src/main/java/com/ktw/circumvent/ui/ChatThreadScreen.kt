@@ -149,8 +149,7 @@ fun ChatThreadScreen(
     )
     val video = rememberVideoClipControls(
         chat = recorder,
-        // From here on it is like a video from the camera app.
-        onRecorded = { MediaOutbox.shared.send(it, chatId, session.uid.orEmpty()) },
+        onRecorded = { MediaOutbox.shared.sendClip(it, chatId, session.uid.orEmpty()) },
         onError = onError,
     )
     val recordPicker = rememberRecordPicker(voice, video)
