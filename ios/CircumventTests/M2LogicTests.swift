@@ -376,6 +376,79 @@ final class M2LogicTests: XCTestCase {
         XCTAssertNil(field.hitTest(.zero, with: nil))
     }
 
+    @MainActor
+    func testEmojiFieldClosesOnlyWhenTheKeyboardIsReallyDismissed() {
+        let center = NotificationCenter.default
+        let field = EmojiTextField()
+        var closes = 0
+        field.onClose = { closes += 1 }
+        center.post(name: UIResponder.keyboardWillShowNotification, object: nil)
+        // Search Emoji may take the focus while the keyboard stays up.
+        field.textFieldDidEndEditing(field)
+        XCTAssertEqual(closes, 0)
+        // Undocked on iPad: "hidden", but still being used.
+        field.textFieldDidBeginEditing(field)
+        center.post(name: UIResponder.keyboardWillHideNotification, object: nil)
+        XCTAssertEqual(closes, 0)
+        field.textFieldDidEndEditing(field)
+        XCTAssertEqual(closes, 1)
+    }
+
+    @MainActor
+    func testEmojiFieldClosesWhenTheMessageBoxTakesTheKeyboard() {
+        let field = EmojiTextField()
+        var closes = 0
+        field.onClose = { closes += 1 }
+        NotificationCenter.default.post(name: UITextView.textDidBeginEditingNotification, object: nil)
+        XCTAssertEqual(closes, 1)
+    }
+
+    @MainActor
+    func testEmojiReactionKeyboardOpensPicksClosesAndOpensAgain() async throws {
+        try XCTSkipIf(EmojiTextField.emojiInputMode == nil, "The Emoji keyboard is off on this simulator")
+        @MainActor final class Model: ObservableObject {
+            @Published var target: Message?
+            var picked: [String] = []
+        }
+        struct Host: View {
+            @ObservedObject var model: Model
+            var body: some View {
+                Color.clear.modifier(EmojiReactionKeyboard(target: $model.target) { tapback, message in
+                    model.picked.append(tapback.emoji + message.id)
+                })
+            }
+        }
+        func emojiField(in view: UIView) -> EmojiTextField? {
+            view as? EmojiTextField ?? view.subviews.lazy.compactMap { emojiField(in: $0) }.first
+        }
+        func waitUntil(_ condition: () -> Bool) async throws {
+            for _ in 0..<100 where !condition() { try await Task.sleep(for: .milliseconds(30)) }
+            XCTAssertTrue(condition())
+        }
+        let model = Model()
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = UIHostingController(rootView: Host(model: model))
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+        let message = Message(id: "m1", chatId: "c", senderId: "a", type: .text, text: "hi", createdAt: Date())
+
+        // Dismissed without a pick.
+        model.target = message
+        try await waitUntil { emojiField(in: window)?.isFirstResponder == true }
+        XCTAssertNil(window.rootViewController?.presentedViewController)
+        emojiField(in: window)?.resignFirstResponder()
+        try await waitUntil { model.target == nil && emojiField(in: window) == nil }
+        XCTAssertEqual(model.picked, [])
+
+        // Opens again for the same message, and a pick closes it.
+        model.target = message
+        try await waitUntil { emojiField(in: window)?.isFirstResponder == true }
+        emojiField(in: window)?.insertText("🎉")
+        try await waitUntil { model.target == nil && emojiField(in: window) == nil }
+        XCTAssertEqual(model.picked, ["🎉m1"])
+    }
+
     func testReactionPillsWrapWhenTheyRunOutOfWidth() {
         let sizes = Array(repeating: CGSize(width: 30, height: 20), count: 5)
         XCTAssertEqual(WrappingRow.arrange(sizes, spacing: 4, maxWidth: nil).size, CGSize(width: 166, height: 20))

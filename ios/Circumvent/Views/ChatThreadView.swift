@@ -49,6 +49,7 @@ struct ChatThreadView: View {
     /// what they show: each change updates the whole thread.
     @State private var typingNow = Date()
     @State private var reactionTarget: Message?
+    /// Message the emoji keyboard is up for, to react with any emoji.
     @State private var emojiReactionTarget: Message?
     /// Message open in the "Select Text" sheet.
     @State private var selectTextTarget: Message?
@@ -262,6 +263,7 @@ struct ChatThreadView: View {
                 .messageMenuViewport()
                 .modifier(MessageEffectShake(player: effects))
                 .onChange(of: reactionTarget != nil) { _, isOpen in
+                    if isOpen { emojiReactionTarget = nil }
                     perform(autoScroll.state.setMenuOpen(isOpen, now: Date()), proxy: proxy)
                 }
                 // Like Messages: the keyboard follows the finger down and closes.
@@ -446,12 +448,7 @@ struct ChatThreadView: View {
             // The message box is gone, so a recording can't be sent or cancelled.
             if blocked != nil { cancelRecording() }
         }
-        .sheet(item: $emojiReactionTarget) { message in
-            EmojiReactionPicker { tapback in
-                applyReaction(tapback, to: message)
-                emojiReactionTarget = nil
-            }
-        }
+        .modifier(EmojiReactionKeyboard(target: $emojiReactionTarget) { applyReaction($0, to: $1) })
         .sheet(item: $selectTextTarget) { message in
             MessageTextSelectionView(text: MessageHelpers.copyableText(for: message) ?? "")
         }
