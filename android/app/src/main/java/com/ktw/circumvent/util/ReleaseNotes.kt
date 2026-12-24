@@ -20,6 +20,16 @@ object ReleaseNotes {
     /** Every build's notes, newest first. */
     val all: List<ReleaseNote> = listOf(
         ReleaseNote(
+            build = 4,
+            version = "1.0",
+            date = LocalDate.of(2026, 12, 24),
+            notes = """
+                • Send a message with an effect: hold the Send button, or pick one in Format Text. There are 14: Confetti, Balloons, Fireworks, Boom, Hearts, Kiss, Lasers, Disco, Shout, Slam, Snow, Stars, Spotlight and Invisible Ink.
+                • If signing in doesn't work, the message now tells you more clearly what went wrong.
+                • Swipe down in a chat to close the keyboard.
+            """.trimIndent(),
+        ),
+        ReleaseNote(
             build = 3,
             version = "1.0",
             date = LocalDate.of(2026, 12, 24),
