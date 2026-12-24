@@ -35,11 +35,27 @@ object TapbackLogic {
         }
 
     /**
+     * The reactions this person uses most, most used first; the defaults fill the other spots.
+     * Equal counts keep the order of the defaults. Keep the same as on iPhone.
+     */
+    fun quickPicks(counts: Map<Tapback, Int>): List<Tapback> {
+        val defaults = Tapback.quickPicks
+        val used = counts.filterValues { it > 0 }.entries.sortedWith(
+            compareByDescending<Map.Entry<Tapback, Int>> { it.value }
+                .thenBy { entry -> defaults.indexOf(entry.key).takeIf { it >= 0 } ?: defaults.size }
+                .thenBy { it.key.wireValue },
+        ).map { it.key }
+        return (used + defaults).distinct().take(defaults.size)
+    }
+
+    /**
      * What the long-press menu offers. The user's own reaction is always there, so tapping it
      * again can remove it.
      */
-    fun menuChoices(current: Tapback?): List<Tapback> =
-        if (current == null || current in Tapback.quickPicks) Tapback.quickPicks else Tapback.quickPicks + current
+    fun menuChoices(current: Tapback?, counts: Map<Tapback, Int>): List<Tapback> {
+        val picks = quickPicks(counts)
+        return if (current == null || current in picks) picks else picks + current
+    }
 
     fun inspectorText(userIds: List<String>, names: Map<String, String>): String {
         val labels = userIds.mapNotNull { names[it]?.trim()?.takeIf(String::isNotEmpty) }

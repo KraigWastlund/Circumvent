@@ -4,6 +4,8 @@ import com.ktw.circumvent.model.Chat
 import com.ktw.circumvent.model.Message
 
 enum class DeliveryStatus {
+    /** The server doesn't have it yet. */
+    SENDING,
     DELIVERED,
     READ,
 }
@@ -16,11 +18,23 @@ object ReadReceiptLogic {
         return lastMessageAt > readAt
     }
 
-    fun unreadChatCount(chats: List<Chat>, currentUid: String): Int =
-        chats.count { isUnread(it, currentUid) }
+    /** The number on an open chat's Back button: the other unread chats, leaving out muted ones, as on iPhone. */
+    fun otherUnreadCount(chats: List<Chat>, openChatId: String, currentUid: String): Int =
+        chats.count { it.id != openChatId && !it.isMutedBy(currentUid) && isUnread(it, currentUid) }
 
+    /** What TalkBack says for the Back button with that number. */
+    fun backButtonLabel(otherUnread: Int): String = when (otherUnread) {
+        0 -> "Back"
+        1 -> "Back, 1 other chat with unread messages"
+        else -> "Back, $otherUnread other chats with unread messages"
+    }
+
+    /**
+     * The newest message the server has. Unsent ones show "Sending…" on their own, and deleted
+     * ones have no status, so it moves to the one before.
+     */
     fun latestOutgoing(messages: List<Message>, currentUid: String): Message? =
-        messages.lastOrNull { it.senderId == currentUid }
+        messages.lastOrNull { it.senderId == currentUid && !it.isSending && !it.isDeleted }
 
     fun isLatestOutgoing(message: Message, messages: List<Message>, currentUid: String): Boolean =
         latestOutgoing(messages, currentUid)?.id == message.id
@@ -38,6 +52,7 @@ object ReadReceiptLogic {
         chat: Chat,
         currentUid: String,
     ): DeliveryStatus? {
+        if (message.isSending && message.senderId == currentUid) return DeliveryStatus.SENDING
         if (!isLatestOutgoing(message, messages, currentUid)) return null
         return if (readersOfLatestOutgoing(messages, chat, currentUid).isEmpty()) {
             DeliveryStatus.DELIVERED
@@ -54,6 +69,7 @@ object ReadReceiptLogic {
         names: Map<String, String>,
     ): String? {
         val status = deliveryStatus(message, messages, chat, currentUid) ?: return null
+        if (status == DeliveryStatus.SENDING) return "Sending…"
         if (status == DeliveryStatus.DELIVERED) return "Delivered"
         if (!chat.isGroup) return "Read"
         val readerNames = readersOfLatestOutgoing(messages, chat, currentUid)
