@@ -33,12 +33,14 @@ object RelativeTimestamp {
         return SimpleDateFormat("MMM d", Locale.getDefault()).format(Date(epochMs))
     }
 
+    /** Shown next to a message when the chat is pulled aside. The date lines tell which day it is. */
     fun messageTime(epochMs: Long): String =
         SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(epochMs))
 
     /**
-     * "3:07 AM" today, then "Yesterday 11:48 PM", "Monday 11:48 PM" (up to three days ago, or
-     * earlier this week), and "Dec 18 11:48 PM", with the year when it isn't this year.
+     * A message's time with its day, for TalkBack and deleted messages: "3:07 AM" today, then
+     * "Yesterday 11:48 PM", "Monday 11:48 PM" (up to three days ago, or earlier this week), and
+     * "Dec 18 11:48 PM", with the year when it isn't this year.
      */
     fun messageStamp(
         epochMs: Long,

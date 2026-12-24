@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LocalContentColor
@@ -47,7 +46,6 @@ import androidx.compose.ui.text.font.DeviceFontFamilyName
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Constraints
@@ -129,7 +127,7 @@ internal fun plainVoiceColors() = with(MaterialTheme.colorScheme) { BubbleColors
  * One message in the Left Aligned, Compact, Notes and Sticky Note styles. (Bubbles uses
  * `MessageBubble`.) Same as StyledMessageRow in ThreadStyleViews.swift on the iPhone.
  *
- * @param startsRun Left Aligned: first message of a sender run, which shows photo, name and time.
+ * @param startsRun Left Aligned: first message of a sender run, which shows photo and name.
  * @param tombstone Set when the message is deleted.
  */
 @Composable
@@ -138,7 +136,6 @@ internal fun StyledMessageRow(
     message: Message,
     sender: MessageSender,
     startsRun: Boolean,
-    timeText: String,
     statusText: String?,
     currentUid: String,
     tombstone: Tombstone?,
@@ -149,7 +146,7 @@ internal fun StyledMessageRow(
     onInspect: (TapbackAggregate) -> Unit,
 ) {
     val row = StyledRow(
-        message, sender, startsRun, timeText, statusText, currentUid, tombstone,
+        message, sender, startsRun, statusText, currentUid, tombstone,
         menuTarget = Modifier.messageMenuTarget(menuOpen, onMenuTarget),
         onLongPress, onOpenMedia, onInspect,
     )
@@ -168,7 +165,6 @@ private class StyledRow(
     val message: Message,
     val sender: MessageSender,
     val startsRun: Boolean,
-    val timeText: String,
     val statusText: String?,
     val currentUid: String,
     val tombstone: Tombstone?,
@@ -214,15 +210,6 @@ private fun Modifier.photoPanel(row: StyledRow, edge: Dp, corner: Dp): Modifier 
         .background(fill)
         .drawBehind { if (tint != null) drawLeadingStripe(tint.toColor(), edge) }
 }
-
-@Composable
-private fun TimeText(row: StyledRow, modifier: Modifier = Modifier) = Text(
-    row.timeText,
-    style = MaterialTheme.typography.labelSmall,
-    color = MaterialTheme.colorScheme.onSurfaceVariant,
-    textAlign = TextAlign.End,
-    modifier = modifier,
-)
 
 /** Everything but text: what is left of a deleted message, or its photo, video, GIF or voice. */
 @Composable
@@ -290,7 +277,6 @@ private fun DrawScope.drawLeadingStripe(color: Color, width: Dp, radius: Dp = 0.
 
 // Left Aligned
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun LeftAlignedRow(row: StyledRow) {
     val background = MaterialTheme.colorScheme.background.toRgb()
@@ -316,21 +302,14 @@ private fun LeftAlignedRow(row: StyledRow) {
             verticalArrangement = Arrangement.spacedBy(3.dp),
         ) {
             if (row.startsRun) {
-                // The time moves below the name when large text leaves no room next to it.
-                FlowRow(
-                    Modifier.semantics(mergeDescendants = true) {},
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Text(
-                        row.sender.name,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = nameColor(row, background),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    TimeText(row, Modifier.align(Alignment.CenterVertically))
-                }
+                Text(
+                    row.sender.name,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = nameColor(row, background),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
             WithReactions(row, gap = 3.dp) {
                 if (row.isText) {
@@ -340,8 +319,8 @@ private fun LeftAlignedRow(row: StyledRow) {
                         if (row.startsRun) {
                             Modifier
                         } else {
-                            // Neither is shown on this row.
-                            Modifier.semantics { contentDescription = "${row.sender.name}: ${row.text}, ${row.timeText}" }
+                            // The name isn't shown on this row.
+                            Modifier.semantics { contentDescription = "${row.sender.name}: ${row.text}" }
                         },
                         hugs = isOverPhoto,
                     )
@@ -383,8 +362,6 @@ private fun CompactRow(row: StyledRow) {
             }
             StatusLines(row)
         }
-        // On more than one line rather than squeezing the message.
-        TimeText(row, Modifier.widthIn(max = 110.dp).padding(top = 2.dp))
     }
 }
 
@@ -479,8 +456,6 @@ private fun NoteRow(row: StyledRow) {
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
-                // A tombstone shows its own time.
-                if (!row.isDeleted) TimeText(row, Modifier.widthIn(max = 140.dp))
             }
             WithReactions(row, gap = 8.dp) {
                 if (row.isText) {
@@ -619,14 +594,10 @@ private fun StickySender(row: StyledRow, accent: BubbleColors) = Row(
 @Composable
 private fun ColumnScope.StickyFooter(row: StyledRow) {
     Spacer(Modifier.weight(1f))
-    // A tombstone shows its own time.
     if (row.isDeleted) return
     Column {
         ReactionCounts(row.message, row.currentUid, row.onInspect, Modifier.padding(bottom = 8.dp))
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            StatusLines(row)
-            TimeText(row, Modifier.fillMaxWidth())
-        }
+        StatusLines(row)
     }
 }
 

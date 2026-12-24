@@ -50,6 +50,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
@@ -413,10 +414,14 @@ fun ChatThreadScreen(
                 .onSizeChanged { threadHeight = it.height },
         ) {
             Box(Modifier.weight(1f).fillMaxWidth()) {
+            val timeReveal = rememberThreadTimeReveal()
             LazyColumn(
                 state = listState,
                 modifier = Modifier
                     .fillMaxSize()
+                    // Messages pulled aside stay off the chat list beside this one.
+                    .clipToBounds()
+                    .revealsSentTimes(timeReveal, enabled = menuMessage == null)
                     .then(autoScroll.touchModifier)
                     .padding(horizontal = 12.dp),
                 // Newest first from the bottom up, so the chat opens at the newest message and the
@@ -429,17 +434,19 @@ fun ChatThreadScreen(
                     val isFirstAfterSomeoneElse = item.id == pendingMedia.first().id &&
                         ThreadGrouping.changesSender(state.messages.lastOrNull(), item.senderId)
                     Box(Modifier.padding(top = if (isFirstAfterSomeoneElse) style.senderChangeSpacing.dp else 0.dp)) {
-                        PendingMediaBubble(
-                            item,
-                            voiceColors = if (style == ThreadStyle.BUBBLES) {
-                                threadBubbleColors(session.profileFor(item.senderId)?.avatarColor, outgoing = true)
-                            } else {
-                                plainVoiceColors()
-                            },
-                            onRetry = { MediaOutbox.shared.retry(item.id) },
-                            onDiscard = { MediaOutbox.shared.discard(item.id) },
-                            leadingInset = style.pendingMediaInset,
-                        )
+                        SentTimeRow(timeReveal, time = null, spokenTime = null) {
+                            PendingMediaBubble(
+                                item,
+                                voiceColors = if (style == ThreadStyle.BUBBLES) {
+                                    threadBubbleColors(session.profileFor(item.senderId)?.avatarColor, outgoing = true)
+                                } else {
+                                    plainVoiceColors()
+                                },
+                                onRetry = { MediaOutbox.shared.retry(item.id) },
+                                onDiscard = { MediaOutbox.shared.discard(item.id) },
+                                leadingInset = style.pendingMediaInset,
+                            )
+                        }
                     }
                 }
                 items(state.messages.asReversed(), key = { it.id }) { message ->
@@ -479,65 +486,76 @@ fun ChatThreadScreen(
                             DayDivider(RelativeTimestamp.dayTitle(message.createdAtEpochMs, state.nowEpochMs, zone))
                         }
                         if (message.id == state.unread.dividerId) UnreadDivider()
-                        if (message.type.isSystem) {
-                            SystemMessageRow(
-                                MessageHelpers.previewText(message),
-                                icon = if (message.type == MessageType.LIST_CHANGE) Icons.Outlined.Checklist else null,
-                                onOpen = message.list?.takeUnless { state.accessLost }?.let { list ->
-                                    {
-                                        VoicePlayer.shared.pause()
-                                        recorder.interrupt()
-                                        viewModel.openLists(list)
-                                    }
-                                },
-                            )
-                        } else if (style != ThreadStyle.BUBBLES) {
-                            StyledMessageRow(
-                                style = style,
-                                message = message,
-                                sender = MessageSender(
-                                    name = profile?.displayName ?: "Family",
-                                    colorHex = profile?.avatarColor ?: AvatarPalette.colors.first(),
-                                    photoURL = profile?.photoURL,
-                                ),
-                                startsRun = message.id in runStarts,
-                                timeText = RelativeTimestamp.messageStamp(message.createdAtEpochMs, state.nowEpochMs, zone),
-                                statusText = statusText,
-                                currentUid = session.uid.orEmpty(),
-                                tombstone = tombstone,
-                                menuOpen = menuMessage?.id == message.id,
-                                onLongPress = onLongPress,
-                                onMenuTarget = { menuTarget = it },
-                                onOpenMedia = onOpenMedia,
-                                onInspect = { inspector = it },
-                            )
-                        } else if (tombstone != null) {
-                            Box(
-                                Modifier.fillMaxWidth(),
-                                contentAlignment = if (outgoing) Alignment.CenterEnd else Alignment.CenterStart,
-                            ) {
-                                DeletedMessageBubble(
-                                    tombstone.text,
-                                    tombstone.timeText,
-                                    if (outgoing) Alignment.End else Alignment.Start,
+                        val isSystem = message.type.isSystem
+                        SentTimeRow(
+                            timeReveal,
+                            time = if (isSystem) null else RelativeTimestamp.messageTime(message.createdAtEpochMs),
+                            // A deleted message already says when it was deleted.
+                            spokenTime = if (isSystem || message.isDeleted) {
+                                null
+                            } else {
+                                RelativeTimestamp.messageStamp(message.createdAtEpochMs, state.nowEpochMs, zone)
+                            },
+                        ) {
+                            if (isSystem) {
+                                SystemMessageRow(
+                                    MessageHelpers.previewText(message),
+                                    icon = if (message.type == MessageType.LIST_CHANGE) Icons.Outlined.Checklist else null,
+                                    onOpen = message.list?.takeUnless { state.accessLost }?.let { list ->
+                                        {
+                                            VoicePlayer.shared.pause()
+                                            recorder.interrupt()
+                                            viewModel.openLists(list)
+                                        }
+                                    },
+                                )
+                            } else if (style != ThreadStyle.BUBBLES) {
+                                StyledMessageRow(
+                                    style = style,
+                                    message = message,
+                                    sender = MessageSender(
+                                        name = profile?.displayName ?: "Family",
+                                        colorHex = profile?.avatarColor ?: AvatarPalette.colors.first(),
+                                        photoURL = profile?.photoURL,
+                                    ),
+                                    startsRun = message.id in runStarts,
+                                    statusText = statusText,
+                                    currentUid = session.uid.orEmpty(),
+                                    tombstone = tombstone,
+                                    menuOpen = menuMessage?.id == message.id,
+                                    onLongPress = onLongPress,
+                                    onMenuTarget = { menuTarget = it },
+                                    onOpenMedia = onOpenMedia,
+                                    onInspect = { inspector = it },
+                                )
+                            } else if (tombstone != null) {
+                                Box(
+                                    Modifier.fillMaxWidth(),
+                                    contentAlignment = if (outgoing) Alignment.CenterEnd else Alignment.CenterStart,
+                                ) {
+                                    DeletedMessageBubble(
+                                        tombstone.text,
+                                        tombstone.timeText,
+                                        if (outgoing) Alignment.End else Alignment.Start,
+                                    )
+                                }
+                            } else {
+                                MessageBubble(
+                                    message = message,
+                                    outgoing = outgoing,
+                                    senderName = profile?.displayName ?: "Family",
+                                    showSender = state.chat?.isGroup == true && !outgoing,
+                                    senderColorHex = profile?.avatarColor,
+                                    senderPhotoURL = profile?.photoURL,
+                                    statusText = statusText,
+                                    currentUid = session.uid.orEmpty(),
+                                    menuOpen = menuMessage?.id == message.id,
+                                    onLongPress = onLongPress,
+                                    onMenuTarget = { menuTarget = it },
+                                    onOpenMedia = onOpenMedia,
+                                    onInspect = { inspector = it },
                                 )
                             }
-                        } else {
-                            MessageBubble(
-                                message = message,
-                                outgoing = outgoing,
-                                senderName = profile?.displayName ?: "Family",
-                                showSender = state.chat?.isGroup == true && !outgoing,
-                                senderColorHex = profile?.avatarColor,
-                                senderPhotoURL = profile?.photoURL,
-                                statusText = statusText,
-                                currentUid = session.uid.orEmpty(),
-                                menuOpen = menuMessage?.id == message.id,
-                                onLongPress = onLongPress,
-                                onMenuTarget = { menuTarget = it },
-                                onOpenMedia = onOpenMedia,
-                                onInspect = { inspector = it },
-                            )
                         }
                     }
                 }
@@ -828,14 +846,16 @@ private fun MessageBubble(
     onInspect: (TapbackAggregate) -> Unit,
 ) {
     val isOverPhoto = LocalThreadSurface.current.isOverPhoto
+    val hasSmallPrint = message.isEdited || statusText != null
     Row(
         Modifier.fillMaxWidth(),
         horizontalArrangement = if (outgoing) Arrangement.End else Arrangement.Start,
         verticalAlignment = Alignment.Bottom,
     ) {
         if (showSender) {
-            // Raised to line up with the bubble rather than the time below it.
-            Box(Modifier.padding(end = 6.dp, bottom = if (isOverPhoto) 24.dp else 16.dp)) {
+            // Raised to line up with the bubble rather than the small print below it.
+            val raised = if (!hasSmallPrint) 0.dp else if (isOverPhoto) 24.dp else 16.dp
+            Box(Modifier.padding(end = 6.dp, bottom = raised)) {
                 AvatarCircle(senderName, senderColorHex ?: AvatarPalette.colors.first(), 28, senderPhotoURL)
             }
         }
@@ -876,21 +896,15 @@ private fun MessageBubble(
                     onInspect,
                     Modifier.widthIn(max = 280.dp).padding(top = 2.dp, bottom = if (isOverPhoto) 2.dp else 0.dp),
                 )
-                Row(Modifier.photoChip(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(
-                        RelativeTimestamp.messageTime(message.createdAtEpochMs),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    if (message.isEdited) {
-                        Text(
-                            MessageEditing.EDITED_LABEL,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    statusText?.let {
-                        Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (hasSmallPrint) {
+                    Row(Modifier.photoChip(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOfNotNull(MessageEditing.EDITED_LABEL.takeIf { message.isEdited }, statusText).forEach {
+                            Text(
+                                it,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
                 }
             }
