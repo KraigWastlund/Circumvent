@@ -1,5 +1,11 @@
 [
   {
+    "build": 52,
+    "version": "1.0",
+    "date": "2026-12-24",
+    "notes": "Changed: when you add a reaction with +, you now see only the emoji keyboard and its Search Emoji. The top part (Cancel, Choose a Reaction, the gray box, and the hint) was removed. Tap an emoji to react. To close it without reacting, tap above the keyboard or swipe down from just above it."
+  },
+  {
     "build": 51,
     "version": "1.0",
     "date": "2026-12-24",
