@@ -511,7 +511,7 @@ final class SignInScreenTests: XCTestCase {
     }
 }
 
-/// Very long messages get a stack of their own in the thread (#170).
+/// The thread's rows are a few messages each, and very long messages on their own (#170, #175).
 final class ThreadSegmentsTests: XCTestCase {
     private let long = String(repeating: "word ", count: 800)
 
@@ -526,27 +526,40 @@ final class ThreadSegmentsTests: XCTestCase {
         segments.map { $0.messages.map(\.id) }
     }
 
-    func testOrdinaryMessagesStayInOneSegment() {
+    private func messages(_ range: ClosedRange<Int>) -> [Message] {
+        range.map { message("\($0)") }
+    }
+
+    func testAFewMessagesPerSegment() {
         var segments = ThreadSegments()
         XCTAssertEqual(ids(segments.update([message("1"), message("2"), message("3", nil)])), [["1", "2", "3"]])
         XCTAssertEqual(segments.update([]), [])
+        XCTAssertEqual(segments.update(messages(1...25)).map(\.messages.count), [10, 10, 5])
     }
 
     func testLongMessagesAreSetApartInOrder() {
         var segments = ThreadSegments()
         let messages = [message("1"), message("2", long), message("3", long), message("4"), message("5", long)]
         let result = segments.update(messages)
-        XCTAssertEqual(ids(result), [["1"], ["2", "3"], ["4"], ["5"]])
-        XCTAssertEqual(result.map(\.isLong), [false, true, false, true])
-        XCTAssertEqual(Set(result.map(\.id)).count, 4)
+        XCTAssertEqual(ids(result), [["1"], ["2"], ["3"], ["4"], ["5"]])
+        XCTAssertEqual(result.map(\.isLong), [false, true, true, false, true])
+        XCTAssertEqual(Set(result.map(\.id)).count, 5)
     }
 
-    func testOnlyTheNewestLongMessagesAreSetApart() {
+    func testFindsTheSegmentOfAMessage() {
         var segments = ThreadSegments()
-        let messages = (0..<(ThreadSegments.maxLongMessages + 2)).map { message("\($0)", long) }
-        let result = segments.update(messages)
-        XCTAssertEqual(result.map(\.isLong), [false, true])
-        XCTAssertEqual(result.first?.messages.map(\.id), ["0", "1"])
+        let result = segments.update(messages(1...12))
+        XCTAssertEqual(segments.segmentId(of: "10"), result[0].id)
+        XCTAssertEqual(segments.segmentId(of: "11"), result[1].id)
+        XCTAssertNil(segments.segmentId(of: "13"))
+    }
+
+    /// Typing updates the thread without changing its messages.
+    func testSegmentsAreTheSameWhenNothingChanged() {
+        var segments = ThreadSegments()
+        let all = messages(1...14) + [message("15", long)] + messages(16...20)
+        let first = segments.update(all)
+        XCTAssertEqual(segments.update(all), first)
     }
 
     func testWhatCountsAsLong() {
@@ -558,27 +571,40 @@ final class ThreadSegmentsTests: XCTestCase {
     }
 
     /// Otherwise rows on screen would be thrown away and built again.
-    func testSegmentsKeepTheirIdsWhenMessagesAreAdded() {
+    func testSegmentsStayWhenMessagesAreAdded() {
         var segments = ThreadSegments()
-        let first = segments.update([message("5"), message("6", long), message("7")])
-        let sent = segments.update([message("5"), message("6", long), message("7"), message("8", long), message("9")])
-        XCTAssertEqual(sent.prefix(3).map(\.id), first.map(\.id))
-        let older = segments.update([
-            message("1"), message("2", long), message("4"),
-            message("5"), message("6", long), message("7"), message("8", long), message("9")
-        ])
-        XCTAssertEqual(ids(older), [["1"], ["2"], ["4", "5"], ["6"], ["7"], ["8"], ["9"]])
-        XCTAssertEqual(older.suffix(5).map(\.id), sent.map(\.id))
+        let start = messages(101...112) + [message("113", long), message("114")]
+        let first = segments.update(start)
+        XCTAssertEqual(first.map(\.messages.count), [10, 2, 1, 1])
+
+        let sent = segments.update(start + messages(115...125))
+        XCTAssertEqual(sent.map(\.messages.count), [10, 2, 1, 10, 2])
+        XCTAssertEqual(sent.prefix(4).map(\.id), first.map(\.id))
+
+        let older = segments.update(messages(86...100) + start + messages(115...125))
+        XCTAssertEqual(older.map(\.messages.count), [10, 5, 10, 2, 1, 10, 2])
+        XCTAssertEqual(Array(older.suffix(5)), sent)
         XCTAssertEqual(Set(older.map(\.id)).count, 7)
     }
 
-    /// An edit can make a message long, or join two segments.
+    func testAMessageInsideAFullSegmentDoesNotMoveTheOthers() {
+        var segments = ThreadSegments()
+        let first = segments.update(messages(1...20))
+        let inserted = segments.update(messages(1...5) + [message("5b")] + messages(6...20))
+        XCTAssertEqual(inserted.map(\.id), first.map(\.id))
+        XCTAssertEqual(inserted.map(\.messages.count), [11, 10])
+    }
+
+    /// An edit can make a message long, and back.
     func testIdsStayUniqueWhenSegmentsSplitAndJoin() {
         var segments = ThreadSegments()
         let whole = segments.update([message("1"), message("2"), message("3")])
         let split = segments.update([message("1"), message("2", long), message("3")])
         XCTAssertEqual(split.first?.id, whole.first?.id)
         XCTAssertEqual(Set(split.map(\.id)).count, 3)
-        XCTAssertEqual(segments.update([message("1"), message("2"), message("3")]).map(\.id), whole.map(\.id))
+        let back = segments.update([message("1"), message("2"), message("3")])
+        XCTAssertEqual(back.first?.id, whole.first?.id)
+        XCTAssertEqual(back.flatMap(\.messages).map(\.id), ["1", "2", "3"])
+        XCTAssertEqual(Set(back.map(\.id)).count, back.count)
     }
 }

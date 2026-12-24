@@ -30,6 +30,28 @@ final class ChatAutoScrollTests: XCTestCase {
         return state
     }
 
+    // MARK: - Row frames
+
+    func testRowThatComesBackToTheSamePlaceHasItsFrame() {
+        let tracker = ChatAutoScrollTracker()
+        let frame = CGRect(x: 0, y: 100, width: 300, height: 40)
+        tracker.rowMoved("m1", to: frame)
+        tracker.rowAppeared("m1")
+        XCTAssertEqual(tracker.rowFrames, ["m1": frame])
+        tracker.forgetRow("m1")
+        XCTAssertEqual(tracker.rowFrames, [:])
+        tracker.rowAppeared("m1")
+        XCTAssertEqual(tracker.rowFrames, ["m1": frame])
+    }
+
+    func testRowThatIsGoneLeavesNoFrameBehind() {
+        let tracker = ChatAutoScrollTracker()
+        tracker.rowAppeared("m1")
+        tracker.forgetRow("m1")
+        tracker.rowMoved("m1", to: CGRect(x: 0, y: 100, width: 300, height: 40))
+        XCTAssertEqual(tracker.rowFrames, [:])
+    }
+
     // MARK: - At the bottom
 
     func testAtBottomNewInformationScrollsImmediately() {
