@@ -130,6 +130,8 @@ fun MessageComposer(
     voice: VoiceControls? = null,
     /** Null without a front camera. */
     video: VideoClipControls? = null,
+    /** Takes the place of the video button and the microphone. Null when each has its own button. */
+    picker: RecordPicker? = null,
     /** Long press on Send: choose an effect for the message first. */
     onChooseEffect: () -> Unit = {},
 ) {
@@ -162,8 +164,12 @@ fun MessageComposer(
         }
         // The button being held must stay where it is: what goes away left of it makes room for the
         // bar, and the microphone right of it leaves its place empty.
-        if (video != null && !isRecordingVoice && (!isRecordingVideo || video.recorder.isHeld)) VideoClipButton(video)
-        if (voice != null) {
+        if (picker != null) {
+            if (!isRecording || voice?.isHeld == true || video?.isHeld == true) RecordPickerButton(picker)
+        } else if (video != null && !isRecordingVoice && (!isRecordingVideo || video.recorder.isHeld)) {
+            VideoClipButton(video)
+        }
+        if (voice != null && picker == null) {
             if (!isRecording || voice.recorder.isHeld) {
                 VoiceMicButton(voice)
             } else if (video?.recorder?.isHeld == true) {

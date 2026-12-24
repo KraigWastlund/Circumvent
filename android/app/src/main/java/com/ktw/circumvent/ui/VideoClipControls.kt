@@ -82,8 +82,9 @@ class VideoClipControls(val recorder: VideoClipRecorder, val isLiveMode: Boolean
     /** A tap shouldn't make the camera flash up. */
     override val holdDelayMs: Long get() = 150
 
-    /** Shown above the message box for a moment. */
-    var hint by mutableStateOf<String?>(null)
+    override var hint by mutableStateOf<String?>(null)
+    override var holdHint = HOLD_HINT
+    override val isHeld: Boolean get() = recorder.isHeld
     var needsPermission by mutableStateOf(false)
     override var slid by mutableFloatStateOf(0f)
         private set
@@ -123,7 +124,7 @@ class VideoClipControls(val recorder: VideoClipRecorder, val isLiveMode: Boolean
     /** Too short for a hold, in Live Mode. */
     override fun tap() {
         if (recorder.phase != Phase.IDLE) return
-        if (hasAsked()) hint = HOLD_HINT else ask(held = true)
+        if (hasAsked()) hint = holdHint else ask(held = true)
     }
 
     override fun start(held: Boolean) {
@@ -147,7 +148,7 @@ class VideoClipControls(val recorder: VideoClipRecorder, val isLiveMode: Boolean
     internal fun onPermissionAnswer(hasCamera: Boolean) = when {
         !hasCamera -> needsPermission = true
         // The question ended the hold.
-        wasAskedByHolding -> hint = if (hasMicrophone()) HOLD_HINT else "Videos will have no sound. $HOLD_HINT"
+        wasAskedByHolding -> hint = if (hasMicrophone()) holdHint else "Videos will have no sound. $holdHint"
         else -> start(held = false)
     }
 
@@ -176,7 +177,7 @@ class VideoClipControls(val recorder: VideoClipRecorder, val isLiveMode: Boolean
 
     fun send() {
         val wasHeld = recorder.isHeld
-        if (!recorder.finish()) hint = if (wasHeld) HOLD_HINT else "Too short to send."
+        if (!recorder.finish()) hint = if (wasHeld) holdHint else "Too short to send."
     }
 }
 
@@ -238,25 +239,26 @@ private const val ASKED_FOR_SOUND = "askedForSound"
 /** Tap to start; in Live Mode hold to record, lift to send and slide away to cancel. */
 @Composable
 fun VideoClipButton(controls: VideoClipControls) =
-    RecordButton(controls, controls.isLiveMode, controls.recorder.isHeld, Icons.Filled.Videocam, "Record video message")
+    RecordButton(controls, controls.isLiveMode, Icons.Filled.Videocam, "Record video message")
 
 /**
  * Above the message box: the hint, how to turn on the camera, and what is being recorded.
  * [availableHeight] is the height in pixels that this shares with the messages and the message box.
+ * [previewAtStart] keeps the preview away from a finger above the buttons, as with [RecordPicker].
  */
 @Composable
-fun VideoClipPanel(controls: VideoClipControls, availableHeight: Int) {
+fun VideoClipPanel(controls: VideoClipControls, availableHeight: Int, previewAtStart: Boolean = false) {
     RecordingHint(controls.hint, onShown = { controls.hint = null })
     if (controls.needsPermission) CameraAccessDialog(onClose = { controls.needsPermission = false })
     val phase = controls.recorder.phase
     if (phase == Phase.IDLE) return
     KeepOrientation()
     // Also while the video is being finished: it still gets its last pictures.
-    if (phase != Phase.READY) ClipPreview(controls, availableHeight)
+    if (phase != Phase.READY) ClipPreview(controls, availableHeight, previewAtStart)
 }
 
 @Composable
-private fun ClipPreview(controls: VideoClipControls, availableHeight: Int) {
+private fun ClipPreview(controls: VideoClipControls, availableHeight: Int, atStart: Boolean) {
     val recorder = controls.recorder
     val isUpright = LocalConfiguration.current.orientation != Configuration.ORIENTATION_LANDSCAPE
     // Leaves some of the messages in view when the keyboard is up.
@@ -265,7 +267,10 @@ private fun ClipPreview(controls: VideoClipControls, availableHeight: Int) {
     DisposableEffect(controls) {
         onDispose { if (recorder.phase != Phase.READY) recorder.interrupt() }
     }
-    Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), contentAlignment = Alignment.CenterEnd) {
+    Box(
+        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+        contentAlignment = if (atStart) Alignment.CenterStart else Alignment.CenterEnd,
+    ) {
         Box(
             Modifier
                 .height(height)

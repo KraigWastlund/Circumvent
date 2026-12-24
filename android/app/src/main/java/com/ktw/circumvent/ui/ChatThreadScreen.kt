@@ -153,6 +153,7 @@ fun ChatThreadScreen(
         onRecorded = { MediaOutbox.shared.send(it, chatId, session.uid.orEmpty()) },
         onError = onError,
     )
+    val recordPicker = rememberRecordPicker(voice, video)
     // Something opens over the chat. A voice message waits; an unfinished video is discarded.
     val stopRecording = {
         recorder.interrupt()
@@ -660,7 +661,7 @@ fun ChatThreadScreen(
                     )
                 } else {
                     voice?.let { VoiceNotices(it) }
-                    video?.let { VideoClipPanel(it, threadHeight) }
+                    video?.let { VideoClipPanel(it, threadHeight, previewAtStart = recordPicker != null) }
                     MessageComposer(
                         draft = viewModel.draft,
                         // Each feature adds its action here once it works.
@@ -691,6 +692,7 @@ fun ChatThreadScreen(
                         onPastePictures = receivePictures,
                         voice = voice,
                         video = video,
+                        picker = recordPicker,
                         modifier = Modifier.composerBar(),
                     )
                 }

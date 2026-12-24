@@ -65,8 +65,9 @@ private const val HOLD_HINT = "Hold the mic to record, release to send."
 /** What the microphone button, the recording bar and Send do in the open chat. */
 @Stable
 class VoiceControls(val recorder: VoiceRecorder, val isLiveMode: Boolean) : HoldToRecord {
-    /** Shown above the message box for a moment. */
-    var hint by mutableStateOf<String?>(null)
+    override var hint by mutableStateOf<String?>(null)
+    override var holdHint = HOLD_HINT
+    override val isHeld: Boolean get() = recorder.isHeld
     var needsPermission by mutableStateOf(false)
 
     /** How far the finger slid from the microphone towards Cancel, in pixels. */
@@ -93,7 +94,7 @@ class VoiceControls(val recorder: VoiceRecorder, val isLiveMode: Boolean) : Hold
     internal fun onPermissionAnswer(isGranted: Boolean) = when {
         !isGranted -> needsPermission = true
         // The question ended the hold.
-        isLiveMode -> hint = HOLD_HINT
+        isLiveMode -> hint = holdHint
         else -> start(held = false)
     }
 
@@ -119,7 +120,7 @@ class VoiceControls(val recorder: VoiceRecorder, val isLiveMode: Boolean) : Hold
         val wasHeld = recorder.isHeld
         when (val result = recorder.finish()) {
             is VoiceRecorder.Result.Recorded -> onRecorded(result.recording)
-            VoiceRecorder.Result.TooShort -> hint = if (wasHeld) HOLD_HINT else "Too short to send."
+            VoiceRecorder.Result.TooShort -> hint = if (wasHeld) holdHint else "Too short to send."
             VoiceRecorder.Result.Failed -> onError("Couldn't save that recording. Your phone may be out of space.")
         }
     }
@@ -193,7 +194,7 @@ internal fun RecordingHint(hint: String?, onShown: () -> Unit) {
 /** Tap to start; in Live Mode hold to record, lift to send and slide away to cancel. */
 @Composable
 fun VoiceMicButton(controls: VoiceControls) =
-    RecordButton(controls, controls.isLiveMode, controls.recorder.isHeld, Icons.Filled.Mic, "Record voice message")
+    RecordButton(controls, controls.isLiveMode, Icons.Filled.Mic, "Record voice message")
 
 /** In place of the message box while recording: Cancel, the time and the live waveform. */
 @Composable

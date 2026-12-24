@@ -34,7 +34,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 
-private val SLIDE_TO_CANCEL = 110.dp
+internal val SLIDE_TO_CANCEL = 110.dp
 
 /** What [HoldToRecordButton] controls: hold to record, lift to send, slide away to cancel. */
 interface HoldToRecord {
@@ -43,6 +43,15 @@ interface HoldToRecord {
 
     /** How far the finger slid towards Cancel, in pixels. */
     val slid: Float
+
+    /** Recording under a finger. */
+    val isHeld: Boolean
+
+    /** Shown above the message box for a moment. */
+    var hint: String?
+
+    /** The [hint] on how to record, after a touch that was too short. */
+    var holdHint: String
 
     fun tap() = Unit
     fun start(held: Boolean)
@@ -57,15 +66,16 @@ interface HoldToRecord {
 
 /** Tap to start, or in Live Mode [HoldToRecordButton]. */
 @Composable
-fun RecordButton(target: HoldToRecord, isLiveMode: Boolean, isHeld: Boolean, icon: ImageVector, label: String) {
-    if (isLiveMode) return HoldToRecordButton(target, isHeld, icon, label)
+fun RecordButton(target: HoldToRecord, isLiveMode: Boolean, icon: ImageVector, label: String) {
+    if (isLiveMode) return HoldToRecordButton(target, icon, label)
     IconButton(onClick = { target.start(held = false) }, modifier = Modifier.composerButtonBacking()) {
         Icon(icon, contentDescription = label, tint = MaterialTheme.colorScheme.primary)
     }
 }
 
 @Composable
-private fun HoldToRecordButton(target: HoldToRecord, isHeld: Boolean, icon: ImageVector, label: String) {
+private fun HoldToRecordButton(target: HoldToRecord, icon: ImageVector, label: String) {
+    val isHeld = target.isHeld
     val scale by animateFloatAsState(if (isHeld) 1.2f else 1f, label = "record")
     val cancelDistance = with(LocalDensity.current) { SLIDE_TO_CANCEL.toPx() }
     // Towards the start of the row.
