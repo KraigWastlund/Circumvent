@@ -6,6 +6,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.content.contentReceiver
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -113,7 +114,7 @@ internal fun composerMaxLines(availableHeight: Float, reservedHeight: Float, lin
 private val ReservedHeight = 136.dp
 
 /**
- * The row under the messages: +, the message box, the microphone and Send, all in line with the last line of text.
+ * The row under the messages: +, the message box, the video button, the microphone and Send, all in line with the last line of text.
  * [availableHeight] is the height in pixels that the messages and this row share.
  */
 @Composable
@@ -127,6 +128,8 @@ fun MessageComposer(
     modifier: Modifier = Modifier,
     /** Null when voice messages can't be recorded. */
     voice: VoiceControls? = null,
+    /** Null without a camera. */
+    video: VideoClipControls? = null,
     /** Long press on Send: choose an effect for the message first. */
     onChooseEffect: () -> Unit = {},
 ) {
@@ -138,7 +141,9 @@ fun MessageComposer(
     val canSend by remember(draft) { derivedStateOf { draft.fieldState.text.isNotBlank() } }
 
     Row(modifier.composerBar().fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.Bottom) {
-        val isRecording = voice?.recorder?.isActive == true
+        val isRecordingVoice = voice?.recorder?.isActive == true
+        val isRecordingVideo = video?.recorder?.isActive == true
+        val isRecording = isRecordingVoice || isRecordingVideo
         Box(Modifier.weight(1f)) {
             // Only hidden while recording, so the keyboard stays and nothing moves under a held finger.
             Row(
@@ -151,15 +156,34 @@ fun MessageComposer(
             if (isRecording) {
                 // Keeps touches from the hidden message box.
                 Box(Modifier.matchParentSize().pointerInput(Unit) {}, contentAlignment = Alignment.BottomCenter) {
-                    VoiceRecordingBar(voice)
+                    if (isRecordingVideo) VideoClipBar(video) else if (isRecordingVoice) VoiceRecordingBar(voice)
                 }
             }
         }
-        if (voice != null && (!isRecording || voice.recorder.isHeld)) VoiceMicButton(voice)
+        // The button being held must stay where it is: what goes away left of it makes room for the
+        // bar, and the microphone right of it leaves its place empty.
+        if (video != null && !isRecordingVoice && (!isRecordingVideo || video.recorder.isHeld)) VideoClipButton(video)
+        if (voice != null) {
+            if (!isRecording || voice.recorder.isHeld) {
+                VoiceMicButton(voice)
+            } else if (video?.recorder?.isHeld == true) {
+                Spacer(Modifier.size(48.dp))
+            }
+        }
         SendButton(
-            label = if (isRecording) "Send voice message" else "Send",
-            enabled = if (isRecording) !voice.recorder.isHeld else canSend,
-            onClick = { if (isRecording) voice.send() else onSend() },
+            label = if (isRecordingVideo) "Send video message" else if (isRecordingVoice) "Send voice message" else "Send",
+            enabled = when {
+                isRecordingVideo -> !video.recorder.isHeld
+                isRecordingVoice -> !voice.recorder.isHeld
+                else -> canSend
+            },
+            onClick = {
+                when {
+                    isRecordingVideo -> video.send()
+                    isRecordingVoice -> voice.send()
+                    else -> onSend()
+                }
+            },
             onLongClick = onChooseEffect.takeUnless { isRecording },
         )
     }

@@ -120,6 +120,12 @@ object MediaLimits {
     /** The longest video to take in a chat. One this long is under the limit after converting. */
     const val MAX_RECORDING_SECONDS = 60
 
+    /** The longest video from the video button in the composer. */
+    const val MAX_CLIP_SECONDS = 5
+
+    /** Shorter ones are accidental, as with voice messages. */
+    const val MIN_CLIP_SECONDS = VoiceLimits.MIN_SECONDS
+
     fun maxBytes(kind: MediaKind): Long = when (kind) {
         MediaKind.IMAGE -> IMAGE_MAX_BYTES
         MediaKind.VIDEO -> VIDEO_MAX_BYTES

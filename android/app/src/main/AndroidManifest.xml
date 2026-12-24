@@ -7,6 +7,11 @@
     <!-- Voice messages. Not needed to install: without a microphone there is no button for them. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
+    <!-- The video button. With this here, the phone's camera app also needs it granted; see `CameraAccess.kt`. -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-feature android:name="android.hardware.camera.any" android:required="false" />
+    <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
     <!-- Turns the screen off while a voice message plays at the ear. -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- Newer Android versions don't need this to save to the gallery. -->

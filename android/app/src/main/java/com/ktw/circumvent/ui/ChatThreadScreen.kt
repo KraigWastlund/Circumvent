@@ -147,6 +147,16 @@ fun ChatThreadScreen(
         onRecorded = { MediaOutbox.shared.sendVoice(it, chatId, session.uid.orEmpty()) },
         onError = onError,
     )
+    val video = rememberVideoClipControls(
+        // From here on it is like a video from the camera app.
+        onRecorded = { MediaOutbox.shared.send(it, chatId, session.uid.orEmpty()) },
+        onError = onError,
+    )
+    // Something opens over the chat. A voice message waits; a video is discarded.
+    val stopRecording = {
+        recorder.interrupt()
+        video?.recorder?.interrupt()
+    }
     val draftHasFormatting by remember(viewModel) { derivedStateOf { viewModel.draft.hasFormatting } }
     // What the messages and the message box share, above the keyboard.
     var threadHeight by remember { mutableIntStateOf(0) }
@@ -225,7 +235,8 @@ fun ChatThreadScreen(
         chatId,
         state.messages,
         session.uid.orEmpty(),
-        playNew = voice?.isLiveMode == true && !recorder.isActive && viewerTarget == null &&
+        playNew = voice?.isLiveMode == true && !recorder.isActive && video?.recorder?.isActive != true &&
+            viewerTarget == null &&
             state.info == null && state.report == null && state.editDrafts.isEmpty() && viewModel.gifPicker == null &&
             viewModel.formatEditor == null && viewModel.sharedLists == null,
         isRecording = recorder.phase == VoiceRecorder.Phase.Recording,
@@ -249,6 +260,7 @@ fun ChatThreadScreen(
             viewModel.closeLists()
             viewModel.cancelPickedBackground()
             recorder.cancel()
+            video?.recorder?.cancel()
         }
     }
 
@@ -260,6 +272,7 @@ fun ChatThreadScreen(
             viewModel.closeGifs()
             viewModel.closeFormatEditor()
             recorder.cancel()
+            video?.recorder?.cancel()
         }
     }
 
@@ -415,7 +428,7 @@ fun ChatThreadScreen(
                 actions = {
                     if (!state.accessLost) {
                         IconButton(onClick = {
-                            recorder.interrupt()
+                            stopRecording()
                             viewModel.openInfo()
                         }) {
                             Icon(Icons.Filled.Info, contentDescription = "Chat info")
@@ -496,7 +509,7 @@ fun ChatThreadScreen(
                     }
                     val onOpenMedia = {
                         VoicePlayer.shared.pause()
-                        recorder.interrupt()
+                        stopRecording()
                         viewedMessageId = message.id
                     }
                     val effect = RowEffect.of(effects, message)
@@ -530,7 +543,7 @@ fun ChatThreadScreen(
                                     onOpen = message.list?.takeUnless { state.accessLost }?.let { list ->
                                         {
                                             VoicePlayer.shared.pause()
-                                            recorder.interrupt()
+                                            stopRecording()
                                             viewModel.openLists(list)
                                         }
                                     },
@@ -646,6 +659,7 @@ fun ChatThreadScreen(
                     )
                 } else {
                     voice?.let { VoiceNotices(it) }
+                    video?.let { VideoClipPanel(it, threadHeight) }
                     MessageComposer(
                         draft = viewModel.draft,
                         // Each feature adds its action here once it works.
@@ -659,11 +673,11 @@ fun ChatThreadScreen(
                             onTakeVideo = camera?.takeVideo,
                             onGif = if (KlipyClient.shared != null) viewModel::openGifs else null,
                             onLists = {
-                                recorder.interrupt()
+                                stopRecording()
                                 viewModel.openLists()
                             },
                             onFormat = {
-                                recorder.interrupt()
+                                stopRecording()
                                 viewModel.openFormatEditor()
                             },
                             hasFormatting = draftHasFormatting,
@@ -675,6 +689,7 @@ fun ChatThreadScreen(
                         onChooseEffect = { isChoosingEffect = true },
                         onPastePictures = receivePictures,
                         voice = voice,
+                        video = video,
                         modifier = Modifier.composerBar(),
                     )
                 }
@@ -706,7 +721,7 @@ fun ChatThreadScreen(
             },
             onEdit = if (blockedUid == null && MessageEditing.canEdit(message, session.uid)) {
                 {
-                    recorder.interrupt()
+                    stopRecording()
                     viewModel.startEditing(message)
                     reactionTarget = null
                 }
@@ -723,7 +738,7 @@ fun ChatThreadScreen(
             },
             onReport = if (ModerationLogic.canReport(message, session.uid)) {
                 {
-                    recorder.interrupt()
+                    stopRecording()
                     val name = session.profileFor(message.senderId)?.displayName ?: "this person"
                     viewModel.startReport(ReportTarget(chatId, message.senderId, name, message.id))
                     reactionTarget = null
