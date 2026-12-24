@@ -1770,7 +1770,7 @@ struct ChatThreadView: View {
                 errorMessage = "Couldn't record a video."
                 return
             }
-            mediaOutbox.sendCapture(.video(clip), chatId: chatId, senderId: uid, replyToId: replyToId)
+            mediaOutbox.sendCapture(.quickVideo(clip), chatId: chatId, senderId: uid, replyToId: replyToId)
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
         }
     }
