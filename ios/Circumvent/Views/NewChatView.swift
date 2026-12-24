@@ -1,4 +1,3 @@
-import MessageUI
 import SwiftUI
 
 struct NewChatView: View {
@@ -108,7 +107,6 @@ struct NewChatView: View {
         }
     }
 
-    @ViewBuilder
     private func inviteRow(_ invitee: Invitee) -> some View {
         HStack {
             VStack(alignment: .leading) {
@@ -120,19 +118,13 @@ struct NewChatView: View {
                 }
             }
             Spacer()
-            if invited.contains(invitee.id) {
-                Text("Invited").foregroundStyle(Color.smallPrint)
-            } else if MFMessageComposeViewController.canSendText() {
-                Button("Invite") { composingInvite = invitee }
-                    .buttonStyle(.borderless)
-                    .accessibilityLabel("Invite \(invitee.label)")
-            } else {
-                // No Messages here (some iPads): offer the same text through the share sheet.
-                ShareLink("Invite", item: InviteMessage.text())
-                    .labelStyle(.titleOnly)
-                    .buttonStyle(.borderless)
-                    .accessibilityLabel("Invite \(invitee.label)")
-            }
+            InviteMessageButton(
+                title: "Invite",
+                sentTitle: "Invited",
+                invitee: invitee,
+                isSent: invited.contains(invitee.id),
+                onCompose: { composingInvite = invitee }
+            )
         }
     }
 

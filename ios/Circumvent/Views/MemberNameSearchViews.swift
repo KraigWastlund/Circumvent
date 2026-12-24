@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Group info "Invite someone" section: find people on Yak Yak by name and
+/// Group info "Invite by name" section: find people on Yak Yak by name and
 /// invite them. Both steps run in Cloud Functions, so no phone number is shown or sent to
 /// this device.
 struct MemberNameSearchSection: View {
@@ -50,7 +50,7 @@ struct MemberNameSearchSection: View {
                     .foregroundStyle(Color.smallPrint)
             }
         } header: {
-            Text("Invite someone")
+            Text("Invite by name")
         } footer: {
             Group {
                 if isFull {
