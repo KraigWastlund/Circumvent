@@ -1,5 +1,11 @@
 [
   {
+    "build": 59,
+    "version": "1.1",
+    "date": "2026-12-24",
+    "notes": "Changed: quick videos, recorded with the video button in a chat, are now much smaller, so they send and play faster. For a higher quality video, use the regular camera or your photo library, which work as before."
+  },
+  {
     "build": 58,
     "version": "1.1",
     "date": "2026-12-24",
