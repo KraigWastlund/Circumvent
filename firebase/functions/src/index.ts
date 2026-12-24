@@ -76,9 +76,11 @@ import {
 import {
   buildPushMessages,
   groupTokensByUid,
+  isDirectChat,
   mutedUids,
   mentionedMutedIds,
   notificationCopy,
+  senderPicture,
   staleTokensFromResponses,
   stringList,
   tokenEntries,
@@ -89,6 +91,7 @@ import {
   type ChatMessagePayload,
   type ChatPayload,
   type DeviceToken,
+  type SenderPicture,
 } from "./push";
 import {itemChange, listChange, postListChange} from "./sharedListLines";
 import {
@@ -140,6 +143,19 @@ async function displayNameFor(uid: string): Promise<string> {
   const userSnap = await db.collection("users").doc(uid).get();
   const userName = userSnap.get("displayName");
   return typeof userName === "string" ? userName.trim() : "";
+}
+
+/** If the profile can't be loaded, the push goes out without a picture. */
+async function pictureOf(uid: string): Promise<SenderPicture> {
+  try {
+    return senderPicture((await getFirestore().collection("publicProfiles").doc(uid).get()).data());
+  } catch (error) {
+    logger.warn("onMessageCreated: failed to load the sender's picture", {
+      uid,
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return {};
+  }
 }
 
 async function pruneStaleTokens(stale: DeviceToken[]): Promise<void> {
@@ -280,9 +296,10 @@ export const onMessageCreated = onDocumentCreated(
     }
 
     const deviceUids = [...new Set(devices.map((device) => device.uid))];
-    const [badges, sounds] = await Promise.all([
+    const [badges, sounds, directSender] = await Promise.all([
       unreadCounts(deviceUids),
       alertSounds(deviceUids, chatId, senderId),
+      isDirectChat(chat) ? pictureOf(senderId) : undefined,
     ]);
     const messages = buildPushMessages({
       devices,
@@ -294,6 +311,7 @@ export const onMessageCreated = onDocumentCreated(
       messageId,
       senderId,
       type: message.type,
+      directSender,
     });
 
     const response = await getMessaging().sendEach(messages);

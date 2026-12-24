@@ -33,7 +33,16 @@ export interface DeviceToken {
 export interface PushMessage {
   token: string;
   notification: {title: string; body: string};
-  data: {chatId: string; messageId: string; senderId: string; type: string};
+  data: {
+    chatId: string;
+    messageId: string;
+    senderId: string;
+    type: string;
+    /** "true" for one-to-one messages: the iOS app shows those with the sender's picture. */
+    directMessage?: string;
+    senderPhotoURL?: string;
+    senderColor?: string;
+  };
   android: {
     priority: "high";
     notification: {channelId: string; sound: string};
@@ -46,6 +55,10 @@ export interface PushMessage {
         category: string;
         /** Left out when the count is unknown, which leaves the icon's badge as it is. */
         badge?: number;
+        /** Lets the iOS notification extension add the sender's picture. */
+        mutableContent?: boolean;
+        /** Stacks a chat's notifications together. */
+        threadId?: string;
       };
     };
   };
@@ -197,6 +210,36 @@ export function notificationTitle(chat: ChatPayload, senderName?: string): strin
   return "Yak Yak";
 }
 
+/** A one-to-one chat has no title and isn't marked as a group. */
+export function isDirectChat(chat: ChatPayload): boolean {
+  return chat.isGroup !== true && !(typeof chat.title === "string" && chat.title.trim().length > 0);
+}
+
+/** What the notification needs to show the sender's picture. */
+export interface SenderPicture {
+  photoURL?: string;
+  color?: string;
+}
+
+/**
+ * From the sender's public profile. People write their own profile, so only a photo in this
+ * app's storage counts: a push must not make phones load any other address.
+ */
+export function senderPicture(profile: Record<string, unknown> | undefined): SenderPicture {
+  const {photoURL, avatarColor} = profile ?? {};
+  const picture: SenderPicture = {};
+  if (typeof photoURL === "string" && URL.canParse(photoURL)) {
+    const {protocol, hostname} = new URL(photoURL);
+    if (protocol === "https:" && hostname === "firebasestorage.googleapis.com") {
+      picture.photoURL = photoURL;
+    }
+  }
+  if (typeof avatarColor === "string" && /^#[0-9A-Fa-f]{6}$/.test(avatarColor)) {
+    picture.color = avatarColor;
+  }
+  return picture;
+}
+
 export function notificationCopy(
   chat: ChatPayload,
   message: ChatMessagePayload,
@@ -204,9 +247,7 @@ export function notificationCopy(
 ): {title: string; body: string} {
   const preview = notificationBody(message);
   const sender = typeof senderName === "string" ? senderName.trim() : "";
-  const isGroup = chat.isGroup === true
-    || (typeof chat.title === "string" && chat.title.trim().length > 0);
-  if (isGroup) {
+  if (!isDirectChat(chat)) {
     return {
       title: notificationTitle(chat, sender),
       body: sender.length > 0 ? `${sender}: ${preview}` : preview,
@@ -311,8 +352,11 @@ export function buildPushMessages(input: {
   /** The iOS app plays this person's sound while it is open. */
   senderId: string;
   type?: unknown;
+  /** Only for one-to-one chats. */
+  directSender?: SenderPicture;
 }): PushMessage[] {
   const type = isMessageType(input.type) ? input.type : "text";
+  const direct = input.directSender;
   return input.devices.map(({uid, token}) => {
     const badge = input.badges.get(uid);
     return {
@@ -323,6 +367,11 @@ export function buildPushMessages(input: {
         messageId: input.messageId,
         senderId: input.senderId,
         type,
+        ...(direct === undefined ? {} : {
+          directMessage: "true",
+          ...(direct.photoURL === undefined ? {} : {senderPhotoURL: direct.photoURL}),
+          ...(direct.color === undefined ? {} : {senderColor: direct.color}),
+        }),
       },
       android: {
         priority: "high",
@@ -335,6 +384,7 @@ export function buildPushMessages(input: {
             sound: input.sounds?.get(uid) ?? SYSTEM_SOUND,
             category: MESSAGE_CATEGORY,
             ...(badge === undefined ? {} : {badge}),
+            ...(direct === undefined ? {} : {mutableContent: true, threadId: input.chatId}),
           },
         },
       },
