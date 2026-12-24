@@ -1,9 +1,27 @@
 [
   {
+    "build": 57,
+    "version": "1.1",
+    "date": "2026-12-24",
+    "notes": "New: on iOS 18.2 or later, you can choose Yak Yak as your default messaging app in Settings > Apps > Default Apps > Messaging. When you then tap Message for someone, such as in Contacts, their chat opens in Yak Yak if their phone number is on Yak Yak. Other phone numbers and email addresses open in Messages."
+  },
+  {
+    "build": 56,
+    "version": "1.1",
+    "date": "2026-12-24",
+    "notes": "New: a video button next to the mic sends a quick video of up to 5 seconds, recorded with the front camera. It follows Live Mode, like the mic. With Live Mode on, hold the button to record, let go to send, or slide left to cancel. With Live Mode off, tap it to start recording, then tap Send, or tap the trash can to cancel. You see yourself above the message box while recording. Recording stops on its own at 5 seconds. With Live Mode on, the video is then sent. With Live Mode off, it waits for you to tap Send."
+  },
+  {
+    "build": 55,
+    "version": "1.1",
+    "date": "2026-12-24",
+    "notes": "Fixed: a text you sent could keep showing \"Sending…\" under it even though it had already gone through. \"Sending…\" now goes away once the message has been delivered to the server, without leaving and reopening the chat. This covers texts, texts with an effect, GIFs and polls, along with photos, videos and voice messages."
+  },
+  {
     "build": 54,
     "version": "1.1",
     "date": "2026-12-24",
-    "notes": "New: messages with an effect now show a small symbol for that effect, such as 🎈 for Balloons, so you know you can tap them to play it. It's in the bottom right corner of the message, or right after the text in Left Aligned and Compact. Invisible Ink messages show it too, both hidden and revealed."
+    "notes": "New: messages with an effect now show a small symbol for that effect, such as a balloon for Balloons, so you know you can tap them to play it. It's in the bottom right corner of the message, or right after the text in Left Aligned and Compact. Invisible Ink messages show it too, both hidden and revealed."
   },
   {
     "build": 53,

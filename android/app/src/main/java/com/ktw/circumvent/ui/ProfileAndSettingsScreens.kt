@@ -1,5 +1,6 @@
 package com.ktw.circumvent.ui
 
+import android.widget.Toast
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -18,6 +19,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -32,6 +34,7 @@ import androidx.compose.material.icons.outlined.Cake
 import androidx.compose.material.icons.outlined.Contrast
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.PrivacyTip
+import androidx.compose.material.icons.outlined.Science
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -49,6 +52,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -73,6 +77,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ktw.circumvent.data.AppAppearance
 import com.ktw.circumvent.data.AppearanceSetting
 import com.ktw.circumvent.data.AvatarImages
+import com.ktw.circumvent.data.Labs
+import com.ktw.circumvent.data.LabsChoice
+import com.ktw.circumvent.data.LabsFlag
 import com.ktw.circumvent.data.SavedVoiceSettings
 import com.ktw.circumvent.diagnostics
 import com.ktw.circumvent.model.AvatarPalette
@@ -156,6 +163,9 @@ fun SettingsScreen(
     val color = editedColor ?: session.profile?.avatarColor ?: AvatarPalette.colors.first()
     val hasValidName = ProfileEdit(displayName = editedName).hasValidName
     val activity = LocalActivity.current
+    val context = LocalContext.current
+    val labs = remember { Labs.of(context) }
+    var showsLabs by remember { mutableStateOf(labs.isVisible) }
 
     // Back, a tapped notification, and leaving the app, which may never come back.
     LifecycleStartEffect(Unit) {
@@ -241,6 +251,7 @@ fun SettingsScreen(
                 SettingsLinkRow("Terms of Use", Icons.Outlined.Description, AppLinks.TERMS_OF_USE_URL)
             }
             SettingsSection("Diagnostics") { CrashReportsRow() }
+            if (showsLabs) LabsSection(labs)
             SettingsSection("Account") {
                 ConfirmedRow(
                     label = if (session.isSigningOut) "Signing out…" else "Sign out",
@@ -259,13 +270,11 @@ fun SettingsScreen(
                     onConfirm = onDeleteAccount,
                 )
             }
-            Text(
-                "Yak Yak $APP_VERSION",
-                modifier = Modifier.fillMaxWidth(),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-            )
+            VersionRow(isUnlocked = showsLabs) {
+                labs.unlock()
+                showsLabs = true
+                Toast.makeText(context, "Labs is now in Settings, above Account.", Toast.LENGTH_LONG).show()
+            }
         }
     }
 }
@@ -299,8 +308,11 @@ private fun AppearanceRow() {
     var isOpen by rememberSaveable { mutableStateOf(false) }
     SettingsRow("Appearance", Icons.Outlined.Contrast, subtitle = appearance.title) { isOpen = true }
     if (isOpen) {
-        AppearanceDialog(
+        ChoiceDialog(
+            title = "Appearance",
+            choices = AppAppearance.entries,
             selection = appearance,
+            titleOf = { it.title },
             onSelect = {
                 isOpen = false
                 appearance = it
@@ -311,14 +323,23 @@ private fun AppearanceRow() {
     }
 }
 
+/** Asks for one of [choices]. */
 @Composable
-internal fun AppearanceDialog(selection: AppAppearance, onSelect: (AppAppearance) -> Unit, onDismiss: () -> Unit) {
+internal fun <T> ChoiceDialog(
+    title: String,
+    choices: List<T>,
+    selection: T,
+    titleOf: (T) -> String,
+    detailOf: (T) -> String? = { null },
+    onSelect: (T) -> Unit,
+    onDismiss: () -> Unit,
+) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Appearance") },
+        title = { Text(title) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()).selectableGroup()) {
-                AppAppearance.entries.forEach { choice ->
+                choices.forEach { choice ->
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -328,12 +349,63 @@ internal fun AppearanceDialog(selection: AppAppearance, onSelect: (AppAppearance
                         horizontalArrangement = Arrangement.spacedBy(16.dp),
                     ) {
                         RadioButton(selected = choice == selection, onClick = null)
-                        Text(choice.title, style = MaterialTheme.typography.bodyLarge)
+                        SettingsRowText(titleOf(choice), detailOf(choice))
                     }
                 }
             }
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+/** Experiments: a row for each of [Labs.flags]. */
+@Composable
+private fun LabsSection(labs: Labs) {
+    SettingsSection("Labs", footer = "Things we're trying out. They may change or go away.") {
+        Labs.flags.forEach { LabsRow(labs, it) }
+    }
+}
+
+@Composable
+private fun <T : LabsChoice> LabsRow(labs: Labs, flag: LabsFlag<T>) {
+    var selection by remember { mutableStateOf(labs[flag]) }
+    var isOpen by rememberSaveable { mutableStateOf(false) }
+    SettingsRow(flag.title, Icons.Outlined.Science, subtitle = selection.title) { isOpen = true }
+    if (isOpen) {
+        ChoiceDialog(
+            title = flag.title,
+            choices = flag.choices,
+            selection = selection,
+            titleOf = { it.title },
+            detailOf = { it.detail },
+            onSelect = {
+                isOpen = false
+                selection = it
+                labs[flag] = it
+            },
+            onDismiss = { isOpen = false },
+        )
+    }
+}
+
+/** Tapping it often enough calls [onUnlock]. */
+@Composable
+private fun VersionRow(isUnlocked: Boolean, onUnlock: () -> Unit) {
+    var taps by remember { mutableIntStateOf(0) }
+    Text(
+        "Yak Yak $APP_VERSION",
+        modifier = Modifier
+            .fillMaxWidth()
+            // Nothing shows that it can be tapped.
+            .clickable(interactionSource = null, indication = null, enabled = !isUnlocked) {
+                taps++
+                if (taps >= Labs.TAPS_TO_UNLOCK) onUnlock()
+            }
+            .heightIn(min = 48.dp)
+            .wrapContentHeight(),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        textAlign = TextAlign.Center,
     )
 }
 
@@ -345,10 +417,10 @@ private fun VoiceSettingsSection() {
     SettingsSection(
         title = "Voice Messages",
         footer = if (isLiveMode) {
-            "Hold the mic button while you talk and let go to send. Slide left to cancel. " +
+            "Hold the mic or video button to record and let go to send. Slide left to cancel. " +
                 "New voice messages play as they arrive while you're viewing that chat."
         } else {
-            "Tap the mic button to start recording, then tap Send. Turn on Live Mode to hold to record " +
+            "Tap the mic or video button to start recording, then tap Send. Turn on Live Mode to hold to record " +
                 "and play new voice messages automatically while you're viewing that chat."
         },
     ) {

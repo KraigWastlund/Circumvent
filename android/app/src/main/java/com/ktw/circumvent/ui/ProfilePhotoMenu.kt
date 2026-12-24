@@ -99,8 +99,12 @@ fun ProfilePhotoMenu(
         } catch (_: IOException) {
             cameraPath = null
             onError("Couldn't open the camera.")
+        } catch (_: SecurityException) {
+            cameraPath = null
+            onError("Couldn't open the camera.")
         }
     }
+    val cameraAccess = rememberCameraAccess { openCamera() }
 
     fun closeCrop() {
         cropPath?.let { File(it).delete() }
@@ -133,7 +137,7 @@ fun ProfilePhotoMenu(
                 DropdownMenuItem(
                     text = { Text("Take Photo") },
                     leadingIcon = { Icon(Icons.Filled.PhotoCamera, contentDescription = null) },
-                    onClick = { menuOpen = false; openCamera() },
+                    onClick = { menuOpen = false; cameraAccess("photo") },
                 )
             }
             if (hasPhoto) {

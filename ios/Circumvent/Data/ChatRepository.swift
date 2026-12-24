@@ -336,15 +336,20 @@ final class ChatRepository {
     }
 
     /// Sends a GIF: a text message that says "GIF", with the GIF attached. See `GifMessage`.
-    func sendGif(_ gif: GifAttachment, chatId: String, senderId: String, replyToId: String? = nil) async throws {
+    func sendGif(
+        _ gif: GifAttachment, chatId: String, senderId: String, replyToId: String? = nil, messageId: String? = nil
+    ) async throws {
         try await sendText(
             chatId: chatId, senderId: senderId, text: RichText(GifMessage.fallbackText),
-            attachment: [GifMessage.field: GifMessage.fields(for: gif)], isEncrypted: false, replyToId: replyToId
+            attachment: [GifMessage.field: GifMessage.fields(for: gif)], isEncrypted: false, replyToId: replyToId,
+            messageId: messageId
         )
     }
 
     /// Sends a poll: a text message that spells it out, with the poll attached. See `PollMessage`.
-    func sendPoll(_ poll: Poll, chatId: String, senderId: String, replyToId: String? = nil) async throws {
+    func sendPoll(
+        _ poll: Poll, chatId: String, senderId: String, replyToId: String? = nil, messageId: String? = nil
+    ) async throws {
         await keys.prepare(chatId: chatId)
         let stored = Poll(
             question: try keys.textToStore(poll.question, chatId: chatId),
@@ -353,7 +358,7 @@ final class ChatRepository {
         try await sendText(
             chatId: chatId, senderId: senderId, text: RichText(PollMessage.fallbackText(for: poll)),
             attachment: [PollMessage.field: PollMessage.fields(for: stored)],
-            preview: PollMessage.previewText(for: poll), replyToId: replyToId
+            preview: PollMessage.previewText(for: poll), replyToId: replyToId, messageId: messageId
         )
     }
 

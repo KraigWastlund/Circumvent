@@ -113,6 +113,11 @@ struct ChatThreadView: View {
     @State private var holdActive = false
     @State private var holdOffset: CGFloat = 0
     @State private var showMicDenied = false
+    /// Quick video message, recorded with the video button.
+    @State private var videoRecorder = VideoMessageRecorder()
+    /// The finger is down on the video button and a recording is running.
+    @State private var videoHoldActive = false
+    @State private var videoHoldOffset: CGFloat = 0
     @State private var voiceHint: String?
     /// When this thread opened; only voice messages sent after this can auto-play.
     @State private var openedAt = Date()
@@ -124,7 +129,7 @@ struct ChatThreadView: View {
     private static let bottomAnchorId = "chat-thread-bottom"
     private static let jumpButtonBottomSpacing: CGFloat = 4
     private static let scrollSpace = "chat-thread-scroll"
-    /// Hold-to-record: drag the mic this far left to cancel.
+    /// Hold-to-record: drag the mic or video button this far left to cancel.
     private static let slideToCancelDistance: CGFloat = 110
 
     private let repository = ChatRepository()
@@ -549,6 +554,7 @@ struct ChatThreadView: View {
             pinsListener?.remove()
             joinRequestsListener?.remove()
             messagePager?.stop()
+            mediaOutbox.stopWatchingDelivery(chatId: chatId)
             quotedOriginals.stop()
             effects.stop()
             // On iPad, switching chats can show the next one before this one goes away.
@@ -557,8 +563,7 @@ struct ChatThreadView: View {
             }
             clearTyping()
             // Leaving the chat discards an unsent recording and stops its playback.
-            holdActive = false
-            recorder.cancel()
+            cancelRecording()
             VoicePlayer.shared.leaveThread(chatId: chatId)
         }
         .onReceive(typingTicker) { date in
@@ -644,7 +649,11 @@ struct ChatThreadView: View {
                 }
             }
 
-            let suggestions = recorder.isActive
+            if videoRecorder.isActive, !videoRecorder.reachedLimit {
+                VideoMessagePreview(recorder: videoRecorder)
+            }
+
+            let suggestions = isRecording
                 ? []
                 : MessageMentions.suggestions(for: composer.mentionQuery, people: mentionCandidates)
             if !suggestions.isEmpty {
@@ -672,9 +681,9 @@ struct ChatThreadView: View {
                                 handleDraftChange(value)
                             }
                     }
-                    .opacity(recorder.isActive ? 0 : 1)
-                    .allowsHitTesting(!recorder.isActive)
-                    .accessibilityHidden(recorder.isActive)
+                    .opacity(isRecording ? 0 : 1)
+                    .allowsHitTesting(!isRecording)
+                    .accessibilityHidden(isRecording)
                     if recorder.isActive {
                         VoiceRecordingBar(
                             recorder: recorder,
@@ -685,10 +694,33 @@ struct ChatThreadView: View {
                             onResume: { recorder.resume() }
                         )
                     }
+                    if videoRecorder.isActive {
+                        VideoRecordingBar(
+                            recorder: videoRecorder,
+                            isHolding: videoHoldActive,
+                            slideOffset: videoHoldOffset,
+                            slideThreshold: Self.slideToCancelDistance,
+                            onCancel: cancelRecording
+                        )
+                    }
                 }
-                if !recorder.isActive || holdActive {
-                    VoiceMicButton(
+                // Left of the mic, so the mic and Send stay where they always were.
+                if VideoMessageRecorder.isAvailable, !isRecording || videoHoldActive {
+                    VideoMessageButton(
                         mode: liveMode ? .holdToRecord : .tapToggle,
+                        isHolding: videoHoldActive,
+                        onStart: startVideoMessage,
+                        onHoldChanged: videoHoldChanged,
+                        onHoldEnded: videoHoldEnded,
+                        onHoldInterrupted: videoHoldInterrupted,
+                        onReady: { showVoiceHint(Self.videoHoldHint) }
+                    )
+                }
+                if !isRecording || holdActive || videoHoldActive {
+                    RecordButton(
+                        mode: liveMode ? .holdToRecord : .tapToggle,
+                        systemImage: "mic.fill",
+                        label: "Record voice message",
                         isHolding: holdActive,
                         onTap: { startRecording(hold: false) },
                         onHoldBegan: { startRecording(hold: true) },
@@ -696,6 +728,10 @@ struct ChatThreadView: View {
                         onHoldEnded: holdEnded,
                         onHoldInterrupted: holdInterrupted
                     )
+                    // Still takes up its room, so a held video button stays under the finger.
+                    .opacity(videoRecorder.isActive ? 0 : 1)
+                    .allowsHitTesting(!videoRecorder.isActive)
+                    .accessibilityHidden(videoRecorder.isActive)
                 }
                 Button(action: sendTapped) {
                     SendIcon()
@@ -706,10 +742,11 @@ struct ChatThreadView: View {
                 }
                 .simultaneousGesture(LongPressGesture(minimumDuration: 0.4).onEnded { _ in openEffectPicker() })
                 .accessibilityAction(named: "Send with effect", openEffectPicker)
-                .disabled(recorder.isActive
-                          ? holdActive
+                .disabled(isRecording
+                          ? holdActive || videoHoldActive
                           : draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                .accessibilityLabel(recorder.isActive ? "Send voice message" : "Send")
+                .accessibilityLabel(recorder.isActive ? "Send voice message"
+                                    : videoRecorder.isActive ? "Send video message" : "Send")
             }
             .padding(10)
             // The message list gives up space first, so a long draft gets its full height.
@@ -1172,7 +1209,7 @@ struct ChatThreadView: View {
         // It may have been deleted while the menu was open.
         guard messages.contains(where: { $0.id == message.id && MessageReply.canReply(to: $0) }) else { return }
         replyTargetId = message.id
-        if !recorder.isActive { composer.focus() }
+        if !isRecording { composer.focus() }
     }
 
     /// The message to reply to, for what is being sent now. Whatever is sent next is not a reply.
@@ -1492,7 +1529,7 @@ struct ChatThreadView: View {
 
     /// Mic tapped (tap mode) or pressed (hold mode). Asks for the microphone the first time.
     private func startRecording(hold: Bool) {
-        guard !recorder.isActive, appSession.auth.userId != nil else { return }
+        guard !recorder.isActive, videoRecorder.phase == .idle, appSession.auth.userId != nil else { return }
         voiceHint = nil
         switch MicrophonePermission.current {
         case .granted:
@@ -1573,9 +1610,12 @@ struct ChatThreadView: View {
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
     }
 
+    /// Throws away a voice or video message that is being recorded.
     private func cancelRecording() {
         holdActive = false
         recorder.cancel()
+        videoHoldActive = false
+        videoRecorder.cancel()
     }
 
     private func showVoiceHint(_ text: String) {
@@ -1583,6 +1623,100 @@ struct ChatThreadView: View {
         Task {
             try? await Task.sleep(for: .seconds(2.5))
             if voiceHint == text { withAnimation { voiceHint = nil } }
+        }
+    }
+
+    // MARK: Quick video messages
+
+    private static let videoHoldHint = "Hold the video button to record, release to send."
+
+    /// A voice or video message is being recorded in the composer.
+    private var isRecording: Bool { recorder.isActive || videoRecorder.isActive }
+
+    private func startVideoMessage(isHold: Bool) {
+        guard !recorder.isActive, videoRecorder.phase == .idle, appSession.auth.userId != nil else { return }
+        voiceHint = nil
+        errorMessage = nil
+        videoHoldActive = isHold
+        videoHoldOffset = 0
+        // Before the microphone is on, which mutes haptics.
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        videoRecorder.start(onLimit: videoReachedLimit) { failure in
+            videoHoldActive = false
+            switch failure {
+            case .interrupted: showVoiceHint("Recording cancelled")
+            case .cameraFailed: errorMessage = "Couldn't record a video."
+            }
+        }
+    }
+
+    private func videoHoldChanged(_ translation: CGFloat) {
+        guard videoHoldActive else { return }
+        videoHoldOffset = min(0, translation)
+        videoSlideOrLimitChanged()
+    }
+
+    /// A held button sends the clip. Otherwise it waits for Send or Cancel, like a voice message.
+    private func videoReachedLimit() {
+        if videoHoldActive {
+            videoSlideOrLimitChanged()
+        } else {
+            AccessibilityNotification.Announcement("Recording stopped. Send or cancel it.").post()
+        }
+    }
+
+    /// The held button moved, or the clip has its full length.
+    private func videoSlideOrLimitChanged() {
+        switch VideoMessageHold.action(
+            offset: videoHoldOffset,
+            cancelDistance: Self.slideToCancelDistance,
+            reachedLimit: videoRecorder.reachedLimit
+        ) {
+        case .keepRecording:
+            break
+        case .cancel:
+            cancelRecording()
+            UINotificationFeedbackGenerator().notificationOccurred(.warning)
+            showVoiceHint("Recording cancelled")
+        case .send:
+            sendVideoMessage()
+        }
+    }
+
+    /// Finger lifted normally: send (unless the slide or the time limit already ended it).
+    private func videoHoldEnded() {
+        guard videoHoldActive else { return }
+        sendVideoMessage()
+    }
+
+    /// The system cancelled the press (call, app switch, Control Center…).
+    private func videoHoldInterrupted() {
+        guard videoHoldActive else { return }
+        cancelRecording()
+        showVoiceHint("Recording cancelled")
+    }
+
+    private func sendVideoMessage() {
+        let wasHold = videoHoldActive
+        videoHoldActive = false
+        guard let uid = appSession.auth.userId else {
+            videoRecorder.cancel()
+            return
+        }
+        guard videoRecorder.elapsed >= VideoMessageLimits.minDuration else {
+            videoRecorder.cancel()
+            showVoiceHint(wasHold ? Self.videoHoldHint : "Too short to send.")
+            return
+        }
+        let replyToId = takeReplyTarget()
+        Task {
+            guard let clip = await videoRecorder.finish() else {
+                restoreReplyTarget(replyToId)
+                errorMessage = "Couldn't record a video."
+                return
+            }
+            mediaOutbox.sendCapture(.video(clip), chatId: chatId, senderId: uid, replyToId: replyToId)
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
         }
     }
 
@@ -1602,7 +1736,7 @@ struct ChatThreadView: View {
 
         guard liveMode,
               scenePhase == .active,
-              !recorder.isActive,
+              !isRecording,
               viewerTarget == nil,
               !showCamera,
               player.currentId == nil,
@@ -1640,7 +1774,9 @@ struct ChatThreadView: View {
         let replyToId = takeReplyTarget()
         Task {
             do {
-                try await repository.sendGif(gif, chatId: chatId, senderId: uid, replyToId: replyToId)
+                try await mediaOutbox.confirmingDelivery(chatId: chatId) { id in
+                    try await repository.sendGif(gif, chatId: chatId, senderId: uid, replyToId: replyToId, messageId: id)
+                }
             } catch {
                 restoreReplyTarget(replyToId)
                 errorMessage = ChatAccess.sendErrorText(error, what: "that GIF")
@@ -1655,7 +1791,9 @@ struct ChatThreadView: View {
         let replyToId = takeReplyTarget()
         Task {
             do {
-                try await repository.sendPoll(poll, chatId: chatId, senderId: uid, replyToId: replyToId)
+                try await mediaOutbox.confirmingDelivery(chatId: chatId) { id in
+                    try await repository.sendPoll(poll, chatId: chatId, senderId: uid, replyToId: replyToId, messageId: id)
+                }
             } catch {
                 // Back in the composer the next time it opens.
                 pollDraft = PollDraft(poll)
@@ -1782,6 +1920,7 @@ struct ChatThreadView: View {
             watchOriginalsNotLoaded()
             dropTargetsDeletedRemotely(messages)
             mediaOutbox.reconcile(chatId: chatId, messageIds: messages.map(\.id))
+            mediaOutbox.watchDelivery(chatId: chatId, messages: messages)
         }
     }
 
@@ -1806,8 +1945,7 @@ struct ChatThreadView: View {
         inspector = nil
         viewerTarget = nil
         errorMessage = nil
-        holdActive = false
-        recorder.cancel()
+        cancelRecording()
     }
 
     private func handleDraftChange(_ value: String) {
@@ -1975,12 +2113,18 @@ struct ChatThreadView: View {
     /// Holding Send opens the effect picker, and lifting the finger after that is not a tap.
     private func sendTapped() {
         guard effectPickerDraft == nil else { return }
-        if recorder.isActive { sendRecording() } else { send() }
+        if recorder.isActive {
+            sendRecording()
+        } else if videoRecorder.isActive {
+            sendVideoMessage()
+        } else {
+            send()
+        }
     }
 
     /// Send was held down.
     private func openEffectPicker() {
-        guard !recorder.isActive, appSession.auth.userId != nil, effectPickerDraft == nil else { return }
+        guard !isRecording, appSession.auth.userId != nil, effectPickerDraft == nil else { return }
         let text = currentDraft()
         guard !text.isBlank else { return }
         effectPickerDraft = AdvancedDraft(text: text, effect: draftEffect)
@@ -2067,10 +2211,12 @@ struct ChatThreadView: View {
         let auth = appSession.auth
         Task {
             do {
-                try await repository.sendText(
-                    chatId: chatId, senderId: uid, text: message, effect: effect, replyToId: replyToId,
-                    mentions: mentions
-                )
+                try await mediaOutbox.confirmingDelivery(chatId: chatId) { id in
+                    try await repository.sendText(
+                        chatId: chatId, senderId: uid, text: message, effect: effect, replyToId: replyToId,
+                        mentions: mentions, messageId: id
+                    )
+                }
             } catch {
                 // For when this chat was left in the meantime. Never over something typed since.
                 let store = MessageDraftStore()

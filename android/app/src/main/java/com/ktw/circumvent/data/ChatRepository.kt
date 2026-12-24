@@ -1,5 +1,6 @@
 package com.ktw.circumvent.data
 
+import com.google.android.gms.tasks.Task
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldPath
 import com.google.firebase.firestore.FieldValue
@@ -50,6 +51,7 @@ class ChatRepository(
     private val db: FirebaseFirestore = FirebaseFirestore.getInstance(),
     private val functions: FirebaseFunctions = FirebaseFunctions.getInstance(),
     private val keys: ChatKeys = ChatKeys.shared,
+    private val delivered: DeliveredMessages = DeliveredMessages.shared,
 ) {
     // Metadata changes are included in these listeners because they tell when the server has
     // confirmed the local copy. An error ends the flow; see `keepListening`.
@@ -104,7 +106,7 @@ class ChatRepository(
     ): () -> Unit {
         val isOlderPage = range is MessageRange.Before
         val job = scope.launch {
-            observeMessages(chatId, range)
+            delivered.applyTo(observeMessages(chatId, range))
                 .keepListening { if (!isOlderPage) onProblem(it) }
                 .collect { onChange(it) }
         }
@@ -283,31 +285,38 @@ class ChatRepository(
     ) {
         val trimmed = text.trim()
         if (trimmed.isEmpty()) return
+        val id = newMessageId(chatId)
         commitWithKey(chatId, needsKey = isEncrypted) {
-            textBatch(chatId, senderId, trimmed, extra) { if (isEncrypted) keys.textToStore(it, chatId) else it }
+            textBatch(chatId, id, senderId, trimmed, extra) { if (isEncrypted) keys.textToStore(it, chatId) else it }
+                .commitMessage(id)
         }
     }
 
     /**
-     * Commits what [batch] makes once the chat's key is here, or after a moment without it. Leaving
-     * the chat during that moment doesn't stop the message; Firestore keeps it from then on.
+     * Runs [commit] once the chat's key is here, or after a moment without it. Leaving the chat
+     * during that moment doesn't stop the message; Firestore keeps it from then on.
      */
-    private suspend fun commitWithKey(chatId: String, needsKey: Boolean = true, batch: () -> WriteBatch) {
+    private suspend fun commitWithKey(chatId: String, needsKey: Boolean = true, commit: () -> Task<Void>) {
         withContext(NonCancellable) {
             if (needsKey) keys.prepare(chatId)
-            batch().commit()
+            commit()
         }.await()
     }
 
+    /** Commits a new message. That the server has it is noted even if the chat was left meanwhile. */
+    private fun WriteBatch.commitMessage(id: String): Task<Void> =
+        commit().addOnSuccessListener { delivered.add(id) }
+
     private fun textBatch(
         chatId: String,
+        messageId: String,
         senderId: String,
         text: String,
         extra: Map<String, Any>,
         stored: (String) -> String,
     ): WriteBatch {
         val chatRef = db.collection("chats").document(chatId)
-        val messageRef = chatRef.collection("messages").document()
+        val messageRef = chatRef.collection("messages").document(messageId)
         val batch = db.batch()
         batch.set(
             messageRef,
@@ -352,7 +361,7 @@ class ChatRepository(
                 "updatedAt" to FieldValue.serverTimestamp(),
             ),
         )
-        batch.commit().await()
+        batch.commitMessage(draft.objectId).await()
     }
 
     suspend fun setTyping(chatId: String, uid: String, isTyping: Boolean) {
@@ -452,7 +461,7 @@ class ChatRepository(
      * @param chatPreview Null leaves the chat list preview as it is.
      */
     suspend fun editText(message: Message, newText: FormattedText, effect: MessageEffect?, chatPreview: String?) =
-        commitWithKey(message.chatId) { editBatch(message, newText, effect, chatPreview) }
+        commitWithKey(message.chatId) { editBatch(message, newText, effect, chatPreview).commit() }
 
     private fun editBatch(
         message: Message,

@@ -341,6 +341,11 @@ struct ChatListView: View {
 
     private func openPendingChat(_ chatId: String?) {
         guard let chatId, !chatId.isEmpty else { return }
+        // They would cover the chat.
+        showNewChat = false
+        showSettings = false
+        showEvents = false
+        openMemory = nil
         open(chatId)
         _ = appSession.consumePendingChatId()
     }

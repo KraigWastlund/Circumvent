@@ -22,7 +22,7 @@ android {
         minSdk = 26
         targetSdk = 36
         // Raise versionCode for every build that gets installed, and add it to ReleaseNotes.kt.
-        versionCode = 4
+        versionCode = 5
         versionName = "1.0"
         buildConfigField("String", "KLIPY_API_KEY", "\"$klipyApiKey\"")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -83,6 +83,10 @@ dependencies {
     implementation(libs.androidx.media3.ui)
     implementation(libs.androidx.media3.transformer)
     implementation(libs.androidx.media3.effect)
+    implementation(libs.androidx.camera.camera2)
+    implementation(libs.androidx.camera.lifecycle)
+    implementation(libs.androidx.camera.video)
+    implementation(libs.androidx.camera.view)
 
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.coroutines.play.services)

@@ -30,6 +30,8 @@ class CameraFilesTest {
         val second = files.create(MediaKind.IMAGE)
         files.keepForSending("first", first)
         files.keepForSending("second", second)
+        assertEquals(second, files.file("second"))
+        assertEquals(null, files.file("picked from the library"))
         files.release("first")
         files.release("picked from the library")
         assertFalse(first.exists())

@@ -50,6 +50,12 @@ interface MediaSendSteps {
     fun open(source: String): MediaKind
     suspend fun prepare(source: String, kind: MediaKind): PreparedMedia
 
+    /** A video from the composer's video button, just as it was recorded. Null when it must be converted. */
+    suspend fun recordedClip(source: String): PreparedMedia?
+
+    /** Converts such a video. */
+    suspend fun convertClip(source: String): PreparedMedia
+
     /** [onProgress] gets how much of the thumbnail and of the photo or video is uploaded, each 0 to 1. */
     suspend fun upload(media: PreparedMedia, draft: MediaMessageDraft, onProgress: (Double, Double) -> Unit)
     suspend fun send(draft: MediaMessageDraft)
@@ -62,7 +68,7 @@ interface MediaSendSteps {
  * when the app is closed is gone. Used on the main thread.
  */
 class MediaOutbox(private val steps: MediaSendSteps, private val scope: CoroutineScope) {
-    private class Send(val source: String) {
+    private class Send(val source: String, val isClip: Boolean = false) {
         var prepared: PreparedMedia? = null
         var work: Job? = null
     }
@@ -76,9 +82,15 @@ class MediaOutbox(private val steps: MediaSendSteps, private val scope: Coroutin
     /** One at a time: phones can convert few videos at once, and big photos take much memory. */
     private val preparing = Mutex()
 
-    fun send(source: String, chatId: String, senderId: String) {
-        val item = PendingMedia(steps.newMessageId(chatId), chatId, senderId, steps.open(source))
-        sends[item.id] = Send(source)
+    fun send(source: String, chatId: String, senderId: String) = send(Send(source), chatId, senderId)
+
+    /** A video from the composer's video button. It is recorded small, so it usually goes out unchanged. */
+    fun sendClip(source: String, chatId: String, senderId: String) =
+        send(Send(source, isClip = true), chatId, senderId)
+
+    private fun send(send: Send, chatId: String, senderId: String) {
+        val item = PendingMedia(steps.newMessageId(chatId), chatId, senderId, steps.open(send.source))
+        sends[item.id] = send
         _items.update { it + item }
         start(item.id)
     }
@@ -144,8 +156,7 @@ class MediaOutbox(private val steps: MediaSendSteps, private val scope: Coroutin
     }
 
     private suspend fun process(item: PendingMedia, send: Send) {
-        val media = send.prepared
-            ?: preparing.withLock { steps.prepare(send.source, item.kind).also { send.prepared = it } }
+        val media = send.prepared ?: prepare(item, send).also { send.prepared = it }
         MediaLimits.validate(media.sizeBytes, item.kind)
         change(item.id) {
             it.copy(
@@ -177,6 +188,12 @@ class MediaOutbox(private val steps: MediaSendSteps, private val scope: Coroutin
         }
         setPhase(item.id, PendingMedia.Phase.Sending)
         steps.send(draft)
+    }
+
+    private suspend fun prepare(item: PendingMedia, send: Send): PreparedMedia {
+        if (!send.isClip) return preparing.withLock { steps.prepare(send.source, item.kind) }
+        // Not behind a long video that is being converted.
+        return steps.recordedClip(send.source) ?: preparing.withLock { steps.convertClip(send.source) }
     }
 
     private fun item(id: String): PendingMedia? = _items.value.firstOrNull { it.id == id }

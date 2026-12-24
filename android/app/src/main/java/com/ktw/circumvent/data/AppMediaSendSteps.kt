@@ -11,6 +11,7 @@ import com.google.firebase.storage.UploadTask
 import com.ktw.circumvent.util.MediaException
 import com.ktw.circumvent.util.MediaKind
 import com.ktw.circumvent.util.MediaMessageDraft
+import com.ktw.circumvent.util.VideoQuality
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
@@ -46,6 +47,12 @@ class AppMediaSendSteps(
         // Comes prepared; see `MediaOutbox.sendVoice`.
         MediaKind.AUDIO -> throw MediaException.unreadable()
     }
+
+    override suspend fun recordedClip(source: String): PreparedMedia? =
+        CameraFiles.shared(context).file(source)?.let { processor.recordedClip(it) }
+
+    override suspend fun convertClip(source: String): PreparedMedia =
+        processor.video(Uri.parse(source), listOf(VideoQuality.CLIP))
 
     override suspend fun upload(media: PreparedMedia, draft: MediaMessageDraft, onProgress: (Double, Double) -> Unit) {
         val thumbnailPath = draft.thumbnailPath

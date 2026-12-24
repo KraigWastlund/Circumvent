@@ -26,8 +26,7 @@ import java.io.IOException
 class ChatCamera(val takePhoto: () -> Unit, val takeVideo: () -> Unit)
 
 /**
- * Takes photos and videos with the phone's own camera app, so Yak Yak doesn't need camera access
- * itself. (With the CAMERA permission in the manifest, it would have to be granted for this too.)
+ * Takes photos and videos with the phone's own camera app. It needs camera access too; see [rememberCameraAccess].
  * [onTaken] gets a source for `MediaOutbox.send`. Null on a device without a camera.
  */
 @Composable
@@ -71,8 +70,10 @@ fun rememberChatCamera(onTaken: (String) -> Unit, onError: (String) -> Unit): Ch
         onError(problem)
     }
 
+    val access = rememberCameraAccess { open(MediaKind.valueOf(it)) }
+
     if (!context.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)) return null
-    return ChatCamera(takePhoto = { open(MediaKind.IMAGE) }, takeVideo = { open(MediaKind.VIDEO) })
+    return ChatCamera(takePhoto = { access(MediaKind.IMAGE.name) }, takeVideo = { access(MediaKind.VIDEO.name) })
 }
 
 /** An address that another app can be given access to. */

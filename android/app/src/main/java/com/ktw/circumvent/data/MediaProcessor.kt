@@ -4,6 +4,8 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.media.MediaExtractor
+import android.media.MediaFormat
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import androidx.annotation.OptIn
@@ -25,6 +27,7 @@ import androidx.media3.transformer.ExportException
 import androidx.media3.transformer.ExportResult
 import androidx.media3.transformer.Transformer
 import androidx.media3.transformer.VideoEncoderSettings
+import com.ktw.circumvent.util.ClipFormat
 import com.ktw.circumvent.util.ImageSizing
 import com.ktw.circumvent.util.MediaException
 import com.ktw.circumvent.util.MediaKind
@@ -86,11 +89,41 @@ class MediaProcessor(private val context: Context) {
         }
     }
 
-    /** H.264 MP4 at up to 720p, or 540p when that is over the limit. */
-    suspend fun video(source: Uri): PreparedMedia {
+    /** Our own recording, not converted. Null when it isn't fit to send like that. */
+    suspend fun recordedClip(file: File): PreparedMedia? = withContext(Dispatchers.IO) {
+        try {
+            if (clipFormat(file).canSendAsIs) describe(file) else null
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            // Converting it may still work, and otherwise says what is wrong.
+            null
+        }
+    }
+
+    private fun clipFormat(file: File): ClipFormat {
+        val extractor = MediaExtractor()
+        val trackTypes = try {
+            extractor.setDataSource(file.path)
+            (0 until extractor.trackCount).map {
+                extractor.getTrackFormat(it).getString(MediaFormat.KEY_MIME).orEmpty()
+            }
+        } finally {
+            extractor.release()
+        }
+        var hasLocation = false
+        info {
+            setDataSource(file.path)
+            hasLocation = extractMetadata(MediaMetadataRetriever.METADATA_KEY_LOCATION) != null
+        }
+        return ClipFormat(trackTypes, file.length(), hasLocation)
+    }
+
+    /** H.264 MP4 in the first of [qualities] that is under the limit: up to 720p, or else 540p. */
+    suspend fun video(source: Uri, qualities: List<VideoQuality> = VideoQuality.STEPS): PreparedMedia {
         val original = withContext(Dispatchers.IO) { info { setDataSource(context, source) } }
         var problem = MediaException.tooLarge(MediaKind.VIDEO)
-        VideoQuality.STEPS.forEach { quality ->
+        qualities.forEach { quality ->
             val output = withContext(Dispatchers.IO) { newFile("mp4") }
             var keep = false
             try {

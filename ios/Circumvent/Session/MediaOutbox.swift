@@ -37,6 +37,11 @@ final class MediaOutbox {
     @ObservationIgnored private var jobs: [String: Job] = [:]
     @ObservationIgnored private let chats = ChatRepository()
     @ObservationIgnored private let media = MediaRepository()
+    @ObservationIgnored private lazy var deliveryWatch = DeliveryWatch { [chats] id, chatId in
+        await chats.serverHasMessage(chatId: chatId, messageId: id)
+    } onDelivered: { [weak self] id in
+        self?.state.markDelivered(id: id)
+    }
 
     func items(for chatId: String, excluding messages: [Message]) -> [PendingMedia] {
         state.items(for: chatId, excluding: messages)
@@ -47,6 +52,25 @@ final class MediaOutbox {
 
     func confirmingDelivered(_ messages: [Message]) -> [Message] {
         state.confirmingDelivered(messages)
+    }
+
+    /// Runs `send` for a message that doesn't go through the outbox (text, GIF or poll), with the
+    /// id to give it, and notes that the server has it as soon as `send` returns.
+    func confirmingDelivery(chatId: String, of send: (_ messageId: String) async throws -> Void) async throws {
+        let id = chats.newMessageId(chatId: chatId)
+        try await send(id)
+        state.markDelivered(id: id)
+    }
+
+    /// Call with an open thread's messages: asks the server about those that show "Sending…",
+    /// however they were sent.
+    func watchDelivery(chatId: String, messages: [Message]) {
+        deliveryWatch.update(chatId: chatId, sendingIds: Set(messages.filter(\.isSending).map(\.id)))
+    }
+
+    /// Call when the thread closes. Opening it again reads what the server has by then.
+    func stopWatchingDelivery(chatId: String) {
+        deliveryWatch.update(chatId: chatId, sendingIds: [])
     }
 
     static func kind(of item: PhotosPickerItem) -> MediaKind {
@@ -165,8 +189,6 @@ final class MediaOutbox {
             draft.replyToId = job.replyToId
             guard jobs[id] != nil else { return }
             state.setPhase(.sending, for: id)
-            let deliveryCheck = Task { await checkDelivery(of: id, chatId: job.chatId) }
-            defer { deliveryCheck.cancel() }
             try await chats.sendMedia(draft)
             state.markDelivered(id: id)
             finish(id)
@@ -178,19 +200,6 @@ final class MediaOutbox {
                 item.phase = .failed(message)
                 if case .tooLarge? = error as? MediaError { item.canRetry = false }
                 if case .empty? = error as? MediaError { item.canRetry = false }
-            }
-        }
-    }
-
-    /// The server can have the message, and the other person too, well before this device hears
-    /// that its write went through. Asks the server until then, less and less often.
-    private func checkDelivery(of id: String, chatId: String) async {
-        for delay in [2, 3, 5, 10, 20, 40] {
-            try? await Task.sleep(for: .seconds(delay))
-            guard !Task.isCancelled else { return }
-            if await chats.serverHasMessage(chatId: chatId, messageId: id) {
-                state.markDelivered(id: id)
-                return
             }
         }
     }
@@ -320,5 +329,56 @@ final class MediaOutbox {
             break
         }
         jobs[id] = nil
+    }
+}
+
+/// Asks the server about messages that show "Sending…". It can have a message, and the other
+/// person too, well before this device hears that its write went through: Firestore holds that
+/// back until its listener catches up, which may not happen while the thread is open.
+@MainActor
+final class DeliveryWatch {
+    /// Seconds before each question. The last one repeats, for a message that waits for a connection.
+    nonisolated static let delays: [TimeInterval] = [2, 3, 5, 10, 20, 40]
+
+    private let delays: [TimeInterval]
+    private let serverHas: (_ id: String, _ chatId: String) async -> Bool
+    private let onDelivered: (_ id: String) -> Void
+    /// By chat, then message.
+    private var checks: [String: [String: Task<Void, Never>]] = [:]
+
+    init(
+        delays: [TimeInterval] = DeliveryWatch.delays,
+        serverHas: @escaping (_ id: String, _ chatId: String) async -> Bool,
+        onDelivered: @escaping (_ id: String) -> Void
+    ) {
+        self.delays = delays
+        self.serverHas = serverHas
+        self.onDelivered = onDelivered
+    }
+
+    /// `sendingIds` are all the messages of the chat to ask about; others are let go.
+    func update(chatId: String, sendingIds: Set<String>) {
+        var current = checks[chatId] ?? [:]
+        for (id, check) in current where !sendingIds.contains(id) {
+            check.cancel()
+            current[id] = nil
+        }
+        for id in sendingIds where current[id] == nil {
+            current[id] = Task { [weak self, delays] in
+                var attempt = 0
+                while !Task.isCancelled {
+                    try? await Task.sleep(for: .seconds(delays[min(attempt, delays.count - 1)]))
+                    attempt += 1
+                    guard !Task.isCancelled, let self else { return }
+                    let isDelivered = await self.serverHas(id, chatId)
+                    guard !Task.isCancelled else { return }
+                    if isDelivered {
+                        self.onDelivered(id)
+                        return
+                    }
+                }
+            }
+        }
+        checks[chatId] = current.isEmpty ? nil : current
     }
 }

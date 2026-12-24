@@ -20,6 +20,19 @@ object ReleaseNotes {
     /** Every build's notes, newest first. */
     val all: List<ReleaseNote> = listOf(
         ReleaseNote(
+            build = 5,
+            version = "1.0",
+            date = LocalDate.of(2026, 12, 24),
+            notes = """
+                • Quick video: hold the video button next to the mic to record a short video of up to 5 seconds with the front camera.
+                • Quick videos are smaller now, so they send faster.
+                • Sent messages no longer stay on "Sending…" after they have been delivered.
+                • A Labs section in Settings lets you try a different layout for the buttons next to the message box.
+                • Choose System, Light, or Dark appearance in Settings.
+                • Messages sent with an effect show a small icon of that effect in the corner of the bubble.
+            """.trimIndent(),
+        ),
+        ReleaseNote(
             build = 4,
             version = "1.0",
             date = LocalDate.of(2026, 12, 24),
