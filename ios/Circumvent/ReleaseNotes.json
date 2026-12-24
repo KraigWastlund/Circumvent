@@ -1,5 +1,11 @@
 [
   {
+    "build": 55,
+    "version": "1.1",
+    "date": "2026-12-24",
+    "notes": "Fixed: a text you sent could keep showing \"Sending…\" under it even though it had already gone through. \"Sending…\" now goes away once the message has been delivered to the server, without leaving and reopening the chat. This covers texts, texts with an effect, GIFs and polls, along with photos, videos and voice messages."
+  },
+  {
     "build": 54,
     "version": "1.1",
     "date": "2026-12-24",
