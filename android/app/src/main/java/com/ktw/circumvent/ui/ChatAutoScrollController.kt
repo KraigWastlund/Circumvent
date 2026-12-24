@@ -45,7 +45,7 @@ class ChatAutoScrollController(
     }
 
     private var pendingRows = pendingMedia.map(::PendingRow)
-    private val rules = ChatAutoScroll()
+    private val rules = ChatAutoScroll(listKeepsBottomEdge = true)
     private val geometry = ChatListGeometry()
     private var chat: Chat? = null
     private var delayedScroll: Job? = null

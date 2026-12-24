@@ -236,6 +236,24 @@ class ChatAutoScrollTest {
         assertNull(state.lastUserInteraction)
     }
 
+    /** Android only: its list holds its bottom edge in place (#176). */
+    @Test
+    fun typingDoesNotMoveAListThatKeepsItsBottomEdge() {
+        val state = ChatAutoScroll(listKeepsBottomEdge = true)
+        state.geometryChanged(contentHeight = 2000f, viewportHeight = viewport, distanceFromBottom = 0f, now = t0)
+        // Scrolled up a little, which still counts as at the bottom.
+        state.setUserManipulating(true, now = at(0))
+        state.geometryChanged(contentHeight = 2000f, viewportHeight = viewport, distanceFromBottom = 40f, now = at(0.5))
+        state.setUserManipulating(false, now = at(1))
+        // The keyboard opens, then the message box grows and shrinks.
+        for (height in listOf(300f, 280f, 300f)) {
+            assertEquals(Action.None, state.geometryChanged(contentHeight = 2000f, viewportHeight = height, distanceFromBottom = 40f, now = at(30)))
+        }
+        assertFalse(state.hasPendingScroll)
+        // Messages that change size or come in still scroll.
+        assertEquals(Action.ScrollNow, state.geometryChanged(contentHeight = 2100f, viewportHeight = 300f, distanceFromBottom = 140f, now = at(31)))
+    }
+
     @Test
     fun olderHistoryGrowingContentWhileScrolledUpDoesNotScroll() {
         val state = makeScrolledUp()

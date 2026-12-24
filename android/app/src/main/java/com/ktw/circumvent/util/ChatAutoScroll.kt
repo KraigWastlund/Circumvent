@@ -15,7 +15,13 @@ import kotlin.math.abs
  * No views and no clock of its own (callers pass `now` in milliseconds), so it can be unit tested.
  * Distances and heights are in dp.
  */
-class ChatAutoScroll {
+class ChatAutoScroll(
+    /**
+     * The list holds its bottom edge in place by itself when the keyboard opens or the message box
+     * grows, so that is never a reason to scroll: typing must not move the thread.
+     */
+    private val listKeepsBottomEdge: Boolean = false,
+) {
     /** What the view should do. */
     sealed interface Action {
         data object None : Action
@@ -75,8 +81,8 @@ class ChatAutoScroll {
         val oldContent = this.contentHeight
         val oldViewport = this.viewportHeight
         val firstMeasurement = oldContent == null || oldViewport == null
-        val sizeChanged = (oldContent != null && abs(oldContent - contentHeight) > 0.5f) ||
-            (oldViewport != null && abs(oldViewport - viewportHeight) > 0.5f)
+        val contentChanged = oldContent != null && abs(oldContent - contentHeight) > 0.5f
+        val sizeChanged = contentChanged || (oldViewport != null && abs(oldViewport - viewportHeight) > 0.5f)
         val wasAtBottom = this.distanceFromBottom <= BOTTOM_TOLERANCE
         this.contentHeight = contentHeight
         this.viewportHeight = viewportHeight
@@ -94,7 +100,8 @@ class ChatAutoScroll {
         }
 
         // Size changes while at the bottom (keyboard, composer, a row settling) keep the bottom visible.
-        if (!sizeChanged || !wasAtBottom || distanceFromBottom <= 1f) return Action.None
+        val needsScroll = if (listKeepsBottomEdge) contentChanged else sizeChanged
+        if (!needsScroll || !wasAtBottom || distanceFromBottom <= 1f) return Action.None
         return newInformationBelowFold(now)
     }
 
