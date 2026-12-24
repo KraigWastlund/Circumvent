@@ -22,3 +22,7 @@ dependencyResolutionManagement {
 
 rootProject.name = "Circumvent"
 include(":app")
+// Shared Android code, a git submodule.
+require(file("kraigkit/src").isDirectory) { "android/kraigkit is empty. Run: git submodule update --init" }
+include(":kraigkit")
+project(":kraigkit").buildFileName = "../kraigkit.gradle.kts"
