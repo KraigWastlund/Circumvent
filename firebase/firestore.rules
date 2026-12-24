@@ -146,6 +146,10 @@ rules_version = '2';
 //       onMessageCreated notifies them even if they muted the chat; apps highlight the names.
 //       Membership isn't checked: someone may leave while a message waits to be sent, and the
 //       function only notifies members.
+//   - game: map (optional, text only, never changed): id (the same as the message's), kind
+//       ('trivia'). Makes the message a game card. Written only by the startGame Cloud
+//       Function, so nobody can fake one; the text is for app versions from before games. A
+//       game card can't be edited. Deleting it also closes the game's results.
 //   - createdAt: timestamp (required, immutable)
 //   - editedAt: timestamp (optional, text only; server time of the sender's last edit)
 //   - reactions: map of uid -> 'thumbsUp' | 'heart' | 'laugh' | any single emoji
@@ -157,8 +161,8 @@ rules_version = '2';
 //   A deleted message ("tombstone") keeps only senderId, type, createdAt, deleted,
 //   deletedAt and deletedBy. All content (text, media paths and metadata, polls, reactions,
 //   read markers) is removed, and a tombstone can never be edited or un-deleted. (App
-//   versions from before editing, formatting, celebrations, replies or mentions may leave
-//   editedAt, formatting, celebration, replyTo or mentions behind.)
+//   versions from before editing, formatting, celebrations, replies, mentions or games may
+//   leave editedAt, formatting, celebration, replyTo, mentions or game behind.)
 //   Message documents are never hard-deleted so everyone keeps seeing the tombstone.
 //
 //   System messages (type 'memberAdded', e.g. "Kraig added Logan") are written only by the
@@ -181,6 +185,28 @@ rules_version = '2';
 //   Shared by the whole chat: any member may pin a message and unpin any pin. Nothing of the
 //   message is copied here. Deleting a message removes its pin in the same batch; app versions
 //   from before pins leave it behind, so apps never show a pin of a deleted message.
+//
+// Subcollection: chats/{chatId}/games
+// Document ID: ID of the game's card in messages
+// Written only by the game Cloud Functions. Readable by members.
+// Fields:
+//   - kind: 'trivia'
+//   - status: 'open' | 'finished'
+//   - playerIds: list of the uids that have a place (max 8)
+//   - playedIds: list of the uids that have sent their answers
+//   - createdAt: timestamp
+//   - finishBy: timestamp (only while open; when the finishGames function ends it)
+//
+// Subcollection: chats/{chatId}/games/{gameId}/results
+// Document ID: 'current'
+// Fields: questions (list of {text, choices, answer}), scores (map of uid -> int)
+//   The right answers and the scores so far. Readable by members who have played, and by every
+//   member once the game is finished, but only while the game's card isn't deleted.
+//
+// Collections: gameSecrets/{chatId}_{gameId}, triviaQuestions/{id}, triviaHistory/{chatId},
+//              gameRateLimits/{uid}, and the document config/trivia
+//   A game's right answers and everyone's picks, the question bank, the questions a chat has
+//   had, how many games someone started, and the IDs of the questions in use. No client access.
 //
 // Subcollection: chats/{chatId}/lists
 // Document ID: auto-id
@@ -748,7 +774,7 @@ service cloud.firestore {
           'reactions', 'tapbacks', 'readBy',
           'thumbnailPath', 'contentType', 'width', 'height', 'durationSeconds', 'sizeBytes',
           'waveform', 'editedAt', 'formatting', 'gif', 'replyTo', 'poll', 'votes', 'mentions',
-          'celebration'
+          'celebration', 'game'
         ])
         && data.keys().hasAll(['senderId', 'type', 'createdAt'])
         && isValidUid(data.senderId)
@@ -904,6 +930,7 @@ service cloud.firestore {
         && resource.data.type == 'text'
         && !('gif' in resource.data)
         && !('poll' in resource.data)
+        && !('game' in resource.data)
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['text', 'formatting', 'celebration', 'editedAt'])
         && request.resource.data.editedAt == request.time
         && isValidMessageText(request.resource.data.text)
@@ -917,17 +944,18 @@ service cloud.firestore {
 
     // Delete for everyone: only the sender, only once, and the result must be a bare
     // tombstone (every content field cleared, server time, deleter = sender). An existing
-    // editedAt, formatting, celebration, replyTo or mentions may stay, unchanged: app versions from before
-    // those features don't clear them. (None of them has the message's words in it.)
+    // editedAt, formatting, celebration, replyTo, mentions or game may stay, unchanged: app versions from
+    // before those features don't clear them. (None of them has the message's words in it.)
     function isSoftDeleteBySender() {
       let after = request.resource.data;
       return resource.data.senderId == request.auth.uid
-        && after.keys().hasOnly(['senderId', 'type', 'createdAt', 'deleted', 'deletedAt', 'deletedBy', 'editedAt', 'formatting', 'celebration', 'replyTo', 'mentions'])
+        && after.keys().hasOnly(['senderId', 'type', 'createdAt', 'deleted', 'deletedAt', 'deletedBy', 'editedAt', 'formatting', 'celebration', 'replyTo', 'mentions', 'game'])
         && (!('editedAt' in after) || after.editedAt == resource.data.editedAt)
         && (!('formatting' in after) || after.formatting == resource.data.formatting)
         && (!('celebration' in after) || after.celebration == resource.data.celebration)
         && (!('replyTo' in after) || after.replyTo == resource.data.replyTo)
         && (!('mentions' in after) || after.mentions == resource.data.mentions)
+        && (!('game' in after) || after.game == resource.data.game)
         && after.keys().hasAll(['senderId', 'type', 'createdAt', 'deleted', 'deletedAt', 'deletedBy'])
         && after.deleted == true
         && after.deletedAt == request.time
@@ -1148,12 +1176,12 @@ service cloud.firestore {
           && request.resource.data.senderId == request.auth.uid
           && isOwnMediaLocation(chatId, request.resource.data)
           && request.resource.data.createdAt == request.time
-          && !('editedAt' in request.resource.data)
+          // One check for all three, because create is close to the 1000-expression limit.
+          && !request.resource.data.keys().hasAny(['editedAt', 'votes', 'game'])
           && isValidFormatting(request.resource.data)
           && isValidCelebration(request.resource.data)
           && isValidReplyTo(request.resource.data)
           && isValidOptionalPoll(request.resource.data)
-          && !('votes' in request.resource.data)
           && isValidMentions(request.resource.data)
           && (!('reactions' in request.resource.data) || request.resource.data.reactions.keys().size() == 0)
           && (!('tapbacks' in request.resource.data) || request.resource.data.tapbacks.keys().size() == 0)
@@ -1184,6 +1212,22 @@ service cloud.firestore {
         allow delete: if isChatMember(chatId)
           && (isOpenChat(chatDoc(chatId).data)
             || messageDoc(chatId, messageId).data.senderId == request.auth.uid);
+      }
+
+      match /games/{gameId} {
+        allow read: if isChatMember(chatId);
+        allow write: if false;
+
+        match /results/current {
+          function game() {
+            return get(/databases/$(database)/documents/chats/$(chatId)/games/$(gameId)).data;
+          }
+          // The card is checked as well, so the results close the moment it is deleted.
+          allow get: if isChatMember(chatId)
+            && (game().status == 'finished' || request.auth.uid in game().playedIds)
+            && !isDeletedMessage(messageDoc(chatId, gameId).data);
+          allow write: if false;
+        }
       }
 
       match /lists/{listId} {
