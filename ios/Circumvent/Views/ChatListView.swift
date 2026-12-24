@@ -138,6 +138,7 @@ struct ChatListView: View {
                 ChatThreadView(chatId: chatId) {
                     path.removeAll { $0 == chatId }
                 }
+                .background { OtherUnreadOnBackButton(chatId: chatId) }
             }
         }
     }
@@ -156,6 +157,7 @@ struct ChatListView: View {
                 ChatThreadView(chatId: selectedChatId) {
                     self.selectedChatId = nil
                 }
+                .background { OtherUnreadOnBackButton(chatId: selectedChatId) }
                 // Each chat gets its own draft, listeners, and scroll position.
                 .id(selectedChatId)
             } else {

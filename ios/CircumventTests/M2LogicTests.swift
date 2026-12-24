@@ -120,6 +120,16 @@ final class M2LogicTests: XCTestCase {
         let quiet = [chat("read", readAt: 60), chat("muted", mutedBy: ["alice": true])]
         XCTAssertEqual(ReadReceiptLogic.badgeCount(chats: unread + quiet, currentUid: "alice"), 3)
         XCTAssertEqual(ReadReceiptLogic.badgeCount(chats: quiet, currentUid: "alice"), 0)
+
+        // On the back button of an open chat, that chat doesn't count.
+        func others(_ openChatId: String) -> Int {
+            ReadReceiptLogic.otherUnreadCount(chats: unread + quiet, openChatId: openChatId, currentUid: "alice")
+        }
+        XCTAssertEqual(others("old"), 2)
+        XCTAssertEqual(others("read"), 3)
+        XCTAssertEqual(others("muted"), 3)
+        XCTAssertEqual(ReadReceiptLogic.backButtonLabel(otherUnread: 1), "Back, 1 other chat with unread messages")
+        XCTAssertEqual(ReadReceiptLogic.backButtonLabel(otherUnread: 2), "Back, 2 other chats with unread messages")
     }
 
     func testUnsentMessagesShowSendingUntilTheServerHasThem() {

@@ -21,6 +21,16 @@ enum ReadReceiptLogic {
         chats.filter { !$0.isMuted(by: currentUid) && isUnread(chat: $0, currentUid: currentUid) }.count
     }
 
+    /// The number on an open chat's back button: like the app icon badge, without that chat.
+    static func otherUnreadCount(chats: [Chat], openChatId: String, currentUid: String) -> Int {
+        badgeCount(chats: chats.filter { $0.id != openChatId }, currentUid: currentUid)
+    }
+
+    /// What VoiceOver says for the back button with that number.
+    static func backButtonLabel(otherUnread count: Int) -> String {
+        "Back, \(count) other \(count == 1 ? "chat" : "chats") with unread messages"
+    }
+
     /// When this person last read each chat, by chat id.
     static func readTimes(chats: [Chat], currentUid: String) -> [String: Date] {
         chats.reduce(into: [:]) { $0[$1.id] = $1.lastReadAt[currentUid] }

@@ -194,6 +194,7 @@
 		7D1E0000000000000000B005 /* MessageEditView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1E0000000000000000B006 /* MessageEditView.swift */; };
 		7D640000000000000000B005 /* ReplyViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D640000000000000000B006 /* ReplyViews.swift */; };
 		7D680000000000000000B005 /* PinViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D680000000000000000B006 /* PinViews.swift */; };
+		7D1490000000000000000001 /* UnreadBackButton.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1490000000000000000002 /* UnreadBackButton.swift */; };
 		7D710000000000000000B005 /* MentionSuggestionsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D710000000000000000B006 /* MentionSuggestionsView.swift */; };
 		7D1F000000000000000000C4 /* GifViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1F000000000000000000C3 /* GifViews.swift */; };
 		7D670000000000000000B005 /* PollViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D670000000000000000B006 /* PollViews.swift */; };
@@ -463,6 +464,7 @@
 		7D1E0000000000000000B006 /* MessageEditView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessageEditView.swift; sourceTree = "<group>"; };
 		7D640000000000000000B006 /* ReplyViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReplyViews.swift; sourceTree = "<group>"; };
 		7D680000000000000000B006 /* PinViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PinViews.swift; sourceTree = "<group>"; };
+		7D1490000000000000000002 /* UnreadBackButton.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UnreadBackButton.swift; sourceTree = "<group>"; };
 		7D710000000000000000B006 /* MentionSuggestionsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MentionSuggestionsView.swift; sourceTree = "<group>"; };
 		7D1F000000000000000000C3 /* GifViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GifViews.swift; sourceTree = "<group>"; };
 		7D670000000000000000B006 /* PollViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PollViews.swift; sourceTree = "<group>"; };
@@ -695,6 +697,7 @@
 				7D1E0000000000000000B006 /* MessageEditView.swift */,
 				7D640000000000000000B006 /* ReplyViews.swift */,
 				7D680000000000000000B006 /* PinViews.swift */,
+				7D1490000000000000000002 /* UnreadBackButton.swift */,
 				7D710000000000000000B006 /* MentionSuggestionsView.swift */,
 				7D1F000000000000000000C3 /* GifViews.swift */,
 				7D670000000000000000B006 /* PollViews.swift */,
@@ -1186,6 +1189,7 @@
 				7D1E0000000000000000B005 /* MessageEditView.swift in Sources */,
 				7D640000000000000000B005 /* ReplyViews.swift in Sources */,
 				7D680000000000000000B005 /* PinViews.swift in Sources */,
+				7D1490000000000000000001 /* UnreadBackButton.swift in Sources */,
 				7D710000000000000000B005 /* MentionSuggestionsView.swift in Sources */,
 				7D1F000000000000000000C4 /* GifViews.swift in Sources */,
 				7D670000000000000000B005 /* PollViews.swift in Sources */,
