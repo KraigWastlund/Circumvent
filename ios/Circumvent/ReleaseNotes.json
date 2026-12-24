@@ -1,5 +1,11 @@
 [
   {
+    "build": 56,
+    "version": "1.1",
+    "date": "2026-12-24",
+    "notes": "New: a video button next to the mic sends a quick video of up to 5 seconds, recorded with the front camera. It follows Live Mode, like the mic. With Live Mode on, hold the button to record, let go to send, or slide left to cancel. With Live Mode off, tap it to start recording, then tap Send, or tap the trash can to cancel. You see yourself above the message box while recording. Recording stops on its own at 5 seconds. With Live Mode on, the video is then sent. With Live Mode off, it waits for you to tap Send."
+  },
+  {
     "build": 55,
     "version": "1.1",
     "date": "2026-12-24",
