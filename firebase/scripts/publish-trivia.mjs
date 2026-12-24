@@ -122,7 +122,8 @@ async function call(path, options = {}) {
       ...(emulator ? {} : {"x-goog-user-project": project}),
     },
   });
-  if (response.status === 404) return undefined;
+  // Only when reading. For a write it means there is no such database, so nothing was stored.
+  if (response.status === 404 && !options.method) return undefined;
   if (!response.ok) {
     const {error} = await response.json().catch(() => ({}));
     // Not the server's message: it can quote what was sent.

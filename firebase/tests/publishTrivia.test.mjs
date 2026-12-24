@@ -2,6 +2,7 @@
 //   firebase emulators:exec --only firestore --project demo-circumvent "npm run test:publish-trivia"
 import assert from "node:assert/strict";
 import {execFile} from "node:child_process";
+import {createServer} from "node:http";
 import {mkdtempSync, rmSync, symlinkSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
@@ -158,6 +159,21 @@ for (const [name, [changes, message]] of Object.entries(refusals)) {
     assert.match(output, /Nothing was changed/);
   });
 }
+
+test("doesn't say it's done when there is no database", async () => {
+  const server = createServer((_, response) => response.writeHead(404, {"Content-Type": "application/json"}).end("{}"));
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  try {
+    const env = {FIRESTORE_EMULATOR_HOST: `127.0.0.1:${server.address().port}`};
+    const {code, output} = await run(save({questions: bank()}), {apply: true, env});
+    assert.equal(code, 1);
+    assert.match(output, /PATCH .* failed: 404/);
+    assert.doesNotMatch(output, /Done/);
+  } finally {
+    server.closeAllConnections();
+    server.close();
+  }
+});
 
 test("refuses files it can't use without quoting them", async () => {
   for (const content of ["{\"questions\": [Placeholder question 1", "Placeholder question 1", {}, {questions: bank(9)}]) {
