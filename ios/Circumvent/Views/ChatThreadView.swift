@@ -78,6 +78,8 @@ struct ChatThreadView: View {
     @State private var viewerTarget: MediaViewerTarget?
     /// Per-frame scroll bookkeeping. A plain class so scrolling does not re-render the view.
     @State private var autoScroll = ChatAutoScrollTracker()
+    /// Pulling the thread to the left shows when each message was sent.
+    @State private var timeReveal = ThreadTimeReveal()
     /// Where the user left off, when they came back to messages they hadn't read.
     @State private var unreadJump = UnreadJump()
     /// That spot is above the visible part of the thread.
@@ -181,6 +183,13 @@ struct ChatThreadView: View {
                                                 startsRun: runStarts.contains(message.id),
                                                 onOpenOriginal: { jumpToOriginal(of: message, proxy: proxy) }
                                             )
+                                            .sentTime(
+                                                message.isSystem ? nil : RelativeTimestamp.messageTime(for: message.createdAt),
+                                                // A deleted message already says when it was deleted.
+                                                spoken: message.isSystem || message.isDeleted
+                                                    ? nil
+                                                    : RelativeTimestamp.messageStamp(for: message.createdAt, now: typingNow)
+                                            )
                                             .modifier(ReplyJumpHighlight(isOn: highlightedMessageId == message.id))
                                         }
                                         .padding(.top, senderChanges.contains(message.id) ? threadStyle.senderChangeSpacing : 0)
@@ -207,6 +216,7 @@ struct ChatThreadView: View {
                                         onDiscard: { mediaOutbox.discard(item.id) },
                                         leadingInset: pendingMediaLeadingInset
                                     )
+                                    .sentTime(nil, spoken: nil)
                                 }
                                 .padding(.top, dayStarts.contains(item.id) ? 0 : pendingMediaTopSpacing(for: item))
                                 .id(item.rowId)
@@ -230,6 +240,7 @@ struct ChatThreadView: View {
                             .frame(height: 1)
                             .id(Self.bottomAnchorId)
                     }
+                    .revealsSentTimes(timeReveal, isEnabled: reactionTarget == nil)
                     .onGeometryChange(for: CGRect.self) { geometry in
                         geometry.frame(in: .named(Self.scrollSpace))
                     } action: { frame in
@@ -2218,7 +2229,7 @@ struct MessageBubbleView: View {
     let isOutgoing: Bool
     let senderName: String
     let showSenderName: Bool
-    /// Decides which day the time stamp names; moves on at midnight.
+    /// Decides which day a deleted message's time names; moves on at midnight.
     var now = Date()
     var senderAvatar: MessageSenderAvatar? = nil
     var statusText: String? = nil
@@ -2292,8 +2303,8 @@ struct MessageBubbleView: View {
                     photoURL: senderAvatar.photoURL,
                     size: 28
                 )
-                // Line the avatar up with the bubble rather than the timestamp row.
-                .padding(.bottom, 16)
+                // Line the avatar up with the bubble rather than the small print below it.
+                .padding(.bottom, message.isDeleted || message.isEdited ? 16 : 0)
             }
             VStack(alignment: isOutgoing ? .trailing : .leading, spacing: 2) {
                 if showSenderName {
@@ -2367,13 +2378,8 @@ struct MessageBubbleView: View {
                 if !aggregates.isEmpty {
                     TapbackSummaryRow(aggregates: aggregates, onInspect: onInspect)
                 }
-                if !message.isDeleted {
+                if !message.isDeleted, message.isEdited || statusText != nil {
                     HStack(spacing: 6) {
-                        Text(RelativeTimestamp.messageStamp(for: message.createdAt, now: now))
-                            .font(.caption2)
-                            .foregroundStyle(surface.captionStyle)
-                            // A long status wraps before the stamp does.
-                            .layoutPriority(1)
                         if message.isEdited {
                             Text(MessageEditing.editedLabel)
                                 .font(.caption2)

@@ -38,15 +38,23 @@ enum RelativeTimestamp {
         return date.formatted(isThisYear ? style : style.year())
     }
 
-    /// The stamp on a message: "3:07 AM" today, then "Yesterday 11:48 PM", "Monday 11:48 PM"
+    /// The time next to a message when the thread is pulled to the left. The date lines tell
+    /// which day it is.
+    static func messageTime(
+        for date: Date, calendar: Calendar = .current, locale: Locale = .current
+    ) -> String {
+        date.formatted(Date.FormatStyle(
+            date: .omitted, time: .shortened, locale: locale, calendar: calendar, timeZone: calendar.timeZone
+        ))
+    }
+
+    /// A message's time with its day, for VoiceOver and deleted messages: "3:07 AM" today, then "Yesterday 11:48 PM", "Monday 11:48 PM"
     /// (up to three days ago, or earlier this week), and "Dec 18 11:48 PM", with the year when
     /// it isn't this year.
     static func messageStamp(
         for date: Date, now: Date = Date(), calendar: Calendar = .current, locale: Locale = .current
     ) -> String {
-        let time = date.formatted(Date.FormatStyle(
-            date: .omitted, time: .shortened, locale: locale, calendar: calendar, timeZone: calendar.timeZone
-        ))
+        let time = messageTime(for: date, calendar: calendar, locale: locale)
         let daysAgo = calendar.dateComponents(
             [.day], from: calendar.startOfDay(for: date), to: calendar.startOfDay(for: now)
         ).day ?? 0

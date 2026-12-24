@@ -70,6 +70,7 @@ struct VoiceMessageBubble: View {
                         seek(to: Double(location.x / waveformWidth), isCurrent: isCurrent)
                     }
                     .simultaneousGesture(scrubGesture(isCurrent: isCurrent))
+                    .keepsSidewaysDrags()
                     .accessibilityElement()
                     .accessibilityLabel("Playback position")
                     .accessibilityValue("\(MediaDuration.label(seconds: position)) of \(MediaDuration.label(seconds: duration))")

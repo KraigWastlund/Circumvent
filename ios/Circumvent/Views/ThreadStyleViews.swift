@@ -384,9 +384,9 @@ struct StyledMessageRow: View {
     let message: Message
     let senderName: String
     let senderAvatar: MessageSenderAvatar
-    /// Left Aligned: first message of a sender run, which shows photo, name and time.
+    /// Left Aligned: first message of a sender run, which shows photo and name.
     var startsRun: Bool = true
-    /// Decides which day the time stamp names; moves on at midnight.
+    /// Decides which day a deleted message's time names; moves on at midnight.
     var now = Date()
     var statusText: String? = nil
     var currentUid: String = ""
@@ -429,10 +429,6 @@ struct StyledMessageRow: View {
 
     private var aggregates: [TapbackAggregate] {
         message.isDeleted ? [] : TapbackLogic.aggregates(from: message.tapbacks, currentUid: currentUid)
-    }
-
-    private var timeText: String {
-        RelativeTimestamp.messageStamp(for: message.createdAt, now: now)
     }
 
     /// The sender's name in their profile color. Deleted messages stay neutral, and over a
@@ -575,23 +571,17 @@ struct StyledMessageRow: View {
             }
             VStack(alignment: .leading, spacing: 3) {
                 if startsRun {
-                    HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        Text(senderName)
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(nameColor)
-                            .lineLimit(1)
-                        Text(timeText)
-                            .font(.caption2)
-                            .foregroundStyle(surface.captionStyle)
-                    }
-                    .accessibilityElement(children: .combine)
+                    Text(senderName)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(nameColor)
+                        .lineLimit(1)
                 }
                 quote
                 if hasNonTextContent {
                     nonTextContent
                 } else {
                     FormattedMessageText(richText: richText, background: textBackground, mentionedNames: mentionedNames)
-                        .accessibilityLabel(startsRun ? bodyText : "\(senderName): \(bodyText), \(timeText)")
+                        .accessibilityLabel(startsRun ? bodyText : "\(senderName): \(bodyText)")
                         .linkPreview(for: richText.text)
                         .frame(maxWidth: contentMaxWidth, alignment: .leading)
                         .contentShape(Rectangle())
@@ -653,11 +643,6 @@ struct StyledMessageRow: View {
                 reactionsAndStatus
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            Text(timeText)
-                .font(.caption2)
-                .foregroundStyle(surface.captionStyle)
-                .multilineTextAlignment(.trailing)
-                .padding(.top, 2)
         }
         .environment(\.threadSurface, surface.inside)
         .padding(.vertical, surface.isOverPhoto ? 5 : 1)
@@ -716,12 +701,6 @@ struct StyledMessageRow: View {
                     .font(.footnote.weight(.semibold))
                     .foregroundStyle(nameColor)
                     .lineLimit(1)
-                Spacer(minLength: 8)
-                if !message.isDeleted {
-                    Text(timeText)
-                        .font(.caption2)
-                        .foregroundStyle(surface.captionStyle)
-                }
             }
             .accessibilityElement(children: .combine)
             quote
@@ -845,14 +824,6 @@ struct StyledMessageRow: View {
             }
             Spacer(minLength: 0)
             reactionsAndStatus
-            // A tombstone shows its own time.
-            if !message.isDeleted {
-                Text(timeText)
-                    .font(.caption2)
-                    .foregroundStyle(surface.captionStyle)
-                    .multilineTextAlignment(.trailing)
-                    .frame(maxWidth: .infinity, alignment: .trailing)
-            }
         }
         .foregroundStyle(.black)
         .environment(\.threadSurface, surface.inside)
