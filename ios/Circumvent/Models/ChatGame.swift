@@ -1,0 +1,348 @@
+import Foundation
+import Observation
+
+/// A game's card in the thread: a text message with a `game` map, so app versions from before
+/// games show the text. Only the server writes one; see `firebase/functions/src/games.ts`.
+enum GameCard: Codable, Equatable, Hashable, Sendable {
+    case trivia(gameId: String)
+    /// Broken, or a kind of game this app version doesn't know: shows the message's text.
+    case unsupported
+
+    static let field = "game"
+    static let previewText = "Trivia"
+    static let symbol = "questionmark.bubble"
+
+    static func decode(_ value: Any?) -> GameCard? {
+        guard let value else { return nil }
+        guard let map = value as? [String: Any], map["kind"] as? String == "trivia",
+              let id = map["id"] as? String, MediaPaths.isValidObjectId(id) else { return .unsupported }
+        return .trivia(gameId: id)
+    }
+}
+
+// MARK: - What the server sends
+
+/// `chats/{chatId}/games/{gameId}`: who has a place and who has played.
+struct TriviaGame: Equatable, Sendable {
+    static let maxPlayers = 8
+    static let questionCount = 10
+
+    var isFinished = false
+    var playerIds: [String] = []
+    /// In the order they played.
+    var playedIds: [String] = []
+
+    /// Everyone with the most right answers, in the order they played. Not stored, so it stays
+    /// right when someone deletes their account. Keep the same as `winnersOf` in `games.ts`.
+    static func winners(playedIds: [String], scores: [String: Int]) -> [String] {
+        let best = playedIds.compactMap { scores[$0] }.max()
+        return best == nil ? [] : playedIds.filter { scores[$0] == best }
+    }
+}
+
+extension TriviaGame {
+    init?(data: [String: Any]) {
+        guard data["kind"] as? String == "trivia",
+              let status = data["status"] as? String, ["open", "finished"].contains(status),
+              let playerIds = data["playerIds"] as? [String],
+              let playedIds = data["playedIds"] as? [String] else { return nil }
+        self.init(isFinished: status == "finished", playerIds: playerIds, playedIds: playedIds)
+    }
+}
+
+struct TriviaQuestion: Decodable, Equatable, Sendable {
+    var text: String
+    var choices: [String]
+}
+
+struct AnsweredTriviaQuestion: Decodable, Equatable, Sendable {
+    var text: String
+    var choices: [String]
+    /// Position of the right choice.
+    var answer: Int
+}
+
+/// `chats/{chatId}/games/{gameId}/results/current`, once this person may read it.
+struct TriviaResults: Equatable, Sendable {
+    var questions: [AnsweredTriviaQuestion]
+    var scores: [String: Int]
+}
+
+extension TriviaResults {
+    init?(data: [String: Any]) {
+        guard let list = data["questions"] as? [[String: Any]], let scores = data["scores"] as? [String: Int] else { return nil }
+        let questions = list.compactMap { question -> AnsweredTriviaQuestion? in
+            guard let text = question["text"] as? String, let choices = question["choices"] as? [String],
+                  let answer = question["answer"] as? Int, choices.indices.contains(answer) else { return nil }
+            return AnsweredTriviaQuestion(text: text, choices: choices, answer: answer)
+        }
+        guard questions.count == list.count else { return nil }
+        self.init(questions: questions, scores: scores)
+    }
+}
+
+/// What someone gets for their answers. Asking again gives the same score and picks.
+struct TriviaResult: Decodable, Equatable, Sendable {
+    var score: Int
+    var picks: [Int]
+    var questions: [AnsweredTriviaQuestion]
+    var scores: [String: Int]
+    var finished: Bool
+}
+
+/// The reply to Play: the questions, or the first result for someone who has played.
+enum GameEntry: Decodable, Equatable, Sendable {
+    case questions([TriviaQuestion])
+    case result(TriviaResult)
+
+    private enum CodingKeys: String, CodingKey { case questions, result }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        if let result = try container.decodeIfPresent(TriviaResult.self, forKey: .result) {
+            self = .result(result)
+        } else {
+            self = .questions(try container.decode([TriviaQuestion].self, forKey: .questions))
+        }
+    }
+}
+
+/// Why starting, joining or sending didn't work, with the text to show.
+enum GameFailure: Error, Equatable, Sendable {
+    /// Codes the server sends in the error's details.
+    enum Reason: String, CaseIterable, Sendable {
+        case full, ended, deleted, notReady, nobodyToPlay, unavailable, notJoined
+    }
+
+    case refused(Reason)
+    case offline
+    case signedOut
+    case notAMember
+    /// The server's own sentence.
+    case server(String)
+    case unknown
+
+    var message: String {
+        switch self {
+        case .refused(.full): return "This game is full."
+        case .refused(.ended): return "This game has ended."
+        case .refused(.deleted): return "This game was deleted."
+        case .refused(.notReady): return "Games aren't ready yet."
+        case .refused(.nobodyToPlay): return "There's nobody else in this chat to play with."
+        // Said the same way whoever blocked whom, so nobody is told they were blocked.
+        case .refused(.unavailable): return "Games aren't available in this chat right now."
+        case .refused(.notJoined): return "You don't have a place in this game any more. Close it and tap Play again."
+        case .offline: return "Games need a connection. Check yours and try again."
+        case .signedOut: return "Sign in again to continue."
+        case .notAMember: return "You're no longer in this chat."
+        case .server(let message): return message
+        case .unknown: return "That didn't work. Try again."
+        }
+    }
+}
+
+extension GameFailure: LocalizedError {
+    var errorDescription: String? { message }
+}
+
+// MARK: - Following games
+
+/// What is known about one game right now.
+struct FollowedGame: Equatable, Sendable {
+    /// Nil while it loads.
+    var game: TriviaGame?
+    /// Nil until this person may read them.
+    var results: TriviaResults?
+    /// The game can't be read.
+    var isUnavailable = false
+
+    func hasPlayed(_ uid: String) -> Bool { game?.playedIds.contains(uid) == true }
+    func canReadResults(_ uid: String) -> Bool { game?.isFinished == true || hasPlayed(uid) }
+}
+
+/// Where games come from. Each function starts listening and returns how to stop, and reports
+/// nil when the document can't be read.
+struct GameFeed {
+    typealias Listen<Value> = (_ gameId: String, _ onChange: @escaping (Value?) -> Void) -> () -> Void
+
+    var uid: String
+    var listenToGame: Listen<TriviaGame>
+    var listenToResults: Listen<TriviaResults>
+    /// People in a game, whose names are needed.
+    var onPeople: (Set<String>) -> Void = { _ in }
+}
+
+/// Keeps the games whose cards are on screen, and the open one, up to date. Use from the main
+/// thread.
+@Observable
+final class GameFollower {
+    /// Stays filled when a card leaves the screen, so it looks the same when it comes back.
+    private(set) var games: [String: FollowedGame] = [:]
+    @ObservationIgnored private var onScreen: Set<String> = []
+    @ObservationIgnored private var openId: String?
+    @ObservationIgnored private var gameCancels: [String: () -> Void] = [:]
+    @ObservationIgnored private var resultsCancels: [String: () -> Void] = [:]
+
+    func cardAppeared(_ id: String, feed: GameFeed) {
+        onScreen.insert(id)
+        follow(id, feed: feed)
+    }
+
+    func cardDisappeared(_ id: String) {
+        onScreen.remove(id)
+        stopIfUnused(id)
+    }
+
+    /// The game whose screen is open, or nil once it is closed.
+    func setOpen(_ id: String?, feed: GameFeed) {
+        let previous = openId
+        openId = id
+        if let id { follow(id, feed: feed) }
+        if let previous { stopIfUnused(previous) }
+    }
+
+    private func follow(_ id: String, feed: GameFeed) {
+        guard gameCancels[id] == nil else { return }
+        gameCancels[id] = {}
+        let cancel = feed.listenToGame(id) { [weak self] game in self?.changed(id, game: game, feed: feed) }
+        // It can already have failed.
+        if gameCancels[id] == nil { cancel() } else { gameCancels[id] = cancel }
+    }
+
+    private func changed(_ id: String, game: TriviaGame?, feed: GameFeed) {
+        guard gameCancels[id] != nil else { return }
+        guard let game else {
+            // A refused listener never starts again by itself. The next time the card appears
+            // or is opened makes a new one.
+            stop(id)
+            update(id) { $0 = FollowedGame(isUnavailable: true) }
+            return
+        }
+        update(id) {
+            $0.game = game
+            $0.isUnavailable = false
+        }
+        feed.onPeople(Set(game.playerIds))
+        // Not before: the server would refuse, and the listener would be of no use after that.
+        guard games[id]?.canReadResults(feed.uid) == true, resultsCancels[id] == nil else { return }
+        resultsCancels[id] = {}
+        let cancel = feed.listenToResults(id) { [weak self] results in
+            guard let self, self.resultsCancels[id] != nil else { return }
+            if results == nil { self.resultsCancels.removeValue(forKey: id)?() }
+            self.update(id) { $0.results = results }
+        }
+        if resultsCancels[id] == nil { cancel() } else { resultsCancels[id] = cancel }
+    }
+
+    private func update(_ id: String, _ change: (inout FollowedGame) -> Void) {
+        var followed = games[id] ?? FollowedGame()
+        change(&followed)
+        if games[id] != followed { games[id] = followed }
+    }
+
+    private func stopIfUnused(_ id: String) {
+        if !onScreen.contains(id), openId != id { stop(id) }
+    }
+
+    private func stop(_ id: String) {
+        gameCancels.removeValue(forKey: id)?()
+        resultsCancels.removeValue(forKey: id)?()
+    }
+
+    deinit {
+        gameCancels.values.forEach { $0() }
+        resultsCancels.values.forEach { $0() }
+    }
+}
+
+// MARK: - What the card says
+
+struct PlayerScore: Identifiable, Equatable, Sendable {
+    /// The player's uid.
+    var id: String
+    var name: String
+    var score: Int
+    var isWinner: Bool
+}
+
+enum TriviaText {
+    static func played(_ count: Int) -> String {
+        switch count {
+        case 0: return "Nobody has played yet"
+        case 1: return "1 person has played"
+        default: return "\(count) people have played"
+        }
+    }
+
+    static func points(_ score: Int) -> String { "\(score) out of \(TriviaGame.questionCount)" }
+
+    /// "Logan won Trivia with 8 out of 10", as in the notification; see `resultText` in `games.ts`.
+    static func winner(names: [String], score: Int) -> String {
+        guard names.count > 1 else { return "\(names.first ?? "Someone") won Trivia with \(points(score))" }
+        return "\(names.dropLast().joined(separator: ", ")) and \(names[names.count - 1]) tied at Trivia with \(points(score))"
+    }
+
+    static let nobodyPlayed = "Nobody played this game"
+
+    /// Every player's score, highest first.
+    static func scores(playedIds: [String], scores: [String: Int], name: (String) -> String?) -> [PlayerScore] {
+        let winners = TriviaGame.winners(playedIds: playedIds, scores: scores)
+        return playedIds.enumerated()
+            .compactMap { index, uid in scores[uid].map { (index, uid, $0) } }
+            .sorted { ($1.2, $0.0) < ($0.2, $1.0) }
+            .map { PlayerScore(id: $0.1, name: shownName(name($0.1)), score: $0.2, isWinner: winners.contains($0.1)) }
+    }
+
+    static func winnerText(_ scores: [PlayerScore]) -> String? {
+        let winners = scores.filter(\.isWinner)
+        return winners.first.map { winner(names: winners.map(\.name), score: $0.score) }
+    }
+
+    private static func shownName(_ name: String?) -> String {
+        let trimmed = name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return trimmed.isEmpty ? "Someone" : trimmed
+    }
+}
+
+/// Everything a game card shows, as plain values.
+struct GameCardState: Equatable, Sendable {
+    var status: String
+    /// Only once the game is finished.
+    var scores: [PlayerScore] = []
+    /// What the button says; nil without one.
+    var action: String?
+
+    static let play = "Play"
+    static let seeResults = "See Results"
+
+    init(status: String, scores: [PlayerScore] = [], action: String? = nil) {
+        self.status = status
+        self.scores = scores
+        self.action = action
+    }
+
+    init(_ followed: FollowedGame?, uid: String, name: (String) -> String?) {
+        guard let game = followed?.game else {
+            self.init(status: followed?.isUnavailable == true ? "This game can't be opened right now" : "Loading…")
+            return
+        }
+        let played = TriviaText.played(game.playedIds.count)
+        if game.isFinished {
+            guard !game.playedIds.isEmpty else {
+                self.init(status: TriviaText.nobodyPlayed, action: Self.seeResults)
+                return
+            }
+            let scores = TriviaText.scores(playedIds: game.playedIds, scores: followed?.results?.scores ?? [:], name: name)
+            self.init(
+                status: TriviaText.winnerText(scores) ?? "This game has ended",
+                scores: scores, action: Self.seeResults
+            )
+        } else if game.playedIds.contains(uid) {
+            self.init(status: "\(played). Waiting for the others.", action: Self.seeResults)
+        } else if game.playerIds.contains(uid) || game.playerIds.count < TriviaGame.maxPlayers {
+            self.init(status: played, action: Self.play)
+        } else {
+            self.init(status: "\(played). This game is full.")
+        }
+    }
+}

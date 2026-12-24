@@ -2,17 +2,22 @@ import PhotosUI
 import SwiftUI
 import UIKit
 
-/// The composer's + button: photo library, camera, GIF, poll, shared lists and formatting in one menu.
+/// The composer's + button: photo library, camera, GIF, poll, game, shared lists and formatting in one menu.
 struct AttachmentButton: View {
     let chatId: String
     /// Shared with the thread, which holds back voice auto-play while the camera is open.
     @Binding var showCamera: Bool
+    /// Something opened from this button is up, so the thread can't open anything itself.
+    @Binding var isPresenting: Bool
     /// The draft has formatting, which the message box itself doesn't show.
     let hasFormatting: Bool
+    /// A game is being started; another one has to wait.
+    let isStartingGame: Bool
     let onPicked: ([PhotosPickerItem]) -> Void
     let onCaptured: (CameraCapture) -> Void
     let onGif: (GifAttachment) -> Void
     let onPoll: () -> Void
+    let onTrivia: () -> Void
     let onFormat: () -> Void
     let onError: (String) -> Void
 
@@ -26,16 +31,21 @@ struct AttachmentButton: View {
     var body: some View {
         AttachmentMenu(
             hasFormatting: hasFormatting,
+            isStartingGame: isStartingGame,
             isFormatLocked: !PlusStore.shared.hasPlus,
             onLibrary: { showLibrary = true },
             onCamera: openCamera,
             onGif: { showGifPicker = true },
             onPoll: onPoll,
+            onTrivia: onTrivia,
             onLists: { showLists = true },
             onFormat: onFormat
         )
         .equatable()
         .modifier(ComposerButtonBacking())
+        .onChange(of: showLibrary || showCamera || showGifPicker || showLists || showCameraDenied) { _, isUp in
+            isPresenting = isUp
+        }
         .photosPicker(
             isPresented: $showLibrary,
             selection: $pickerItems,
@@ -113,8 +123,9 @@ struct AttachmentButton: View {
 
 /// The + button's menu. Updating a menu while it is open makes iOS fade its items out and in, so
 /// this is only updated when something it shows changes, not with every update of the thread.
-private struct AttachmentMenu: View, Equatable {
+struct AttachmentMenu: View, Equatable {
     let hasFormatting: Bool
+    let isStartingGame: Bool
     /// Formatting needs Yak Yak Plus.
     let isFormatLocked: Bool
     // Not compared, so these can be from an earlier update: they must only use state and objects.
@@ -122,11 +133,13 @@ private struct AttachmentMenu: View, Equatable {
     let onCamera: () -> Void
     let onGif: () -> Void
     let onPoll: () -> Void
+    let onTrivia: () -> Void
     let onLists: () -> Void
     let onFormat: () -> Void
 
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.hasFormatting == rhs.hasFormatting && lhs.isFormatLocked == rhs.isFormatLocked
+        lhs.hasFormatting == rhs.hasFormatting && lhs.isStartingGame == rhs.isStartingGame
+            && lhs.isFormatLocked == rhs.isFormatLocked
     }
 
     private var cameraAvailable: Bool {
@@ -152,6 +165,14 @@ private struct AttachmentMenu: View, Equatable {
             Button(action: onPoll) {
                 Label("Poll", systemImage: "chart.bar.xaxis")
             }
+            Menu {
+                Button(action: onTrivia) {
+                    Label("Trivia", systemImage: GameCard.symbol)
+                }
+            } label: {
+                Label("Game", systemImage: "gamecontroller")
+            }
+            .disabled(isStartingGame)
             Button(action: onLists) {
                 Label("Lists", systemImage: "checklist")
             }
@@ -170,7 +191,7 @@ private struct AttachmentMenu: View, Equatable {
                 }
                 .contentShape(Rectangle())
         }
-        .accessibilityLabel("Add photo, GIF, poll, list or formatting")
+        .accessibilityLabel("Add photo, GIF, poll, game, list or formatting")
         .accessibilityValue(hasFormatting ? "Draft has formatting" : "")
     }
 
