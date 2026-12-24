@@ -81,7 +81,38 @@ class M2LogicTest {
                 mapOf("bob" to "Brenda", "cara" to "Logan"),
             ),
         )
-        assertEquals(1, ReadReceiptLogic.unreadChatCount(listOf(chat), "cara"))
+    }
+
+    @Test
+    fun backButtonCountsOtherUnreadChats() {
+        fun chat(id: String, readAt: Long? = null, sender: String = "bob", muted: Boolean = false) = Chat(
+            id = id,
+            memberIds = listOf("alice", "bob"),
+            createdBy = "alice",
+            createdAtEpochMs = 1L,
+            updatedAtEpochMs = 50L,
+            lastMessageText = "Hi",
+            lastMessageSenderId = sender,
+            lastMessageAtEpochMs = 50L,
+            lastReadAtEpochMs = readAt?.let { mapOf("alice" to it) }.orEmpty(),
+            mutedBy = if (muted) mapOf("alice" to true) else emptyMap(),
+        )
+        val chats = listOf(
+            chat("new"),
+            chat("old", readAt = 40L),
+            chat("read", readAt = 60L),
+            chat("mine", sender = "alice"),
+            chat("muted", muted = true),
+        )
+        fun others(openChatId: String) = ReadReceiptLogic.otherUnreadCount(chats, openChatId, "alice")
+        assertEquals(1, others("old"))
+        assertEquals(2, others("read"))
+        assertEquals(2, others("muted"))
+        assertEquals(0, ReadReceiptLogic.otherUnreadCount(chats.take(1), "new", "alice"))
+
+        assertEquals("Back", ReadReceiptLogic.backButtonLabel(0))
+        assertEquals("Back, 1 other chat with unread messages", ReadReceiptLogic.backButtonLabel(1))
+        assertEquals("Back, 2 other chats with unread messages", ReadReceiptLogic.backButtonLabel(2))
     }
 
     @Test

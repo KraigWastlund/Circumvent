@@ -18,8 +18,16 @@ object ReadReceiptLogic {
         return lastMessageAt > readAt
     }
 
-    fun unreadChatCount(chats: List<Chat>, currentUid: String): Int =
-        chats.count { isUnread(it, currentUid) }
+    /** The number on an open chat's Back button: the other unread chats, leaving out muted ones, as on iPhone. */
+    fun otherUnreadCount(chats: List<Chat>, openChatId: String, currentUid: String): Int =
+        chats.count { it.id != openChatId && !it.isMutedBy(currentUid) && isUnread(it, currentUid) }
+
+    /** What TalkBack says for the Back button with that number. */
+    fun backButtonLabel(otherUnread: Int): String = when (otherUnread) {
+        0 -> "Back"
+        1 -> "Back, 1 other chat with unread messages"
+        else -> "Back, $otherUnread other chats with unread messages"
+    }
 
     /**
      * The newest message the server has. Unsent ones show "Sending…" on their own, and deleted

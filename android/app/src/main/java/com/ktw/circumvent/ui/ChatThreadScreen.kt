@@ -22,7 +22,6 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.outlined.Checklist
 import androidx.compose.material3.AlertDialog
@@ -382,9 +381,14 @@ fun ChatThreadScreen(
                 title = { ThreadTitle(state.chat, session, titleFor) },
                 navigationIcon = {
                     if (onBack != null) {
-                        IconButton(onClick = onBack) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                        }
+                        UnreadBackButton(
+                            otherUnread = ReadReceiptLogic.otherUnreadCount(
+                                session.chats,
+                                openChatId = chatId,
+                                currentUid = session.uid.orEmpty(),
+                            ),
+                            onClick = onBack,
+                        )
                     }
                 },
                 actions = {
