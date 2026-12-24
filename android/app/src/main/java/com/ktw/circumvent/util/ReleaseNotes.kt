@@ -1,0 +1,62 @@
+package com.ktw.circumvent.util
+
+import java.time.LocalDate
+
+/** One Android build's entry in Settings > What's New. */
+data class ReleaseNote(
+    /** The build's `versionCode`. */
+    val build: Int,
+    val version: String,
+    val date: LocalDate,
+    /** Short, plain notes for users, without tester steps. */
+    val notes: String,
+)
+
+/**
+ * The log behind Settings > What's New. Only Android builds: the iPhone app has its own in ReleaseNotes.json.
+ * Add each new build at the top in the same commit that raises `versionCode` (see README).
+ */
+object ReleaseNotes {
+    /** Every build's notes, newest first. */
+    val all: List<ReleaseNote> = listOf(
+        ReleaseNote(
+            build = 3,
+            version = "1.0",
+            date = LocalDate.of(2026, 12, 24),
+            notes = """
+                • Send Feedback in Settings: tell us about a problem or an idea.
+                • Shared lists: make a list in a chat, and everyone can add items and check them off.
+                • A Last read button takes you back to where you stopped reading.
+                • Swipe a chat to the left to see when messages were sent. The times are hidden until you do.
+                • What you typed but didn't send is still there when you come back to a chat.
+                • The back arrow shows how many other chats have unread messages.
+                • Invite someone to a group from your contacts in Group info.
+                • Add your birthday in Settings, and choose which chats can see it.
+                • The reactions you use most come first, and reactions and the message menu are animated.
+                • Opening a chat clears its notifications.
+                • A voice message stops when it ends instead of playing the next one.
+                • Long chats load faster, and the messages stay in place while you read older ones or type.
+                • On tablets, your chats are shown beside the open chat.
+                • You can delete your account in Settings.
+            """.trimIndent(),
+        ),
+        ReleaseNote(
+            build = 2,
+            version = "1.0",
+            date = LocalDate.of(2026, 12, 23),
+            notes = "Yak Yak now supports the newest version of Android.",
+        ),
+        ReleaseNote(
+            build = 1,
+            version = "1.0",
+            date = LocalDate.of(2026, 12, 23),
+            notes = """
+                Welcome to Yak Yak on Android! Here is what you can do:
+                • Chat one to one or in a group, and invite people from your contacts.
+                • Send photos, videos, GIFs and voice messages.
+                • React to messages, format your text, and edit or delete what you sent.
+                • Give a chat its own background photo, and pick your profile photo and color.
+            """.trimIndent(),
+        ),
+    )
+}
