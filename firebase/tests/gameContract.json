@@ -137,6 +137,87 @@
     "notReady": "Games aren't ready yet.",
     "nobodyToPlay": "There's nobody else in this chat to play with.",
     "unavailable": "Games aren't available in this chat right now.",
-    "notJoined": "Tap Play first to take a place in this game."
+    "notJoined": "Tap Play first to take a place in this game.",
+    "notAWord": "That's not in the word list."
+  },
+  "wordGuess": {
+    "about": "Word Guess, with the secret word apple. Refusals are the ones above. Marks have one character for each letter: c for the correct spot, p for present in another spot, a for absent. guessWord replies like joinGame, always with the whole board; turn is how many guesses the app knew of, and a guess with another turn isn't counted. ben used all six guesses without finding the word.",
+    "startGame": {"request": {"chatId": "chat1", "kind": "wordGuess"}, "reply": {"gameId": "game1"}},
+    "joinGame": {
+      "request": {"chatId": "chat1", "gameId": "game1"},
+      "replyBeforeGuessing": {"board": {"guesses": [], "marks": []}},
+      "replyWhileGuessing": {"board": {"guesses": ["paper"], "marks": ["ppcpa"]}},
+      "replyAfterPlaying": {
+        "result": {
+          "word": "apple",
+          "guesses": ["paper", "apple"],
+          "marks": ["ppcpa", "ccccc"],
+          "patterns": {"ann": ["ppcpa", "ccccc"], "ben": ["aapac", "aapac", "aapac", "aapac", "aapac", "aapac"]},
+          "finished": true
+        }
+      }
+    },
+    "guessWord": {
+      "request": {"chatId": "chat1", "gameId": "game1", "guess": "paper", "turn": 0},
+      "reply": {"board": {"guesses": ["paper"], "marks": ["ppcpa"]}},
+      "lastRequest": {"chatId": "chat1", "gameId": "game1", "guess": "apple", "turn": 1},
+      "lastReply": {
+        "result": {
+          "word": "apple",
+          "guesses": ["paper", "apple"],
+          "marks": ["ppcpa", "ccccc"],
+          "patterns": {"ann": ["ppcpa", "ccccc"]},
+          "finished": false
+        }
+      }
+    },
+    "card": {
+      "senderId": "ann",
+      "type": "text",
+      "text": "Ann started Word Guess. Update Yak Yak to play.",
+      "game": {"id": "game1", "kind": "wordGuess"},
+      "createdAt": "2026-01-01T12:00:00Z"
+    },
+    "chatPreview": "Word Guess",
+    "openGame": {
+      "kind": "wordGuess",
+      "status": "open",
+      "playerIds": ["ann", "ben"],
+      "playedIds": ["ann"],
+      "createdAt": "2026-01-01T12:00:00Z",
+      "finishBy": "2026-01-02T12:00:00Z"
+    },
+    "finishedGame": {
+      "kind": "wordGuess",
+      "status": "finished",
+      "playerIds": ["ann", "ben"],
+      "playedIds": ["ann", "ben"],
+      "createdAt": "2026-01-01T12:00:00Z"
+    },
+    "newResults": {"word": "apple", "patterns": {}},
+    "results": {
+      "word": "apple",
+      "patterns": {"ann": ["ppcpa", "ccccc"], "ben": ["aapac", "aapac", "aapac", "aapac", "aapac", "aapac"]}
+    },
+    "secrets": {"chatId": "chat1", "gameId": "game1", "word": "apple", "guesses": {"ann": ["paper", "apple"], "ben": ["crane"]}},
+    "resultTexts": {
+      "oneGuess": "Ann won Word Guess in 1 guess",
+      "one": "Ann won Word Guess in 3 guesses",
+      "two": "Ann and Ben tied at Word Guess with 3 guesses",
+      "three": "Ann, Ben and Cat tied at Word Guess with 3 guesses",
+      "nobody": "Nobody found the word in Word Guess"
+    },
+    "startedNotification": "Started a game of Word Guess",
+    "marks": [
+      {"word": "apple", "guess": "apple", "marks": "ccccc"},
+      {"word": "apple", "guess": "paper", "marks": "ppcpa"},
+      {"word": "apple", "guess": "crane", "marks": "aapac"},
+      {"word": "crane", "guess": "eerie", "marks": "aapac"},
+      {"word": "abbey", "guess": "babes", "marks": "ppcca"},
+      {"word": "robot", "guess": "floor", "marks": "aapcp"},
+      {"word": "those", "guess": "geese", "marks": "aaacc"},
+      {"word": "level", "guess": "hello", "marks": "acppa"},
+      {"word": "light", "guess": "moody", "marks": "aaaaa"}
+    ]
   }
 }

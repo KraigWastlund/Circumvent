@@ -3126,6 +3126,24 @@ describe("games", () => {
     await assertFails(getDoc(at(as(PLAYED), "games", "g1", "results", "other")));
   });
 
+  it("hides the word and the tiles of Word Guess the same way", async () => {
+    await seeded(async (db) => {
+      await updateDoc(at(db, "messages", "g1"), {game: {id: "g1", kind: "wordGuess"}});
+      await updateDoc(at(db, "games", "g1"), {kind: "wordGuess"});
+      await setDoc(at(db, "games", "g1", "results", "current"), {word: "apple", patterns: {[PLAYED]: ["ccccc"]}});
+      await setDoc(doc(db, "gameSecrets", "games_g1"), {word: "apple", guesses: {[JOINED]: ["paper"]}});
+    });
+    for (const uid of [STARTER, JOINED, IDLE]) {
+      await assertFails(getDoc(results(uid)));
+      await assertFails(getDoc(doc(as(uid), "gameSecrets", "games_g1")));
+    }
+    await assertSucceeds(getDoc(results(PLAYED)));
+    await assertFails(updateDoc(results(PLAYED), {word: "paper"}));
+    await assertFails(setDoc(at(as(PLAYED), "messages", "forged"), message({game: {id: "forged", kind: "wordGuess"}})));
+    await seeded((db) => updateDoc(at(db, "games", "g1"), {status: "finished"}));
+    await assertSucceeds(getDoc(results(JOINED)));
+  });
+
   it("shows the results to every member once the game is finished", async () => {
     await seeded((db) => updateDoc(at(db, "games", "g1"), {status: "finished", finishBy: deleteField()}));
     for (const uid of [PLAYED, JOINED, IDLE]) {
@@ -3165,7 +3183,7 @@ describe("games", () => {
 
   it("keeps the server's collections closed", async () => {
     for (const path of [["gameSecrets", "games_g1"], ["triviaQuestions", "q1"], ["config", "trivia"],
-      ["triviaHistory", "games"], ["gameRateLimits", PLAYED]]) {
+      ["triviaHistory", "games"], ["wordGuessHistory", "games"], ["gameRateLimits", PLAYED]]) {
       await seeded((db) => setDoc(doc(db, ...path), {placeholder: true}));
       await assertFails(getDoc(doc(as(PLAYED), ...path)));
       await assertFails(setDoc(doc(as(PLAYED), ...path), {placeholder: false}));

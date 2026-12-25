@@ -29,16 +29,15 @@ import {
   reminderCopy,
 } from "./events";
 import {
-  cardText,
   finishDueGame,
   GAME_KIND,
-  GAME_NAME,
+  GAME_TEXTS,
   gameSecretsId,
+  handleGuessWord,
   handleJoinGame,
   handleStartGame,
   handleSubmitGame,
   questionLists,
-  resultText,
   type GameEnding,
   type GameTransaction,
 } from "./games";
@@ -1020,6 +1019,7 @@ function gameDeps(card: CardSettings = {starterName: "", encrypt: false}) {
   const resultsRef = (chatId: string, gameId: string) => gameRef(chatId, gameId).collection("results").doc("current");
   const secretsRef = (chatId: string, gameId: string) => db.collection("gameSecrets").doc(gameSecretsId(chatId, gameId));
   const historyRef = (chatId: string) => db.collection("triviaHistory").doc(chatId);
+  const wordHistoryRef = (chatId: string) => db.collection("wordGuessHistory").doc(chatId);
   const startCountRef = (uid: string) => db.collection("gameRateLimits").doc(uid);
   return {
     now: () => new Date(),
@@ -1040,16 +1040,19 @@ function gameDeps(card: CardSettings = {starterName: "", encrypt: false}) {
         (await tx.getAll(...ids.map((id) => db.collection("triviaQuestions").doc(id)))).map((doc) => doc.data())
       ),
       getHistory: async (chatId) => questionLists((await tx.get(historyRef(chatId))).data()),
+      getWordHistory: async (chatId) => stringList((await tx.get(wordHistoryRef(chatId))).get("words")),
       getStartCount: async (uid) => (await tx.get(startCountRef(uid))).data(),
-      createGame: ({chatId, level, starterUid, questions, finishBy}) => {
+      createGame: (game) => {
+        const {chatId, kind, starterUid, finishBy} = game;
+        const {name, card: textOf} = GAME_TEXTS[kind];
         // The card and its game share an id, so either leads to the other.
         const {id: gameId} = chatRef(chatId).collection("messages").doc();
         const key = () => chatKey(messageKey.value(), chatId);
         const message = {
           senderId: starterUid,
           type: "text",
-          text: cardText(card.starterName),
-          game: {id: gameId, kind: GAME_KIND, level},
+          text: textOf(card.starterName),
+          game: {id: gameId, kind, ...(game.kind === GAME_KIND ? {level: game.level} : {})},
           createdAt: FieldValue.serverTimestamp(),
         };
         tx.create(messageRef(chatId, gameId), {
@@ -1057,25 +1060,35 @@ function gameDeps(card: CardSettings = {starterName: "", encrypt: false}) {
           ...(card.encrypt ? sealedMessageFields(message, key) : {}),
         });
         tx.update(chatRef(chatId), {
-          lastMessageText: (card.encrypt ? sealedPreview(GAME_NAME, key) : null) ?? GAME_NAME,
+          lastMessageText: (card.encrypt ? sealedPreview(name, key) : null) ?? name,
           lastMessageSenderId: starterUid,
           lastMessageAt: FieldValue.serverTimestamp(),
           updatedAt: FieldValue.serverTimestamp(),
         });
         tx.create(gameRef(chatId, gameId), {
-          kind: GAME_KIND,
+          kind,
           status: "open",
           playerIds: [],
           playedIds: [],
           createdAt: FieldValue.serverTimestamp(),
           finishBy: Timestamp.fromDate(finishBy),
         });
-        tx.create(resultsRef(chatId, gameId), {questions, scores: {}});
-        tx.create(secretsRef(chatId, gameId), {chatId, gameId, questions, picks: {}});
+        if (game.kind === GAME_KIND) {
+          const {questions} = game;
+          tx.create(resultsRef(chatId, gameId), {questions, scores: {}});
+          tx.create(secretsRef(chatId, gameId), {chatId, gameId, questions, picks: {}});
+        } else {
+          const {word} = game;
+          tx.create(resultsRef(chatId, gameId), {word, patterns: {}});
+          tx.create(secretsRef(chatId, gameId), {chatId, gameId, word, guesses: {}});
+        }
         return gameId;
       },
       setHistory: (chatId, lists) => {
         tx.set(historyRef(chatId), {...lists, updatedAt: FieldValue.serverTimestamp()}, {merge: true});
+      },
+      setWordHistory: (chatId, words) => {
+        tx.set(wordHistoryRef(chatId), {words, updatedAt: FieldValue.serverTimestamp()});
       },
       setStartCount: (uid, state) => {
         tx.set(startCountRef(uid), {...state, updatedAt: FieldValue.serverTimestamp()});
@@ -1088,6 +1101,13 @@ function gameDeps(card: CardSettings = {starterName: "", encrypt: false}) {
         tx.update(resultsRef(chatId, gameId), new FieldPath("scores", uid), score);
         tx.update(secretsRef(chatId, gameId), new FieldPath("picks", uid), picks);
       },
+      saveGuesses: (chatId, gameId, uid, guesses) => {
+        tx.update(secretsRef(chatId, gameId), new FieldPath("guesses", uid), guesses);
+      },
+      savePattern: (chatId, gameId, uid, marks) => {
+        tx.update(gameRef(chatId, gameId), {playedIds: FieldValue.arrayUnion(uid)});
+        tx.update(resultsRef(chatId, gameId), new FieldPath("patterns", uid), marks);
+      },
       finishGame: (chatId, gameId) => {
         tx.update(gameRef(chatId, gameId), {status: "finished", finishBy: FieldValue.delete()});
       },
@@ -1096,12 +1116,12 @@ function gameDeps(card: CardSettings = {starterName: "", encrypt: false}) {
 }
 
 /** Pushes "Logan won Trivia with 8 out of 10". The game has ended by now, so a failure is only logged. */
-async function announceResult({chatId, gameId, title, recipients, winners, score}: GameEnding): Promise<void> {
+async function announceResult({kind, chatId, gameId, title, recipients, winners, score}: GameEnding): Promise<void> {
   if (recipients.length === 0) {
     return;
   }
   try {
-    const body = resultText(await Promise.all(winners.map(displayNameFor)), score);
+    const body = GAME_TEXTS[kind].result(await Promise.all(winners.map(displayNameFor)), score);
     await sendChatNotice(recipients, {title, body}, chatId, "gameResult");
     logger.info("announceResult: sent", {chatId, gameId, recipientCount: recipients.length});
   } catch (error) {
@@ -1113,7 +1133,7 @@ async function announceResult({chatId, gameId, title, recipients, winners, score
   }
 }
 
-/** Starts a game of Trivia in a chat the caller is in. onMessageCreated tells the others. See games.ts. */
+/** Starts a game of Trivia or Word Guess in a chat the caller is in. onMessageCreated tells the others. See games.ts. */
 export const startGame = onCall({secrets: [messageKey]}, async (request) => {
   const [starterName, encrypt] = await Promise.all([displayNameFor(request.auth?.uid ?? ""), isEncryptionOn()]);
   const response = await handleStartGame(request, gameDeps({starterName, encrypt}));
@@ -1121,7 +1141,7 @@ export const startGame = onCall({secrets: [messageKey]}, async (request) => {
   return response;
 });
 
-/** Gives the caller a place and the questions, without the answers. */
+/** Gives the caller a place and the questions without the answers, or their board of Word Guess. */
 export const joinGame = onCall(async (request) => {
   const response = await handleJoinGame(request, gameDeps());
   logger.info("joinGame", {
@@ -1138,6 +1158,16 @@ export const submitGame = onCall(async (request) => {
     gameId: request.data.gameId,
     playedCount: Object.keys(response.result.scores).length,
     finished: response.result.finished,
+  });
+  return response;
+});
+
+/** Judges one guess at the word of a game of Word Guess. */
+export const guessWord = onCall(async (request) => {
+  const response = await handleGuessWord(request, {...gameDeps(), announce: announceResult});
+  // Never the guess or the marks: they give the word away.
+  logger.info("guessWord", {
+    chatId: request.data.chatId, gameId: request.data.gameId, hasPlayed: "result" in response,
   });
   return response;
 });

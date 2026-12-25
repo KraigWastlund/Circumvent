@@ -110,6 +110,8 @@ describe("notificationBody", () => {
       const game = {id: "g", kind: "trivia", level};
       assert.equal(notificationBody({type: "text", text, game}), `Started a game of ${title} Trivia`);
     }
+    const wordGuess = {type: "text", text: "Ann started Word Guess. Update Yak Yak to play.", game: {id: "g", kind: "wordGuess"}};
+    assert.equal(notificationBody(wordGuess), "Started a game of Word Guess");
     assert.equal(notificationBody({type: "text", text, game: null}), text);
   });
 
