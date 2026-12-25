@@ -1,5 +1,11 @@
 [
   {
+    "build": 70,
+    "version": "1.1",
+    "date": "2026-12-25",
+    "notes": "New: mention people in group chats just by typing their name. Start typing a member's name, with or without an @, and matching people appear in a row above the message box. Tap one to add them, or type the whole name and it is highlighted by itself. Didn't mean it? Tap the highlighted name, or press Delete right after it, to keep it as plain text. Mentioned names stand out in the message for everyone. People you mention get a notification that says you mentioned them, even if they muted the chat. First names work too, unless two people in the chat share one."
+  },
+  {
     "build": 69,
     "version": "1.1",
     "date": "2026-12-25",
