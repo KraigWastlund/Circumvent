@@ -320,7 +320,7 @@ export function uniqueTokens(entries: DeviceToken[]): DeviceToken[] {
 }
 
 /** Chat fields unreadChatCount needs, so the query can skip the rest. */
-export const UNREAD_FIELDS = ["lastMessageAt", "lastMessageSenderId", "lastReadAt", "mutedBy"];
+export const UNREAD_FIELDS = ["lastMessageAt", "lastMessageSenderId", "lastReadAt", "markedUnreadAt", "mutedBy"];
 
 /** Compares Firestore Timestamps to the nanosecond; undefined when either isn't one. */
 function isLater(a: unknown, b: unknown): boolean | undefined {
@@ -339,16 +339,24 @@ function isLater(a: unknown, b: unknown): boolean | undefined {
 }
 
 /**
- * The app icon badge: how many of a person's chats are unread, leaving out muted ones.
+ * The app icon badge: how many of a person's chats are unread, leaving out muted ones. A chat
+ * they marked unread after they last read it counts too, whoever wrote last.
  * Keep in step with ReadReceiptLogic.badgeCount in the iOS app, which sets the badge
  * while the app is running.
  */
 export function unreadChatCount(chats: Array<Record<string, unknown>>, uid: string): number {
   return chats.filter((chat) => {
-    if (!chat.lastMessageAt || chat.lastMessageSenderId === uid || mutedUids(chat.mutedBy).has(uid)) {
+    if (!chat.lastMessageAt || mutedUids(chat.mutedBy).has(uid)) {
       return false;
     }
     const readAt = (chat.lastReadAt as Record<string, unknown> | null | undefined)?.[uid];
+    const markedAt = (chat.markedUnreadAt as Record<string, unknown> | null | undefined)?.[uid];
+    if (markedAt && (isLater(markedAt, readAt) ?? true)) {
+      return true;
+    }
+    if (chat.lastMessageSenderId === uid) {
+      return false;
+    }
     return isLater(chat.lastMessageAt, readAt) ?? true;
   }).length;
 }

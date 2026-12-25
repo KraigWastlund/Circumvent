@@ -11,10 +11,15 @@ enum class DeliveryStatus {
 }
 
 object ReadReceiptLogic {
+    /** Someone else wrote since [currentUid] read the chat, or they marked it unread. The same rule as in push.ts. */
     fun isUnread(chat: Chat, currentUid: String): Boolean {
         val lastMessageAt = chat.lastMessageAtEpochMs ?: return false
+        val readAt = chat.lastReadAtEpochMs[currentUid]
+        // Also with an own last message. Reading the chat again ends it.
+        val markedAt = chat.markedUnreadAtEpochMs[currentUid]
+        if (markedAt != null && (readAt == null || markedAt > readAt)) return true
         if (chat.lastMessageSenderId == currentUid) return false
-        val readAt = chat.lastReadAtEpochMs[currentUid] ?: return true
+        if (readAt == null) return true
         return lastMessageAt > readAt
     }
 

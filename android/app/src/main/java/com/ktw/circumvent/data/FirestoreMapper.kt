@@ -4,6 +4,7 @@ import com.google.firebase.Timestamp
 import com.google.firebase.firestore.DocumentSnapshot
 import com.ktw.circumvent.model.AvatarPalette
 import com.ktw.circumvent.model.BackgroundArea
+import com.ktw.circumvent.model.Bookmark
 import com.ktw.circumvent.model.Chat
 import com.ktw.circumvent.model.GroupInvite
 import com.ktw.circumvent.model.Message
@@ -100,12 +101,18 @@ object FirestoreMapper {
             typingUserIds = typingAt.keys.sorted(),
             typingAtEpochMs = typingAt,
             lastReadAtEpochMs = epochMap(data["lastReadAt"]),
+            markedUnreadAtEpochMs = epochMap(data["markedUnreadAt"]),
             mutedBy = boolMap(data["mutedBy"]),
             memberDisplayNames = stringMap(data["memberDisplayNames"]),
             threadStyle = ThreadStyle.fromWire(data["threadStyle"] as? String),
             backgroundPath = backgroundPath,
             backgroundArea = BackgroundArea.fromWire(data["backgroundArea"], backgroundPath),
         )
+    }
+
+    fun bookmark(messageId: String, data: Map<String, *>): Bookmark? {
+        val chatId = (data["chatId"] as? String)?.takeIf { it.isNotEmpty() } ?: return null
+        return Bookmark(messageId, chatId, epochMs(data["createdAt"]) ?: return null)
     }
 
     fun groupInvite(data: Map<String, *>): GroupInvite? {

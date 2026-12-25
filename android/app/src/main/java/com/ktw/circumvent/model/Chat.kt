@@ -15,6 +15,8 @@ data class Chat(
     val typingUserIds: List<String> = emptyList(),
     val typingAtEpochMs: Map<String, Long> = emptyMap(),
     val lastReadAtEpochMs: Map<String, Long> = emptyMap(),
+    /** When each person last chose Mark as Unread; see `ReadReceiptLogic.isUnread`. */
+    val markedUnreadAtEpochMs: Map<String, Long> = emptyMap(),
     val mutedBy: Map<String, Boolean> = emptyMap(),
     /** The Display Name each person set for just this chat. People who left stay in it. See `ThreadNames`. */
     val memberDisplayNames: Map<String, String> = emptyMap(),

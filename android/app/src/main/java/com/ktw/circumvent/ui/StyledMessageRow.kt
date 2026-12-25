@@ -147,11 +147,12 @@ internal fun StyledMessageRow(
     onInspect: (TapbackAggregate) -> Unit,
     effect: RowEffect? = null,
     game: GameCardInfo? = null,
+    isBookmarked: Boolean = false,
 ) {
     val row = StyledRow(
         message, sender, startsRun, statusText, currentUid, tombstone,
         menuTarget = Modifier.messageMenuTarget(menuOpen, onMenuTarget).effectMotion(effect),
-        onLongPress, onOpenMedia, onInspect, effect, game,
+        onLongPress, onOpenMedia, onInspect, effect, game, isBookmarked,
     )
     // Over a photo all of these are see-through, so what's in them needs no backing of its own.
     CompositionLocalProvider(LocalThreadSurface provides LocalThreadSurface.current.inside) {
@@ -178,6 +179,7 @@ private class StyledRow(
     val onInspect: (TapbackAggregate) -> Unit,
     val effect: RowEffect?,
     val game: GameCardInfo?,
+    val isBookmarked: Boolean,
 ) {
     val isHidden = effect?.isHidden == true
     val isDeleted get() = tombstone != null
@@ -270,12 +272,13 @@ private fun WithReactions(row: StyledRow, gap: Dp, content: @Composable () -> Un
     }
 }
 
-/** "Edited", and who has read it. */
+/** "Bookmarked", "Edited", and who has read it. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun StatusLines(row: StyledRow) {
     if (row.isDeleted) return
     val lines = listOfNotNull(
+        BOOKMARKED_LABEL.takeIf { row.isBookmarked },
         MessageEditing.EDITED_LABEL.takeIf { row.message.isEdited },
         row.statusText,
     )

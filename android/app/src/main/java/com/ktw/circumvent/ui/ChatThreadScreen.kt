@@ -121,6 +121,7 @@ fun ChatThreadScreen(
     onError: (String) -> Unit,
     /** Null hides the Back button: the chat list is beside the chat. */
     onBack: (() -> Unit)?,
+    bookmarking: ThreadBookmarks,
     viewModel: ChatThreadViewModel = viewModel(factory = ChatThreadViewModel.factory(chatId, session.uid.orEmpty())),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -130,6 +131,7 @@ fun ChatThreadScreen(
     val staged = remember(allStaged, chatId) { allStaged.filter { it.chatId == chatId } }
     val listState = rememberSaveable(chatId, saver = LazyListState.Saver) { LazyListState() }
     val autoScroll = remember(listState) { ChatAutoScrollController(listState, state.messages, pendingMedia) }
+    val bookmarkJump = remember(listState, autoScroll) { BookmarkJump(listState, autoScroll) }
     val photoLibrary = rememberLauncherForActivityResult(
         ActivityResultContracts.PickMultipleVisualMedia(MediaLimits.MAX_PICKED),
     ) { uris ->
@@ -217,6 +219,7 @@ fun ChatThreadScreen(
 
     val activity = LocalActivity.current
     val currentProfiles by rememberUpdatedState(session.publicProfiles)
+    val currentBookmarking by rememberUpdatedState(bookmarking)
     // Resumed means on screen: not in the background and not behind the lock screen.
     LifecycleResumeEffect(chatId) {
         ActiveChatTracker.viewingChatId = chatId
@@ -234,6 +237,8 @@ fun ChatThreadScreen(
             if (activity?.isChangingConfigurations != true) {
                 viewModel.cancelPickedBackground()
                 viewModel.closeInfo(currentProfiles)
+                // Left before it was found: it shouldn't jump there another time.
+                currentBookmarking.run { opening?.let(onOpened) }
             }
         }
     }
@@ -267,6 +272,17 @@ fun ChatThreadScreen(
     // Not for older messages: only something new at the bottom has to be marked read.
     LaunchedEffect(state.messages.lastOrNull()?.id) {
         viewModel.markRead()
+    }
+    LaunchedEffect(bookmarking.opening) {
+        // Beside the list, something else can be open over the messages.
+        if (bookmarking.opening != null) {
+            viewModel.closeLists()
+            viewModel.closeGame()
+            viewModel.closeFormatEditor()
+            viewModel.cancelPickedBackground()
+            viewModel.closeInfo(currentProfiles)
+            viewedMessageId = null
+        }
     }
     LaunchedEffect(state.left) {
         if (state.left) onLeft()
@@ -573,6 +589,7 @@ fun ChatThreadScreen(
                         Modifier
                             // A bubble that grows goes over its neighbors.
                             .zIndex(if (effect?.isPlaying == true) 1f else 0f)
+                            .then(bookmarkJump.glowModifier(message.id, MaterialTheme.colorScheme.primary))
                             .padding(top = if (message.id in senderChanges) style.senderChangeSpacing.dp else 0.dp),
                         verticalArrangement = Arrangement.spacedBy(style.rowSpacing.dp),
                     ) {
@@ -624,6 +641,7 @@ fun ChatThreadScreen(
                                     onInspect = { inspector = it },
                                     effect = effect,
                                     game = game,
+                                    isBookmarked = message.id in bookmarking.ids,
                                 )
                             } else if (tombstone != null) {
                                 Box(
@@ -654,6 +672,7 @@ fun ChatThreadScreen(
                                     onInspect = { inspector = it },
                                     effect = effect,
                                     game = game,
+                                    isBookmarked = message.id in bookmarking.ids,
                                 )
                             }
                         }
@@ -678,6 +697,15 @@ fun ChatThreadScreen(
                 onLoadOlder = viewModel::loadOlderMessages,
                 onVisited = viewModel::unreadVisited,
                 modifier = Modifier.align(Alignment.BottomCenter).padding(horizontal = 12.dp, vertical = 8.dp),
+            )
+            JumpToBookmark(
+                bookmarkJump,
+                bookmarking,
+                state = state,
+                pendingCount = pendingMedia.size,
+                onLoadOlder = viewModel::loadOlderMessages,
+                onError = onError,
+                modifier = Modifier.align(Alignment.TopCenter).padding(8.dp),
             )
             }
             if (state.accessLost) {
@@ -794,6 +822,16 @@ fun ChatThreadScreen(
             onSelectText = { text ->
                 selectableText = text
                 reactionTarget = null
+            },
+            isBookmarked = message.id in bookmarking.ids,
+            // The server only takes bookmarks of messages it has.
+            onBookmark = if (message.isSending) {
+                null
+            } else {
+                {
+                    bookmarking.toggle(message)
+                    reactionTarget = null
+                }
             },
             onEdit = if (blockedUid == null && MessageEditing.canEdit(message, session.uid)) {
                 {
@@ -985,9 +1023,11 @@ private fun MessageBubble(
     onInspect: (TapbackAggregate) -> Unit,
     effect: RowEffect?,
     game: GameCardInfo?,
+    isBookmarked: Boolean,
 ) {
     val isOverPhoto = LocalThreadSurface.current.isOverPhoto
     val smallPrint = listOfNotNull(
+        BOOKMARKED_LABEL.takeIf { isBookmarked },
         MessageEditing.EDITED_LABEL.takeIf { message.isEdited },
         statusText,
     )

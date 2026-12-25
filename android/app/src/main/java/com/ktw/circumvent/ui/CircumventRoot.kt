@@ -117,6 +117,8 @@ private fun SignedInNav(appViewModel: AppViewModel) {
                 navController.openFromList("settings")
             },
             onRefresh = appViewModel::refreshChats,
+            onBookmarks = { navController.openFromList("bookmarks") },
+            onSetUnread = appViewModel::setUnread,
             openChatId = if (sideBySide) current?.threadChatId else null,
         )
     }
@@ -140,6 +142,21 @@ private fun SignedInNav(appViewModel: AppViewModel) {
                     navController.popBackStack()
                     openChat(chatId)
                 },
+            )
+        }
+        composable("bookmarks") {
+            BookmarksScreen(
+                session = session,
+                titleFor = appViewModel::titleFor,
+                messageFor = appViewModel::bookmarkedMessage,
+                onOpen = { bookmark ->
+                    appViewModel.startOpeningBookmark(bookmark)
+                    openChat(bookmark.chatId)
+                },
+                onRemove = appViewModel::removeBookmark,
+                onShowPeople = appViewModel::followProfiles,
+                onRetry = appViewModel::retryBookmarks,
+                onBack = { navController.popBackStack() },
             )
         }
         composable("settings") {
@@ -195,6 +212,13 @@ private fun SignedInNav(appViewModel: AppViewModel) {
                 },
                 onSetBlocked = appViewModel::setBlocked,
                 onError = appViewModel::showNotice,
+                bookmarking = ThreadBookmarks(
+                    ids = session.bookmarkedIds,
+                    onAdd = appViewModel::addBookmark,
+                    onRemove = appViewModel::removeBookmark,
+                    opening = session.openingBookmark?.takeIf { it.chatId == chatId },
+                    onOpened = appViewModel::finishOpeningBookmark,
+                ),
                 onBack = if (sideBySide) null else ({ navController.popBackStack() }),
             )
         }

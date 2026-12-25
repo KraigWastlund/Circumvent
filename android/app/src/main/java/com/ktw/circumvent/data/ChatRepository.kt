@@ -156,6 +156,23 @@ class ChatRepository(
         if (isUnresolved) Reading.Unresolved else Reading.Value(page, fromCache)
     }
 
+    /** One message, for a bookmark. Null once the server says it doesn't exist. */
+    fun observeMessage(chatId: String, messageId: String): Flow<Reading<Message?>> = callbackFlow<DocumentSnapshot> {
+        val registration = db.collection("chats").document(chatId).collection("messages").document(messageId)
+            .addSnapshotListener(MetadataChanges.INCLUDE) { snapshot, error ->
+                if (snapshot == null) {
+                    close(error ?: IllegalStateException("The message is unavailable."))
+                    return@addSnapshotListener
+                }
+                trySend(snapshot)
+            }
+        awaitClose { registration.remove() }
+    }.readWith(keys) { snapshot ->
+        val data = snapshot.estimatedData
+        val message = data?.let { FirestoreMapper.message(messageId, chatId, it, keys = keys) }
+        documentReading(message, exists = data != null, fromCache = snapshot.metadata.isFromCache)
+    }
+
     private fun messagesQuery(chatId: String, range: MessageRange): Query {
         // The ID breaks ties between messages with the same time, so a page can't skip one.
         val ordered = db.collection("chats").document(chatId).collection("messages")
@@ -386,6 +403,13 @@ class ChatRepository(
     suspend fun markRead(chatId: String, uid: String) {
         db.collection("chats").document(chatId).update(
             mapOf("lastReadAt.$uid" to FieldValue.serverTimestamp()),
+        ).await()
+    }
+
+    /** Leaves `lastReadAt` alone, so nobody's "Read" goes away. The next [markRead] ends it. */
+    suspend fun markUnread(chatId: String, uid: String) {
+        db.collection("chats").document(chatId).update(
+            mapOf("markedUnreadAt.$uid" to FieldValue.serverTimestamp()),
         ).await()
     }
 
