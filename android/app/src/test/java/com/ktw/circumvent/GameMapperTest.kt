@@ -13,10 +13,13 @@ import com.ktw.circumvent.model.HuntGrid
 import com.ktw.circumvent.model.LetterMark.ABSENT
 import com.ktw.circumvent.model.LetterMark.CORRECT
 import com.ktw.circumvent.model.LetterMark.PRESENT
-import com.ktw.circumvent.model.MessageHelpers
 import com.ktw.circumvent.model.LinksGuess
 import com.ktw.circumvent.model.LinksMark
 import com.ktw.circumvent.model.LinksState
+import com.ktw.circumvent.model.MessageHelpers
+import com.ktw.circumvent.model.Slide
+import com.ktw.circumvent.model.SprintEntry
+import com.ktw.circumvent.model.SprintResults
 import com.ktw.circumvent.model.StartedGame
 import com.ktw.circumvent.model.TodaysGame
 import com.ktw.circumvent.model.TriviaEntry
@@ -54,6 +57,8 @@ internal object GameContract {
     fun wordHunt(vararg path: String) = trivia("wordHunt", *path)
 
     fun links(vararg path: String) = trivia("links", *path)
+
+    fun sprint(vararg path: String) = trivia("sprint2048", *path)
 
     fun at(vararg path: String): Any? = path.fold(wordGuess as Any?) { value, key -> (value as Map<*, *>)[key] }
 
@@ -171,6 +176,29 @@ class GameMapperTest {
     }
 
     @Test
+    fun sprintRequestsAndReplies() {
+        assertEquals(GameContract.sprint("startGame", "request"), GameMapper.startRequest("chat1", GameKind.SprintGame))
+        for ((reply, today) in listOf("reply" to null, "replyWhenStarted" to TodaysGame.STARTED, "replyWhenPlayed" to TodaysGame.PLAYED)) {
+            assertEquals(StartedGame("game1", today), GameMapper.started(GameContract.sprint("startGame", reply)))
+        }
+        val request = GameContract.sprint("submitGame", "request")
+        val moves = (request["moves"] as List<*>).map { Slide.entries[(it as Number).toInt()] }
+        assertEquals(request, GameMapper.sprintRequest("chat1", "game1", moves, 240))
+        assertEquals(SprintEntry.Start(20261225, 180_000), GameMapper.sprintEntry(GameContract.sprint("joinGame", "replyBeforePlaying")))
+        assertEquals(
+            SprintEntry.Played(240, SprintResults(mapOf("ann" to 240), mapOf("ann" to 32)), isFinished = false),
+            GameMapper.sprintEntry(GameContract.sprint("submitGame", "reply")),
+        )
+        val played = GameMapper.sprintEntry(GameContract.sprint("joinGame", "replyAfterPlaying")) as SprintEntry.Played
+        assertTrue(played.isFinished)
+        assertEquals(played.results, GameMapper.results(GameContract.sprint("results")))
+        assertEquals(SprintResults(emptyMap(), emptyMap()), GameMapper.results(GameContract.sprint("newResults")))
+        assertNull(GameMapper.sprintEntry(null))
+        assertNull(GameMapper.sprintEntry(mapOf("seed" to 1)))
+        assertTrue(GameMapper.game(GameContract.sprint("finishedGame"))!!.isFinished)
+    }
+
+    @Test
     fun linksRequestsAndReplies() {
         assertEquals(GameContract.links("startGame", "request"), GameMapper.startRequest("chat1", GameKind.LinksGame))
         for ((reply, today) in listOf("reply" to null, "replyWhenStarted" to TodaysGame.STARTED, "replyWhenPlayed" to TodaysGame.PLAYED)) {
@@ -267,6 +295,9 @@ class GameMapperTest {
         val links = message(GameContract.links("card"))
         assertEquals(GameKind.LinksGame, links.game)
         assertEquals(GameContract.trivia("links")["chatPreview"], MessageHelpers.previewText(links))
+        val sprint = message(GameContract.sprint("card"))
+        assertEquals(GameKind.SprintGame, sprint.game)
+        assertEquals(GameContract.trivia("sprint2048")["chatPreview"], MessageHelpers.previewText(sprint))
         // A level from a later version: the card shows its text.
         val unknown = message(GameContract.trivia("card") + ("game" to mapOf("id" to "game1", "kind" to "trivia", "level" to "expert")))
         assertNull(unknown.game)

@@ -19,6 +19,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.outlined.Abc
 import androidx.compose.material.icons.outlined.Diamond
+import androidx.compose.material.icons.outlined.Grid4x4
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.Quiz
@@ -108,6 +109,7 @@ internal val GameKind.icon: ImageVector
         GameKind.GemBlitzGame -> Icons.Outlined.Diamond
         GameKind.WordHuntGame -> Icons.Outlined.GridView
         GameKind.LinksGame -> Icons.Outlined.Link
+        GameKind.SprintGame -> Icons.Outlined.Grid4x4
     }
 
 /** Names with "3/6" or "8", best first, with a trophy for the winners, and with [showPatterns] their colors in Word Guess and Links. */
@@ -129,6 +131,7 @@ internal fun PlayerScoreList(scores: List<PlayerScore>, color: Color, showPatter
                     if (player.isWinner) {
                         Icon(Icons.Filled.EmojiEvents, contentDescription = null, tint = color, modifier = Modifier.size(16.dp))
                     }
+                    (player as? SprintScore)?.topTile?.let { TileBadge(it) }
                     Text(player.points, style = style, fontWeight = weight, color = color)
                 }
                 if (showPatterns) {

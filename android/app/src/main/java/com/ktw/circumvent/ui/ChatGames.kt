@@ -10,6 +10,7 @@ import com.ktw.circumvent.data.GameSource
 import com.ktw.circumvent.data.GemMoves
 import com.ktw.circumvent.data.HuntDictionary
 import com.ktw.circumvent.data.HuntWords
+import com.ktw.circumvent.data.SprintMoves
 import com.ktw.circumvent.data.keepListening
 import com.ktw.circumvent.model.FollowedGame
 import com.ktw.circumvent.model.GameKind
@@ -40,9 +41,13 @@ class ChatGames(
     private val gemMoves: () -> GemMoves = { GemMoves.shared },
     private val huntWords: () -> HuntWords = { HuntWords.shared },
     private val huntDictionary: () -> HuntDictionary = { HuntDictionary.shared },
+    private val sprintMoves: () -> SprintMoves = { SprintMoves.shared },
 ) {
     /** The latest game of Word Hunt that was opened. Its time runs on after its screen closes. */
     private var hunt: WordHuntPlay? = null
+
+    /** The same for 2048 Sprint. */
+    private var sprint: Sprint2048Play? = null
 
     private val games = mutableMapOf<String, StateFlow<FollowedGame>>()
 
@@ -92,6 +97,8 @@ class ChatGames(
         GameKind.WordHuntGame -> hunt?.takeIf { it.gameId == gameId && it.isRunning }
             ?: WordHuntPlay(gameId, this, huntWords(), huntDictionary(), today = today).also { hunt = it }
         GameKind.LinksGame -> LinksPlay(gameId, this, today)
+        GameKind.SprintGame -> sprint?.takeIf { it.gameId == gameId && it.isRunning }
+            ?: Sprint2048Play(gameId, this, sprintMoves(), today = today).also { sprint = it }
     }
 
     private companion object {

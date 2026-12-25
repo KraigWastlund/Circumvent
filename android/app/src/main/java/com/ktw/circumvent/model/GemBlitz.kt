@@ -185,7 +185,7 @@ private const val SIZE = GemBlitz.BOARD_SIZE
 private const val CELLS = SIZE * SIZE
 
 /** Mulberry32, which needs only 32-bit numbers and so is the same in every language. */
-private class GemRandom(private var state: Int) {
+internal class GemRandom(private var state: Int) {
     /** A whole number from 0 up to, not including, [count]. */
     fun next(count: Int): Int {
         state += 0x6d2b79f5

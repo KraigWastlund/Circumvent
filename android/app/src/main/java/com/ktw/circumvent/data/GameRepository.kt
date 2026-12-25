@@ -11,6 +11,8 @@ import com.ktw.circumvent.model.GameResults
 import com.ktw.circumvent.model.GemBlitzEntry
 import com.ktw.circumvent.model.GemMove
 import com.ktw.circumvent.model.LinksState
+import com.ktw.circumvent.model.Slide
+import com.ktw.circumvent.model.SprintEntry
 import com.ktw.circumvent.model.StartedGame
 import com.ktw.circumvent.model.TriviaEntry
 import com.ktw.circumvent.model.TriviaStatus
@@ -76,6 +78,12 @@ interface GameSource {
 
     /** Tries four words. [turn] is as for [guess]. */
     suspend fun guessLinks(chatId: String, gameId: String, words: List<String>, turn: Int): LinksState
+
+    /** Takes a place in a game of 2048 Sprint, which starts the time, and gets its seed, or the result of someone who has played. */
+    suspend fun joinSprint(chatId: String, gameId: String): SprintEntry
+
+    /** Sends all moves, as [submitMoves] does. */
+    suspend fun submitSprint(chatId: String, gameId: String, moves: List<Slide>, score: Int): SprintEntry.Played
 }
 
 /**
@@ -142,6 +150,12 @@ class GameRepository(
 
     override suspend fun guessLinks(chatId: String, gameId: String, words: List<String>, turn: Int): LinksState =
         call("guessLinks", GameMapper.linksRequest(chatId, gameId, words, turn), GameMapper::linksState)
+
+    override suspend fun joinSprint(chatId: String, gameId: String): SprintEntry =
+        call("joinGame", GameMapper.joinRequest(chatId, gameId), GameMapper::sprintEntry)
+
+    override suspend fun submitSprint(chatId: String, gameId: String, moves: List<Slide>, score: Int): SprintEntry.Played =
+        call("submitGame", GameMapper.sprintRequest(chatId, gameId, moves, score)) { GameMapper.sprintEntry(it) as? SprintEntry.Played }
 
     private suspend fun <T : Any> call(name: String, request: Map<String, Any>, map: (Any?) -> T?): T {
         val reply = try {

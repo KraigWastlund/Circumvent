@@ -8,6 +8,8 @@ import com.ktw.circumvent.model.GameResults
 import com.ktw.circumvent.model.GemBlitzEntry
 import com.ktw.circumvent.model.GemMove
 import com.ktw.circumvent.model.LinksState
+import com.ktw.circumvent.model.Slide
+import com.ktw.circumvent.model.SprintEntry
 import com.ktw.circumvent.model.StartedGame
 import com.ktw.circumvent.model.TriviaEntry
 import com.ktw.circumvent.model.WordGuessState
@@ -33,4 +35,7 @@ internal open class FakeGameSource : GameSource {
         error("Not used")
     override suspend fun joinLinks(chatId: String, gameId: String): LinksState = error("Not used")
     override suspend fun guessLinks(chatId: String, gameId: String, words: List<String>, turn: Int): LinksState = error("Not used")
+    override suspend fun joinSprint(chatId: String, gameId: String): SprintEntry = error("Not used")
+    override suspend fun submitSprint(chatId: String, gameId: String, moves: List<Slide>, score: Int): SprintEntry.Played =
+        error("Not used")
 }

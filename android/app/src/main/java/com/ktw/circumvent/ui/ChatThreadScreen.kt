@@ -346,6 +346,7 @@ fun ChatThreadScreen(
             is GemBlitzPlay -> GemBlitzScreen(play, uid, nameOf, isCardDeleted, onClose = viewModel::closeGame)
             is WordHuntPlay -> WordHuntScreen(play, uid, nameOf, isCardDeleted, onClose = viewModel::closeGame)
             is LinksPlay -> LinksScreen(play, uid, nameOf, isCardDeleted, onClose = viewModel::closeGame)
+            is Sprint2048Play -> Sprint2048Screen(play, uid, nameOf, isCardDeleted, onClose = viewModel::closeGame)
         }
         return
     }
@@ -785,6 +786,9 @@ fun ChatThreadScreen(
                             },
                             onLinks = {
                                 viewModel.startGame(GameKind.LinksGame) { canOpenGame }
+                            },
+                            onSprint = {
+                                viewModel.startGame(GameKind.SprintGame) { canOpenGame }
                             },
                             onLists = {
                                 stopRecording()

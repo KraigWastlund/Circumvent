@@ -19,6 +19,10 @@ import com.ktw.circumvent.model.LinksLevel
 import com.ktw.circumvent.model.LinksMark
 import com.ktw.circumvent.model.LinksResults
 import com.ktw.circumvent.model.LinksState
+import com.ktw.circumvent.model.Slide
+import com.ktw.circumvent.model.Sprint2048
+import com.ktw.circumvent.model.SprintEntry
+import com.ktw.circumvent.model.SprintResults
 import com.ktw.circumvent.model.StartedGame
 import com.ktw.circumvent.model.TodaysGame
 import com.ktw.circumvent.model.Trivia
@@ -61,6 +65,9 @@ object GameMapper {
 
     fun linksRequest(chatId: String, gameId: String, words: List<String>, turn: Int): Map<String, Any> =
         joinRequest(chatId, gameId) + mapOf("words" to words, "turn" to turn)
+
+    fun sprintRequest(chatId: String, gameId: String, moves: List<Slide>, score: Int): Map<String, Any> =
+        joinRequest(chatId, gameId) + mapOf("moves" to moves.map { it.ordinal }, "score" to score)
 
     fun started(reply: Any?): StartedGame? {
         val fields = reply as? Map<*, *>
@@ -191,6 +198,23 @@ object GameMapper {
         seconds = numbers(data["seconds"]) ?: return null,
     )
 
+    /** From the reply to joining a game of 2048 Sprint, or sending the moves. */
+    fun sprintEntry(reply: Any?): SprintEntry? {
+        val fields = reply as? Map<*, *> ?: return null
+        val result = fields["result"] as? Map<*, *> ?: return SprintEntry.Start(
+            seed = (fields["seed"] as? Number)?.toLong() ?: return null,
+            msLeft = (fields["msLeft"] as? Number)?.toLong() ?: return null,
+        )
+        return SprintEntry.Played(
+            score = int(result["score"]) ?: return null,
+            results = sprintResults(result) ?: return null,
+            isFinished = result["finished"] == true,
+        )
+    }
+
+    private fun sprintResults(data: Map<*, *>): SprintResults? =
+        SprintResults(scores = scores(data) ?: return null, topTiles = numbers(data["topTiles"]) ?: return null)
+
     /** From `results/current` of any kind of game. */
     fun results(data: Map<*, *>): GameResults? = when {
         // Before Word Guess, which has patterns as well.
@@ -198,6 +222,7 @@ object GameMapper {
         "patterns" in data -> wordGuessResults(data)
         "questions" in data -> triviaResults(data)
         "bestWords" in data -> wordHuntResults(data)
+        "topTiles" in data -> sprintResults(data)
         else -> gemBlitzResults(data)
     }
 
@@ -242,7 +267,7 @@ object GameMapper {
         (value as? String)?.takeIf { it.length == WordGuess.WORD_LENGTH }?.uppercase(Locale.ROOT)
 
     fun game(data: Map<String, *>): ChatGame? {
-        if (data["kind"] !in listOf(WordGuess.KIND, Trivia.KIND, GemBlitz.KIND, WordHunt.KIND, Links.KIND)) return null
+        if (data["kind"] !in listOf(WordGuess.KIND, Trivia.KIND, GemBlitz.KIND, WordHunt.KIND, Links.KIND, Sprint2048.KIND)) return null
         val status = (data["status"] as? String)?.takeIf { it == "open" || it == "finished" } ?: return null
         return ChatGame(
             isFinished = status == "finished",
@@ -259,6 +284,7 @@ object GameMapper {
             GemBlitz.KIND -> GameKind.GemBlitzGame
             WordHunt.KIND -> GameKind.WordHuntGame
             Links.KIND -> GameKind.LinksGame
+            Sprint2048.KIND -> GameKind.SprintGame
             Trivia.KIND -> TriviaLevel.fromWire(game["level"])?.let { GameKind.TriviaGame(it) }
             else -> null
         }

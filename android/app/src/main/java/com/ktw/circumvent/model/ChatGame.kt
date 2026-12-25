@@ -39,6 +39,11 @@ sealed interface GameKind {
         override val wire = Links.KIND
         override val name = Links.NAME
     }
+
+    data object SprintGame : GameKind {
+        override val wire = Sprint2048.KIND
+        override val name = Sprint2048.NAME
+    }
 }
 
 /** `chats/{chatId}/games/{gameId}`: who has a place and who is done. */
@@ -68,6 +73,9 @@ data class GemBlitzResults(val scores: Map<String, Int>) : GameResults
 
 /** @param bestWords The longest word of everyone who found one. */
 data class WordHuntResults(val scores: Map<String, Int>, val bestWords: Map<String, String>) : GameResults
+
+/** @param topTiles The highest tile of everyone who has played. */
+data class SprintResults(val scores: Map<String, Int>, val topTiles: Map<String, Int>) : GameResults
 
 /** What starting a game gave: its id, and how it stands when it isn't a new one. */
 data class StartedGame(val gameId: String, val today: TodaysGame? = null)

@@ -22,6 +22,7 @@ import androidx.compose.material.icons.outlined.AddCircleOutline
 import androidx.compose.material.icons.outlined.Checklist
 import androidx.compose.material.icons.outlined.Diamond
 import androidx.compose.material.icons.outlined.GifBox
+import androidx.compose.material.icons.outlined.Grid4x4
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.PhotoCamera
@@ -63,9 +64,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.ktw.circumvent.model.MessageEffect
 import com.ktw.circumvent.model.GemBlitz
 import com.ktw.circumvent.model.Links
+import com.ktw.circumvent.model.MessageEffect
+import com.ktw.circumvent.model.Sprint2048
 import com.ktw.circumvent.model.Trivia
 import com.ktw.circumvent.model.TriviaLevel
 import com.ktw.circumvent.model.WordGuess
@@ -101,6 +103,7 @@ class ComposerMenu(
     private val onGemBlitz: (() -> Unit)? = null,
     private val onWordHunt: (() -> Unit)? = null,
     private val onLinks: (() -> Unit)? = null,
+    private val onSprint: (() -> Unit)? = null,
 ) {
     /** Marks the + button when the draft has more than the message box shows. */
     val badge: String? get() = effect?.symbol ?: "Aa".takeIf { hasFormatting }
@@ -123,6 +126,7 @@ class ComposerMenu(
             onGemBlitz?.let { ComposerMenuItem(GemBlitz.NAME, Icons.Outlined.Diamond, onClick = it) },
             onWordHunt?.let { ComposerMenuItem(WordHunt.NAME, Icons.Outlined.GridView, onClick = it) },
             onLinks?.let { ComposerMenuItem(Links.NAME, Icons.Outlined.Link, onClick = it) },
+            onSprint?.let { ComposerMenuItem(Sprint2048.NAME, Icons.Outlined.Grid4x4, onClick = it) },
         )
 
     val items: List<ComposerMenuItem>

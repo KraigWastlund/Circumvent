@@ -8,7 +8,7 @@ import com.ktw.circumvent.util.FormattedText
 import org.json.JSONException
 import org.json.JSONObject
 
-/** Where [MessageDrafts] and [GemMoves] keep their entries. */
+/** Where [MessageDrafts] and [GemMoves] and the like keep their entries. */
 interface DraftStorage {
     fun keys(): Set<String>
 
