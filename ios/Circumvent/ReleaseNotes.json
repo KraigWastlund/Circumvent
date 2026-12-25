@@ -1,5 +1,11 @@
 [
   {
+    "build": 71,
+    "version": "1.1",
+    "date": "2026-12-25",
+    "notes": "New: send a message with only one, two or three emoji and it shows up big, almost like a picture, without a bubble around it. One emoji is the biggest. It works in every thread style. Messages with words, or with more than three emoji, look the same as before."
+  },
+  {
     "build": 70,
     "version": "1.1",
     "date": "2026-12-25",
