@@ -60,6 +60,7 @@ struct MessageEffectPicker: View {
     let text: RichText
     /// The sender's profile color.
     let bubbleColorHex: String?
+    let bubbleTextColorHex: String?
     let onSend: (MessageEffect?) -> Void
 
     @Environment(\.dismiss) private var dismiss
@@ -67,10 +68,12 @@ struct MessageEffectPicker: View {
     @State private var player = MessageEffectPlayer()
 
     init(
-        text: RichText, effect: MessageEffect?, bubbleColorHex: String?, onSend: @escaping (MessageEffect?) -> Void
+        text: RichText, effect: MessageEffect?, bubbleColorHex: String?, bubbleTextColorHex: String?,
+        onSend: @escaping (MessageEffect?) -> Void
     ) {
         self.text = text
         self.bubbleColorHex = bubbleColorHex
+        self.bubbleTextColorHex = bubbleTextColorHex
         self.onSend = onSend
         _selection = State(initialValue: effect)
     }
@@ -120,7 +123,7 @@ struct MessageEffectPicker: View {
             id: Self.previewId, chatId: "", senderId: "", type: .text, text: text.text, effect: selection,
             createdAt: .distantPast
         )
-        let colors = ProfileBubbleColors(hex: bubbleColorHex)
+        let colors = ProfileBubbleColors(hex: bubbleColorHex, textHex: bubbleTextColorHex)
         let fill = colors?.background ?? .accentFill
         let textColor = colors?.foreground ?? .onAccentFill
         return FormattedMessageText(richText: text, background: fill, textColor: textColor)

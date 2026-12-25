@@ -762,7 +762,7 @@ struct ChatThreadView: View {
         .sheet(item: $effectPickerDraft) { picked in
             MessageEffectPicker(
                 text: picked.text, effect: picked.effect, bubbleColorHex: appSession.profile?.avatarColor,
-                onSend: sendWithEffect
+                bubbleTextColorHex: appSession.profile?.bubbleTextColor, onSend: sendWithEffect
             )
         }
         .onReceive(NotificationCenter.default.publisher(for: .notificationReplyFailed)) { _ in
@@ -1011,6 +1011,7 @@ struct ChatThreadView: View {
                 names: memberNames,
                 tombstoneText: tombstoneText,
                 bubbleColorHex: bubbleColorHex(for: message),
+                bubbleTextColorHex: appSession.profile(for: message.senderId)?.bubbleTextColor,
                 replyQuote: message.replyToId.map(replyQuote(ofId:)),
                 onOpenOriginal: onOpenOriginal,
                 pollResults: pollResults,
@@ -2729,6 +2730,8 @@ struct MessageBubbleView: View {
     var tombstoneText: String? = nil
     /// Sender's profile color for text bubbles; nil or invalid keeps the default colors.
     var bubbleColorHex: String? = nil
+    /// Font color the sender picked; nil is black or white by contrast.
+    var bubbleTextColorHex: String? = nil
     /// The message this one replies to.
     var replyQuote: ReplyQuote? = nil
     var onOpenOriginal: () -> Void = {}
@@ -2756,12 +2759,12 @@ struct MessageBubbleView: View {
 
     private var look: Look {
         if surface.isOverPhoto {
-            guard let glass = ThreadGlass.bubble(hex: bubbleColorHex) else {
+            guard let glass = ThreadGlass.bubble(hex: bubbleColorHex, textHex: bubbleTextColorHex) else {
                 return Look(fill: ThreadGlass.panel(), solid: Color(.systemBackground), text: .primary)
             }
             return Look(fill: glass.fill, solid: glass.solid, text: glass.text, edge: bubbleColorHex.flatMap(Color.init(hex:)))
         }
-        if let colors = ProfileBubbleColors(hex: bubbleColorHex) {
+        if let colors = ProfileBubbleColors(hex: bubbleColorHex, textHex: bubbleTextColorHex) {
             return Look(fill: colors.background, solid: colors.background, text: colors.foreground)
         }
         let fill = isOutgoing ? Color.accentFill : Color.appSurface

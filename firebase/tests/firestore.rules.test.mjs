@@ -192,6 +192,24 @@ describe("users/{uid}", () => {
   });
 });
 
+describe("bubble font color", () => {
+  it("can be set and cleared on both profile documents, only as #RRGGBB", async () => {
+    await seedFamily();
+    const db = authed(ALICE, ALICE_PHONE);
+    for (const path of ["users", "publicProfiles"]) {
+      const ref = doc(db, path, ALICE);
+      const save = (bubbleTextColor) => updateDoc(ref, {bubbleTextColor, updatedAt: serverTimestamp()});
+      await assertSucceeds(save("#FFE066"));
+      for (const invalid of ["yellow", "#FFF", "#FFE066FF", "", 7, null]) {
+        await assertFails(save(invalid));
+      }
+      await assertSucceeds(save(deleteField()));
+      // Clearing it when it isn't set: every save on Auto does this.
+      await assertSucceeds(save(deleteField()));
+    }
+  });
+});
+
 describe("publicProfiles and phoneNumbers", () => {
   it("lets authenticated users read public profiles and phone lookups", async () => {
     await seedFamily();

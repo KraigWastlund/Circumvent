@@ -31,6 +31,23 @@ enum RichTextColors {
     }
 }
 
+extension ProfileBubbleColors {
+    /// With the font color the sender picked, exactly as picked. nil or invalid is Auto.
+    init?(hex: String?, textHex: String?) {
+        guard let auto = ProfileBubbleColors(hex: hex) else { return nil }
+        background = auto.background
+        foreground = textHex.flatMap(Color.init(hex:)) ?? auto.foreground
+    }
+
+    /// Below this contrast the font color picker shows a hint, as on Android.
+    static let minPickedContrast = 3.0
+
+    static func isHardToRead(textHex: String?, on bubbleHex: String) -> Bool {
+        guard let text = textHex.flatMap(rgb), let bubble = rgb(bubbleHex) else { return false }
+        return ProfileAccent.contrast(text, bubble) < minPickedContrast
+    }
+}
+
 /// Fonts of message text in the thread styles.
 enum MessageTextFont {
     case body

@@ -422,12 +422,15 @@ struct ChatInfoView: View {
     /// The names and colors the positioning screen shows in its sample messages.
     private var backgroundSample: BackgroundSample {
         let uid = appSession.auth.userId
+        let me = uid.flatMap { appSession.profile(for: $0) }
         let other = chat.memberIds.first { $0 != uid }.flatMap { appSession.profile(for: $0) }
         return BackgroundSample(
             title: appSession.title(for: chat),
             otherName: other?.displayName ?? "Family member",
             otherColorHex: other?.avatarColor ?? AvatarPalette.colors[0],
-            myColorHex: uid.flatMap { appSession.profile(for: $0) }?.avatarColor
+            otherTextColorHex: other?.bubbleTextColor,
+            myColorHex: me?.avatarColor,
+            myTextColorHex: me?.bubbleTextColor
         )
     }
 

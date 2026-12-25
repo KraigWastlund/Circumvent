@@ -101,6 +101,7 @@ final class UserRepository {
         phoneNumber: String,
         displayName: String,
         avatarColor: String,
+        bubbleTextColor: String?,
         existing: UserProfile?,
         initialPhotoURL: String? = nil
     ) async throws {
@@ -119,6 +120,7 @@ final class UserRepository {
             batch.updateData([
                 "displayName": trimmed,
                 "avatarColor": avatarColor,
+                "bubbleTextColor": bubbleTextColor ?? FieldValue.delete(),
                 "updatedAt": now
             ], forDocument: userRef)
         } else {
@@ -131,6 +133,9 @@ final class UserRepository {
                 "createdAt": now,
                 "updatedAt": now
             ]
+            if let bubbleTextColor {
+                userData["bubbleTextColor"] = bubbleTextColor
+            }
             if let initialPhotoURL {
                 userData["photoURL"] = initialPhotoURL
             }
@@ -146,6 +151,9 @@ final class UserRepository {
             "avatarColor": avatarColor,
             "updatedAt": now
         ]
+        if let bubbleTextColor {
+            publicData["bubbleTextColor"] = bubbleTextColor
+        }
         if let photoURL = existing?.photoURL ?? initialPhotoURL {
             publicData["photoURL"] = photoURL
         }

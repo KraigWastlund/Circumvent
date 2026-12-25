@@ -1,3 +1,4 @@
+import SwiftUI
 import XCTest
 @testable import Circumvent
 
@@ -87,6 +88,58 @@ final class SenderColorTests: XCTestCase {
         // A name that can't be saved doesn't hold back the color.
         XCTAssertEqual(unsaved("  ", custom), ProfileEdit(displayName: "Kraig", avatarColor: custom))
         XCTAssertNil(unsaved("", "#2E6150"))
+    }
+
+    // MARK: Font color
+
+    func testFontColorIsReadFromBothProfileDocuments() throws {
+        let data: [String: Any] = [
+            "uid": "kraig", "phoneNumber": "+18015550100", "displayName": "Kraig",
+            "avatarColor": custom, "bubbleTextColor": "#FFE066", "createdAt": Date(), "updatedAt": Date(),
+        ]
+        let own = try XCTUnwrap(FirestoreMapper.userProfile(id: "kraig", data: data))
+        XCTAssertEqual(own.bubbleTextColor, "#FFE066")
+        XCTAssertEqual(PublicProfile.shown(for: "kraig", own: own, publicProfiles: [:])?.bubbleTextColor, "#FFE066")
+        XCTAssertEqual(FirestoreMapper.publicProfile(id: "kraig", data: data)?.bubbleTextColor, "#FFE066")
+        XCTAssertNil(try ownProfile(color: custom).bubbleTextColor)
+        XCTAssertNil(try card("brenda", color: custom).bubbleTextColor)
+    }
+
+    func testClosingSettingsSavesTheFontColor() throws {
+        var saved = try ownProfile(color: custom)
+        func unsaved(_ text: String?) -> ProfileEdit? {
+            ProfileEdit(displayName: "Kraig", avatarColor: custom, bubbleTextColor: text).unsaved(comparedTo: saved)
+        }
+        XCTAssertNil(unsaved(nil))
+        XCTAssertEqual(unsaved("#FFE066")?.bubbleTextColor, "#FFE066")
+        saved.bubbleTextColor = "#FFE066"
+        XCTAssertNil(unsaved("#ffe066"))
+        // Back to Auto is a change too.
+        let auto = try XCTUnwrap(unsaved(nil))
+        XCTAssertNil(auto.bubbleTextColor)
+    }
+
+    func testBubblesUseThePickedFontColor() throws {
+        let yellow = try XCTUnwrap(Color(hex: "#FFE066"))
+        XCTAssertEqual(ProfileBubbleColors(hex: "#2E6150", textHex: "#FFE066")?.foreground, yellow)
+        XCTAssertEqual(ThreadGlass.bubble(hex: "#2E6150", textHex: "#FFE066")?.text, yellow)
+        for hex in AvatarPalette.colors + ["#FFFFFF"] {
+            for auto in [nil, "yellow"] {
+                XCTAssertEqual(ProfileBubbleColors(hex: hex, textHex: auto), ProfileBubbleColors(hex: hex))
+                XCTAssertEqual(ThreadGlass.bubble(hex: hex, textHex: auto)?.text, ThreadGlass.bubble(hex: hex)?.text)
+            }
+        }
+        XCTAssertNil(ProfileBubbleColors(hex: nil, textHex: "#FFE066"))
+    }
+
+    func testHardToReadFontColorsGetAHint() {
+        XCTAssertTrue(ProfileBubbleColors.isHardToRead(textHex: "#2E6150", on: "#2E6150"))
+        XCTAssertTrue(ProfileBubbleColors.isHardToRead(textHex: "#000000", on: "#1B2A4A"))
+        XCTAssertFalse(ProfileBubbleColors.isHardToRead(textHex: "#FFE066", on: "#2E6150"))
+        for hex in AvatarPalette.colors {
+            XCTAssertFalse(ProfileBubbleColors.isHardToRead(textHex: nil, on: hex))
+            XCTAssertFalse(ProfileBubbleColors.isHardToRead(textHex: "#FFFFFF", on: hex))
+        }
     }
 
     func testBarsKeepThePickedColor() throws {
