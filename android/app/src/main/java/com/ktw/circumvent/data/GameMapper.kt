@@ -12,6 +12,13 @@ import com.ktw.circumvent.model.GuessPattern
 import com.ktw.circumvent.model.HuntGrid
 import com.ktw.circumvent.model.JudgedGuess
 import com.ktw.circumvent.model.LetterMark
+import com.ktw.circumvent.model.Links
+import com.ktw.circumvent.model.LinksGroup
+import com.ktw.circumvent.model.LinksGuess
+import com.ktw.circumvent.model.LinksLevel
+import com.ktw.circumvent.model.LinksMark
+import com.ktw.circumvent.model.LinksResults
+import com.ktw.circumvent.model.LinksState
 import com.ktw.circumvent.model.StartedGame
 import com.ktw.circumvent.model.TodaysGame
 import com.ktw.circumvent.model.Trivia
@@ -51,6 +58,9 @@ object GameMapper {
 
     fun wordsRequest(chatId: String, gameId: String, words: List<String>, score: Int): Map<String, Any> =
         joinRequest(chatId, gameId) + mapOf("words" to words, "score" to score)
+
+    fun linksRequest(chatId: String, gameId: String, words: List<String>, turn: Int): Map<String, Any> =
+        joinRequest(chatId, gameId) + mapOf("words" to words, "turn" to turn)
 
     fun started(reply: Any?): StartedGame? {
         val fields = reply as? Map<*, *>
@@ -136,8 +146,55 @@ object GameMapper {
         },
     )
 
+    /** From the reply to joining a game of Links, or trying four words. */
+    fun linksState(reply: Any?): LinksState? {
+        val fields = reply as? Map<*, *> ?: return null
+        val result = fields["result"] as? Map<*, *> ?: return linksBoard(fields["board"] as? Map<*, *> ?: return null)
+        return LinksState.Done(
+            guesses = linksGuesses(result["guesses"]) ?: return null,
+            results = linksResults(result) ?: return null,
+            isFinished = result["finished"] == true,
+        )
+    }
+
+    private fun linksBoard(board: Map<*, *>): LinksState.Playing? = LinksState.Playing(
+        words = strings(board["words"])?.takeIf { it.size == Links.GROUP_SIZE * Links.GROUP_COUNT } ?: return null,
+        guesses = linksGuesses(board["guesses"]) ?: return null,
+        found = (board["found"] as? List<*>)?.map { group ->
+            linksGroup(group, int((group as? Map<*, *>)?.get("level"))) ?: return null
+        } ?: return null,
+        seconds = int(board["seconds"]) ?: return null,
+    )
+
+    private fun linksGuesses(value: Any?): List<LinksGuess>? = (value as? List<*>)?.map { guess ->
+        val fields = guess as? Map<*, *> ?: return null
+        LinksGuess(
+            words = strings(fields["words"]) ?: return null,
+            mark = LinksMark.entries.firstOrNull { it.wire == fields["mark"] } ?: return null,
+        )
+    }
+
+    private fun linksGroup(value: Any?, level: Int?): LinksGroup? {
+        val fields = value as? Map<*, *> ?: return null
+        return LinksGroup(
+            level = LinksLevel.entries.getOrNull(level ?: return null) ?: return null,
+            name = fields["name"] as? String ?: return null,
+            words = strings(fields["words"]) ?: return null,
+        )
+    }
+
+    private fun linksResults(data: Map<*, *>): LinksResults? = LinksResults(
+        groups = (data["groups"] as? List<*>)?.mapIndexed { level, group -> linksGroup(group, level) ?: return null } ?: return null,
+        patterns = (data["patterns"] as? Map<*, *> ?: return null).entries.associate { (uid, rows) ->
+            (uid as? String ?: return null) to ((rows as? List<*>)?.map { LinksLevel.row(it) ?: return null } ?: return null)
+        },
+        seconds = numbers(data["seconds"]) ?: return null,
+    )
+
     /** From `results/current` of any kind of game. */
     fun results(data: Map<*, *>): GameResults? = when {
+        // Before Word Guess, which has patterns as well.
+        "groups" in data -> linksResults(data)
         "patterns" in data -> wordGuessResults(data)
         "questions" in data -> triviaResults(data)
         "bestWords" in data -> wordHuntResults(data)
@@ -146,8 +203,11 @@ object GameMapper {
 
     private fun gemBlitzResults(data: Map<*, *>): GemBlitzResults? = scores(data)?.let(::GemBlitzResults)
 
-    private fun scores(data: Map<*, *>): Map<String, Int>? = (data["scores"] as? Map<*, *>)
-        ?.entries?.associate { (uid, score) -> (uid as? String ?: return null) to (int(score) ?: return null) }
+    private fun scores(data: Map<*, *>): Map<String, Int>? = numbers(data["scores"])
+
+    /** Of each person. */
+    private fun numbers(value: Any?): Map<String, Int>? = (value as? Map<*, *>)
+        ?.entries?.associate { (uid, number) -> (uid as? String ?: return null) to (int(number) ?: return null) }
 
     private fun triviaResults(data: Map<*, *>): TriviaResults? {
         val questions = data["questions"] as? List<*> ?: return null
@@ -182,7 +242,7 @@ object GameMapper {
         (value as? String)?.takeIf { it.length == WordGuess.WORD_LENGTH }?.uppercase(Locale.ROOT)
 
     fun game(data: Map<String, *>): ChatGame? {
-        if (data["kind"] !in listOf(WordGuess.KIND, Trivia.KIND, GemBlitz.KIND, WordHunt.KIND)) return null
+        if (data["kind"] !in listOf(WordGuess.KIND, Trivia.KIND, GemBlitz.KIND, WordHunt.KIND, Links.KIND)) return null
         val status = (data["status"] as? String)?.takeIf { it == "open" || it == "finished" } ?: return null
         return ChatGame(
             isFinished = status == "finished",
@@ -198,6 +258,7 @@ object GameMapper {
             WordGuess.KIND -> GameKind.WordGuessGame
             GemBlitz.KIND -> GameKind.GemBlitzGame
             WordHunt.KIND -> GameKind.WordHuntGame
+            Links.KIND -> GameKind.LinksGame
             Trivia.KIND -> TriviaLevel.fromWire(game["level"])?.let { GameKind.TriviaGame(it) }
             else -> null
         }

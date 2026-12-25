@@ -91,6 +91,7 @@ class ChatGames(
         GameKind.GemBlitzGame -> GemBlitzPlay(gameId, this, gemMoves(), today)
         GameKind.WordHuntGame -> hunt?.takeIf { it.gameId == gameId && it.isRunning }
             ?: WordHuntPlay(gameId, this, huntWords(), huntDictionary(), today = today).also { hunt = it }
+        GameKind.LinksGame -> LinksPlay(gameId, this, today)
     }
 
     private companion object {

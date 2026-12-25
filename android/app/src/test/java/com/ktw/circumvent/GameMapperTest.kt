@@ -14,6 +14,9 @@ import com.ktw.circumvent.model.LetterMark.ABSENT
 import com.ktw.circumvent.model.LetterMark.CORRECT
 import com.ktw.circumvent.model.LetterMark.PRESENT
 import com.ktw.circumvent.model.MessageHelpers
+import com.ktw.circumvent.model.LinksGuess
+import com.ktw.circumvent.model.LinksMark
+import com.ktw.circumvent.model.LinksState
 import com.ktw.circumvent.model.StartedGame
 import com.ktw.circumvent.model.TodaysGame
 import com.ktw.circumvent.model.TriviaEntry
@@ -49,6 +52,8 @@ internal object GameContract {
     fun gemBlitz(vararg path: String) = trivia("gemBlitz", *path)
 
     fun wordHunt(vararg path: String) = trivia("wordHunt", *path)
+
+    fun links(vararg path: String) = trivia("links", *path)
 
     fun at(vararg path: String): Any? = path.fold(wordGuess as Any?) { value, key -> (value as Map<*, *>)[key] }
 
@@ -166,6 +171,37 @@ class GameMapperTest {
     }
 
     @Test
+    fun linksRequestsAndReplies() {
+        assertEquals(GameContract.links("startGame", "request"), GameMapper.startRequest("chat1", GameKind.LinksGame))
+        for ((reply, today) in listOf("reply" to null, "replyWhenStarted" to TodaysGame.STARTED, "replyWhenPlayed" to TodaysGame.PLAYED)) {
+            assertEquals(StartedGame("game1", today), GameMapper.started(GameContract.links("startGame", reply)))
+        }
+        assertEquals(GameContract.links("joinGame", "request"), GameMapper.joinRequest("chat1", "game1"))
+        val tried = LinksGuess(listOf("Mars", "Twix", "Snickers", "KitKat"), LinksMark.ONE_AWAY)
+        assertEquals(GameContract.links("guessLinks", "request"), GameMapper.linksRequest("chat1", "game1", tried.words, 0))
+
+        val start = GameMapper.linksState(GameContract.links("joinGame", "replyBeforeGuessing"))
+        assertEquals(LinksState.Playing(linksWords, emptyList(), emptyList(), 0), start)
+        assertEquals(LinksState.Playing(linksWords, listOf(tried), emptyList(), 30), GameMapper.linksState(GameContract.links("guessLinks", "reply")))
+        val going = GameMapper.linksState(GameContract.links("joinGame", "replyWhileGuessing")) as LinksState.Playing
+        assertEquals(listOf(linksGroups[1]) to 75, going.found to going.seconds)
+
+        val done = GameMapper.linksState(GameContract.links("guessLinks", "lastReply")) as LinksState.Done
+        assertFalse(done.isFinished)
+        assertEquals(linksGroups, done.results.groups)
+        assertEquals(listOf(tried.mark) + List(4) { LinksMark.CORRECT }, done.guesses.map { it.mark })
+        assertEquals(mapOf("ann" to linksPattern("0111", "1111", "0000", "2222", "3333")), done.results.patterns)
+        assertEquals(mapOf("ann" to 125), done.results.seconds)
+        val after = GameMapper.linksState(GameContract.links("joinGame", "replyAfterPlaying")) as LinksState.Done
+        assertTrue(after.isFinished)
+        assertEquals(after.results, GameMapper.results(GameContract.links("results")))
+        assertEquals(done.results.copy(patterns = emptyMap(), seconds = emptyMap()), GameMapper.results(GameContract.links("newResults")))
+        assertNull(GameMapper.linksState(null))
+        assertNull(GameMapper.linksState(mapOf("board" to mapOf("words" to listOf("Mars")))))
+        assertTrue(GameMapper.game(GameContract.links("finishedGame"))!!.isFinished)
+    }
+
+    @Test
     fun gemBlitzRequestsAndReplies() {
         assertEquals(GameContract.gemBlitz("startGame", "request"), GameMapper.startRequest("chat1", GameKind.GemBlitzGame))
         for ((reply, today) in listOf("reply" to null, "replyWhenStarted" to TodaysGame.STARTED, "replyWhenPlayed" to TodaysGame.PLAYED)) {
@@ -228,6 +264,9 @@ class GameMapperTest {
         val hunt = message(GameContract.wordHunt("card"))
         assertEquals(GameKind.WordHuntGame, hunt.game)
         assertEquals(GameContract.trivia("wordHunt")["chatPreview"], MessageHelpers.previewText(hunt))
+        val links = message(GameContract.links("card"))
+        assertEquals(GameKind.LinksGame, links.game)
+        assertEquals(GameContract.trivia("links")["chatPreview"], MessageHelpers.previewText(links))
         // A level from a later version: the card shows its text.
         val unknown = message(GameContract.trivia("card") + ("game" to mapOf("id" to "game1", "kind" to "trivia", "level" to "expert")))
         assertNull(unknown.game)

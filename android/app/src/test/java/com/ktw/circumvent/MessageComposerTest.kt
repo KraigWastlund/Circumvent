@@ -147,10 +147,11 @@ class MessageComposerTest {
     fun dailyGamesComeAfterTrivia() {
         var started = 0
         val menu = ComposerMenu(
-            onWordGuess = {}, onTrivia = {}, isTriviaReady = true, onGemBlitz = {}, onWordHunt = { started++ },
+            onWordGuess = {}, onTrivia = {}, isTriviaReady = true, onGemBlitz = {}, onWordHunt = {},
+            onLinks = { started++ },
         )
         val games = menu.itemsBehind(listOf("Game"))
-        assertEquals(listOf("Trivia", "Word Guess", "Gem Blitz", "Word Hunt"), games.map { it.label })
+        assertEquals(listOf("Trivia", "Word Guess", "Gem Blitz", "Word Hunt", "Links"), games.map { it.label })
         games.last().onClick()
         assertEquals(1, started)
     }

@@ -33,6 +33,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
@@ -45,7 +46,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ktw.circumvent.data.GameException.Reason
 import com.ktw.circumvent.model.ChatGame
-import com.ktw.circumvent.model.GuessPattern
 import com.ktw.circumvent.model.JudgedGuess
 import com.ktw.circumvent.model.LetterMark
 import com.ktw.circumvent.model.WordGuess
@@ -249,17 +249,17 @@ private fun OwnGuesses(guesses: List<JudgedGuess>) = LeftToRight {
 
 /** Someone's colors without their letters. The score beside it says it in words. */
 @Composable
-internal fun PatternTiles(pattern: GuessPattern) = LeftToRight {
+internal fun <T> PatternTiles(pattern: List<List<T>>, color: (T) -> Color) = LeftToRight {
     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
         pattern.forEach { row ->
             Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                row.forEach { Box(Modifier.size(14.dp).background(it.colors.fill, RoundedCornerShape(3.dp))) }
+                row.forEach { Box(Modifier.size(14.dp).background(color(it), RoundedCornerShape(3.dp))) }
             }
         }
     }
 }
 
-private fun Context.shareText(text: String) {
+internal fun Context.shareText(text: String) {
     val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
     runCatching { startActivity(Intent.createChooser(send, null)) }
 }

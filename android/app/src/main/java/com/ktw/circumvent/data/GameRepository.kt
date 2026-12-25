@@ -10,6 +10,7 @@ import com.ktw.circumvent.model.GameKind
 import com.ktw.circumvent.model.GameResults
 import com.ktw.circumvent.model.GemBlitzEntry
 import com.ktw.circumvent.model.GemMove
+import com.ktw.circumvent.model.LinksState
 import com.ktw.circumvent.model.StartedGame
 import com.ktw.circumvent.model.TriviaEntry
 import com.ktw.circumvent.model.TriviaStatus
@@ -37,7 +38,7 @@ interface GameSource {
     /** Only for people who are done, or once the game has ended. */
     fun observeResults(chatId: String, gameId: String): Flow<Reading<GameResults?>>
 
-    /** Starts a game, which posts its card. For Word Guess, Gem Blitz and Word Hunt it can be the one the chat already has today. */
+    /** Starts a game, which posts its card. For every kind but Trivia it can be the one the chat already has today. */
     suspend fun start(chatId: String, kind: GameKind): StartedGame
 
     /** Takes a place in a game of Word Guess, or gets back to one that was left halfway. */
@@ -69,6 +70,12 @@ interface GameSource {
 
     /** Sends all words. The server looks them up again and counts its own score. Only the first ones count, as for moves. */
     suspend fun submitWords(chatId: String, gameId: String, words: List<String>, score: Int): WordHuntEntry.Played
+
+    /** Takes a place in a game of Links, which starts the time, or gets back to one that was left halfway. */
+    suspend fun joinLinks(chatId: String, gameId: String): LinksState
+
+    /** Tries four words. [turn] is as for [guess]. */
+    suspend fun guessLinks(chatId: String, gameId: String, words: List<String>, turn: Int): LinksState
 }
 
 /**
@@ -129,6 +136,12 @@ class GameRepository(
 
     override suspend fun submitWords(chatId: String, gameId: String, words: List<String>, score: Int): WordHuntEntry.Played =
         call("submitGame", GameMapper.wordsRequest(chatId, gameId, words, score)) { GameMapper.wordHuntEntry(it) as? WordHuntEntry.Played }
+
+    override suspend fun joinLinks(chatId: String, gameId: String): LinksState =
+        call("joinGame", GameMapper.joinRequest(chatId, gameId), GameMapper::linksState)
+
+    override suspend fun guessLinks(chatId: String, gameId: String, words: List<String>, turn: Int): LinksState =
+        call("guessLinks", GameMapper.linksRequest(chatId, gameId, words, turn), GameMapper::linksState)
 
     private suspend fun <T : Any> call(name: String, request: Map<String, Any>, map: (Any?) -> T?): T {
         val reply = try {

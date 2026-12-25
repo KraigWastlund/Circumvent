@@ -34,6 +34,11 @@ sealed interface GameKind {
         override val wire = WordHunt.KIND
         override val name = WordHunt.NAME
     }
+
+    data object LinksGame : GameKind {
+        override val wire = Links.KIND
+        override val name = Links.NAME
+    }
 }
 
 /** `chats/{chatId}/games/{gameId}`: who has a place and who is done. */
@@ -68,7 +73,7 @@ data class WordHuntResults(val scores: Map<String, Int>, val bestWords: Map<Stri
 data class StartedGame(val gameId: String, val today: TodaysGame? = null)
 
 /**
- * A chat has one game a day each of Word Guess, Gem Blitz and Word Hunt, the same for everyone. This is how
+ * A chat has one game a day of every kind but Trivia, the same for everyone. This is how
  * today's stands for someone who asked for a new one. The texts are the same as on iPhone.
  */
 enum class TodaysGame(val wire: String) {

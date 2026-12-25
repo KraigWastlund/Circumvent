@@ -20,6 +20,7 @@ import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.outlined.Abc
 import androidx.compose.material.icons.outlined.Diamond
 import androidx.compose.material.icons.outlined.GridView
+import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.Quiz
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -106,9 +107,10 @@ internal val GameKind.icon: ImageVector
         is GameKind.TriviaGame -> Icons.Outlined.Quiz
         GameKind.GemBlitzGame -> Icons.Outlined.Diamond
         GameKind.WordHuntGame -> Icons.Outlined.GridView
+        GameKind.LinksGame -> Icons.Outlined.Link
     }
 
-/** Names with "3/6" or "8", best first, with a trophy for the winners, and with [showPatterns] their colors in Word Guess. */
+/** Names with "3/6" or "8", best first, with a trophy for the winners, and with [showPatterns] their colors in Word Guess and Links. */
 @Composable
 internal fun PlayerScoreList(scores: List<PlayerScore>, color: Color, showPatterns: Boolean = false) =
     Column(verticalArrangement = Arrangement.spacedBy(if (showPatterns) 14.dp else 6.dp)) {
@@ -129,7 +131,13 @@ internal fun PlayerScoreList(scores: List<PlayerScore>, color: Color, showPatter
                     }
                     Text(player.points, style = style, fontWeight = weight, color = color)
                 }
-                if (showPatterns && player is WordGuessScore) PatternTiles(player.pattern)
+                if (showPatterns) {
+                    when (player) {
+                        is WordGuessScore -> PatternTiles(player.pattern) { it.colors.fill }
+                        is LinksScore -> PatternTiles(player.pattern) { it.color }
+                        else -> Unit
+                    }
+                }
             }
         }
     }
