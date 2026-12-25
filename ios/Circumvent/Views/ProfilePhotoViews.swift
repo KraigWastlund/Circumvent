@@ -40,6 +40,94 @@ struct ProfileColorPicker: View {
     }
 }
 
+/// Font color of the user's own message bubbles, with a preview on the picked bubble color.
+/// nil is Auto: black or white, whichever reads better on the bubble.
+struct ProfileFontColorPicker: View {
+    @Binding var hex: String?
+    let bubbleHex: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            ColorPicker("Font color", selection: color, supportsOpacity: false)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 12) {
+                    autoChoice
+                    ForEach(AvatarPalette.fontPresets, id: \.hex, content: swatch)
+                }
+            }
+            preview
+            if ProfileBubbleColors.isHardToRead(textHex: hex, on: bubbleHex) {
+                Text("This may be hard to read on your bubble color.")
+                    .font(.footnote)
+                    .foregroundStyle(Color.smallPrint)
+            }
+        }
+    }
+
+    private var autoChoice: some View {
+        Button { hex = nil } label: {
+            Text("Auto")
+                .font(.subheadline.weight(.medium))
+                .padding(.horizontal, 12)
+                .frame(minHeight: 28)
+                .overlay {
+                    Capsule().strokeBorder(
+                        hex == nil ? Color.primary : Color(.separator), lineWidth: hex == nil ? 2 : 1
+                    )
+                }
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Automatic font color")
+        .accessibilityAddTraits(hex == nil ? .isSelected : [])
+    }
+
+    private func swatch(_ preset: AvatarPalette.Preset) -> some View {
+        let isSelected = hex.map { preset.hex.caseInsensitiveCompare($0) == .orderedSame } ?? false
+        return Button { hex = preset.hex } label: {
+            Circle()
+                .fill(AvatarPalette.color(from: preset.hex))
+                .frame(width: 28, height: 28)
+                // The thin edge keeps white and black visible on the form.
+                .overlay {
+                    Circle().strokeBorder(
+                        isSelected ? Color.primary : Color(.separator), lineWidth: isSelected ? 2 : 1
+                    )
+                }
+                .contentShape(Circle())
+        }
+        // Without a style of its own, a tap anywhere in the form row would press every button.
+        .buttonStyle(.plain)
+        .accessibilityLabel(preset.name)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+
+    private var preview: some View {
+        MessageBubbleView(
+            message: Message(
+                id: "preview", chatId: "", senderId: "", type: .text, text: "This is how your messages look.",
+                createdAt: .distantPast
+            ),
+            isOutgoing: true,
+            senderName: "",
+            showSenderName: false,
+            bubbleColorHex: bubbleHex,
+            bubbleTextColorHex: hex
+        )
+        .allowsHitTesting(false)
+    }
+
+    /// Shows the color in use while on Auto.
+    private var color: Binding<Color> {
+        Binding(
+            get: {
+                hex.flatMap(Color.init(hex:)) ?? ProfileBubbleColors(hex: bubbleHex)?.foreground ?? .white
+            },
+            set: { if let picked = AvatarPalette.hex(from: $0) { hex = picked } }
+        )
+    }
+}
+
 /// "Choose / take / remove photo" controls shared by profile setup and Settings.
 /// A picked or captured photo is shown on a crop screen where the user zooms and
 /// positions it inside a circle; the confirmed crop is processed (square, ≤512 px

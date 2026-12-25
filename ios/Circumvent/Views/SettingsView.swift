@@ -7,6 +7,7 @@ struct SettingsView: View {
     @Environment(\.openURL) private var openURL
     @State private var displayName = ""
     @State private var avatarColor = AvatarPalette.colors[0]
+    @State private var bubbleTextColor: String?
     @State private var hasLoadedProfile = false
     /// Done was tapped with a name that can't be saved.
     @State private var showNameError = false
@@ -53,6 +54,7 @@ struct SettingsView: View {
                     .listRowSeparator(.hidden, edges: .bottom)
                     TextField("Display name", text: $displayName)
                     ProfileColorPicker(hex: $avatarColor)
+                    ProfileFontColorPicker(hex: $bubbleTextColor, bubbleHex: avatarColor)
                     if let phone = appSession.profile?.phoneNumber {
                         LabeledContent("Phone", value: PhoneNumberNormalizer.prettyE164(phone))
                     }
@@ -272,6 +274,7 @@ struct SettingsView: View {
             hasLoadedProfile = true
             displayName = profile.displayName
             avatarColor = profile.avatarColor
+            bubbleTextColor = profile.bubbleTextColor
         }
         // Done and swiping down both save, so a picked color is never silently dropped.
         .onDisappear(perform: saveAfterClose)
@@ -288,7 +291,7 @@ struct SettingsView: View {
     }
 
     private var edit: ProfileEdit {
-        ProfileEdit(displayName: displayName, avatarColor: avatarColor)
+        ProfileEdit(displayName: displayName, avatarColor: avatarColor, bubbleTextColor: bubbleTextColor)
     }
 
     /// Goes away as soon as the name is fixed.

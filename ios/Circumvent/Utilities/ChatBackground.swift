@@ -178,7 +178,8 @@ enum ThreadGlass {
         return ProfileAccent.contrast(text, seen)
     }
 
-    /// A bubble in the sender's profile color. nil if the color is missing or invalid.
+    /// A bubble in the sender's profile color, with the font color they picked. nil if the
+    /// profile color is missing or invalid.
     struct Bubble {
         let fill: Color
         /// The same color with nothing showing through, for icons cut out of the text color.
@@ -186,12 +187,13 @@ enum ThreadGlass {
         let text: Color
     }
 
-    static func bubble(hex: String?) -> Bubble? {
+    static func bubble(hex: String?, textHex: String? = nil) -> Bubble? {
         guard let hex, let color = ProfileBubbleColors.rgb(hex) else { return nil }
         let darkText = ProfileBubbleColors.prefersDarkText(color)
         let fill = readableFill(color, darkText: darkText, opacity: bubbleOpacity, textOpacity: 1)
         let solid = Color(red: fill.r, green: fill.g, blue: fill.b)
-        return Bubble(fill: solid.opacity(bubbleOpacity), solid: solid, text: darkText ? .black : .white)
+        let text = textHex.flatMap(Color.init(hex:)) ?? (darkText ? .black : .white)
+        return Bubble(fill: solid.opacity(bubbleOpacity), solid: solid, text: text)
     }
 
     /// Panel color for `.primary` text, lightly tinted with a profile color if there is one.

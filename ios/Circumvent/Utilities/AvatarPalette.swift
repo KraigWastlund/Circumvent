@@ -21,6 +21,19 @@ enum AvatarPalette {
 
     static let colors: [String] = presets.map(\.hex)
 
+    /// Font colors for message bubbles: light ones for dark bubbles, and the other way around.
+    static let fontPresets: [Preset] = [
+        Preset(hex: "#FFFFFF", name: "White"),
+        Preset(hex: "#000000", name: "Black"),
+        Preset(hex: "#FFF1D0", name: "Cream"),
+        Preset(hex: "#FFE066", name: "Yellow"),
+        Preset(hex: "#FFC2D4", name: "Pink"),
+        Preset(hex: "#BDE3FF", name: "Light blue"),
+        Preset(hex: "#C4F2D0", name: "Mint"),
+        Preset(hex: "#1B2A4A", name: "Navy"),
+        Preset(hex: "#5A1230", name: "Burgundy")
+    ]
+
     static func initials(from name: String) -> String {
         let parts = name
             .split(whereSeparator: { $0.isWhitespace })

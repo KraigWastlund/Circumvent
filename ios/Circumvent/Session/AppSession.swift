@@ -190,7 +190,9 @@ final class AppSession {
     /// `pendingPhoto` (an already-processed JPEG) is only used when creating the
     /// profile: it's uploaded first so photoURL can go into the initial write. A
     /// failed upload never blocks profile creation; it's reported afterwards.
-    func saveProfile(displayName: String, avatarColor: String, pendingPhoto: Data? = nil) async {
+    func saveProfile(
+        displayName: String, avatarColor: String, bubbleTextColor: String?, pendingPhoto: Data? = nil
+    ) async {
         guard let uid = auth.userId, let phone = auth.phoneNumber else {
             bannerError = UserRepositoryError.missingPhoneNumber.localizedDescription
             return
@@ -215,6 +217,7 @@ final class AppSession {
                 phoneNumber: phone,
                 displayName: displayName,
                 avatarColor: avatarColor,
+                bubbleTextColor: bubbleTextColor,
                 existing: existing,
                 initialPhotoURL: initialPhotoURL
             )
@@ -237,7 +240,9 @@ final class AppSession {
     /// Saves what was changed in Settings as it closes. A failure shows on the chat list.
     @MainActor
     func saveProfileAfterClose(_ edit: ProfileEdit) async {
-        await saveProfile(displayName: edit.displayName, avatarColor: edit.avatarColor)
+        await saveProfile(
+            displayName: edit.displayName, avatarColor: edit.avatarColor, bubbleTextColor: edit.bubbleTextColor
+        )
         if let error = bannerError {
             bannerError = nil
             profileError = "Couldn't save your profile. \(error)"
