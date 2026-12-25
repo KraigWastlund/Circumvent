@@ -10,8 +10,10 @@ data class Message(
     val formatting: String? = null,
     /** Plays with a text message. */
     val effect: MessageEffect? = null,
-    /** Has the type of a text message, but its text only stands in for a GIF or poll. */
-    val isGifOrPoll: Boolean = false,
+    /** Members mentioned in [text]: uid -> the name as written there; see `MessageMentions`. */
+    val mentions: Map<String, String> = emptyMap(),
+    /** Has the type of a text message, but its text only stands in for a GIF, poll or game. */
+    val isStandIn: Boolean = false,
     val isEdited: Boolean = false,
     val mediaPath: String? = null,
     val thumbnailPath: String? = null,
@@ -24,6 +26,8 @@ data class Message(
     val waveform: String? = null,
     /** A GIF from KLIPY. The type is then [MessageType.TEXT] and the text only stands in for it. */
     val gif: GifAttachment? = null,
+    /** A game's card. The game has the message's id. Null for games this app doesn't know, which show the text. */
+    val game: GameKind? = null,
     /** The shared list a [MessageType.LIST_CHANGE] line is about; null when the line says it was deleted. */
     val list: SharedListLink? = null,
     val createdAtEpochMs: Long,

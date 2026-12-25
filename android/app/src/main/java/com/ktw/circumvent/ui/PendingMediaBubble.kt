@@ -21,6 +21,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -34,15 +35,19 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.ktw.circumvent.model.Message
+import com.ktw.circumvent.model.MessageType
 import com.ktw.circumvent.util.ImageSizing
 import com.ktw.circumvent.util.MediaKind
 import com.ktw.circumvent.util.PendingMedia
+import com.ktw.circumvent.util.PendingText
 
-/** A photo, video or voice message on its way. Laid out like the message it becomes, so nothing moves then. */
+/** A photo, video or voice message on its way, or the text sent with photos. Laid out like the message it becomes, so nothing moves then. */
 @Composable
 fun PendingMediaBubble(
     item: PendingMedia,
-    voiceColors: BubbleColors,
+    /** For voice messages and text. */
+    bubbleColors: BubbleColors,
     onRetry: () -> Unit,
     onDiscard: () -> Unit,
     /** Where the user's own messages start on the left; null where they are on the right (Bubbles). */
@@ -51,7 +56,11 @@ fun PendingMediaBubble(
     val side = if (leadingInset == null) Alignment.End else Alignment.Start
     val failure = item.phase as? PendingMedia.Phase.Failed
     Column(Modifier.fillMaxWidth().padding(start = leadingInset ?: 0.dp), horizontalAlignment = side) {
-        if (item.kind == MediaKind.AUDIO) PendingVoiceBubble(item, voiceColors) else PendingPicture(item)
+        when {
+            item.text != null -> PendingTextBubble(item, item.text, bubbleColors)
+            item.kind == MediaKind.AUDIO -> PendingVoiceBubble(item, bubbleColors)
+            else -> PendingPicture(item)
+        }
         Column(Modifier.photoChip(opaque = failure != null), horizontalAlignment = side) {
             Text(
                 item.statusText,
@@ -74,6 +83,34 @@ fun PendingMediaBubble(
             }
         }
     }
+}
+
+@Composable
+private fun PendingTextBubble(item: PendingMedia, text: PendingText, colors: BubbleColors) {
+    val message = remember(item.id, text) {
+        Message(
+            id = item.id,
+            chatId = item.chatId,
+            senderId = item.senderId,
+            type = MessageType.TEXT,
+            text = text.text.text,
+            formatting = text.text.toWire(),
+            mentions = text.mentions,
+            createdAtEpochMs = 0,
+        )
+    }
+    val body = rememberMessageText(message, colors.text, background = colors.solid.toRgb(), isHidden = false)
+    val hasBubble = body.hasBubble(hasEffect = false)
+    FormattedMessageText(
+        body,
+        color = colors.text,
+        modifier = Modifier
+            // Paler text would be hard to read over a background photo.
+            .alpha(if (LocalThreadSurface.current.isOverPhoto) 1f else 0.8f)
+            .widthIn(max = 280.dp)
+            .bubbleFill(hasBubble, colors)
+            .bubblePadding(hasBubble),
+    )
 }
 
 @Composable
@@ -114,7 +151,7 @@ private fun PhaseBadge(phase: PendingMedia.Phase) {
                 trackColor = Color.White.copy(alpha = 0.3f),
                 modifier = Modifier.size(36.dp),
             )
-            PendingMedia.Phase.Preparing, PendingMedia.Phase.Sending ->
+            PendingMedia.Phase.Preparing, PendingMedia.Phase.Sending, PendingMedia.Phase.Waiting ->
                 CircularProgressIndicator(color = Color.White, modifier = Modifier.size(36.dp))
         }
     }

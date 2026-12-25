@@ -101,6 +101,7 @@ fun ChatInfoScreen(
     onLeave: () -> Unit,
     onOpenLists: () -> Unit,
     onMuteChanged: (Boolean) -> Unit,
+    onDisplayNameChanged: (String) -> Unit,
     onThreadStyleChanged: (ThreadStyle) -> Unit,
     onBackgroundPicked: (Uri) -> Unit,
     onBackgroundRemoved: () -> Unit,
@@ -122,7 +123,7 @@ fun ChatInfoScreen(
 
     confirmBlockUid?.let { uid ->
         BlockDialog(
-            name = session.profileFor(uid)?.displayName ?: "this person",
+            name = session.profileIn(chat, uid)?.displayName ?: "this person",
             onBlock = {
                 confirmBlockUid = null
                 onSetBlocked(uid, true)
@@ -140,7 +141,7 @@ fun ChatInfoScreen(
     }
 
     confirmRemoveUid?.takeUnless { removalIsPointless }?.let { uid ->
-        val name = session.profileFor(uid)?.displayName ?: "this person"
+        val name = session.profileIn(chat, uid)?.displayName ?: "this person"
         RemoveMemberDialog(
             name = name,
             onRemove = {
@@ -245,12 +246,26 @@ fun ChatInfoScreen(
                             .padding(bottom = 16.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text("Mute notifications", modifier = Modifier.weight(1f))
+                        Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                            Text("Mute notifications")
+                            if (chat.isGroup) {
+                                Text(
+                                    "You'll still be notified when someone mentions you.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
                         Switch(
                             checked = chat.isMutedBy(session.uid.orEmpty()),
                             onCheckedChange = onMuteChanged,
                         )
                     }
+                }
+                // The server refuses changes to a 1:1 chat while either person is blocked.
+                val canRename = ModerationLogic.blockedPerson(chat, session.uid, session.blockedUids) == null
+                session.profileFor(session.uid)?.takeIf { canRename }?.let { me ->
+                    item { ThreadDisplayNameRow(chat, me, onDisplayNameChanged) }
                 }
                 item { ThreadStylePicker(chat.threadStyle ?: ThreadStyle.DEFAULT, onThreadStyleChanged) }
                 item {
@@ -266,9 +281,9 @@ fun ChatInfoScreen(
                 item { Text("Members", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(bottom = 8.dp)) }
                 items(chat.memberIds) { uid ->
                     val isBlocked = uid in session.blockedUids
-                    PersonRow(session.profileFor(uid), isBlocked) {
+                    PersonRow(session.profileIn(chat, uid), isBlocked) {
                         if (uid != session.uid) {
-                            val name = session.profileFor(uid)?.displayName ?: "this person"
+                            val name = session.profileIn(chat, uid)?.displayName ?: "this person"
                             MemberMenu(
                                 name = name,
                                 isBlocked = isBlocked,
@@ -295,7 +310,7 @@ fun ChatInfoScreen(
                             )
                         }
                     }
-                    items(openInvites) { PersonRow(session.profileFor(it.uid), it.uid in session.blockedUids) }
+                    items(openInvites) { PersonRow(session.profileIn(chat, it.uid), it.uid in session.blockedUids) }
                 }
                 if (chat.isGroup) {
                     item {
