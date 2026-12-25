@@ -15,6 +15,7 @@ const functionsRequire = createRequire(new URL("../functions/package.json", impo
 const functions = functionsRequire("./lib/index.js");
 const {deleteIdentity, leaveChats, leaveGames} = functionsRequire("./lib/accountDeletion.js");
 const {allowedMoves, GemGame} = functionsRequire("./lib/gemBlitz.js");
+const {wordsIn} = functionsRequire("./lib/wordHunt.js");
 const {chatKey, isSealed, unseal} = functionsRequire("./lib/messageCrypto.js");
 const {FieldValue, getFirestore, Timestamp} = functionsRequire("firebase-admin/firestore");
 const contract = JSON.parse(readFileSync(new URL("gameContract.json", import.meta.url), "utf8"));
@@ -543,6 +544,63 @@ describe("Gem Blitz", () => {
     assert.deepEqual(await read(results(gameId)), {seed, scores: {ann: score}});
     assert.deepEqual(await read(secrets(gameId)), {chatId: "family", gameId, seed});
     assert.deepEqual((await read(game(gameId))).playedIds, ["ann"]);
+  });
+});
+
+describe("Word Hunt", () => {
+  const hunt = contract.wordHunt;
+  const startHunt = async (uid = "ann") => (await call("startGame", uid, {kind: "wordHunt"})).gameId;
+  /** Joins and sends this many of the words in the grid, the longest first. */
+  const playHunt = async (uid, gameId, count = 4) => {
+    const {grid} = await join(uid, gameId);
+    const words = wordsIn(grid).sort((first, second) => second.length - first.length).slice(0, count);
+    return {words, reply: await call("submitGame", uid, {gameId, words, score: 0})};
+  };
+
+  it("runs from the card to the result, in the agreed shapes", async () => {
+    await setMembers(["ann", "ben"]);
+    const gameId = await startHunt();
+    const {createdAt: sentAt, ...cardFields} = await read(card(gameId));
+    assert.deepEqual(cardFields, {senderId: "ann", type: "text", text: hunt.card.text, game: {id: gameId, kind: "wordHunt"}});
+    assert.equal((await read(chat)).lastMessageText, hunt.chatPreview);
+    assert.deepEqual(shape(await read(results(gameId))), shape(hunt.newResults));
+    assert.deepEqual(shape(await read(secrets(gameId))), shape(hunt.newSecrets));
+    await functions.onMessageCreated.run({params: {chatId: "family", messageId: gameId}, data: await card(gameId).get()});
+    assert.equal(sent.pop().notification.body, `Ann: ${hunt.startedNotification}`);
+
+    assert.deepEqual(shape(await join("ann", gameId)), shape(hunt.joinGame.replyBeforePlaying));
+    assert.deepEqual((await join("ben", gameId)).grid, (await read(secrets(gameId))).grid);
+    const {startedAt} = await read(secrets(gameId));
+    const again = await join("ann", gameId);
+    assert.ok(again.msLeft < 90_000);
+    assert.deepEqual((await read(secrets(gameId))).startedAt, startedAt);
+    const ann = await playHunt("ann", gameId);
+    assert.deepEqual(shape(ann.reply), shape(hunt.submitGame.reply));
+    assert.deepEqual(ann.reply.result.words, ann.words);
+    assert.deepEqual(shape(await read(secrets(gameId))), shape(hunt.secrets));
+    assert.deepEqual(shape(await read(game(gameId))), shape(hunt.openGame));
+    await playHunt("ben", gameId, 0);
+    assert.deepEqual(shape(await read(game(gameId))), shape(hunt.finishedGame));
+    const {scores, bestWords} = await read(results(gameId));
+    assert.deepEqual([scores.ben, bestWords], [0, {ann: ann.words[0]}]);
+    assert.deepEqual(sent.map(({token}) => token), ["token-ann"]);
+    assert.match(sent[0].notification.body, /won Word Hunt with [\d,]+ points$/);
+  });
+
+  it("gives a chat one game when two people start it together", RACE, async () => {
+    const replies = await Promise.all(["ann", "ben"].map((uid) => call("startGame", uid, {kind: "wordHunt"})));
+    assert.deepEqual(replies.map(({already}) => already ?? "new").sort(), ["new", "started"]);
+    assert.equal((await read(db.doc("wordHuntHistory/family"))).latest.gameId, replies[0].gameId);
+  });
+
+  it("forgets everything of someone who deletes their account", async () => {
+    const gameId = await startHunt();
+    await playHunt("ann", gameId);
+    await playHunt("ben", gameId);
+    await deleteAccount("ben");
+    const after = await Promise.all([game, results, secrets].map((ref) => read(ref(gameId))));
+    assert.doesNotMatch(JSON.stringify(after), /"ben"/);
+    assert.equal(after[2].words.ann.length, 4);
   });
 });
 
