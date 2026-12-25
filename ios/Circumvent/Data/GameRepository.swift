@@ -78,6 +78,17 @@ final class GameRepository: GamePlaying {
         )
     }
 
+    /// Whether Trivia can be played, now and after every change. False while that isn't known.
+    func triviaReadiness() -> AsyncStream<Bool> {
+        AsyncStream { continuation in
+            let stop = listen(
+                to: Firestore.firestore().collection("gameStatus").document("trivia"),
+                map: TriviaStatus.init(data:)
+            ) { continuation.yield($0?.isReady == true) }
+            continuation.onTermination = { _ in stop() }
+        }
+    }
+
     private func listen<Value>(
         to ref: DocumentReference, map: @escaping ([String: Any]) -> Value?, onChange: @escaping (Value?) -> Void
     ) -> () -> Void {

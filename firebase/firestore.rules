@@ -211,6 +211,12 @@ rules_version = '2';
 //   config/trivia have a list of question IDs for each difficulty: easy, medium and hard. No
 //   client access.
 //
+// Document: gameStatus/trivia
+// Written only by firebase/scripts/publish-trivia.mjs. Readable by anyone signed in.
+// Fields: easy, medium, hard (ints)
+//   How many questions of each difficulty are loaded, so apps can leave Trivia out of the menu
+//   until there are enough. Never any question, answer or question ID.
+//
 // Subcollection: chats/{chatId}/lists
 // Document ID: auto-id
 // A shared list, such as groceries. Any member may create or delete one, whoever made it.
@@ -1254,6 +1260,11 @@ service cloud.firestore {
           allow delete: if isChatMember(chatId) && isOpenChat(chatDoc(chatId).data);
         }
       }
+    }
+
+    match /gameStatus/trivia {
+      allow get: if isAuthenticated();
+      allow list, write: if false;
     }
 
     match /alertSounds/{fileName} {

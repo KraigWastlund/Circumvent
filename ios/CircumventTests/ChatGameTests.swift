@@ -112,6 +112,19 @@ final class ChatGameTests: XCTestCase {
         XCTAssertNil(TriviaResults(data: bad))
     }
 
+    func testTriviaIsReadyWithEnoughQuestionsOfEveryDifficulty() {
+        XCTAssertTrue(TriviaStatus(data: ["easy": 10, "medium": 10, "hard": 10]).isReady)
+        XCTAssertTrue(TriviaStatus(data: ["easy": 60, "medium": 80, "hard": 60]).isReady)
+        for difficulty in ["easy", "medium", "hard"] {
+            for count in [9, 0, nil, "10"] as [Any?] {
+                var data: [String: Any] = ["easy": 10, "medium": 10, "hard": 10]
+                data[difficulty] = count
+                XCTAssertFalse(TriviaStatus(data: data).isReady, difficulty)
+            }
+        }
+        XCTAssertFalse(TriviaStatus(data: [:]).isReady)
+    }
+
     // MARK: Refusals
 
     private func functionsError(_ code: FunctionsErrorCode, _ message: String, reason: String? = nil) -> NSError {
@@ -656,19 +669,20 @@ final class ChatGameTests: XCTestCase {
         await waitUntil { send == nil }
     }
 
-    private func menu(formatting: Bool = false, starting: Bool = false) -> AttachmentMenu {
+    private func menu(formatting: Bool = false, starting: Bool = false, trivia: Bool = true) -> AttachmentMenu {
         AttachmentMenu(
-            hasFormatting: formatting, isStartingGame: starting, isFormatLocked: false,
+            hasFormatting: formatting, isStartingGame: starting, isTriviaReady: trivia, isFormatLocked: false,
             onLibrary: {}, onCamera: {}, onGif: {}, onPoll: {}, onTrivia: { _ in }, onLists: {}, onFormat: {}
         )
     }
 
+    /// Opens the menu and passes it to `read`.
     @MainActor
-    func testMenuOffersTriviaAtEveryLevel() async throws {
+    private func open(_ menu: AttachmentMenu, read: (UIMenu) throws -> Void) async throws {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)
         defer { window.isHidden = true }
-        window.rootViewController = UIHostingController(rootView: menu())
+        window.rootViewController = UIHostingController(rootView: menu)
         window.makeKeyAndVisible()
 
         func button(in view: UIView) -> UIButton? {
@@ -679,17 +693,33 @@ final class ChatGameTests: XCTestCase {
         let plus = try XCTUnwrap(button(in: window))
         guard #available(iOS 17.4, *) else { throw XCTSkip("Needs iOS 17.4 to open a menu") }
         plus.performPrimaryAction()
-        func game() -> UIMenu? { plus.menu?.children.first { $0.title == "Game" } as? UIMenu }
-        await waitUntil { game() != nil }
-        XCTAssertEqual(game()?.children.map(\.title), ["Trivia"])
-        let trivia = try XCTUnwrap(game()?.children.first as? UIMenu)
-        XCTAssertEqual(trivia.children.map(\.title), ["Easy", "Medium", "Hard", "Mixed"])
+        await waitUntil { plus.menu?.children.contains { $0.title == "Lists" } == true }
+        try read(try XCTUnwrap(plus.menu))
+    }
+
+    @MainActor
+    func testMenuOffersTriviaAtEveryLevel() async throws {
+        try await open(menu()) { menu in
+            let game = try XCTUnwrap(menu.children.first { $0.title == "Game" } as? UIMenu)
+            XCTAssertEqual(game.children.map(\.title), ["Trivia"])
+            let trivia = try XCTUnwrap(game.children.first as? UIMenu)
+            XCTAssertEqual(trivia.children.map(\.title), ["Easy", "Medium", "Hard", "Mixed"])
+        }
+    }
+
+    @MainActor
+    func testMenuHasNoGamesWithoutQuestions() async throws {
+        try await open(menu(trivia: false)) { menu in
+            XCTAssertTrue(menu.children.contains { $0.title == "Poll" })
+            XCTAssertFalse(menu.children.contains { $0.title == "Game" })
+        }
     }
 
     func testMenuRedrawsOnlyForWhatItShows() {
         XCTAssertEqual(menu(), menu())
         XCTAssertNotEqual(menu(), menu(starting: true))
         XCTAssertNotEqual(menu(), menu(formatting: true))
+        XCTAssertNotEqual(menu(), menu(trivia: false))
     }
 }
 

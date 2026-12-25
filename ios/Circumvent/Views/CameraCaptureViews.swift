@@ -27,11 +27,14 @@ struct AttachmentButton: View {
     @State private var showCameraDenied = false
     @State private var showGifPicker = false
     @State private var showLists = false
+    /// Enough questions are loaded. Follows the server, so Trivia appears without an app update.
+    @State private var isTriviaReady = false
 
     var body: some View {
         AttachmentMenu(
             hasFormatting: hasFormatting,
             isStartingGame: isStartingGame,
+            isTriviaReady: isTriviaReady,
             isFormatLocked: !PlusStore.shared.hasPlus,
             onLibrary: { showLibrary = true },
             onCamera: openCamera,
@@ -43,6 +46,9 @@ struct AttachmentButton: View {
         )
         .equatable()
         .modifier(ComposerButtonBacking())
+        .task {
+            for await isReady in GameRepository().triviaReadiness() { isTriviaReady = isReady }
+        }
         .onChange(of: showLibrary || showCamera || showGifPicker || showLists || showCameraDenied) { _, isUp in
             isPresenting = isUp
         }
@@ -126,6 +132,8 @@ struct AttachmentButton: View {
 struct AttachmentMenu: View, Equatable {
     let hasFormatting: Bool
     let isStartingGame: Bool
+    /// Without enough questions there is no Trivia, and so no Game menu: it's the only game.
+    let isTriviaReady: Bool
     /// Formatting needs Yak Yak Plus.
     let isFormatLocked: Bool
     // Not compared, so these can be from an earlier update: they must only use state and objects.
@@ -139,7 +147,7 @@ struct AttachmentMenu: View, Equatable {
 
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.hasFormatting == rhs.hasFormatting && lhs.isStartingGame == rhs.isStartingGame
-            && lhs.isFormatLocked == rhs.isFormatLocked
+            && lhs.isTriviaReady == rhs.isTriviaReady && lhs.isFormatLocked == rhs.isFormatLocked
     }
 
     private var cameraAvailable: Bool {
@@ -165,18 +173,20 @@ struct AttachmentMenu: View, Equatable {
             Button(action: onPoll) {
                 Label("Poll", systemImage: "chart.bar.xaxis")
             }
-            Menu {
+            if isTriviaReady {
                 Menu {
-                    ForEach(TriviaLevel.allCases, id: \.self) { level in
-                        Button(level.name) { onTrivia(level) }
+                    Menu {
+                        ForEach(TriviaLevel.allCases, id: \.self) { level in
+                            Button(level.name) { onTrivia(level) }
+                        }
+                    } label: {
+                        Label(GameCard.previewText, systemImage: GameCard.symbol)
                     }
                 } label: {
-                    Label(GameCard.previewText, systemImage: GameCard.symbol)
+                    Label("Game", systemImage: "gamecontroller")
                 }
-            } label: {
-                Label("Game", systemImage: "gamecontroller")
+                .disabled(isStartingGame)
             }
-            .disabled(isStartingGame)
             Button(action: onLists) {
                 Label("Lists", systemImage: "checklist")
             }
@@ -195,7 +205,7 @@ struct AttachmentMenu: View, Equatable {
                 }
                 .contentShape(Rectangle())
         }
-        .accessibilityLabel("Add photo, GIF, poll, game, list or formatting")
+        .accessibilityLabel(isTriviaReady ? "Add photo, GIF, poll, game, list or formatting" : "Add photo, GIF, poll, list or formatting")
         .accessibilityValue(hasFormatting ? "Draft has formatting" : "")
     }
 
