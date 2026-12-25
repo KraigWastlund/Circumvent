@@ -3,13 +3,15 @@
 // run this again. Games that are being played keep the questions they started with.
 //
 // The file:
-//   {"questions": [{"id": "food-01", "topic": "food", "text": "…", "choices": ["…", "…", "…", "…"], "answer": 2}]}
-// "answer" is the position of the right choice, counted from 0. See TOPICS below for the topics.
+//   {"questions": [{"id": "food-01", "topic": "food", "difficulty": "easy", "text": "…",
+//     "choices": ["…", "…", "…", "…"], "answer": 2}]}
+// "answer" is the position of the right choice, counted from 0. "difficulty" is easy, medium or
+// hard, and each needs at least 10 questions. See TOPICS below for the topics.
 //
 //   node firebase/scripts/publish-trivia.mjs <file> --project circumvent-ktw            (shows what would change)
 //   node firebase/scripts/publish-trivia.mjs <file> --project circumvent-ktw --apply
 //
-// Checks the whole file first, and prints only ids and topics, never a question or an answer.
+// Checks the whole file first, and prints only ids, topics and difficulties, never a question or an answer.
 //
 // Signs in with `gcloud auth print-access-token`. With FIRESTORE_EMULATOR_HOST set it uses the
 // emulator instead.
@@ -21,7 +23,8 @@ import {fileURLToPath} from "node:url";
 const TOPICS = [
   "animals-nature", "food", "places", "history", "science-space", "sports", "movies-music", "books-words",
 ];
-const FIELDS = ["id", "topic", "text", "choices", "answer"];
+const DIFFICULTIES = ["easy", "medium", "hard"];
+const FIELDS = ["id", "topic", "difficulty", "text", "choices", "answer"];
 const QUESTIONS_PER_GAME = 10;
 
 function stop(...lines) {
@@ -70,6 +73,7 @@ const comparable = (choice) => choice.normalize("NFKC").toLowerCase().replace(/\
 function problemWith(question) {
   if (Object.keys(question).some((key) => !FIELDS.includes(key))) return "has a field that isn't known";
   if (!TOPICS.includes(question.topic)) return "has an unknown topic";
+  if (!DIFFICULTIES.includes(question.difficulty)) return "needs a difficulty: easy, medium or hard";
   if (!isText(question.text)) return "has no question text";
   const {choices, answer} = question;
   if (!Array.isArray(choices) || choices.length !== 4 || !choices.every(isText)) return "needs exactly four choices";
@@ -93,7 +97,10 @@ function check(questions) {
     const problem = problemWith(question);
     if (problem) problems.push(`${id} ${problem}.`);
   });
-  if (questions.length < QUESTIONS_PER_GAME) problems.push(`A game needs ${QUESTIONS_PER_GAME} questions, and the file has ${questions.length}.`);
+  for (const difficulty of DIFFICULTIES) {
+    const count = questions.filter((question) => question?.difficulty === difficulty).length;
+    if (count < QUESTIONS_PER_GAME) problems.push(`A game needs ${QUESTIONS_PER_GAME} ${difficulty} questions, and the file has ${count}.`);
+  }
   if (problems.length > 0) stop(...problems, "Nothing was changed.");
 }
 
@@ -101,6 +108,9 @@ const questions = readQuestions(files[0]);
 check(questions);
 
 console.log(`${questions.length} questions`);
+for (const difficulty of DIFFICULTIES) {
+  console.log(`  ${difficulty}: ${questions.filter((question) => question.difficulty === difficulty).length}`);
+}
 for (const topic of TOPICS) {
   console.log(`  ${topic}: ${questions.filter((question) => question.topic === topic).length}`);
 }
@@ -161,22 +171,32 @@ const ids = questions.map((question) => question.id);
 const added = questions.filter(({id}) => !stored.has(id));
 const changed = questions.filter((question) => stored.has(question.id) && !isSame(stored.get(question.id), question));
 const removed = [...stored.keys()].filter((id) => !ids.includes(id));
-const listed = textsIn((await call("config/trivia"))?.fields?.questionIds);
-const isListSame = JSON.stringify(listed) === JSON.stringify(ids);
+// The lists say how hard each question is.
+const lists = DIFFICULTIES.map((difficulty) => (
+  questions.filter((question) => question.difficulty === difficulty).map(({id}) => id)
+));
+const listedFields = (await call("config/trivia"))?.fields;
+const listed = DIFFICULTIES.map((difficulty) => textsIn(listedFields?.[difficulty]));
+const areListsSame = JSON.stringify(listed) === JSON.stringify(lists);
+const listedDifficulty = (id) => DIFFICULTIES.find((_, index) => listed[index].includes(id));
+const moved = questions.filter(({id, difficulty}) => ![undefined, difficulty].includes(listedDifficulty(id)));
 
 for (const {id, topic} of added) console.log(`Add ${id} (${topic})`);
 for (const {id, topic} of changed) console.log(`Change ${id} (${topic})`);
+for (const {id, difficulty} of moved) console.log(`Move ${id} from ${listedDifficulty(id)} to ${difficulty}`);
 for (const id of removed) console.log(`Remove ${id}`);
-console.log(`${added.length} to add, ${changed.length} to change, ${removed.length} to remove.`);
+console.log(`${added.length} to add, ${changed.length} to change, ${moved.length} to move, ${removed.length} to remove.`);
 
-if (added.length + changed.length + removed.length === 0 && isListSame) {
+if (added.length + changed.length + removed.length === 0 && areListsSame) {
   console.log("No changes.");
 } else if (!apply) {
   console.log("Nothing was changed. Add --apply to publish.");
 } else {
   // In this order a game that starts meanwhile never picks a question that isn't there.
   for (const question of [...added, ...changed]) await write(`triviaQuestions/${question.id}`, fieldsFor(question));
-  if (!isListSame) await write("config/trivia", {questionIds: texts(ids)});
+  if (!areListsSame) {
+    await write("config/trivia", Object.fromEntries(DIFFICULTIES.map((difficulty, index) => [difficulty, texts(lists[index])])));
+  }
   for (const id of removed) await call(`triviaQuestions/${id}`, {method: "DELETE"});
   console.log("Done.");
 }

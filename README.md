@@ -113,20 +113,28 @@ node firebase/scripts/message-encryption.mjs disable --project circumvent-ktw   
 
 ## Games (iOS)
 
-- Game > Trivia in the composer's + menu starts a game and puts its card in the chat. Everyone in the chat (up to 16 people) can tap Play and answer the same 10 questions, whenever it suits them. After sending answers you see the right ones and everyone's scores so far, and the card shows who won when the game ends.
+- Game > Trivia in the composer's + menu offers Easy, Medium, Hard and Mixed. Tapping one starts a game of that level and puts its card in the chat. An easy, medium or hard game has 10 questions of that difficulty; a mixed one has 3 easy, then 4 medium, then 3 hard ones. Everyone in the chat (up to 16 people) can tap Play and answer the same 10 questions, whenever it suits them. After sending answers you see the right ones and everyone's scores so far, and the card shows who won when the game ends.
 - A game ends when nobody is left who can still play, or after 24 hours (the `finishGames` function looks every 5 minutes). Everyone in the chat counts, also people whose app can't show games: with one of them in the chat, a game always runs the full 24 hours.
-- The card is a `text` message with a `game` map (`id`, `kind`). Android and older iOS versions show its text, "Ann started Trivia. Update Yak Yak to play." It can be reacted to, replied to, pinned and deleted by whoever started it, not copied or edited. Deleting it closes the game for everyone.
+- The card is a `text` message with a `game` map (`id`, `kind`, `level`). The level is stored only there, and shows on the card, in the title of the game's screens and in the notification that a game started. Everywhere else it's only "Trivia". Android and older iOS versions show its text, "Ann started Trivia. Update Yak Yak to play." It can be reacted to, replied to, pinned and deleted by whoever started it, not copied or edited. Deleting it closes the game for everyone.
 - Only the functions `startGame`, `joinGame` and `submitGame` write games. `chats/{chatId}/games/{gameId}` says who has a place and who has played. The right answers and scores are in `results/current` under it, which the Firestore rules open to people who have played, and to the whole chat once the game has ended. Everyone's answers are in `gameSecrets`, for the server only.
 - `firebase/tests/gameContract.json` has examples of what the functions and the app exchange. The tests of both use it, so change it together with them.
 
-This repo is public, so the questions aren't in it. Keep them in a file somewhere else, and load them with a script that checks the file first (it explains the format at the top):
+This repo is public, so the questions aren't in it. Keep them in a file somewhere else, and load them with a script that checks the file first:
+
+```json
+{"questions": [
+  {"id": "food-01", "topic": "food", "difficulty": "easy", "text": "…", "choices": ["…", "…", "…", "…"], "answer": 2}
+]}
+```
+
+`answer` is the position of the right choice, counted from 0. `difficulty` is `easy`, `medium` or `hard`, and the script refuses a file with fewer than 10 questions of any of them. The topics are in the script.
 
 ```bash
 node firebase/scripts/publish-trivia.mjs ~/questions.json --project circumvent-ktw            # shows what would change
 node firebase/scripts/publish-trivia.mjs ~/questions.json --project circumvent-ktw --apply
 ```
 
-Run it again after changing the file. A chat gets no question twice until it has had them all. With fewer than 10 questions loaded, the app says that games aren't ready yet.
+Run it again after changing the file. The questions go in `triviaQuestions`, and `config/trivia` has a list of IDs for each difficulty (`easy`, `medium` and `hard`). `triviaHistory/{chatId}` has the same three lists, with what the chat has had: it gets no question twice until it has had all of that difficulty, and a game only adds to the lists it takes questions from. When too few questions are loaded for a level, starting it says that games aren't ready yet.
 
 The first time, deploy in this order:
 
