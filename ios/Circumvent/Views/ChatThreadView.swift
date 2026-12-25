@@ -1711,13 +1711,10 @@ struct ChatThreadView: View {
         videoSlideOrLimitChanged()
     }
 
-    /// A held button sends the clip. Otherwise it waits for Send or Cancel, like a voice message.
+    /// The clip waits for Send or Cancel, also when the button is still held.
     private func videoReachedLimit() {
-        if videoHoldActive {
-            videoSlideOrLimitChanged()
-        } else {
-            AccessibilityNotification.Announcement("Recording stopped. Send or cancel it.").post()
-        }
+        if videoHoldActive { videoSlideOrLimitChanged() }
+        AccessibilityNotification.Announcement("Recording stopped. Send or cancel it.").post()
     }
 
     /// The held button moved, or the clip has its full length.
@@ -1733,8 +1730,10 @@ struct ChatThreadView: View {
             cancelRecording()
             UINotificationFeedbackGenerator().notificationOccurred(.warning)
             showVoiceHint("Recording cancelled")
-        case .send:
-            sendVideoMessage()
+        case .askToSend:
+            // Lifting the finger does nothing from here on.
+            videoHoldActive = false
+            videoHoldOffset = 0
         }
     }
 
