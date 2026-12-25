@@ -6,7 +6,9 @@
  *    which stops another signed-in device from recreating the profile and tells the app
  *    to offer to finish if a later step fails.
  * 2. Chats come after that, when nobody can add the person to a group any more.
- * 3. The sign-in account goes last. While it exists the person can sign in and try again.
+ * 3. Games come after the chats, so that a failure there can't keep the person in their
+ *    groups. The marker already stops them from taking a new place or sending answers.
+ * 4. The sign-in account goes last. While it exists the person can sign in and try again.
  *
  * Every step can be repeated, so a retry simply runs all of them again.
  *
@@ -15,6 +17,7 @@
 import type {Auth} from "firebase-admin/auth";
 import {FieldPath, FieldValue, type Firestore} from "firebase-admin/firestore";
 import {HttpsError} from "firebase-functions/https";
+import {gameSecretsId} from "./games";
 import {requireAuthUid, type CallableRequestLike} from "./members";
 
 /**
@@ -23,13 +26,14 @@ import {requireAuthUid, type CallableRequestLike} from "./members";
  */
 export const DELETED_ACCOUNT_LABEL = "Deleted account";
 
-export type DeletionStep = "identity" | "files" | "chats" | "signIn";
+export type DeletionStep = "identity" | "files" | "chats" | "games" | "signIn";
 
 export interface AccountDeletionDeps {
   deleteIdentity(uid: string): Promise<void>;
   /** Their profile photo and the alert sounds they made. */
   deleteOwnFiles(uid: string): Promise<void>;
   leaveChats(uid: string): Promise<void>;
+  leaveGames(uid: string): Promise<void>;
   deleteSignIn(uid: string): Promise<void>;
   onStepFailed(uid: string, step: DeletionStep, error: unknown): void;
 }
@@ -44,6 +48,7 @@ export async function handleDeleteMyAccount(
     ["identity", deps.deleteIdentity],
     ["files", deps.deleteOwnFiles],
     ["chats", deps.leaveChats],
+    ["games", deps.leaveGames],
     ["signIn", deps.deleteSignIn],
   ];
   for (const [step, run] of steps) {
@@ -70,6 +75,7 @@ export async function deleteIdentity(db: Firestore, uid: string): Promise<void> 
   batch.delete(db.collection("searchRateLimits").doc(uid));
   batch.delete(db.collection("reportRateLimits").doc(uid));
   batch.delete(db.collection("inviteRateLimits").doc(uid));
+  batch.delete(db.collection("gameRateLimits").doc(uid));
   // Who they blocked. blockedBy/{uid} stays: it also holds back a device still signed in.
   batch.delete(db.collection("blocks").doc(uid));
   await batch.commit();
@@ -108,6 +114,32 @@ export async function leaveChats(db: Firestore, uid: string): Promise<void> {
   const failed = (await results).find((result) => result.status === "rejected");
   if (failed) {
     throw failed.reason;
+  }
+}
+
+/**
+ * Removes the person's place, score and answers from every game, including those in chats they
+ * left. That frees their place in an open game. The winner isn't stored, so it changes with the
+ * scores.
+ */
+export async function leaveGames(db: Firestore, uid: string): Promise<void> {
+  const games = await db.collectionGroup("games").where("playerIds", "array-contains", uid).get();
+  for (const {ref} of games.docs) {
+    const resultsRef = ref.collection("results").doc("current");
+    const secretsRef = db.collection("gameSecrets").doc(gameSecretsId(ref.parent.parent?.id ?? "", ref.id));
+    await db.runTransaction(async (tx) => {
+      // Read first, so this takes turns with someone else's answers to the same game.
+      const [game, results, secrets] = await tx.getAll(ref, resultsRef, secretsRef);
+      if (game.exists) {
+        tx.update(ref, {playerIds: FieldValue.arrayRemove(uid), playedIds: FieldValue.arrayRemove(uid)});
+      }
+      if (results.exists) {
+        tx.update(resultsRef, new FieldPath("scores", uid), FieldValue.delete());
+      }
+      if (secrets.exists) {
+        tx.update(secretsRef, new FieldPath("picks", uid), FieldValue.delete());
+      }
+    });
   }
 }
 

@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.google.firebase.auth.PhoneAuthProvider
 import com.ktw.circumvent.auth.PhoneAuthClient
+import com.ktw.circumvent.auth.PhoneAuthErrorMessage
 import com.ktw.circumvent.util.PhoneNumberNormalizer
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -46,7 +47,7 @@ class AuthViewModel(
             }.onSuccess { result ->
                 resendToken = result.resendToken
                 if (result.verificationId.isBlank()) {
-                    _state.update { it.copy(isWorking = false, info = "Signed in.") }
+                    startOver()
                 } else {
                     _state.update {
                         it.copy(
@@ -58,7 +59,7 @@ class AuthViewModel(
                     }
                 }
             }.onFailure { error ->
-                _state.update { it.copy(isWorking = false, error = error.message) }
+                _state.update { it.copy(isWorking = false, error = PhoneAuthErrorMessage.forSendingCode(error)) }
             }
         }
     }
@@ -66,11 +67,19 @@ class AuthViewModel(
     fun verify() {
         val verificationId = _state.value.verificationId
         viewModelScope.launch {
-            _state.update { it.copy(isWorking = true, error = null) }
+            _state.update { it.copy(isWorking = true, error = null, info = null) }
             runCatching { client.verify(verificationId.orEmpty(), _state.value.code) }
-                .onFailure { error -> _state.update { it.copy(isWorking = false, error = error.message) } }
-                .onSuccess { _state.update { it.copy(isWorking = false) } }
+                .onFailure { error ->
+                    _state.update { it.copy(isWorking = false, error = PhoneAuthErrorMessage.forVerifyingCode(error)) }
+                }
+                .onSuccess { startOver() }
         }
+    }
+
+    /** Signed in. The next sign-in, after signing out or deleting the account, starts with the number again. */
+    private fun startOver() {
+        resendToken = null
+        _state.value = AuthUiState()
     }
 
     fun backToPhone() {

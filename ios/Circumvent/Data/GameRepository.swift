@@ -1,0 +1,120 @@
+import Foundation
+import FirebaseFirestore
+import FirebaseFunctions
+
+/// Games go through Cloud Functions, so nobody can see an answer before playing or change a
+/// score. The app only reads what the rules allow.
+final class GameRepository: GamePlaying {
+    struct StartRequest: Encodable, Sendable {
+        let chatId: String
+        let kind: String
+        let level: TriviaLevel
+    }
+
+    struct GameRequest: Encodable, Sendable {
+        let chatId: String
+        let gameId: String
+    }
+
+    struct SubmitRequest: Encodable, Sendable {
+        let chatId: String
+        let gameId: String
+        let answers: [Int]
+    }
+
+    struct StartReply: Decodable, Sendable {
+        let gameId: String
+    }
+
+    struct SubmitReply: Decodable, Sendable {
+        let result: TriviaResult
+    }
+
+    /// Starts a game of Trivia, which posts its card, and returns its id.
+    func start(chatId: String, level: TriviaLevel) async throws -> String {
+        let reply: StartReply = try await call(
+            "startGame", StartRequest(chatId: chatId, kind: GameCard.triviaKind, level: level)
+        )
+        return reply.gameId
+    }
+
+    func join(chatId: String, gameId: String) async throws -> GameEntry {
+        try await call("joinGame", GameRequest(chatId: chatId, gameId: gameId))
+    }
+
+    func submit(chatId: String, gameId: String, answers: [Int]) async throws -> TriviaResult {
+        let reply: SubmitReply = try await call(
+            "submitGame", SubmitRequest(chatId: chatId, gameId: gameId, answers: answers)
+        )
+        return reply.result
+    }
+
+    private func call<Request: Encodable & Sendable, Reply: Decodable & Sendable>(
+        _ name: String, _ request: Request
+    ) async throws -> Reply {
+        do {
+            return try await Functions.functions()
+                .httpsCallable(name, requestAs: Request.self, responseAs: Reply.self)
+                .call(request)
+        } catch {
+            throw GameFailure(error)
+        }
+    }
+
+    // MARK: Listening
+
+    private func gameRef(chatId: String, gameId: String) -> DocumentReference {
+        Firestore.firestore().collection("chats").document(chatId).collection("games").document(gameId)
+    }
+
+    func listenToGame(chatId: String, gameId: String, onChange: @escaping (TriviaGame?) -> Void) -> () -> Void {
+        listen(to: gameRef(chatId: chatId, gameId: gameId), map: TriviaGame.init(data:), onChange: onChange)
+    }
+
+    func listenToResults(chatId: String, gameId: String, onChange: @escaping (TriviaResults?) -> Void) -> () -> Void {
+        listen(
+            to: gameRef(chatId: chatId, gameId: gameId).collection("results").document("current"),
+            map: TriviaResults.init(data:), onChange: onChange
+        )
+    }
+
+    private func listen<Value>(
+        to ref: DocumentReference, map: @escaping ([String: Any]) -> Value?, onChange: @escaping (Value?) -> Void
+    ) -> () -> Void {
+        // Metadata changes too, so "not on this phone" is followed by what the server says.
+        let listener = ref.addSnapshotListener(includeMetadataChanges: true) { snapshot, _ in
+            if let snapshot, !snapshot.exists, snapshot.metadata.isFromCache { return }
+            onChange(snapshot?.data().flatMap(map))
+        }
+        return { listener.remove() }
+    }
+}
+
+extension GameFailure {
+    /// From an error of the Functions SDK or the system.
+    init(_ error: Error) {
+        let error = error as NSError
+        if error.domain == NSURLErrorDomain {
+            self = .offline
+            return
+        }
+        guard error.domain == FunctionsErrorDomain, let code = FunctionsErrorCode(rawValue: error.code) else {
+            self = .unknown
+            return
+        }
+        let details = error.userInfo[FunctionsErrorDetailsKey] as? [String: Any]
+        if let reason = (details?["reason"] as? String).flatMap(Reason.init) {
+            self = .refused(reason)
+            return
+        }
+        switch code {
+        // The functions never say this themselves: they aren't deployed yet.
+        case .notFound: self = .refused(.notReady)
+        case .unavailable, .deadlineExceeded: self = .offline
+        case .unauthenticated: self = .signedOut
+        case .permissionDenied: self = .notAMember
+        case .failedPrecondition, .invalidArgument, .resourceExhausted: self = .server(error.localizedDescription)
+        default: self = .unknown
+        }
+    }
+}

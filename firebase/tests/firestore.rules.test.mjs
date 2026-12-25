@@ -3064,3 +3064,152 @@ describe("encrypted message text", () => {
     }
   });
 });
+
+describe("games", () => {
+  // The fullest group, so this also covers the expression limit.
+  const ids = Array.from({length: 16}, (_, index) => `member${String(index).padStart(2, "0")}`);
+  const [STARTER, PLAYED, JOINED, IDLE] = ids;
+  const LEFT = "former";
+  const CARD = {id: "g1", kind: "trivia", level: "medium"};
+  const as = (uid) => authed(uid, ALICE_PHONE);
+  const at = (db, ...path) => doc(db, "chats", "games", ...path);
+  const card = (uid) => at(as(uid), "messages", "g1");
+  const game = (uid) => at(as(uid), "games", "g1");
+  const results = (uid) => at(as(uid), "games", "g1", "results", "current");
+  const message = (extra) => ({senderId: PLAYED, type: "text", text: "Hi", createdAt: serverTimestamp(), ...extra});
+  const tombstone = (extra) => ({
+    text: deleteField(), reactions: deleteField(), tapbacks: deleteField(), readBy: deleteField(),
+    deleted: true, deletedAt: serverTimestamp(), deletedBy: STARTER, ...extra,
+  });
+  const seeded = (write) => testEnv.withSecurityRulesDisabled((context) => write(context.firestore()));
+
+  beforeEach(() => seeded(async (db) => {
+    await setDoc(at(db), {
+      memberIds: ids, isGroup: true, title: "Games", createdBy: STARTER, createdAt: new Date(), updatedAt: new Date(),
+    });
+    await setDoc(at(db, "messages", "g1"), {
+      senderId: STARTER, type: "text", text: "t".repeat(4000), game: CARD, createdAt: new Date(),
+    });
+    await setDoc(at(db, "games", "g1"), {
+      kind: "trivia", status: "open", playerIds: [PLAYED, JOINED, LEFT], playedIds: [PLAYED, LEFT],
+      createdAt: new Date(), finishBy: new Date(),
+    });
+    await setDoc(at(db, "games", "g1", "results", "current"), {questions: [], scores: {[PLAYED]: 7, [LEFT]: 5}});
+    await setDoc(doc(db, "gameSecrets", "games_g1"), {picks: {[PLAYED]: [0]}});
+  }));
+
+  it("hides the results of an open game until the reader has played", async () => {
+    for (const uid of [STARTER, JOINED, IDLE]) {
+      await assertSucceeds(getDoc(game(uid)));
+      await assertFails(getDoc(results(uid)));
+    }
+    await assertSucceeds(getDoc(results(PLAYED)));
+    await assertFails(getDocs(collection(as(PLAYED), "chats", "games", "games", "g1", "results")));
+    await assertFails(getDoc(at(as(PLAYED), "games", "g1", "results", "other")));
+  });
+
+  it("shows the results to every member once the game is finished", async () => {
+    await seeded((db) => updateDoc(at(db, "games", "g1"), {status: "finished", finishBy: deleteField()}));
+    for (const uid of [PLAYED, JOINED, IDLE]) {
+      await assertSucceeds(getDoc(results(uid)));
+    }
+  });
+
+  it("shows people outside the chat nothing, even if they played before leaving", async () => {
+    for (const status of ["open", "finished"]) {
+      await seeded((db) => updateDoc(at(db, "games", "g1"), {status}));
+      for (const uid of [LEFT, "outsider"]) {
+        for (const ref of [card(uid), game(uid), results(uid)]) {
+          await assertFails(getDoc(ref));
+        }
+      }
+    }
+  });
+
+  it("closes the results to everyone as soon as the card is deleted", async () => {
+    await assertSucceeds(updateDoc(card(STARTER), tombstone()));
+    await assertFails(getDoc(results(PLAYED)));
+    await seeded((db) => updateDoc(at(db, "games", "g1"), {status: "finished"}));
+    for (const uid of [STARTER, PLAYED, IDLE]) {
+      await assertFails(getDoc(results(uid)));
+    }
+  });
+
+  it("lets no app create or change a game or its scores", async () => {
+    await assertFails(setDoc(at(as(STARTER), "games", "g2"), {kind: "trivia", status: "open", playerIds: [], playedIds: []}));
+    await assertFails(updateDoc(game(JOINED), {playedIds: [PLAYED, LEFT, JOINED]}));
+    await assertFails(updateDoc(game(STARTER), {status: "finished"}));
+    await assertFails(deleteDoc(game(STARTER)));
+    await assertFails(updateDoc(results(PLAYED), {[`scores.${PLAYED}`]: 10}));
+    await assertFails(setDoc(at(as(PLAYED), "games", "g1", "results", "other"), {scores: {}}));
+    await assertFails(deleteDoc(results(PLAYED)));
+  });
+
+  it("keeps the server's collections closed", async () => {
+    for (const path of [["gameSecrets", "games_g1"], ["triviaQuestions", "q1"], ["config", "trivia"],
+      ["triviaHistory", "games"], ["gameRateLimits", PLAYED]]) {
+      await seeded((db) => setDoc(doc(db, ...path), {placeholder: true}));
+      await assertFails(getDoc(doc(as(PLAYED), ...path)));
+      await assertFails(setDoc(doc(as(PLAYED), ...path), {placeholder: false}));
+    }
+  });
+
+  it("refuses a game card written by an app", async () => {
+    for (const text of ["Hi", "t".repeat(4000)]) {
+      await assertFails(setDoc(at(as(PLAYED), "messages", "forged"), message({text, game: CARD})));
+      await assertSucceeds(setDoc(at(as(PLAYED), "messages", `plain${text.length}`), message({text})));
+    }
+  });
+
+  it("refuses editing a card and changing its game, for the starter and for others", async () => {
+    await seeded((db) => updateDoc(at(db, "messages", "g1"), {text: "Short"}));
+    for (const uid of [STARTER, PLAYED]) {
+      for (const change of [{text: "New", editedAt: serverTimestamp()}, {game: {...CARD, id: "g2"}}, {game: {...CARD, level: "easy"}}, {game: deleteField()}]) {
+        await assertFails(updateDoc(card(uid), change));
+      }
+    }
+  });
+
+  it("lets only the starter delete a card, with its game cleared or left as it was", async () => {
+    await assertFails(updateDoc(card(PLAYED), tombstone({deletedBy: PLAYED})));
+    await assertFails(updateDoc(card(STARTER), tombstone({game: {...CARD, id: "g2"}})));
+    await assertSucceeds(updateDoc(card(STARTER), tombstone()));
+    await seeded((db) => setDoc(at(db, "messages", "g1"), {
+      senderId: STARTER, type: "text", text: "Short", game: CARD, createdAt: new Date(),
+    }));
+    await assertSucceeds(updateDoc(card(STARTER), tombstone({game: deleteField()})));
+  });
+
+  it("allows reactions, read marks and pins on a card (expression limit)", async () => {
+    const full = Object.fromEntries(ids.map((uid) => [uid, "laugh"]));
+    await seeded((db) => updateDoc(at(db, "messages", "g1"), {reactions: full, tapbacks: full}));
+    await assertSucceeds(updateDoc(card(IDLE), {
+      [`reactions.${IDLE}`]: "heart", [`tapbacks.${IDLE}`]: "heart", [`readBy.${IDLE}`]: serverTimestamp(),
+    }));
+    await assertSucceeds(setDoc(at(as(IDLE), "pins", "g1"), {pinnedBy: IDLE, pinnedAt: serverTimestamp()}));
+  });
+
+  it("still creates the largest messages, and refuses editedAt and votes (expression limit)", async () => {
+    const sealed = (bytes) => `yy1:${Buffer.alloc(bytes + 28, 1).toString("base64")}`;
+    const filled = {
+      replyTo: "r1", mentions: Object.fromEntries(ids.map((uid) => [uid, "Name"])),
+      reactions: {}, tapbacks: {}, readBy: {[PLAYED]: serverTimestamp()},
+    };
+    const styled = {formatting: "f".repeat(20000), celebration: "invisibleInk"};
+    const options = Array.from({length: 10}, (_, index) => String(index).repeat(100));
+    const messages = {
+      plain: {text: "t".repeat(4000), ...styled},
+      sealed: {text: sealed(16000), ...styled},
+      poll: {text: "t".repeat(4000), poll: {question: "q".repeat(300), options}},
+      sealedPoll: {text: sealed(16000), poll: {
+        question: sealed(900), options: Array.from({length: 10}, (_, index) => `yy1:${String(index).repeat(436)}`),
+      }},
+    };
+    for (const [id, fields] of Object.entries(messages)) {
+      const ref = at(as(PLAYED), "messages", id);
+      await assertFails(setDoc(ref, message({...filled, ...fields, editedAt: serverTimestamp()})));
+      await assertFails(setDoc(ref, message({...filled, ...fields, votes: {}})));
+      await assertSucceeds(setDoc(ref, message({...filled, ...fields})));
+    }
+  });
+});

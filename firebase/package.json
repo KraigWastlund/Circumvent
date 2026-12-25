@@ -13,6 +13,8 @@
     "test:event-reminders": "npm --prefix functions run build && node --test tests/eventReminders.emulator.test.mjs",
     "test:profile-events": "npm --prefix functions run build && node --test tests/profileEvents.emulator.test.mjs",
     "test:shared-list-lines": "npm --prefix functions run build && node --test tests/sharedListLines.emulator.test.mjs",
+    "test:games": "npm --prefix functions run build && node --test tests/games.emulator.test.mjs",
+    "test:publish-trivia": "node --test tests/publishTrivia.test.mjs",
     "test:message-encryption": "npm --prefix functions run build && node --test tests/messageEncryption.emulator.test.mjs"
   },
   "devDependencies": {

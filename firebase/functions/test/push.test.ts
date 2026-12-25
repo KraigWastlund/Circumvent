@@ -104,6 +104,15 @@ describe("notificationBody", () => {
     assert.equal(notificationBody({type: "text", text: "GIF"}), "GIF");
   });
 
+  it("never uses a game card's text, which is for older app versions", () => {
+    const text = "Ann started Trivia. Update Yak Yak to play.";
+    for (const [level, title] of [["easy", "Easy"], ["medium", "Medium"], ["hard", "Hard"], ["mixed", "Mixed"]]) {
+      const game = {id: "g", kind: "trivia", level};
+      assert.equal(notificationBody({type: "text", text, game}), `Started a game of ${title} Trivia`);
+    }
+    assert.equal(notificationBody({type: "text", text, game: null}), text);
+  });
+
   it("uses trimmed text and truncates long previews", () => {
     assert.equal(notificationBody({type: "text", text: "  hello  "}), "hello");
     const longText = "a".repeat(130);
@@ -150,6 +159,8 @@ describe("FCM fan-out payload", () => {
       chatId: "alice_bob",
       messageId: "m1",
       senderId: "alice",
+      sentAtMs: 1700,
+      mutedBy: {cara: true},
       type: "text",
     });
     const payload = messages[0];
@@ -158,6 +169,10 @@ describe("FCM fan-out payload", () => {
     assert.equal(payload.data.chatId, "alice_bob");
     assert.equal(payload.data.senderId, "alice");
     assert.equal(payload.android.notification.channelId, "messages");
+    // Someone who muted the chat gets a mention without a dot on the icon.
+    assert.equal(messages[1].android.notification.channelId, "messages_muted");
+    // The Android app reads this tag to clear the notification.
+    assert.equal(payload.android.notification.tag, "chat/alice_bob/1700/m1");
     assert.equal(payload.apns.payload.aps.sound, "default");
     assert.equal(messages[1].apns.payload.aps.sound, "chime.wav");
     // The iOS app adds the Reply action to this category.

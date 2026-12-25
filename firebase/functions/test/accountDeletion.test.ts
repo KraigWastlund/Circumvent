@@ -19,6 +19,7 @@ function recorder(failAt?: DeletionStep) {
       deleteIdentity: step("identity"),
       deleteOwnFiles: step("files"),
       leaveChats: step("chats"),
+      leaveGames: step("games"),
       deleteSignIn: step("signIn"),
       onStepFailed: (_uid: string, name: DeletionStep) => {
         failed.push(name);
@@ -27,7 +28,7 @@ function recorder(failAt?: DeletionStep) {
   };
 }
 
-const ALL_STEPS = ["identity:me", "files:me", "chats:me", "signIn:me"];
+const ALL_STEPS = ["identity:me", "files:me", "chats:me", "games:me", "signIn:me"];
 
 describe("deleteMyAccount handler", () => {
   it("rejects signed-out callers without deleting anything", async () => {
@@ -46,7 +47,7 @@ describe("deleteMyAccount handler", () => {
   });
 
   it("stops at a failed step, keeping the sign-in account, and reports it", async () => {
-    for (const [index, step] of (["identity", "files", "chats", "signIn"] as const).entries()) {
+    for (const [index, step] of (["identity", "files", "chats", "games", "signIn"] as const).entries()) {
       const {ran, failed, deps} = recorder(step);
       await assert.rejects(handleDeleteMyAccount({auth: {uid: "me"}}, deps), (error: unknown) => (
         error instanceof HttpsError && error.code === "internal" && !error.message.includes("boom")
