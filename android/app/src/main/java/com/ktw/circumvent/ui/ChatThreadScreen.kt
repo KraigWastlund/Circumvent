@@ -126,9 +126,13 @@ fun ChatThreadScreen(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val outbox by MediaOutbox.shared.items.collectAsStateWithLifecycle()
-    val pendingMedia = remember(outbox, state.messages) { outbox.waitingIn(chatId, state.messages) }
     val allStaged by MediaOutbox.shared.staged.collectAsStateWithLifecycle()
     val staged = remember(allStaged, chatId) { allStaged.filter { it.chatId == chatId } }
+    // The list below must use this and not `state.messages`. It can be laid out again during a scroll
+    // before this screen has recomposed; reading the state there gives newer messages than
+    // `pendingMedia` was made for. A photo just sent is then in both, and the same key twice crashes.
+    val messages = state.messages
+    val pendingMedia = remember(outbox, messages) { outbox.waitingIn(chatId, messages) }
     val listState = rememberSaveable(chatId, saver = LazyListState.Saver) { LazyListState() }
     val autoScroll = remember(listState) { ChatAutoScrollController(listState, state.messages, pendingMedia) }
     val photoLibrary = rememberLauncherForActivityResult(
@@ -507,7 +511,7 @@ fun ChatThreadScreen(
                 // Same key as the message it becomes, so that takes its place in the list.
                 items(pendingMedia.asReversed(), key = { it.id }, contentType = { "pending" }) { item ->
                     val isFirstAfterSomeoneElse = item.id == pendingMedia.first().id &&
-                        ThreadGrouping.changesSender(state.messages.lastOrNull(), item.senderId)
+                        ThreadGrouping.changesSender(messages.lastOrNull(), item.senderId)
                     Box(Modifier.padding(top = if (isFirstAfterSomeoneElse) style.senderChangeSpacing.dp else 0.dp)) {
                         SentTimeRow(timeReveal, time = null, spokenTime = null) {
                             PendingMediaBubble(
@@ -525,11 +529,11 @@ fun ChatThreadScreen(
                         }
                     }
                 }
-                items(state.messages.asReversed(), key = { it.id }) { message ->
+                items(messages.asReversed(), key = { it.id }) { message ->
                     val outgoing = message.senderId == session.uid
                     val profile = session.profileIn(state.chat, message.senderId)
                     val statusText = state.chat?.let { chat ->
-                        ReadReceiptLogic.statusText(message, state.messages, chat, session.uid.orEmpty(), names)
+                        ReadReceiptLogic.statusText(message, messages, chat, session.uid.orEmpty(), names)
                     }
                     val tombstone = if (message.isDeleted) {
                         // Whoever deleted it may have left the group since.
