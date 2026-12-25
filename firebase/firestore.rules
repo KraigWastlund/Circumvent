@@ -223,7 +223,8 @@ rules_version = '2';
 //   A game's right answers and everyone's picks (or its secret word and everyone's guesses),
 //   the question bank, the questions and secret words a chat has had, how many games someone
 //   started, and the IDs of the questions in use. triviaHistory and config/trivia have a
-//   list of question IDs for each difficulty: easy, medium and hard. No client access.
+//   list of question IDs for each difficulty: easy, medium and hard. wordGuessHistory has words
+//   and latest ({day, gameId}), the chat's one game of Word Guess of that day. No client access.
 //
 // Document: gameStatus/trivia
 // Written only by firebase/scripts/publish-trivia.mjs. Readable by anyone signed in.

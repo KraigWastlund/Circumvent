@@ -53,6 +53,8 @@ const LEVELS = {
 };
 const CHOICES_PER_QUESTION = 4;
 export const GAME_LENGTH_MS = 24 * 60 * 60 * 1000;
+/** A chat gets one game of Word Guess a day. The day is the same for everyone, wherever they are. */
+export const WORD_GUESS_TIME_ZONE = "America/Denver";
 export const START_RATE_LIMIT = 10;
 export const START_RATE_WINDOW_MS = 60 * 60 * 1000;
 
@@ -89,6 +91,19 @@ export interface WordResult extends WordBoard {
 
 /** How a game of Word Guess stands for one person. The board is the whole one every time. */
 export type WordState = {board: WordBoard} | {result: WordResult};
+
+/** Which game of Word Guess a chat has on a day, such as "2026-01-31". */
+export interface DailyWordGame {
+  day: string;
+  gameId: string;
+}
+
+/** `already` is only there when the chat had its game of Word Guess today: `gameId` is that game, not a new one. */
+export interface StartReply {
+  gameId: string;
+  /** "played" when the caller is done with it or it has ended, "started" while they can still play. */
+  already?: "started" | "played";
+}
 
 /** Who to tell that a game ended, and what the message is worked out from. */
 export interface GameEnding {
@@ -214,6 +229,13 @@ export function withShuffledChoices(question: Question, random: () => number): Q
   };
 }
 
+/** The day it is for Word Guess, such as "2026-01-31". */
+export function wordGuessDay(at: Date): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: WORD_GUESS_TIME_ZONE, year: "numeric", month: "2-digit", day: "2-digit",
+  }).format(at);
+}
+
 function isPick(value: unknown): value is number {
   return Number.isInteger(value) && (value as number) >= 0 && (value as number) < CHOICES_PER_QUESTION;
 }
@@ -287,14 +309,14 @@ export interface GameTransaction {
   getQuestionIds(): Promise<QuestionLists>;
   getQuestions(ids: string[]): Promise<Array<Data | undefined>>;
   getHistory(chatId: string): Promise<QuestionLists>;
-  /** The secret words a chat has had, oldest first. */
-  getWordHistory(chatId: string): Promise<string[]>;
+  /** The secret words a chat has had, oldest first, and its latest game. */
+  getWordHistory(chatId: string): Promise<{words: string[]; latest?: DailyWordGame}>;
   getStartCount(uid: string): Promise<Data | undefined>;
   /** Writes the card, the chat list preview, the game, its results and its secrets. Returns its id. */
   createGame(game: NewGame): string;
   /** Leaves the difficulties that aren't given as they were. */
   setHistory(chatId: string, lists: Partial<QuestionLists>): void;
-  setWordHistory(chatId: string, words: string[]): void;
+  setWordHistory(chatId: string, words: string[], latest: DailyWordGame): void;
   setStartCount(uid: string, state: RateLimitState): void;
   addPlayer(chatId: string, gameId: string, uid: string): void;
   saveAnswers(chatId: string, gameId: string, uid: string, picks: number[], score: number): void;
@@ -469,8 +491,39 @@ function parseGame(request: CallableRequestLike): {uid: string; chatId: string; 
   return {uid, chatId, gameId: body.gameId, body};
 }
 
-/** Starts a game and posts its card. The starter gets no place until they tap Play. */
-export async function handleStartGame(request: CallableRequestLike, deps: GameDeps): Promise<{gameId: string}> {
+/** The chat's game of Word Guess of today, for someone who asks for a new one. Undefined when they can have one. */
+async function todaysWordGame(
+  tx: GameTransaction,
+  chatId: string,
+  uid: string,
+  latest: DailyWordGame | undefined,
+  day: string,
+): Promise<StartReply | undefined> {
+  if (latest?.day !== day) {
+    return undefined;
+  }
+  const {gameId} = latest;
+  const [card, game] = await Promise.all([tx.getCard(chatId, gameId), tx.getGame(chatId, gameId)]);
+  if (!game) {
+    return undefined;
+  }
+  if (!card || card.deleted === true) {
+    // Otherwise deleting the card would be a way to a second word. Nothing is lost if nobody tapped Play.
+    if (stringList(game.playerIds).length === 0) {
+      return undefined;
+    }
+    // Without a reason, so every app version shows this sentence.
+    throw new HttpsError("failed-precondition", "Today's Word Guess was deleted. Come back tomorrow for a new one.");
+  }
+  const isOver = game.status === "finished" || stringList(game.playedIds).includes(uid);
+  return {gameId, already: isOver ? "played" : "started"};
+}
+
+/**
+ * Starts a game and posts its card. The starter gets no place until they tap Play. A chat has one
+ * game of Word Guess a day, so everyone gets the same word: asking again returns that game.
+ */
+export async function handleStartGame(request: CallableRequestLike, deps: GameDeps): Promise<StartReply> {
   const uid = requireAuthUid(request);
   const body = requestObject(request.data);
   const chatId = parseChatId(body.chatId);
@@ -483,6 +536,12 @@ export async function handleStartGame(request: CallableRequestLike, deps: GameDe
     if (await isBlockedChat(tx, chat)) {
       throw refusal("unavailable");
     }
+    const day = wordGuessDay(deps.now());
+    const had = kind === WORD_GUESS_KIND ? await tx.getWordHistory(chatId) : undefined;
+    const today = await todaysWordGame(tx, chatId, uid, had?.latest, day);
+    if (today) {
+      return today;
+    }
     if (activeIds.length < 2) {
       throw refusal("nobodyToPlay");
     }
@@ -491,11 +550,11 @@ export async function handleStartGame(request: CallableRequestLike, deps: GameDe
       throw new HttpsError("resource-exhausted", "You've started a lot of games. Try again in an hour.");
     }
     const newGame = {chatId, starterUid: uid, finishBy: new Date(deps.now().getTime() + GAME_LENGTH_MS)};
-    if (kind === WORD_GUESS_KIND) {
+    if (had) {
       // Never undefined: there are more than enough words.
-      const {ids: [word], history: words} = pickQuestions([...ANSWERS], await tx.getWordHistory(chatId), 1, deps.random)!;
-      const gameId = tx.createGame({...newGame, kind, word});
-      tx.setWordHistory(chatId, words);
+      const {ids: [word], history: words} = pickQuestions([...ANSWERS], had.words, 1, deps.random)!;
+      const gameId = tx.createGame({...newGame, kind: WORD_GUESS_KIND, word});
+      tx.setWordHistory(chatId, words, {day, gameId});
       tx.setStartCount(uid, quota.next);
       return {gameId};
     }
