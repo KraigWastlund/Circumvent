@@ -1,6 +1,7 @@
 package com.ktw.circumvent.data
 
 import com.google.android.gms.tasks.Task
+import com.google.firebase.Timestamp
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldPath
 import com.google.firebase.firestore.FieldValue
@@ -23,6 +24,7 @@ import com.ktw.circumvent.model.MessageEffect
 import com.ktw.circumvent.model.MessageType
 import com.ktw.circumvent.model.PhoneLookup
 import com.ktw.circumvent.model.ThreadStyle
+import com.ktw.circumvent.util.MessageMentions
 import com.ktw.circumvent.util.ChatBackgroundPaths
 import com.ktw.circumvent.util.ChatIdentity
 import com.ktw.circumvent.util.DirectoryPerson
@@ -46,6 +48,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import java.util.Date
 
 class ChatRepository(
     private val db: FirebaseFirestore = FirebaseFirestore.getInstance(),
@@ -153,6 +156,23 @@ class ChatRepository(
         // MessagePager itself waits for the server before it takes an older page from this phone.
         val isUnresolved = documents.isEmpty() && fromCache && range !is MessageRange.Before
         if (isUnresolved) Reading.Unresolved else Reading.Value(page, fromCache)
+    }
+
+    /** One message, for a bookmark. Null once the server says it doesn't exist. */
+    fun observeMessage(chatId: String, messageId: String): Flow<Reading<Message?>> = callbackFlow<DocumentSnapshot> {
+        val registration = db.collection("chats").document(chatId).collection("messages").document(messageId)
+            .addSnapshotListener(MetadataChanges.INCLUDE) { snapshot, error ->
+                if (snapshot == null) {
+                    close(error ?: IllegalStateException("The message is unavailable."))
+                    return@addSnapshotListener
+                }
+                trySend(snapshot)
+            }
+        awaitClose { registration.remove() }
+    }.readWith(keys) { snapshot ->
+        val data = snapshot.estimatedData
+        val message = data?.let { FirestoreMapper.message(messageId, chatId, it, keys = keys) }
+        documentReading(message, exists = data != null, fromCache = snapshot.metadata.isFromCache)
     }
 
     private fun messagesQuery(chatId: String, range: MessageRange): Query {
@@ -267,13 +287,22 @@ class ChatRepository(
         isEncrypted = false,
     )
 
-    suspend fun sendText(chatId: String, senderId: String, text: FormattedText, effect: MessageEffect? = null) {
+    /** @param mentions uid -> name for the members mentioned in [text]; see `MessageMentions`. */
+    suspend fun sendText(
+        chatId: String,
+        senderId: String,
+        text: FormattedText,
+        effect: MessageEffect? = null,
+        mentions: Map<String, String> = emptyMap(),
+        id: String = newMessageId(chatId),
+    ) {
         val trimmed = text.trimmed()
         val extra = buildMap {
             trimmed.toWire()?.let { put("formatting", it) }
             effect?.let { put("celebration", it.wireValue) }
+            if (mentions.isNotEmpty()) put(MessageMentions.FIELD, mentions)
         }
-        sendText(chatId, senderId, trimmed.text, extra)
+        sendText(chatId, senderId, trimmed.text, extra, id = id)
     }
 
     private suspend fun sendText(
@@ -282,10 +311,10 @@ class ChatRepository(
         text: String,
         extra: Map<String, Any>,
         isEncrypted: Boolean = true,
+        id: String = newMessageId(chatId),
     ) {
         val trimmed = text.trim()
         if (trimmed.isEmpty()) return
-        val id = newMessageId(chatId)
         commitWithKey(chatId, needsKey = isEncrypted) {
             textBatch(chatId, id, senderId, trimmed, extra) { if (isEncrypted) keys.textToStore(it, chatId) else it }
                 .commitMessage(id)
@@ -379,9 +408,40 @@ class ChatRepository(
         ).await()
     }
 
+    /** Leaves `lastReadAt` alone, so nobody's "Read" goes away. The next [markRead] ends it. */
+    suspend fun markUnread(chatId: String, uid: String) {
+        db.collection("chats").document(chatId).update(
+            mapOf("markedUnreadAt.$uid" to FieldValue.serverTimestamp()),
+        ).await()
+    }
+
+    /**
+     * Takes [chat] off [uid]'s list until its next message; nothing is deleted. The time comes from
+     * the last message seen here, not from the server: hidden while offline, the chat would
+     * otherwise also hide messages that arrived before this reached the server.
+     */
+    suspend fun hide(chat: Chat, uid: String) {
+        // Firestore's times are finer than the app's, so the next millisecond is surely not before it.
+        val hiddenAt = chat.lastMessageAtEpochMs?.let { Timestamp(Date(it + 1)) } ?: FieldValue.serverTimestamp()
+        db.collection("chats").document(chat.id).update(mapOf("hiddenAt.$uid" to hiddenAt)).await()
+    }
+
+    suspend fun unhide(chatId: String, uid: String) {
+        db.collection("chats").document(chatId).update(
+            mapOf("hiddenAt.$uid" to FieldValue.delete()),
+        ).await()
+    }
+
     suspend fun setMuted(chatId: String, uid: String, muted: Boolean) {
         db.collection("chats").document(chatId).update(
             mapOf("mutedBy.$uid" to muted),
+        ).await()
+    }
+
+    /** What [uid] is called in this chat; null goes back to the name on their profile. */
+    suspend fun setDisplayName(chatId: String, uid: String, name: String?) {
+        db.collection("chats").document(chatId).update(
+            mapOf("memberDisplayNames.$uid" to (name ?: FieldValue.delete())),
         ).await()
     }
 

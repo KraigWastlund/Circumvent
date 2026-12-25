@@ -1,5 +1,6 @@
 package com.ktw.circumvent
 
+import com.ktw.circumvent.model.TriviaLevel
 import com.ktw.circumvent.ui.ComposerDraft
 import com.ktw.circumvent.ui.ComposerMenu
 import com.ktw.circumvent.ui.composerMaxLines
@@ -107,10 +108,52 @@ class MessageComposerTest {
         assertTrue(ComposerMenu().items.isEmpty())
         assertEquals(listOf("Photo Library", "GIF"), ComposerMenu(onGif = {}, onPhotoLibrary = {}).items.map { it.label })
         assertEquals(
-            listOf("Photo Library", "Take Photo", "Take Video", "GIF", "Lists", "Format Text"),
-            ComposerMenu({}, {}, {}, {}, {}, {}).items.map { it.label },
+            listOf("Photo Library", "Take Photo", "Take Video", "GIF", "Game", "Lists", "Format Text"),
+            ComposerMenu({}, {}, {}, {}, {}, {}, {}).items.map { it.label },
         )
         assertEquals(listOf("Edit Formatting"), ComposerMenu(onFormat = {}, hasFormatting = true).items.map { it.label })
+    }
+
+    @Test
+    fun gamesAreBehindTheirOwnRow() {
+        var started = 0
+        val items = ComposerMenu(onGif = {}, onWordGuess = { started++ }, onLists = {}).items
+        assertEquals(listOf("GIF", "Game", "Lists"), items.map { it.label })
+        val game = items[1].choices.single()
+        assertEquals("Word Guess", game.label)
+        game.onClick()
+        assertEquals(1, started)
+        assertEquals(listOf("Lists"), ComposerMenu(onLists = {}).items.map { it.label })
+    }
+
+    @Test
+    fun triviaIsThereOnlyWhileQuestionsAreLoaded() {
+        val started = mutableListOf<TriviaLevel>()
+        fun menu(isReady: Boolean) = ComposerMenu(onWordGuess = {}, onLists = {}, onTrivia = { started += it }, isTriviaReady = isReady)
+        val menu = menu(isReady = true)
+        assertEquals(listOf("Game", "Lists"), menu.itemsBehind(emptyList()).map { it.label })
+        assertEquals(listOf("Trivia", "Word Guess"), menu.itemsBehind(listOf("Game")).map { it.label })
+        val levels = menu.itemsBehind(listOf("Game", "Trivia"))
+        assertEquals(listOf("Easy", "Medium", "Hard", "Mixed"), levels.map { it.label })
+        levels.forEach { it.onClick() }
+        assertEquals(TriviaLevel.entries.toList(), started)
+        assertEquals(listOf("Word Guess"), menu(isReady = false).itemsBehind(listOf("Game")).map { it.label })
+        // Taken away while its levels show.
+        assertEquals(listOf("Game", "Lists"), menu(isReady = false).itemsBehind(listOf("Game", "Trivia")).map { it.label })
+        assertTrue(ComposerMenu(isTriviaReady = true).items.isEmpty())
+    }
+
+    @Test
+    fun dailyGamesComeAfterTrivia() {
+        var started = 0
+        val menu = ComposerMenu(
+            onWordGuess = {}, onTrivia = {}, isTriviaReady = true, onGemBlitz = {}, onWordHunt = {},
+            onLinks = {}, onSprint = { started++ },
+        )
+        val games = menu.itemsBehind(listOf("Game"))
+        assertEquals(listOf("Trivia", "Word Guess", "Gem Blitz", "Word Hunt", "Links", "2048 Sprint"), games.map { it.label })
+        games.last().onClick()
+        assertEquals(1, started)
     }
 
     @Test

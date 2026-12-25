@@ -129,7 +129,7 @@ class MessageDeletionTest {
         assertTrue(MessageDeletion.clearedFields.none { it in kept })
         assertTrue(
             MessageDeletion.clearedFields.containsAll(
-                listOf("text", "mediaPath", "thumbnailPath", "waveform", "gif", "poll", "votes", "reactions", "readBy"),
+                listOf("game", "text", "mediaPath", "thumbnailPath", "waveform", "gif", "poll", "votes", "reactions", "readBy"),
             ),
         )
     }

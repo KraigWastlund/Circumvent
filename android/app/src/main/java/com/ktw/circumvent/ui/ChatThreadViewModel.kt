@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -12,7 +13,9 @@ import com.google.firebase.functions.FirebaseFunctionsException
 import com.google.firebase.storage.StorageException
 import com.ktw.circumvent.data.ChatAccess
 import com.ktw.circumvent.data.ChatRepository
+import com.ktw.circumvent.data.GameException
 import com.ktw.circumvent.data.KlipyClient
+import com.ktw.circumvent.data.MediaOutbox
 import com.ktw.circumvent.data.MessageDrafts
 import com.ktw.circumvent.data.ModerationRepository
 import com.ktw.circumvent.data.ServerErrors
@@ -22,6 +25,7 @@ import com.ktw.circumvent.data.isPermissionDenied
 import com.ktw.circumvent.data.keepListening
 import com.ktw.circumvent.model.BackgroundArea
 import com.ktw.circumvent.model.Chat
+import com.ktw.circumvent.model.GameKind
 import com.ktw.circumvent.model.GroupInvite
 import com.ktw.circumvent.model.Message
 import com.ktw.circumvent.model.MessageEffect
@@ -29,6 +33,7 @@ import com.ktw.circumvent.model.PublicProfile
 import com.ktw.circumvent.model.SharedListLink
 import com.ktw.circumvent.model.Tapback
 import com.ktw.circumvent.model.ThreadStyle
+import com.ktw.circumvent.model.TodaysGame
 import com.ktw.circumvent.util.ChatIdentity
 import com.ktw.circumvent.util.ContactInvites
 import com.ktw.circumvent.util.ContactPick
@@ -40,6 +45,7 @@ import com.ktw.circumvent.util.MemberSearch
 import com.ktw.circumvent.util.MemberSearchState
 import com.ktw.circumvent.util.ModerationLogic
 import com.ktw.circumvent.util.NewChatPeople
+import com.ktw.circumvent.util.PendingText
 import com.ktw.circumvent.util.PhoneNumberNormalizer
 import com.ktw.circumvent.util.ReportDraft
 import com.ktw.circumvent.util.ReportReason
@@ -48,6 +54,7 @@ import com.ktw.circumvent.util.MessageDeletion
 import com.ktw.circumvent.util.MessageEditing
 import com.ktw.circumvent.util.MessagePager
 import com.ktw.circumvent.util.TapbackLogic
+import com.ktw.circumvent.util.ThreadNames
 import com.ktw.circumvent.util.TypingPresence
 import com.ktw.circumvent.util.UnreadJump
 import kotlinx.coroutines.CancellationException
@@ -125,6 +132,13 @@ class ChatThreadViewModel(
     /** The chat's shared lists, while they are open. */
     var sharedLists by mutableStateOf<SharedLists?>(null)
         private set
+    /** The games whose cards show. */
+    val games by lazy { ChatGames(chatId, currentUid, viewModelScope) }
+
+    /** The game on the screen, while that is open. */
+    var openGame by mutableStateOf<OpenGame?>(null)
+        private set
+    private var isStartingGame = false
     private var lastTypingPublishAt: Long? = null
     private var ticker: Job? = null
     private var searchJob: Job? = null
@@ -222,25 +236,43 @@ class ChatThreadViewModel(
 
     private fun saveDraft() = savedDraft.save(currentDraft, currentEffect)
 
-    /** Sends what is in the message box, with the effect chosen in the formatting editor, if any. */
+    /** Sends the text and the picked photos in the message box, with the effect chosen in the formatting editor, if any. */
     fun send() = send(draft.effect)
 
     fun send(effect: MessageEffect?) {
         val limit = MessageEditing.limitText(draft.formatted)
         _state.update { it.copy(error = limit) }
-        if (limit == null && draft.text.isNotBlank()) send(draft.take(), effect)
+        if (limit != null) return
+        if (draft.text.isBlank()) {
+            MediaOutbox.shared.sendStaged(chatId, currentUid, text = null)
+            return
+        }
+        val plainNames = draft.plainNames
+        val mentions = draft.mentionsIn(draft.text)
+        send(draft.take(), effect, mentions, plainNames)
     }
 
-    private fun send(message: FormattedText, effect: MessageEffect?) {
+    private fun send(
+        message: FormattedText,
+        effect: MessageEffect?,
+        mentions: Map<String, String>,
+        plainNames: Set<String>,
+    ) {
         lastTypingPublishAt = null
         // Right away, so that a sent message can't come back as a draft.
         saveDraft()
+        if (MediaOutbox.shared.hasStaged(chatId)) {
+            clearTyping()
+            // If it can't be sent, it stays in the chat with Retry, like the photos.
+            MediaOutbox.shared.sendStaged(chatId, currentUid, PendingText(message, effect, mentions))
+            return
+        }
         viewModelScope.launch {
-            runCatching { chats.sendText(chatId, currentUid, message, effect) }
+            runCatching { chats.sendText(chatId, currentUid, message, effect, mentions) }
                 .onFailure { error ->
                     // The box can be behind the formatting editor, which would replace what is put in it.
                     closeFormatEditor()
-                    draft.putBack(message, effect)
+                    draft.putBack(message, effect, plainNames)
                     _state.update { it.copy(error = ChatAccess.errorText("send that message", error)) }
                 }
         }
@@ -261,10 +293,12 @@ class ChatThreadViewModel(
         val editor = formatEditor ?: return
         val message = editor.text
         if (message.text.isBlank() || MessageEditing.limitText(message) != null) return
+        val plainNames = draft.plainNames
+        val mentions = draft.mentionsIn(message.text)
         formatEditor = null
         draft.set(FormattedText.plain(""))
         _state.update { it.copy(error = null) }
-        send(message, editor.effect)
+        send(message, editor.effect, mentions, plainNames)
     }
 
     fun openGifs() {
@@ -417,6 +451,22 @@ class ChatThreadViewModel(
         }
     }
 
+    /**
+     * What this person is called in this chat; blank goes back to the name on their profile. Shows
+     * right away, and is undone if the server refuses it.
+     */
+    fun setDisplayName(entered: String) {
+        val name = ThreadNames.known(entered)
+        if (!ThreadNames.isValid(entered)) return
+        if (name == ThreadNames.known(_state.value.chat?.memberDisplayNames?.get(currentUid))) return
+        updateInfo { it.copy(error = null) }
+        viewModelScope.launch {
+            runCatching { chats.setDisplayName(chatId, currentUid, name) }.onFailure {
+                _state.update { it.withInfoError("Couldn't change your Display Name. Please try again.") }
+            }
+        }
+    }
+
     /** Opens the positioning screen with the photo that [read] gets. */
     fun pickBackground(read: suspend () -> PickedBackground) = changeBackground {
         val picked = read()
@@ -463,6 +513,35 @@ class ChatThreadViewModel(
     fun closeLists() {
         sharedLists?.stop()
         sharedLists = null
+    }
+
+    /**
+     * Posts the game's card and opens it, or opens today's if the chat has its one of the day already.
+     * Opens nothing when the person went on to something else ([canOpen]) meanwhile.
+     */
+    fun startGame(kind: GameKind, canOpen: () -> Boolean) {
+        if (isStartingGame) return
+        isStartingGame = true
+        _state.update { it.copy(error = null) }
+        viewModelScope.launch {
+            try {
+                val started = games.source.start(chatId, kind)
+                if (isOnScreen && canOpen()) openGame(started.gameId, kind, started.today)
+            } catch (error: GameException) {
+                _state.update { it.copy(error = error.message) }
+            }
+            isStartingGame = false
+        }
+    }
+
+    /** @param today Set when a new game was asked for and this is the one the chat already has today. */
+    fun openGame(gameId: String, kind: GameKind, today: TodaysGame? = null) {
+        if (openGame == null) openGame = games.open(gameId, kind, today)
+    }
+
+    fun closeGame() {
+        openGame?.stop()
+        openGame = null
     }
 
     fun openInfo() {
@@ -685,6 +764,7 @@ class ChatThreadViewModel(
             if (_state.value.left) {
                 draft.set(FormattedText.plain(""))
                 saveDraft()
+                MediaOutbox.shared.unstageAll(chatId)
             }
         }
     }
@@ -710,14 +790,13 @@ class ChatThreadViewModel(
 }
 
 data class NewChatState(
-    val phoneInput: String = "",
     val groupName: String = "",
     val people: NewChatPeople = NewChatPeople(),
     val error: String? = null,
     val isWorking: Boolean = false,
     val createdChatId: String? = null,
 ) {
-    val canStart: Boolean get() = !isWorking && people.canStart(phoneInput)
+    fun canStart(phoneInput: String): Boolean = !isWorking && people.canStart(phoneInput)
 }
 
 class NewChatViewModel(
@@ -729,9 +808,14 @@ class NewChatViewModel(
     private val _state = MutableStateFlow(NewChatState())
     val state: StateFlow<NewChatState> = _state.asStateFlow()
 
-    fun onPhoneChanged(value: String) {
-        val formatted = if (value.startsWith("+")) value else PhoneNumberNormalizer.formatForDisplay(value)
-        _state.update { it.copy(phoneInput = formatted, error = null) }
+    /** The phone number box, with its cursor. See [PhoneNumberField] for why it isn't in [state]. */
+    var phone by mutableStateOf(TextFieldValue())
+        private set
+
+    fun onPhoneChanged(value: TextFieldValue) {
+        // Moving the cursor comes here too, and shouldn't hide an error.
+        if (value.text != phone.text) _state.update { it.copy(error = null) }
+        phone = value
     }
 
     fun onGroupNameChanged(value: String) {
@@ -773,7 +857,7 @@ class NewChatViewModel(
      * current user's, for the name of a group created without one.
      */
     fun create(displayName: String?) = work {
-        if (_state.value.phoneInput.isNotBlank() && !addTyped()) return@work
+        if (phone.text.isNotEmpty() && !addTyped()) return@work
         val people = _state.value.people
         people.sizeError?.let {
             showError(it)
@@ -796,15 +880,10 @@ class NewChatViewModel(
 
     /** True when the typed person is now in the chat. */
     private suspend fun addTyped(): Boolean {
-        val input = _state.value.phoneInput
+        val input = phone.text
         val added = _state.value.people.addingTyped(input, currentPhone, users::lookupPhone)
-        _state.update {
-            it.copy(
-                people = added.people,
-                error = added.error,
-                phoneInput = if (added.clearsInput && it.phoneInput == input) "" else it.phoneInput,
-            )
-        }
+        _state.update { it.copy(people = added.people, error = added.error) }
+        if (added.clearsInput && phone.text == input) phone = TextFieldValue()
         return added.inChat
     }
 
