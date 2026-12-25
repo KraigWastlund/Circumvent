@@ -79,7 +79,7 @@ struct MessageSearchResultsView: View {
 
     private func senderName(of result: MessageSearchResult) -> String {
         if result.message.senderId == appSession.auth.userId { return "You" }
-        return appSession.profile(for: result.message.senderId)?.displayName ?? "Family"
+        return appSession.name(for: result.message.senderId, inChatId: result.chatId) ?? "Family"
     }
 }
 

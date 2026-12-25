@@ -210,6 +210,98 @@ describe("bubble font color", () => {
   });
 });
 
+describe("display names in chats", () => {
+  const dmId = `${ALICE}_${BOB}`;
+  const groupId = "group-1";
+  const seedChats = (extra = {}) => testEnv.withSecurityRulesDisabled(async (context) => {
+    const db = context.firestore();
+    const times = {createdAt: new Date(), updatedAt: new Date()};
+    await setDoc(doc(db, "chats", dmId), {...dmChat(), ...times, ...extra});
+    await setDoc(doc(db, "chats", groupId), {...groupChat(), ...times, ...extra});
+  });
+  const INVALID = ["", "x".repeat(41), 7, null, ["Ali"], {name: "Ali"}];
+
+  it("lets people set and clear the one on their own profile documents", async () => {
+    await seedFamily();
+    const db = authed(ALICE, ALICE_PHONE);
+    for (const path of ["users", "publicProfiles"]) {
+      const save = (chatDisplayName, uid = ALICE) =>
+        updateDoc(doc(db, path, uid), {chatDisplayName, updatedAt: serverTimestamp()});
+      await assertSucceeds(save("x".repeat(40)));
+      for (const invalid of INVALID) {
+        await assertFails(save(invalid));
+      }
+      await assertFails(save("Bobby", BOB));
+      await assertSucceeds(save(deleteField()));
+      await assertSucceeds(save(deleteField()));
+    }
+  });
+
+  it("lets members set, change and clear only their own in a chat", async () => {
+    await seedChats();
+    const alice = authed(ALICE, ALICE_PHONE);
+    const bob = authed(BOB, BOB_PHONE);
+    for (const chatId of [dmId, groupId]) {
+      const save = (db, uid, name) => updateDoc(doc(db, "chats", chatId), {[`memberDisplayNames.${uid}`]: name});
+      await assertSucceeds(save(alice, ALICE, "Ali"));
+      await assertSucceeds(save(bob, BOB, "Bobby"));
+      await assertSucceeds(save(alice, ALICE, "Al"));
+      await assertFails(save(alice, BOB, "Silly"));
+      await assertFails(save(alice, BOB, deleteField()));
+      await assertFails(save(alice, "stranger", "Hi"));
+      for (const invalid of INVALID) {
+        await assertFails(save(alice, ALICE, invalid));
+      }
+      const chat = doc(alice, "chats", chatId);
+      await assertFails(updateDoc(chat, {memberDisplayNames: {[ALICE]: "Al"}}));
+      await assertFails(updateDoc(chat, {memberDisplayNames: deleteField()}));
+      await assertFails(updateDoc(chat, {memberDisplayNames: "Al"}));
+      for (const other of [{updatedAt: serverTimestamp()}, {threadStyle: "notes"}, {createdBy: BOB}, {extra: 1}]) {
+        await assertFails(updateDoc(chat, {[`memberDisplayNames.${ALICE}`]: "Ally", ...other}));
+      }
+      await assertSucceeds(save(alice, ALICE, deleteField()));
+      const saved = (await getDoc(chat)).data().memberDisplayNames;
+      assert.deepEqual(saved, {[BOB]: "Bobby"});
+    }
+  });
+
+  it("denies people outside the chat, new chats, and blocked 1:1 chats", async () => {
+    await assertFails(setDoc(doc(authed(ALICE, ALICE_PHONE), "chats", dmId), {
+      ...dmChat(), memberDisplayNames: {[ALICE]: "Ali"},
+    }));
+    await seedChats();
+    await assertFails(updateDoc(doc(authed(CARA, CARA_PHONE), "chats", dmId), {[`memberDisplayNames.${CARA}`]: "C"}));
+    await assertFails(updateDoc(doc(testEnv.unauthenticatedContext().firestore(), "chats", dmId), {
+      [`memberDisplayNames.${ALICE}`]: "A",
+    }));
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      await setDoc(doc(context.firestore(), "blocks", ALICE), {uids: [BOB]});
+      await setDoc(doc(context.firestore(), "blockedBy", BOB), {uids: [ALICE]});
+    });
+    for (const [uid, phone] of [[ALICE, ALICE_PHONE], [BOB, BOB_PHONE]]) {
+      const save = (chatId) => updateDoc(doc(authed(uid, phone), "chats", chatId), {[`memberDisplayNames.${uid}`]: "X"});
+      await assertFails(save(dmId));
+      await assertSucceeds(save(groupId));
+    }
+  });
+
+  it("keeps the other chat updates working, and the names of people who left", async () => {
+    await seedChats({memberDisplayNames: {[ALICE]: "Ali", [BOB]: "Bobby"}});
+    const bob = authed(BOB, BOB_PHONE);
+    for (const chatId of [dmId, groupId]) {
+      const chat = doc(bob, "chats", chatId);
+      await assertSucceeds(updateDoc(chat, {[`typingAt.${BOB}`]: serverTimestamp()}));
+      await assertSucceeds(updateDoc(chat, {
+        lastMessageText: "Hi", lastMessageSenderId: BOB, lastMessageAt: serverTimestamp(), updatedAt: serverTimestamp(),
+      }));
+      await assertSucceeds(updateDoc(chat, {threadStyle: "notes"}));
+    }
+    await assertSucceeds(updateDoc(doc(bob, "chats", groupId), {
+      memberIds: arrayRemove(BOB), [`memberPhones.${BOB}`]: deleteField(), updatedAt: serverTimestamp(),
+    }));
+  });
+});
+
 describe("publicProfiles and phoneNumbers", () => {
   it("lets authenticated users read public profiles and phone lookups", async () => {
     await seedFamily();
@@ -2636,6 +2728,7 @@ describe("blocking", () => {
       typingAt: mapOf(ids, new Date()),
       lastReadAt: mapOf(ids, new Date()),
       mutedBy: mapOf(ids, false),
+      memberDisplayNames: mapOf(ids, "x".repeat(40)),
     };
     await testEnv.withSecurityRulesDisabled(async (context) => {
       await setDoc(doc(context.firestore(), "chats", "full"), full);
@@ -2646,6 +2739,7 @@ describe("blocking", () => {
     await assertSucceeds(send(alice, ALICE, "full"));
     await assertSucceeds(updateDoc(fullChat, {[`mutedBy.${ALICE}`]: true}));
     await assertSucceeds(updateDoc(fullChat, {threadStyle: "compact"}));
+    await assertSucceeds(updateDoc(fullChat, {[`memberDisplayNames.${ALICE}`]: "Ali"}));
     await assertSucceeds(updateDoc(fullChat, {backgroundPath: deleteField(), backgroundArea: deleteField()}));
     const fewer = ids.slice(0, 15);
     // Removing two people by naming another one twice.
@@ -3126,6 +3220,24 @@ describe("games", () => {
     await assertFails(getDoc(at(as(PLAYED), "games", "g1", "results", "other")));
   });
 
+  it("hides the word and the tiles of Word Guess the same way", async () => {
+    await seeded(async (db) => {
+      await updateDoc(at(db, "messages", "g1"), {game: {id: "g1", kind: "wordGuess"}});
+      await updateDoc(at(db, "games", "g1"), {kind: "wordGuess"});
+      await setDoc(at(db, "games", "g1", "results", "current"), {word: "apple", patterns: {[PLAYED]: ["ccccc"]}});
+      await setDoc(doc(db, "gameSecrets", "games_g1"), {word: "apple", guesses: {[JOINED]: ["paper"]}});
+    });
+    for (const uid of [STARTER, JOINED, IDLE]) {
+      await assertFails(getDoc(results(uid)));
+      await assertFails(getDoc(doc(as(uid), "gameSecrets", "games_g1")));
+    }
+    await assertSucceeds(getDoc(results(PLAYED)));
+    await assertFails(updateDoc(results(PLAYED), {word: "paper"}));
+    await assertFails(setDoc(at(as(PLAYED), "messages", "forged"), message({game: {id: "forged", kind: "wordGuess"}})));
+    await seeded((db) => updateDoc(at(db, "games", "g1"), {status: "finished"}));
+    await assertSucceeds(getDoc(results(JOINED)));
+  });
+
   it("shows the results to every member once the game is finished", async () => {
     await seeded((db) => updateDoc(at(db, "games", "g1"), {status: "finished", finishBy: deleteField()}));
     for (const uid of [PLAYED, JOINED, IDLE]) {
@@ -3165,7 +3277,7 @@ describe("games", () => {
 
   it("keeps the server's collections closed", async () => {
     for (const path of [["gameSecrets", "games_g1"], ["triviaQuestions", "q1"], ["config", "trivia"],
-      ["triviaHistory", "games"], ["gameRateLimits", PLAYED]]) {
+      ["triviaHistory", "games"], ["wordGuessHistory", "games"], ["gameRateLimits", PLAYED]]) {
       await seeded((db) => setDoc(doc(db, ...path), {placeholder: true}));
       await assertFails(getDoc(doc(as(PLAYED), ...path)));
       await assertFails(setDoc(doc(as(PLAYED), ...path), {placeholder: false}));

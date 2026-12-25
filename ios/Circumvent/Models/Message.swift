@@ -138,12 +138,17 @@ struct Message: Identifiable, Codable, Equatable, Hashable, Sendable {
     var isPoll: Bool { !isDeleted && poll != nil }
 
     /// The game of a live card this app version can show.
-    var trivia: (gameId: String, level: TriviaLevel)? {
-        guard !isDeleted, case .trivia(let gameId, let level) = game else { return nil }
-        return (gameId, level)
+    var liveGame: (gameId: String, mode: GameMode)? {
+        guard !isDeleted else { return nil }
+        switch game {
+        case .trivia(let gameId, let level): return (gameId, .trivia(level))
+        case .wordGuess(let gameId): return (gameId, .wordGuess)
+        case .gemBlitz(let gameId): return (gameId, .gemBlitz)
+        case .unsupported, nil: return nil
+        }
     }
 
-    var gameId: String? { trivia?.gameId }
+    var gameId: String? { liveGame?.gameId }
 
     /// Storage path of the JPEG to show in the bubble: the thumbnail when present,
     /// else the full photo. Videos without a poster frame return nil (never decode MP4 as an image).

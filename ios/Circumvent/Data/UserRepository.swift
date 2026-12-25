@@ -100,6 +100,7 @@ final class UserRepository {
         uid: String,
         phoneNumber: String,
         displayName: String,
+        chatDisplayName: String?,
         avatarColor: String,
         bubbleTextColor: String?,
         existing: UserProfile?,
@@ -110,6 +111,8 @@ final class UserRepository {
             throw UserRepositoryError.invalidDisplayName
         }
 
+        let chatDisplayName = ChatDisplayName.clean(chatDisplayName).map(ChatDisplayName.limited)
+
         let batch = db.batch()
         let userRef = db.collection("users").document(uid)
         let publicRef = db.collection("publicProfiles").document(uid)
@@ -119,6 +122,7 @@ final class UserRepository {
         if existing != nil {
             batch.updateData([
                 "displayName": trimmed,
+                "chatDisplayName": chatDisplayName ?? FieldValue.delete(),
                 "avatarColor": avatarColor,
                 "bubbleTextColor": bubbleTextColor ?? FieldValue.delete(),
                 "updatedAt": now
@@ -133,6 +137,9 @@ final class UserRepository {
                 "createdAt": now,
                 "updatedAt": now
             ]
+            if let chatDisplayName {
+                userData["chatDisplayName"] = chatDisplayName
+            }
             if let bubbleTextColor {
                 userData["bubbleTextColor"] = bubbleTextColor
             }
@@ -151,6 +158,9 @@ final class UserRepository {
             "avatarColor": avatarColor,
             "updatedAt": now
         ]
+        if let chatDisplayName {
+            publicData["chatDisplayName"] = chatDisplayName
+        }
         if let bubbleTextColor {
             publicData["bubbleTextColor"] = bubbleTextColor
         }

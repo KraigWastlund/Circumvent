@@ -18,6 +18,7 @@ import type {Auth} from "firebase-admin/auth";
 import {FieldPath, FieldValue, type Firestore} from "firebase-admin/firestore";
 import {HttpsError} from "firebase-functions/https";
 import {gameSecretsId} from "./games";
+import {WORD_GUESS_KIND} from "./wordGuess";
 import {requireAuthUid, type CallableRequestLike} from "./members";
 
 /**
@@ -86,17 +87,23 @@ export async function deleteIdentity(db: Firestore, uid: string): Promise<void> 
 
 /**
  * Takes the person out of every group, their phone number out of 1:1 chats, and deletes
- * their unanswered group invites and requests to join. Leaves
- * updatedAt alone so chats don't jump up in other people's lists.
+ * their unanswered group invites and requests to join. Also removes the names they chose for
+ * single chats. Leaves updatedAt alone so chats don't jump up in other people's lists.
  */
 export async function leaveChats(db: Firestore, uid: string): Promise<void> {
   const chats = await db.collection("chats").where("memberIds", "array-contains", uid).get();
+  const chatName = new FieldPath("memberDisplayNames", uid);
+  // Also in groups they left before, where their messages still show it.
+  const named = await db.collection("chats").orderBy(chatName).get();
+  const current = new Set(chats.docs.map((chat) => chat.id));
   const invites = await db.collectionGroup("invites").where("uid", "==", uid).get();
   const requests = await db.collectionGroup("joinRequests").where("uid", "==", uid).get();
   const phone = new FieldPath("memberPhones", uid);
   const typing = new FieldPath("typingAt", uid);
   const writer = db.bulkWriter();
-  const writes = [...[...invites.docs, ...requests.docs].map((doc) => writer.delete(doc.ref)), ...chats.docs.map((chat) => (
+  const namedBefore = named.docs.filter((chat) => !current.has(chat.id));
+  const writes = [...[...invites.docs, ...requests.docs].map((doc) => writer.delete(doc.ref)),
+    ...namedBefore.map((chat) => writer.update(chat.ref, chatName, FieldValue.delete())), ...chats.docs.map((chat) => (
     chat.get("isGroup") === true
       ? writer.update(
         chat.ref,
@@ -105,8 +112,11 @@ export async function leaveChats(db: Firestore, uid: string): Promise<void> {
         typing, FieldValue.delete(),
         new FieldPath("lastReadAt", uid), FieldValue.delete(),
         new FieldPath("mutedBy", uid), FieldValue.delete(),
+        chatName, FieldValue.delete(),
       )
-      : writer.update(chat.ref, phone, DELETED_ACCOUNT_LABEL, typing, FieldValue.delete())
+      : writer.update(
+        chat.ref, phone, DELETED_ACCOUNT_LABEL, typing, FieldValue.delete(), chatName, FieldValue.delete(),
+      )
   ))];
   // allSettled first, so no write is left unhandled when one of them fails.
   const results = Promise.allSettled(writes);
@@ -118,7 +128,7 @@ export async function leaveChats(db: Firestore, uid: string): Promise<void> {
 }
 
 /**
- * Removes the person's place, score and answers from every game, including those in chats they
+ * Removes the person's place, score and answers or guesses from every game, including those in chats they
  * left. That frees their place in an open game. The winner isn't stored, so it changes with the
  * scores.
  */
@@ -130,14 +140,15 @@ export async function leaveGames(db: Firestore, uid: string): Promise<void> {
     await db.runTransaction(async (tx) => {
       // Read first, so this takes turns with someone else's answers to the same game.
       const [game, results, secrets] = await tx.getAll(ref, resultsRef, secretsRef);
+      const isWordGuess = game.get("kind") === WORD_GUESS_KIND;
       if (game.exists) {
         tx.update(ref, {playerIds: FieldValue.arrayRemove(uid), playedIds: FieldValue.arrayRemove(uid)});
       }
       if (results.exists) {
-        tx.update(resultsRef, new FieldPath("scores", uid), FieldValue.delete());
+        tx.update(resultsRef, new FieldPath(isWordGuess ? "patterns" : "scores", uid), FieldValue.delete());
       }
       if (secrets.exists) {
-        tx.update(secretsRef, new FieldPath("picks", uid), FieldValue.delete());
+        tx.update(secretsRef, new FieldPath(isWordGuess ? "guesses" : "picks", uid), FieldValue.delete());
       }
     });
   }

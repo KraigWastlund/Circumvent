@@ -5,20 +5,80 @@ import Observation
 /// games show the text. Only the server writes one; see `firebase/functions/src/games.ts`.
 enum GameCard: Codable, Equatable, Hashable, Sendable {
     case trivia(gameId: String, level: TriviaLevel)
+    case wordGuess(gameId: String)
+    case gemBlitz(gameId: String)
     /// Broken, or a kind or level of game this app version doesn't know: shows the message's text.
     case unsupported
 
     static let field = "game"
     static let triviaKind = "trivia"
-    static let previewText = "Trivia"
-    static let symbol = "questionmark.bubble"
+    static let wordGuessKind = "wordGuess"
+    static let gemBlitzKind = "gemBlitz"
 
     static func decode(_ value: Any?) -> GameCard? {
         guard let value else { return nil }
-        guard let map = value as? [String: Any], map["kind"] as? String == triviaKind,
-              let id = map["id"] as? String, MediaPaths.isValidObjectId(id),
-              let level = (map["level"] as? String).flatMap(TriviaLevel.init) else { return .unsupported }
-        return .trivia(gameId: id, level: level)
+        guard let map = value as? [String: Any],
+              let id = map["id"] as? String, MediaPaths.isValidObjectId(id) else { return .unsupported }
+        switch map["kind"] as? String {
+        case triviaKind:
+            guard let level = (map["level"] as? String).flatMap(TriviaLevel.init) else { return .unsupported }
+            return .trivia(gameId: id, level: level)
+        case wordGuessKind:
+            return .wordGuess(gameId: id)
+        case gemBlitzKind:
+            return .gemBlitz(gameId: id)
+        default:
+            return .unsupported
+        }
+    }
+}
+
+/// A game someone can start, as chosen in the + menu.
+enum GameMode: Equatable, Hashable, Sendable {
+    case trivia(TriviaLevel)
+    case wordGuess
+    case gemBlitz
+
+    /// For the card and the game's screens.
+    var title: String {
+        switch self {
+        case .trivia(let level): return level.title
+        case .wordGuess: return WordGuess.title
+        case .gemBlitz: return GemBlitz.title
+        }
+    }
+
+    /// Everywhere else, such as the chat list and the + menu: without a level.
+    var previewText: String {
+        switch self {
+        case .trivia: return "Trivia"
+        case .wordGuess: return WordGuess.title
+        case .gemBlitz: return GemBlitz.title
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .trivia: return "questionmark.bubble"
+        case .wordGuess: return "w.square"
+        case .gemBlitz: return "diamond"
+        }
+    }
+}
+
+/// A chat has one game of Word Guess and one of Gem Blitz a day. This is how today's stands for
+/// someone who asked for a new one. The names are what the server sends.
+enum TodaysGame: String, Sendable {
+    /// They can still play it.
+    case started
+    /// They are done with it, or it has ended.
+    case played
+
+    func message(for title: String) -> String {
+        switch self {
+        case .started: return "Today's \(title) is already in this chat."
+        case .played: return "Today's \(title) is already played — come back tomorrow."
+        }
     }
 }
 
@@ -27,13 +87,14 @@ enum TriviaLevel: String, CaseIterable, Codable, Sendable {
     case easy, medium, hard, mixed
 
     var name: String { rawValue.capitalized }
-    /// For the card and the game's screens. Everywhere else it's only `GameCard.previewText`.
+    /// For the card and the game's screens. Everywhere else it's only `GameMode.previewText`.
     var title: String { "\(name) Trivia" }
 }
 
 // MARK: - What the server sends
 
-/// `chats/{chatId}/games/{gameId}`: who has a place and who has played.
+/// `chats/{chatId}/games/{gameId}`: who has a place and who has played. The same for Word Guess
+/// and Gem Blitz, except for the winners.
 struct TriviaGame: Equatable, Sendable {
     /// Room for a whole chat. A game only fills up when people leave after joining and others
     /// take their place. Keep the same as `MAX_PLAYERS` in `games.ts`.
@@ -60,7 +121,8 @@ struct TriviaGame: Equatable, Sendable {
 
 extension TriviaGame {
     init?(data: [String: Any]) {
-        guard data["kind"] as? String == GameCard.triviaKind,
+        guard let kind = data["kind"] as? String, 
+              [GameCard.triviaKind, GameCard.wordGuessKind, GameCard.gemBlitzKind].contains(kind),
               let status = data["status"] as? String, ["open", "finished"].contains(status),
               let playerIds = data["playerIds"] as? [String],
               let playedIds = data["playedIds"] as? [String] else { return nil }
@@ -112,6 +174,37 @@ extension TriviaResults {
     }
 }
 
+/// The results of any kind of game.
+enum GameResults: Equatable, Sendable {
+    case trivia(TriviaResults)
+    case wordGuess(WordGuessResults)
+    case gemBlitz(GemBlitzResults)
+
+    init?(data: [String: Any]) {
+        if let results = TriviaResults(data: data) {
+            self = .trivia(results)
+        } else if let results = WordGuessResults(data: data) {
+            self = .wordGuess(results)
+        } else if let results = GemBlitzResults(data: data) {
+            self = .gemBlitz(results)
+        } else {
+            return nil
+        }
+    }
+
+    var trivia: TriviaResults? {
+        if case .trivia(let results) = self { results } else { nil }
+    }
+
+    var wordGuess: WordGuessResults? {
+        if case .wordGuess(let results) = self { results } else { nil }
+    }
+
+    var gemBlitz: GemBlitzResults? {
+        if case .gemBlitz(let results) = self { results } else { nil }
+    }
+}
+
 /// What someone gets for their answers. Asking again gives the same score and picks.
 struct TriviaResult: Decodable, Equatable, Sendable {
     var score: Int
@@ -142,7 +235,7 @@ enum GameEntry: Decodable, Equatable, Sendable {
 enum GameFailure: Error, Equatable, Sendable {
     /// Codes the server sends in the error's details.
     enum Reason: String, CaseIterable, Sendable {
-        case full, ended, deleted, notReady, nobodyToPlay, unavailable, notJoined
+        case full, ended, deleted, notReady, nobodyToPlay, unavailable, notJoined, notAWord
     }
 
     case refused(Reason)
@@ -163,6 +256,7 @@ enum GameFailure: Error, Equatable, Sendable {
         // Said the same way whoever blocked whom, so nobody is told they were blocked.
         case .refused(.unavailable): return "Games aren't available in this chat right now."
         case .refused(.notJoined): return "You don't have a place in this game any more. Close it and tap Play again."
+        case .refused(.notAWord): return "That's not in the word list."
         case .offline: return "Games need a connection. Check yours and try again."
         case .signedOut: return "Sign in again to continue."
         case .notAMember: return "You're no longer in this chat."
@@ -183,7 +277,7 @@ struct FollowedGame: Equatable, Sendable {
     /// Nil while it loads.
     var game: TriviaGame?
     /// Nil until this person may read them.
-    var results: TriviaResults?
+    var results: GameResults?
     /// The game can't be read.
     var isUnavailable = false
     /// The game can be read, but its results can't.
@@ -200,7 +294,7 @@ struct GameFeed {
 
     var uid: String
     var listenToGame: Listen<TriviaGame>
-    var listenToResults: Listen<TriviaResults>
+    var listenToResults: Listen<GameResults>
     /// People in a game, whose names are needed.
     var onPeople: (Set<String>) -> Void = { _ in }
 }
@@ -297,8 +391,14 @@ struct PlayerScore: Identifiable, Equatable, Sendable {
     /// The player's uid.
     var id: String
     var name: String
+    /// Right answers or points, or how many guesses were made.
     var score: Int
     var isWinner: Bool
+    /// The score as it is shown, and for VoiceOver.
+    var text: String
+    var spoken: String
+    /// The tiles of Word Guess.
+    var pattern: [String] = []
 }
 
 enum TriviaText {
@@ -326,7 +426,12 @@ enum TriviaText {
         return playedIds.enumerated()
             .compactMap { index, uid in scores[uid].map { (index, uid, $0) } }
             .sorted { ($1.2, $0.0) < ($0.2, $1.0) }
-            .map { PlayerScore(id: $0.1, name: shownName(name($0.1)), score: $0.2, isWinner: winners.contains($0.1)) }
+            .map {
+                PlayerScore(
+                    id: $0.1, name: shownName(name($0.1)), score: $0.2, isWinner: winners.contains($0.1),
+                    text: "\($0.2)", spoken: points($0.2)
+                )
+            }
     }
 
     static func winnerText(_ scores: [PlayerScore]) -> String? {
@@ -334,7 +439,7 @@ enum TriviaText {
         return winners.first.map { winner(names: winners.map(\.name), score: $0.score) }
     }
 
-    private static func shownName(_ name: String?) -> String {
+    static func shownName(_ name: String?) -> String {
         let trimmed = name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         return trimmed.isEmpty ? "Someone" : trimmed
     }
@@ -349,6 +454,8 @@ struct GameCardState: Equatable, Sendable {
     var action: String?
 
     static let play = "Play"
+    /// For a game of Word Guess or Gem Blitz that was left.
+    static let goOn = "Continue"
     static let seeResults = "See Results"
 
     init(status: String, scores: [PlayerScore] = [], action: String? = nil) {
@@ -357,26 +464,41 @@ struct GameCardState: Equatable, Sendable {
         self.action = action
     }
 
-    init(_ followed: FollowedGame?, uid: String, name: (String) -> String?) {
+    init(_ followed: FollowedGame?, mode: GameMode = .trivia(.mixed), uid: String, name: (String) -> String?) {
         guard let game = followed?.game else {
             self.init(status: followed?.isUnavailable == true ? "This game can't be opened right now" : "Loading…")
             return
         }
-        let played = TriviaText.played(game.playedIds.count)
+        // Unlike Trivia, which starts over.
+        let canGoOn = mode == .wordGuess || mode == .gemBlitz
+        let count = game.playedIds.count
+        let played = canGoOn ? WordGuessText.played(count) : TriviaText.played(count)
         if game.isFinished {
             guard !game.playedIds.isEmpty else {
                 self.init(status: TriviaText.nobodyPlayed, action: Self.seeResults)
                 return
             }
-            let scores = TriviaText.scores(playedIds: game.playedIds, scores: followed?.results?.scores ?? [:], name: name)
-            self.init(
-                status: TriviaText.winnerText(scores) ?? "This game has ended",
-                scores: scores, action: Self.seeResults
-            )
+            var status: String?
+            var scores: [PlayerScore] = []
+            switch followed?.results {
+            case .trivia(let results):
+                scores = TriviaText.scores(playedIds: game.playedIds, scores: results.scores, name: name)
+                status = TriviaText.winnerText(scores)
+            case .wordGuess(let results):
+                scores = WordGuessText.scores(playedIds: game.playedIds, patterns: results.patterns, name: name)
+                status = scores.isEmpty ? nil : WordGuessText.winnerText(scores)
+            case .gemBlitz(let results):
+                scores = GemBlitzText.scores(playedIds: game.playedIds, scores: results.scores, name: name)
+                status = GemBlitzText.winnerText(scores)
+            case nil:
+                break
+            }
+            self.init(status: status ?? "This game has ended", scores: scores, action: Self.seeResults)
         } else if game.playedIds.contains(uid) {
             self.init(status: "\(played). Waiting for the others.", action: Self.seeResults)
         } else if game.hasPlace(for: uid) {
-            self.init(status: played, action: Self.play)
+            let isGoingOn = canGoOn && game.playerIds.contains(uid)
+            self.init(status: played, action: isGoingOn ? Self.goOn : Self.play)
         } else {
             self.init(status: "\(played). This game is full.")
         }

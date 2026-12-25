@@ -22,7 +22,8 @@ final class MessageCipherTests: XCTestCase {
     }
 
     func testReadsBackWhatItWrote() throws {
-        for text in ["Hi", "Grüße 👨‍👩‍👧 مرحبا", String(repeating: "a", count: 4000)] {
+        // Not a short word: base64 can contain one by chance. It never has a space.
+        for text in ["Hi there", "Grüße 👨‍👩‍👧 مرحبا", String(repeating: "a", count: 4000)] {
             let sealed = try MessageCipher.seal(text, key: key)
             XCTAssertTrue(MessageCipher.isSealed(sealed))
             XCTAssertFalse(sealed.contains(text))

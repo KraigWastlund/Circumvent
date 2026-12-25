@@ -17,7 +17,7 @@ struct AttachmentButton: View {
     let onCaptured: (CameraCapture) -> Void
     let onGif: (GifAttachment) -> Void
     let onPoll: () -> Void
-    let onTrivia: (TriviaLevel) -> Void
+    let onGame: (GameMode) -> Void
     let onFormat: () -> Void
     let onError: (String) -> Void
 
@@ -40,7 +40,7 @@ struct AttachmentButton: View {
             onCamera: openCamera,
             onGif: { showGifPicker = true },
             onPoll: onPoll,
-            onTrivia: onTrivia,
+            onGame: onGame,
             onLists: { showLists = true },
             onFormat: onFormat
         )
@@ -132,7 +132,7 @@ struct AttachmentButton: View {
 struct AttachmentMenu: View, Equatable {
     let hasFormatting: Bool
     let isStartingGame: Bool
-    /// Without enough questions there is no Trivia, and so no Game menu: it's the only game.
+    /// Without enough questions there is no Trivia. Word Guess is always there.
     let isTriviaReady: Bool
     /// Formatting needs Yak Yak Plus.
     let isFormatLocked: Bool
@@ -141,7 +141,7 @@ struct AttachmentMenu: View, Equatable {
     let onCamera: () -> Void
     let onGif: () -> Void
     let onPoll: () -> Void
-    let onTrivia: (TriviaLevel) -> Void
+    let onGame: (GameMode) -> Void
     let onLists: () -> Void
     let onFormat: () -> Void
 
@@ -173,20 +173,26 @@ struct AttachmentMenu: View, Equatable {
             Button(action: onPoll) {
                 Label("Poll", systemImage: "chart.bar.xaxis")
             }
-            if isTriviaReady {
-                Menu {
+            Menu {
+                if isTriviaReady {
                     Menu {
                         ForEach(TriviaLevel.allCases, id: \.self) { level in
-                            Button(level.name) { onTrivia(level) }
+                            Button(level.name) { onGame(.trivia(level)) }
                         }
                     } label: {
-                        Label(GameCard.previewText, systemImage: GameCard.symbol)
+                        Label(GameMode.trivia(.mixed).previewText, systemImage: GameMode.trivia(.mixed).symbol)
                     }
-                } label: {
-                    Label("Game", systemImage: "gamecontroller")
                 }
-                .disabled(isStartingGame)
+                Button { onGame(.wordGuess) } label: {
+                    Label(GameMode.wordGuess.previewText, systemImage: GameMode.wordGuess.symbol)
+                }
+                Button { onGame(.gemBlitz) } label: {
+                    Label(GameMode.gemBlitz.previewText, systemImage: GameMode.gemBlitz.symbol)
+                }
+            } label: {
+                Label("Game", systemImage: "gamecontroller")
             }
+            .disabled(isStartingGame)
             Button(action: onLists) {
                 Label("Lists", systemImage: "checklist")
             }
@@ -205,7 +211,7 @@ struct AttachmentMenu: View, Equatable {
                 }
                 .contentShape(Rectangle())
         }
-        .accessibilityLabel(isTriviaReady ? "Add photo, GIF, poll, game, list or formatting" : "Add photo, GIF, poll, list or formatting")
+        .accessibilityLabel("Add photo, GIF, poll, game, list or formatting")
         .accessibilityValue(hasFormatting ? "Draft has formatting" : "")
     }
 

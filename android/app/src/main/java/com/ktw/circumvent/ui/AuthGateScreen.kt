@@ -81,18 +81,11 @@ fun AuthGateScreen(
             )
 
             if (!awaitingCode) {
-                OutlinedTextField(
-                    value = state.phoneInput,
-                    onValueChange = viewModel::onPhoneChanged,
-                    label = { Text("Phone number") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true,
-                )
+                PhoneNumberField(viewModel.phone, viewModel::onPhoneChanged, Modifier.fillMaxWidth())
                 Spacer(Modifier.height(12.dp))
                 Button(
                     onClick = { viewModel.sendCode(activity) },
-                    enabled = !state.isWorking && PhoneNumberNormalizer.normalize(state.phoneInput) != null,
+                    enabled = !state.isWorking && PhoneNumberNormalizer.normalize(viewModel.phone.text) != null,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     if (state.isWorking) CircularProgressIndicator(modifier = Modifier.height(18.dp), strokeWidth = 2.dp)

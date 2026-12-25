@@ -145,11 +145,12 @@ internal fun StyledMessageRow(
     onOpenMedia: () -> Unit,
     onInspect: (TapbackAggregate) -> Unit,
     effect: RowEffect? = null,
+    game: GameCardInfo? = null,
 ) {
     val row = StyledRow(
         message, sender, startsRun, statusText, currentUid, tombstone,
         menuTarget = Modifier.messageMenuTarget(menuOpen, onMenuTarget).effectMotion(effect),
-        onLongPress, onOpenMedia, onInspect, effect,
+        onLongPress, onOpenMedia, onInspect, effect, game,
     )
     // Over a photo all of these are see-through, so what's in them needs no backing of its own.
     CompositionLocalProvider(LocalThreadSurface provides LocalThreadSurface.current.inside) {
@@ -175,6 +176,7 @@ private class StyledRow(
     val onOpenMedia: () -> Unit,
     val onInspect: (TapbackAggregate) -> Unit,
     val effect: RowEffect?,
+    val game: GameCardInfo?,
 ) {
     val isHidden = effect?.isHidden == true
     val isDeleted get() = tombstone != null
@@ -222,7 +224,7 @@ private fun NonTextContent(row: StyledRow, voiceColors: BubbleColors, compact: B
     if (tombstone != null) {
         DeletedMessageBubble(tombstone.text, tombstone.timeText)
     } else {
-        MessageAttachment(row.message, row.currentUid, voiceColors, row.onOpenMedia, row.onLongPress, compact)
+        MessageAttachment(row.message, row.currentUid, voiceColors, row.onOpenMedia, row.onLongPress, compact, row.game)
     }
 }
 
@@ -505,6 +507,7 @@ private fun NoteRow(row: StyledRow) {
 internal fun stickyNoteWidth(message: Message, fontScale: Float): Float = when {
     message.isDeleted -> 210 * fontScale
     message.isVoice -> 240f
+    message.game != null -> 280f
     message.hasAttachment -> {
         val width = message.gif?.width ?: message.width
         val height = message.gif?.height ?: message.height

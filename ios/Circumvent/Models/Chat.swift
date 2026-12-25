@@ -26,6 +26,8 @@ struct Chat: Identifiable, Codable, Equatable, Hashable, Sendable {
     var typingAt: [String: Date]
     var lastReadAt: [String: Date]
     var mutedBy: [String: Bool]
+    /// Names people chose for this chat only, by uid. See `ChatDisplayName`.
+    var memberDisplayNames: [String: String]
     /// Shared by every member; nil until someone picks a style.
     var threadStyle: ThreadStyle?
     /// Storage path of the background image every member sees; nil for none.
@@ -49,6 +51,7 @@ struct Chat: Identifiable, Codable, Equatable, Hashable, Sendable {
         typingAt: [String: Date] = [:],
         lastReadAt: [String: Date] = [:],
         mutedBy: [String: Bool] = [:],
+        memberDisplayNames: [String: String] = [:],
         threadStyle: ThreadStyle? = nil,
         backgroundPath: String? = nil,
         backgroundArea: BackgroundArea? = nil
@@ -68,6 +71,7 @@ struct Chat: Identifiable, Codable, Equatable, Hashable, Sendable {
         self.typingAt = typingAt
         self.lastReadAt = lastReadAt
         self.mutedBy = mutedBy
+        self.memberDisplayNames = memberDisplayNames
         self.threadStyle = threadStyle
         self.backgroundPath = backgroundPath
         self.backgroundArea = backgroundArea
