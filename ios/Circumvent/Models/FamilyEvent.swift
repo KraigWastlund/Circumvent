@@ -72,6 +72,9 @@ struct FamilyEvent: Identifiable, Equatable, Sendable {
     /// This person's own profile entry, not a copy of someone else's.
     var isOwnProfileEntry: Bool { chatId == nil && sharedWith != nil }
 
+    /// Someone else's profile entry can only be changed by them.
+    var isEditable: Bool { profileOwner == nil }
+
     var isPrivate: Bool { chatId == nil && (sharedWith ?? []).isEmpty }
 
     /// What to list for `uid` in one chat, or everywhere without one. A profile entry comes up

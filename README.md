@@ -158,6 +158,12 @@ The first time, deploy in this order:
 - **Android video button**: the video camera button left of the microphone records up to 5 seconds with the front camera, never the rear one (`PhoneClipCamera`). It follows Live Mode like the microphone. On: hold to record, release to send, slide left to cancel; at 5 seconds it sends by itself, unless the finger is sliding to cancel. Off: tap to start, then Send or Cancel; at 5 seconds it stops and waits for one of them. Interrupted recordings and ones under half a second are discarded (`VideoClipRecorder`). Without microphone access the video has no sound. The clip then goes through `MediaOutbox` like a video from the camera app.
 - **Android Labs**: Settings > Labs has experiments to try out, saved on the phone (`Labs.kt`). Debug builds show it; in others, tapping the version at the bottom of Settings 7 times shows it for good. To add one, declare a `LabsFlag` with its choices and add it to `Labs.flags`; the row comes by itself. *Composer Mic & Video Layout* chooses between separate mic and video buttons (5 buttons, the default) and one button that opens into both above it (4 buttons, `RecordPicker`). With 4 buttons and Live Mode on: hold, slide up onto the mic or camera, release to send, slide left to cancel. Off: tap it, tap one, then Send or Cancel. A phone without a front camera or microphone keeps the separate button.
 
+## Labs (iOS)
+
+Settings > Labs has experiments to try out, saved on the device (`Labs.swift`). Debug and TestFlight builds show it (`TestBuild`, which asks StoreKit and falls back to the sandbox receipt). In App Store builds, tapping the version at the bottom of Settings 7 times shows it for good; until then every experiment uses its default. To add one, make an enum of its choices that conforms to `LabsFlag`, add it to `Labs.flags`, and read it with `@LabsStorage`.
+
+- **Composer Mic & Video Layout**: 5 buttons (default) or 4 buttons, where one button opens into the microphone (left) and camera (right) above it (`RecordPicker`). In Live Mode: hold, slide onto one, release to send, slide left to cancel. Otherwise: tap it, tap one, then Send.
+
 ## Birthdays and events (iOS)
 
 The gift button on the chat list shows all of them; Chat info shows one chat's. Each one is either private (`users/{uid}/events`) or shared with one chat (`chats/{chatId}/events`), where any member can change or delete it. New ones start as "Only me" unless added from Chat info. Birthdays have no year.

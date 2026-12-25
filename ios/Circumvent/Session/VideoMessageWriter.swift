@@ -1,7 +1,8 @@
 import AVFoundation
 import Foundation
 
-/// Writes camera frames and microphone sound into one MP4 of at most `maxDuration`.
+/// Writes camera frames and microphone sound into one small MP4 of at most `maxDuration`, which
+/// is sent as it is (see `VideoProcessor.prepareRecorded`).
 /// Not thread-safe: use it from one queue.
 final class VideoMessageWriter {
     enum VideoResult: Equatable {
@@ -11,8 +12,20 @@ final class VideoMessageWriter {
         case failed
     }
 
+    /// The short side of the picture. Bigger frames are scaled down to it, smaller ones are kept.
+    static let maxShortSide = 480
+    static let videoBitRate = 1_000_000
+    /// Fixed instead of what the microphone suggests, which has a much higher bit rate.
+    /// Any microphone's sound is converted to this.
+    static let audioSettings: [String: Any] = [
+        AVFormatIDKey: kAudioFormatMPEG4AAC,
+        AVSampleRateKey: 44_100,
+        AVNumberOfChannelsKey: 1,
+        AVEncoderBitRateKey: 64_000
+    ]
+
     let url: URL
-    private let audioSettings: [String: Any]?
+    private let hasSound: Bool
     private let maxDuration: TimeInterval
     private var writer: AVAssetWriter?
     private var videoInput: AVAssetWriterInput?
@@ -21,15 +34,14 @@ final class VideoMessageWriter {
     private var lastVideoTime = CMTime.negativeInfinity
     private var isOver = false
 
-    /// `audioSettings` is nil for a video without sound.
-    init(audioSettings: [String: Any]?, maxDuration: TimeInterval = VideoMessageLimits.maxDuration) {
-        self.audioSettings = audioSettings
+    init(hasSound: Bool, maxDuration: TimeInterval = VideoMessageLimits.maxDuration) {
+        self.hasSound = hasSound
         self.maxDuration = maxDuration
         url = FileManager.default.temporaryDirectory
             .appendingPathComponent("circumvent-video-message-\(UUID().uuidString).mp4")
     }
 
-    /// The first frame starts the clip and sets its size.
+    /// The first frame starts the clip and sets its shape.
     func appendVideo(_ frame: CMSampleBuffer) -> VideoResult {
         guard !isOver else { return .reachedLimit }
         let time = CMSampleBufferGetPresentationTimeStamp(frame)
@@ -81,22 +93,35 @@ final class VideoMessageWriter {
         try? FileManager.default.removeItem(at: url)
     }
 
+    /// The size to encode frames of `width` x `height` at. Even numbers, as H.264 needs.
+    static func outputSize(width: Int, height: Int) -> (width: Int, height: Int) {
+        let scale = min(1, Double(maxShortSide) / Double(max(1, min(width, height))))
+        func scaled(_ side: Int) -> Int { max(2, Int((Double(side) * scale / 2).rounded()) * 2) }
+        return (scaled(width), scaled(height))
+    }
+
     private func start(with frame: CMSampleBuffer, at time: CMTime) -> Bool {
         guard let format = CMSampleBufferGetFormatDescription(frame),
               let writer = try? AVAssetWriter(outputURL: url, fileType: .mp4) else { return false }
-        let size = CMVideoFormatDescriptionGetDimensions(format)
+        writer.shouldOptimizeForNetworkUse = true
+        let frameSize = CMVideoFormatDescriptionGetDimensions(format)
+        let size = Self.outputSize(width: Int(frameSize.width), height: Int(frameSize.height))
         let video = AVAssetWriterInput(mediaType: .video, outputSettings: [
             AVVideoCodecKey: AVVideoCodecType.h264,
-            AVVideoWidthKey: Int(size.width),
-            AVVideoHeightKey: Int(size.height),
-            // High, because the outbox compresses the clip again like any other video.
-            AVVideoCompressionPropertiesKey: [AVVideoAverageBitRateKey: 10_000_000]
+            AVVideoWidthKey: size.width,
+            AVVideoHeightKey: size.height,
+            // Fill, so that rounding the size to even numbers leaves no black line at the edge.
+            AVVideoScalingModeKey: AVVideoScalingModeResizeAspectFill,
+            AVVideoCompressionPropertiesKey: [
+                AVVideoAverageBitRateKey: Self.videoBitRate,
+                AVVideoProfileLevelKey: AVVideoProfileLevelH264HighAutoLevel
+            ] as [String: Any]
         ])
         video.expectsMediaDataInRealTime = true
         guard writer.canAdd(video) else { return false }
         writer.add(video)
-        if let audioSettings, writer.canApply(outputSettings: audioSettings, forMediaType: .audio) {
-            let audio = AVAssetWriterInput(mediaType: .audio, outputSettings: audioSettings)
+        if hasSound, writer.canApply(outputSettings: Self.audioSettings, forMediaType: .audio) {
+            let audio = AVAssetWriterInput(mediaType: .audio, outputSettings: Self.audioSettings)
             audio.expectsMediaDataInRealTime = true
             if writer.canAdd(audio) {
                 writer.add(audio)

@@ -7,6 +7,9 @@ enum CameraCapture {
     case photo(UIImage)
     /// A recording in our temporary directory, owned by whoever holds the capture.
     case video(URL)
+    /// A quick video message from `VideoMessageRecorder`, also a file of ours. It is small
+    /// already, so this file itself is uploaded.
+    case quickVideo(URL)
 
     /// The longest clip the camera records. Even very detailed footage of this length fits
     /// under the 50 MB video cap after `VideoProcessor` compresses it, so a recording can't
@@ -18,7 +21,7 @@ enum CameraCapture {
     var kind: MediaKind {
         switch self {
         case .photo: return .image
-        case .video: return .video
+        case .video, .quickVideo: return .video
         }
     }
 
@@ -33,7 +36,10 @@ enum CameraCapture {
 
     /// Deletes the recording, if there is one.
     func removeFile() {
-        if case .video(let url) = self { VideoProcessor.removeTemporaryFile(url) }
+        switch self {
+        case .photo: break
+        case .video(let url), .quickVideo(let url): VideoProcessor.removeTemporaryFile(url)
+        }
     }
 
     private static func adopt(movie: URL) -> URL? {

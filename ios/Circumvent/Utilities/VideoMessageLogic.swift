@@ -2,27 +2,24 @@ import Foundation
 
 /// Limits of a quick video message, recorded with the composer's video button.
 enum VideoMessageLimits {
-    /// Recording stops at this length. A held button then sends the clip; otherwise it waits for Send.
+    /// Recording stops at this length, and the clip waits for Send or Cancel, also with a held button.
     static let maxDuration: TimeInterval = 5
     /// Shorter recordings are dropped as accidental taps.
     static let minDuration: TimeInterval = 0.5
 }
 
-/// What a held video button does as the finger slides, is lifted, or time runs out.
+/// What a held video button does as the finger slides, or time runs out.
 enum VideoMessageHold {
     enum Action: Equatable {
         case keepRecording
         case cancel
-        case send
+        /// The hold is over, and the clip waits for Send or Cancel as if it was started with a tap.
+        case askToSend
     }
-
-    /// Sliding left further than this looks like the start of a cancel, so a clip that reaches
-    /// its full length then isn't sent until the finger goes back or is lifted.
-    static let cancelIntent: CGFloat = 24
 
     /// `offset` is how far the finger slid (negative = left).
     static func action(offset: CGFloat, cancelDistance: CGFloat, reachedLimit: Bool) -> Action {
         if offset <= -cancelDistance { return .cancel }
-        return reachedLimit && offset > -cancelIntent ? .send : .keepRecording
+        return reachedLimit ? .askToSend : .keepRecording
     }
 }

@@ -439,7 +439,8 @@ struct HoldToRecordButton: View {
     }
 }
 
-private struct RecordButtonIcon: View {
+/// Icon of a composer button that records.
+struct RecordButtonIcon: View {
     let systemImage: String
     var size: CGFloat = 20
     var hasBacking = true

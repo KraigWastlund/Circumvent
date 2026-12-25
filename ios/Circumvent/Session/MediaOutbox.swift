@@ -175,7 +175,8 @@ final class MediaOutbox {
                 }
                 job.payload = prepared
                 if case .camera(let capture)? = job.source {
-                    capture.removeFile()
+                    // A quick video is uploaded as it is, so its file now belongs to the payload.
+                    if case .quickVideo = capture {} else { capture.removeFile() }
                     job.source = nil
                 }
                 if case .pasted? = job.source { job.source = nil }
@@ -215,6 +216,10 @@ final class MediaOutbox {
         case .camera(.video(let url))?:
             return .video(try await Task.detached(priority: .userInitiated) {
                 try await VideoProcessor.prepareUpload(from: url)
+            }.value)
+        case .camera(.quickVideo(let url))?:
+            return .video(try await Task.detached(priority: .userInitiated) {
+                try await VideoProcessor.prepareRecorded(at: url)
             }.value)
         case .pasted(let data)?:
             return .image(try await Task.detached(priority: .userInitiated) {
