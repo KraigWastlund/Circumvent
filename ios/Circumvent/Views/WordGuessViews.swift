@@ -394,11 +394,11 @@ private struct WordKeyboard: View {
                 ForEach(Self.rows.indices, id: \.self) { index in
                     let isLast = index == Self.rows.count - 1
                     HStack(spacing: Self.gap) {
-                        if isLast { enter.frame(width: wide) }
+                        if isLast { delete.frame(width: wide) }
                         ForEach(Self.rows[index], id: \.self) { letter in
                             key(letter).frame(width: width)
                         }
-                        if isLast { delete.frame(width: wide) }
+                        if isLast { enter.frame(width: wide) }
                     }
                     .frame(maxWidth: .infinity)
                 }
