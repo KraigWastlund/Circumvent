@@ -75,7 +75,7 @@ class ChatSurpriseTest {
                     senderId = "ann",
                     type = if (it.optBoolean("event")) MessageType.MEMBER_ADDED else MessageType.TEXT,
                     text = it.opt("text") as? String,
-                    isGifOrPoll = it.optBoolean("gif") || it.optBoolean("poll"),
+                    isStandIn = it.optBoolean("gif") || it.optBoolean("poll"),
                     isEdited = it.optBoolean("edited"),
                     createdAtEpochMs = it.getLong("sentAtMs"),
                     isSending = it.optBoolean("sending"),

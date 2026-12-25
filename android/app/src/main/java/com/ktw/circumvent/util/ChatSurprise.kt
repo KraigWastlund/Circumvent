@@ -101,7 +101,7 @@ object ChatSurprise {
 
     /** Whether the message can start it. One that was edited can't, whatever it says now. */
     fun isSentence(message: Message, sentenceHash: ULong = SENTENCE_HASH): Boolean =
-        message.type == MessageType.TEXT && !message.isGifOrPoll && message.gif == null &&
+        message.type == MessageType.TEXT && !message.isStandIn && message.gif == null &&
             !message.isSending && !message.isDeleted && !message.isEdited &&
             message.text != null && matches(message.text, sentenceHash)
 

@@ -670,7 +670,7 @@ fun ChatThreadScreen(
                         }
                         ChatSurpriseLines(
                             surprise[message.id].orEmpty(), dayStarts,
-                            nameOf = { session.profileFor(it)?.displayName }, state.nowEpochMs, zone, timeReveal,
+                            nameOf = { session.profileIn(state.chat, it)?.displayName }, state.nowEpochMs, zone, timeReveal,
                         )
                     }
                 }
