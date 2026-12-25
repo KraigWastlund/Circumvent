@@ -107,10 +107,22 @@ class MessageComposerTest {
         assertTrue(ComposerMenu().items.isEmpty())
         assertEquals(listOf("Photo Library", "GIF"), ComposerMenu(onGif = {}, onPhotoLibrary = {}).items.map { it.label })
         assertEquals(
-            listOf("Photo Library", "Take Photo", "Take Video", "GIF", "Lists", "Format Text"),
-            ComposerMenu({}, {}, {}, {}, {}, {}).items.map { it.label },
+            listOf("Photo Library", "Take Photo", "Take Video", "GIF", "Game", "Lists", "Format Text"),
+            ComposerMenu({}, {}, {}, {}, {}, {}, {}).items.map { it.label },
         )
         assertEquals(listOf("Edit Formatting"), ComposerMenu(onFormat = {}, hasFormatting = true).items.map { it.label })
+    }
+
+    @Test
+    fun gamesAreBehindTheirOwnRow() {
+        var started = 0
+        val items = ComposerMenu(onGif = {}, onWordGuess = { started++ }, onLists = {}).items
+        assertEquals(listOf("GIF", "Game", "Lists"), items.map { it.label })
+        val game = items[1].choices.single()
+        assertEquals("Word Guess", game.label)
+        game.onClick()
+        assertEquals(1, started)
+        assertEquals(listOf("Lists"), ComposerMenu(onLists = {}).items.map { it.label })
     }
 
     @Test

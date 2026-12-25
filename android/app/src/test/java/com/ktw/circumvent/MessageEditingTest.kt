@@ -53,7 +53,7 @@ class MessageEditingTest {
         assertFalse(MessageEditing.canEdit(text("m1", from = ""), ""))
         assertFalse(MessageEditing.canEdit(message.copy(type = MessageType.IMAGE), "alice"))
         assertFalse(MessageEditing.canEdit(message.copy(isDeleted = true, text = null), "alice"))
-        assertFalse(MessageEditing.canEdit(message.copy(isGifOrPoll = true), "alice"))
+        assertFalse(MessageEditing.canEdit(message.copy(isStandIn = true), "alice"))
     }
 
     @Test
@@ -110,11 +110,11 @@ class MessageEditingTest {
         val data = mapOf("senderId" to "alice", "type" to "text", "text" to "Hi", "createdAt" to 1L)
         val plain = FirestoreMapper.message("m1", "c1", data)!!
         assertFalse(plain.isEdited)
-        assertFalse(plain.isGifOrPoll)
+        assertFalse(plain.isStandIn)
         assertTrue(FirestoreMapper.message("m1", "c1", data + ("editedAt" to 2L))!!.isEdited)
         // While the server hasn't confirmed the time.
         assertTrue(FirestoreMapper.message("m1", "c1", data + ("editedAt" to null))!!.isEdited)
-        assertTrue(FirestoreMapper.message("m1", "c1", data + ("gif" to mapOf("id" to "1")))!!.isGifOrPoll)
+        assertTrue(FirestoreMapper.message("m1", "c1", data + ("gif" to mapOf("id" to "1")))!!.isStandIn)
         assertEquals("{}", FirestoreMapper.message("m1", "c1", data + ("formatting" to "{}"))!!.formatting)
         val deleted = FirestoreMapper.message("m1", "c1", data + mapOf("editedAt" to 2L, "deleted" to true))!!
         assertFalse(deleted.isEdited)

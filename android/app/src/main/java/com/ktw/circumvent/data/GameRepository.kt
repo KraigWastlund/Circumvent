@@ -1,0 +1,126 @@
+package com.ktw.circumvent.data
+
+import com.google.firebase.firestore.DocumentReference
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.MetadataChanges
+import com.google.firebase.functions.FirebaseFunctions
+import com.google.firebase.functions.FirebaseFunctionsException
+import com.ktw.circumvent.model.ChatGame
+import com.ktw.circumvent.model.GameKind
+import com.ktw.circumvent.model.WordGuessResults
+import com.ktw.circumvent.model.WordGuessState
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.tasks.await
+
+/** Where games come from. Everything but listening throws a [GameException]. */
+interface GameSource {
+    fun observeGame(chatId: String, gameId: String): Flow<Reading<ChatGame?>>
+
+    /** Only for people who are done, or once the game has ended. */
+    fun observeResults(chatId: String, gameId: String): Flow<Reading<WordGuessResults?>>
+
+    /** Starts a game, which posts its card, and returns its id. */
+    suspend fun start(chatId: String, kind: GameKind): String
+
+    /** Takes a place, or gets back to a game that was left halfway. */
+    suspend fun join(chatId: String, gameId: String): WordGuessState
+
+    /**
+     * @param turn How many guesses were there before this one. The server counts nothing when that
+     * isn't right, so a guess whose reply was lost can be sent again.
+     */
+    suspend fun guess(chatId: String, gameId: String, word: String, turn: Int): WordGuessState
+}
+
+/**
+ * Games go through Cloud Functions, so nobody can see the word before playing or change a result.
+ * The app only reads what the rules allow.
+ */
+class GameRepository(
+    private val db: FirebaseFirestore = FirebaseFirestore.getInstance(),
+    private val functions: FirebaseFunctions = FirebaseFunctions.getInstance(),
+) : GameSource {
+    private fun game(chatId: String, gameId: String): DocumentReference =
+        db.collection("chats").document(chatId).collection("games").document(gameId)
+
+    override fun observeGame(chatId: String, gameId: String): Flow<Reading<ChatGame?>> =
+        observe(game(chatId, gameId), GameMapper::game)
+
+    override fun observeResults(chatId: String, gameId: String): Flow<Reading<WordGuessResults?>> =
+        observe(game(chatId, gameId).collection("results").document("current"), GameMapper::results)
+
+    private fun <T : Any> observe(ref: DocumentReference, map: (Map<String, *>) -> T?): Flow<Reading<T?>> = callbackFlow {
+        // Metadata changes too, so a missing copy on this phone is followed by the server's answer.
+        val registration = ref.addSnapshotListener(MetadataChanges.INCLUDE) { snapshot, error ->
+            if (snapshot == null) {
+                close(error ?: IllegalStateException("The game is unavailable."))
+                return@addSnapshotListener
+            }
+            trySend(documentReading(snapshot.data?.let(map), snapshot.exists(), snapshot.metadata.isFromCache))
+        }
+        awaitClose { registration.remove() }
+    }
+
+    override suspend fun start(chatId: String, kind: GameKind): String =
+        call("startGame", GameMapper.startRequest(chatId, kind), GameMapper::startedId)
+
+    override suspend fun join(chatId: String, gameId: String): WordGuessState =
+        call("joinGame", GameMapper.joinRequest(chatId, gameId), GameMapper::state)
+
+    override suspend fun guess(chatId: String, gameId: String, word: String, turn: Int): WordGuessState =
+        call("guessWord", GameMapper.guessRequest(chatId, gameId, word, turn), GameMapper::state)
+
+    private suspend fun <T : Any> call(name: String, request: Map<String, Any>, map: (Any?) -> T?): T {
+        val reply = try {
+            functions.getHttpsCallable(name).call(request).await().getData()
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            throw GameException.from(error)
+        }
+        return map(reply) ?: throw GameException(null, GameException.UNKNOWN)
+    }
+}
+
+/** Why starting, joining or guessing didn't work, with the text to show. */
+class GameException(val reason: Reason?, message: String) : Exception(message) {
+    /** Codes the server sends in the error's details. */
+    enum class Reason(val wire: String, val text: String) {
+        FULL("full", "This game is full."),
+        ENDED("ended", "This game has ended."),
+        DELETED("deleted", "This game was deleted."),
+        NOT_READY("notReady", "Games aren't ready yet."),
+        NOBODY_TO_PLAY("nobodyToPlay", "There's nobody else in this chat to play with."),
+
+        /** Said the same way whoever blocked whom, so nobody is told they were blocked. */
+        UNAVAILABLE("unavailable", "Games aren't available in this chat right now."),
+        NOT_JOINED("notJoined", "You don't have a place in this game any more. Close it and tap Play again."),
+        NOT_A_WORD("notAWord", "That's not in the word list."),
+    }
+
+    constructor(reason: Reason) : this(reason, reason.text)
+
+    companion object {
+        const val UNKNOWN = "That didn't work. Try again."
+
+        fun from(error: Throwable): GameException {
+            val functionsError = error as? FirebaseFunctionsException
+            return of(functionsError?.code?.name, functionsError?.details, ServerErrors.text(error, UNKNOWN))
+        }
+
+        /** @param code Null when the server wasn't reached. [text] is for errors without a reason. */
+        fun of(code: String?, details: Any?, text: String): GameException {
+            val wire = (details as? Map<*, *>)?.get("reason")
+            val reason = Reason.entries.firstOrNull { it.wire == wire }
+            return when {
+                reason != null -> GameException(reason)
+                // The functions never say this themselves: they aren't deployed yet.
+                code == "NOT_FOUND" -> GameException(Reason.NOT_READY)
+                else -> GameException(null, text)
+            }
+        }
+    }
+}

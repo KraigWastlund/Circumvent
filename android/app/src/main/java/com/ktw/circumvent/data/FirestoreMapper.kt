@@ -162,8 +162,8 @@ object FirestoreMapper {
             text = (data["text"] as? String)?.let { keys.open(it, chatId) },
             formatting = (data["formatting"] as? String).takeIf { type == MessageType.TEXT },
             effect = MessageEffect.fromWire(data["celebration"])
-                .takeIf { type == MessageType.TEXT && "gif" !in data && "poll" !in data },
-            isGifOrPoll = "gif" in data || "poll" in data,
+                .takeIf { type == MessageType.TEXT && "gif" !in data && "poll" !in data && "game" !in data },
+            isStandIn = "gif" in data || "poll" in data || "game" in data,
             // The time itself is null until the server confirms the edit.
             isEdited = "editedAt" in data,
             mediaPath = data["mediaPath"] as? String,
@@ -175,6 +175,7 @@ object FirestoreMapper {
             contentType = data["contentType"] as? String,
             waveform = data["waveform"] as? String,
             gif = if (type == MessageType.TEXT && data["deleted"] != true) GifMessage.decode(data[GifMessage.FIELD]) else null,
+            game = if (type == MessageType.TEXT) GameMapper.cardKind(data["game"]) else null,
             list = if (type == MessageType.LIST_CHANGE) sharedListLink(data) else null,
             createdAtEpochMs = createdAt,
             tapbacks = tapbacks,

@@ -79,6 +79,7 @@ import com.ktw.circumvent.data.VoicePlayer
 import com.ktw.circumvent.data.VoiceRecorder
 import com.ktw.circumvent.model.AvatarPalette
 import com.ktw.circumvent.model.Chat
+import com.ktw.circumvent.model.GameKind
 import com.ktw.circumvent.model.Message
 import com.ktw.circumvent.model.MessageHelpers
 import com.ktw.circumvent.model.MessageType
@@ -186,8 +187,10 @@ fun ChatThreadScreen(
     // Group info also names the people who are invited.
     // A shared list names who checked things off, who may have left.
     val checkedOffBy = viewModel.sharedLists?.open?.content?.elements.orEmpty().mapNotNull { it.doneBy }.toSet()
-    val followed = remember(people, state.invites, checkedOffBy) {
-        people + state.invites.map { it.uid } + checkedOffBy
+    // So does a game, whose players may have left as well.
+    val players = viewModel.games.people
+    val followed = remember(people, state.invites, checkedOffBy, players) {
+        people + state.invites.map { it.uid } + checkedOffBy + players
     }
     LaunchedEffect(followed) { onShowPeople(followed) }
     // The other person in this one-to-one chat, when the user has blocked them.
@@ -239,8 +242,17 @@ fun ChatThreadScreen(
         playNew = voice?.isLiveMode == true && !recorder.isActive && video?.recorder?.isActive != true &&
             viewerTarget == null &&
             state.info == null && state.report == null && state.editDrafts.isEmpty() && viewModel.gifPicker == null &&
-            viewModel.formatEditor == null && viewModel.sharedLists == null,
+            viewModel.formatEditor == null && viewModel.sharedLists == null && viewModel.openGame == null,
         isRecording = recorder.phase == VoiceRecorder.Phase.Recording,
+    )
+
+    // Nothing else is open, so a game that was just started may take the screen.
+    val canOpenGame by rememberUpdatedState(
+        !state.accessLost && blockedUid == null && state.info == null && state.report == null &&
+            state.editDrafts.isEmpty() && viewModel.gifPicker == null && viewModel.formatEditor == null &&
+            viewModel.sharedLists == null && viewerTarget == null && reactionTarget == null && deleteTarget == null &&
+            emojiReactionTarget == null && selectableText == null && inspector == null && !isChoosingEffect &&
+            !recorder.isActive && video?.recorder?.isActive != true,
     )
 
     // Not for older messages: only something new at the bottom has to be marked read.
@@ -259,6 +271,7 @@ fun ChatThreadScreen(
             viewModel.closeGifs()
             viewModel.closeFormatEditor()
             viewModel.closeLists()
+            viewModel.closeGame()
             viewModel.cancelPickedBackground()
             recorder.cancel()
             video?.recorder?.cancel()
@@ -291,6 +304,17 @@ fun ChatThreadScreen(
     // Over Chat info when opened from there, so Back returns to it.
     viewModel.sharedLists?.let { lists ->
         SharedListsScreen(lists, session, onClose = viewModel::closeLists)
+        return
+    }
+
+    viewModel.openGame?.let { play ->
+        WordGuessScreen(
+            play = play,
+            uid = session.uid.orEmpty(),
+            name = { session.profileFor(it)?.displayName },
+            isCardDeleted = state.messages.any { it.id == play.gameId && it.isDeleted },
+            onClose = viewModel::closeGame,
+        )
         return
     }
 
@@ -515,6 +539,19 @@ fun ChatThreadScreen(
                         viewedMessageId = message.id
                     }
                     val effect = RowEffect.of(effects, message)
+                    val game = message.game?.let {
+                        val followedGame by viewModel.games.follow(message.id).collectAsStateWithLifecycle()
+                        GameCardInfo(
+                            GameCardState.of(followedGame, session.uid.orEmpty()) { session.profileFor(it)?.displayName },
+                            onOpen = {
+                                if (!state.accessLost) {
+                                    VoicePlayer.shared.pause()
+                                    stopRecording()
+                                    viewModel.openGame(message.id)
+                                }
+                            },
+                        )
+                    }
                     Column(
                         Modifier
                             // A bubble that grows goes over its neighbors.
@@ -569,6 +606,7 @@ fun ChatThreadScreen(
                                     onOpenMedia = onOpenMedia,
                                     onInspect = { inspector = it },
                                     effect = effect,
+                                    game = game,
                                 )
                             } else if (tombstone != null) {
                                 Box(
@@ -598,6 +636,7 @@ fun ChatThreadScreen(
                                     onOpenMedia = onOpenMedia,
                                     onInspect = { inspector = it },
                                     effect = effect,
+                                    game = game,
                                 )
                             }
                         }
@@ -675,6 +714,9 @@ fun ChatThreadScreen(
                             onTakePhoto = camera?.takePhoto,
                             onTakeVideo = camera?.takeVideo,
                             onGif = if (KlipyClient.shared != null) viewModel::openGifs else null,
+                            onWordGuess = {
+                                viewModel.startGame(GameKind.WORD_GUESS) { canOpenGame }
+                            },
                             onLists = {
                                 stopRecording()
                                 viewModel.openLists()
@@ -912,6 +954,7 @@ private fun MessageBubble(
     onOpenMedia: () -> Unit,
     onInspect: (TapbackAggregate) -> Unit,
     effect: RowEffect?,
+    game: GameCardInfo?,
 ) {
     val isOverPhoto = LocalThreadSurface.current.isOverPhoto
     val smallPrint = listOfNotNull(
@@ -947,7 +990,7 @@ private fun MessageBubble(
             val colors = threadBubbleColors(senderColorHex, senderTextColorHex, outgoing)
             if (message.hasAttachment) {
                 Box(Modifier.messageMenuTarget(menuOpen, onMenuTarget)) {
-                    MessageAttachment(message, currentUid, colors, onOpenMedia, onLongPress)
+                    MessageAttachment(message, currentUid, colors, onOpenMedia, onLongPress, game = game)
                 }
             } else {
                 val body = rememberMessageText(message, colors.text, background = colors.solid.toRgb(), isHidden = effect?.isHidden == true)

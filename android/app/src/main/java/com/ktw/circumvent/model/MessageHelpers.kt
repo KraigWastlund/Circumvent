@@ -6,6 +6,7 @@ import com.ktw.circumvent.util.MessageDeletion
 object MessageHelpers {
     fun previewText(message: Message): String {
         if (message.isDeleted) return MessageDeletion.DELETED_LABEL
+        if (message.game == GameKind.WORD_GUESS) return WordGuess.NAME
         return when (message.type) {
             MessageType.TEXT -> {
                 val trimmed = message.text?.trim().orEmpty()
@@ -31,7 +32,7 @@ object MessageHelpers {
      */
     fun copyableText(message: Message): String? =
         message.text?.trim()?.takeIf {
-            !message.isDeleted && message.type == MessageType.TEXT && !message.isGifOrPoll && it.isNotEmpty()
+            !message.isDeleted && message.type == MessageType.TEXT && !message.isStandIn && it.isNotEmpty()
         }
 
     /** What a text message's bubble shows: [previewText] with the message's formatting. */

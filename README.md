@@ -118,6 +118,7 @@ node firebase/scripts/message-encryption.mjs disable --project circumvent-ktw   
 - The card is a `text` message with a `game` map (`id`, `kind`, `level`). The level is stored only there, and shows on the card, in the title of the game's screens and in the notification that a game started. Everywhere else it's only "Trivia". Android and older iOS versions show its text, "Ann started Trivia. Update Yak Yak to play." It can be reacted to, replied to, pinned and deleted by whoever started it, not copied or edited. Deleting it closes the game for everyone.
 - Only the functions `startGame`, `joinGame` and `submitGame` write games. `chats/{chatId}/games/{gameId}` says who has a place and who has played. The right answers and scores are in `results/current` under it, which the Firestore rules open to people who have played, and to the whole chat once the game has ended. Everyone's answers are in `gameSecrets`, for the server only.
 - `firebase/tests/gameContract.json` has examples of what the functions and the app exchange. The tests of both use it, so change it together with them.
+- **Android** plays Word Guess (Game > Word Guess in the + menu) with the same functions and documents; `GameMapperTest` reads the same contract file. It can't play Trivia yet, so a Trivia card shows its text there. The guesses are only on the server: opening a game again calls `joinGame` and goes on where it was left.
 
 This repo is public, so the questions aren't in it. Keep them in a file somewhere else, and load them with a script that checks the file first:
 
