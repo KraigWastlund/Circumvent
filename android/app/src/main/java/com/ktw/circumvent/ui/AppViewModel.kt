@@ -150,8 +150,10 @@ class AppViewModel(
     fun titleFor(chat: Chat): String =
         ChatIdentity.displayTitle(chat, _state.value.uid.orEmpty(), _state.value.publicProfiles)
 
-    /** [newPhoto] is the finished JPEG chosen during profile setup. */
-    fun saveProfile(displayName: String, avatarColor: String, newPhoto: ByteArray? = null) {
+    /**
+     * [newPhoto] is the finished JPEG chosen during profile setup. [bubbleTextColor] is null for Auto.
+     */
+    fun saveProfile(displayName: String, avatarColor: String, bubbleTextColor: String?, newPhoto: ByteArray? = null) {
         val uid = _state.value.uid ?: return
         val phone = _state.value.phoneNumber
         if (phone.isNullOrBlank()) {
@@ -171,7 +173,7 @@ class AppViewModel(
                     .onFailure { photoProblem = it.message.orEmpty() }
             }
             runCatching {
-                users.saveProfile(uid, phone, displayName, avatarColor, existing, photoURL)
+                users.saveProfile(uid, phone, displayName, avatarColor, bubbleTextColor, existing, photoURL)
             }.onSuccess {
                 photoProblem?.let { problem ->
                     val notice = "Your profile was saved, but the photo couldn't be uploaded. $problem " +
@@ -204,7 +206,7 @@ class AppViewModel(
         }
         launchToTheEnd {
             runCatching {
-                users.saveProfile(uid, phone, changed.displayName, changed.avatarColor, saved)
+                users.saveProfile(uid, phone, changed.displayName, changed.avatarColor, changed.bubbleTextColor, saved)
             }.onSuccess {
                 // Not worth an error: saving the birthday again also corrects the name.
                 if (changed.displayName != saved.displayName) {

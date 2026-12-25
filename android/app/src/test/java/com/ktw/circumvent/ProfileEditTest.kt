@@ -2,6 +2,7 @@ package com.ktw.circumvent
 
 import com.ktw.circumvent.model.ProfileEdit
 import com.ktw.circumvent.model.UserProfile
+import com.ktw.circumvent.model.publicCard
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -36,6 +37,28 @@ class ProfileEditTest {
             assertNull(ProfileEdit(displayName = name).appliedTo(saved))
             assertEquals(saved.copy(avatarColor = "#C45C26"), ProfileEdit(name, "#C45C26").appliedTo(saved))
         }
+    }
+
+    @Test
+    fun theFontColorCanBePickedAndPutBackToAuto() {
+        val yellow = saved.copy(bubbleTextColor = "#FFE680")
+        assertEquals(yellow, ProfileEdit(bubbleTextColor = "#FFE680").appliedTo(saved))
+        assertEquals(saved, ProfileEdit(bubbleTextColor = ProfileEdit.AUTO).appliedTo(yellow))
+        assertNull(ProfileEdit(bubbleTextColor = ProfileEdit.AUTO).appliedTo(saved))
+        assertNull(ProfileEdit(bubbleTextColor = "#ffe680").appliedTo(yellow))
+    }
+
+    @Test
+    fun otherChangesKeepTheFontColor() {
+        val yellow = saved.copy(bubbleTextColor = "#FFE680")
+        assertNull(ProfileEdit().appliedTo(yellow))
+        assertEquals(yellow.copy(avatarColor = "#C45C26"), ProfileEdit(avatarColor = "#C45C26").appliedTo(yellow))
+    }
+
+    @Test
+    fun othersSeeTheFontColor() {
+        assertEquals("#FFE680", saved.copy(bubbleTextColor = "#FFE680").publicCard().bubbleTextColor)
+        assertNull(saved.publicCard().bubbleTextColor)
     }
 
     @Test
