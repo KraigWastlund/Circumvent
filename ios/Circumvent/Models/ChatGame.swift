@@ -7,6 +7,7 @@ enum GameCard: Codable, Equatable, Hashable, Sendable {
     case trivia(gameId: String, level: TriviaLevel)
     case wordGuess(gameId: String)
     case gemBlitz(gameId: String)
+    case wordHunt(gameId: String)
     /// Broken, or a kind or level of game this app version doesn't know: shows the message's text.
     case unsupported
 
@@ -14,6 +15,7 @@ enum GameCard: Codable, Equatable, Hashable, Sendable {
     static let triviaKind = "trivia"
     static let wordGuessKind = "wordGuess"
     static let gemBlitzKind = "gemBlitz"
+    static let wordHuntKind = "wordHunt"
 
     static func decode(_ value: Any?) -> GameCard? {
         guard let value else { return nil }
@@ -27,6 +29,8 @@ enum GameCard: Codable, Equatable, Hashable, Sendable {
             return .wordGuess(gameId: id)
         case gemBlitzKind:
             return .gemBlitz(gameId: id)
+        case wordHuntKind:
+            return .wordHunt(gameId: id)
         default:
             return .unsupported
         }
@@ -38,6 +42,7 @@ enum GameMode: Equatable, Hashable, Sendable {
     case trivia(TriviaLevel)
     case wordGuess
     case gemBlitz
+    case wordHunt
 
     /// For the card and the game's screens.
     var title: String {
@@ -45,6 +50,7 @@ enum GameMode: Equatable, Hashable, Sendable {
         case .trivia(let level): return level.title
         case .wordGuess: return WordGuess.title
         case .gemBlitz: return GemBlitz.title
+        case .wordHunt: return WordHunt.title
         }
     }
 
@@ -54,6 +60,7 @@ enum GameMode: Equatable, Hashable, Sendable {
         case .trivia: return "Trivia"
         case .wordGuess: return WordGuess.title
         case .gemBlitz: return GemBlitz.title
+        case .wordHunt: return WordHunt.title
         }
     }
 
@@ -62,11 +69,23 @@ enum GameMode: Equatable, Hashable, Sendable {
         case .trivia: return "questionmark.bubble"
         case .wordGuess: return "w.square"
         case .gemBlitz: return "diamond"
+        case .wordHunt: return "square.grid.4x3.fill"
+        }
+    }
+
+    /// Swiping is part of these, so they cover the screen instead of being a sheet.
+    var coversScreen: Bool { self == .gemBlitz || self == .wordHunt }
+
+    /// Someone who left goes on where they were, unlike in Trivia, which starts over.
+    var canGoOn: Bool {
+        switch self {
+        case .trivia: return false
+        case .wordGuess, .gemBlitz, .wordHunt: return true
         }
     }
 }
 
-/// A chat has one game of Word Guess and one of Gem Blitz a day. This is how today's stands for
+/// A chat has one game each of Word Guess, Gem Blitz and Word Hunt a day. This is how today's stands for
 /// someone who asked for a new one. The names are what the server sends.
 enum TodaysGame: String, Sendable {
     /// They can still play it.
@@ -93,8 +112,8 @@ enum TriviaLevel: String, CaseIterable, Codable, Sendable {
 
 // MARK: - What the server sends
 
-/// `chats/{chatId}/games/{gameId}`: who has a place and who has played. The same for Word Guess
-/// and Gem Blitz, except for the winners.
+/// `chats/{chatId}/games/{gameId}`: who has a place and who has played. The same for every kind of
+/// game, except for the winners.
 struct TriviaGame: Equatable, Sendable {
     /// Room for a whole chat. A game only fills up when people leave after joining and others
     /// take their place. Keep the same as `MAX_PLAYERS` in `games.ts`.
@@ -122,7 +141,7 @@ struct TriviaGame: Equatable, Sendable {
 extension TriviaGame {
     init?(data: [String: Any]) {
         guard let kind = data["kind"] as? String, 
-              [GameCard.triviaKind, GameCard.wordGuessKind, GameCard.gemBlitzKind].contains(kind),
+              [GameCard.triviaKind, GameCard.wordGuessKind, GameCard.gemBlitzKind, GameCard.wordHuntKind].contains(kind),
               let status = data["status"] as? String, ["open", "finished"].contains(status),
               let playerIds = data["playerIds"] as? [String],
               let playedIds = data["playedIds"] as? [String] else { return nil }
@@ -179,6 +198,7 @@ enum GameResults: Equatable, Sendable {
     case trivia(TriviaResults)
     case wordGuess(WordGuessResults)
     case gemBlitz(GemBlitzResults)
+    case wordHunt(WordHuntResults)
 
     init?(data: [String: Any]) {
         if let results = TriviaResults(data: data) {
@@ -187,6 +207,8 @@ enum GameResults: Equatable, Sendable {
             self = .wordGuess(results)
         } else if let results = GemBlitzResults(data: data) {
             self = .gemBlitz(results)
+        } else if let results = WordHuntResults(data: data) {
+            self = .wordHunt(results)
         } else {
             return nil
         }
@@ -202,6 +224,10 @@ enum GameResults: Equatable, Sendable {
 
     var gemBlitz: GemBlitzResults? {
         if case .gemBlitz(let results) = self { results } else { nil }
+    }
+
+    var wordHunt: WordHuntResults? {
+        if case .wordHunt(let results) = self { results } else { nil }
     }
 }
 
@@ -399,6 +425,8 @@ struct PlayerScore: Identifiable, Equatable, Sendable {
     var spoken: String
     /// The tiles of Word Guess.
     var pattern: [String] = []
+    /// Shown under the name, such as the longest word in Word Hunt.
+    var detail: String?
 }
 
 enum TriviaText {
@@ -454,7 +482,7 @@ struct GameCardState: Equatable, Sendable {
     var action: String?
 
     static let play = "Play"
-    /// For a game of Word Guess or Gem Blitz that was left.
+    /// For a game that was left; see `GameMode.canGoOn`.
     static let goOn = "Continue"
     static let seeResults = "See Results"
 
@@ -469,10 +497,8 @@ struct GameCardState: Equatable, Sendable {
             self.init(status: followed?.isUnavailable == true ? "This game can't be opened right now" : "Loading…")
             return
         }
-        // Unlike Trivia, which starts over.
-        let canGoOn = mode == .wordGuess || mode == .gemBlitz
         let count = game.playedIds.count
-        let played = canGoOn ? WordGuessText.played(count) : TriviaText.played(count)
+        let played = mode.canGoOn ? WordGuessText.played(count) : TriviaText.played(count)
         if game.isFinished {
             guard !game.playedIds.isEmpty else {
                 self.init(status: TriviaText.nobodyPlayed, action: Self.seeResults)
@@ -490,6 +516,9 @@ struct GameCardState: Equatable, Sendable {
             case .gemBlitz(let results):
                 scores = GemBlitzText.scores(playedIds: game.playedIds, scores: results.scores, name: name)
                 status = GemBlitzText.winnerText(scores)
+            case .wordHunt(let results):
+                scores = WordHuntText.scores(playedIds: game.playedIds, results: results, name: name)
+                status = WordHuntText.winnerText(scores)
             case nil:
                 break
             }
@@ -497,7 +526,7 @@ struct GameCardState: Equatable, Sendable {
         } else if game.playedIds.contains(uid) {
             self.init(status: "\(played). Waiting for the others.", action: Self.seeResults)
         } else if game.hasPlace(for: uid) {
-            let isGoingOn = canGoOn && game.playerIds.contains(uid)
+            let isGoingOn = mode.canGoOn && game.playerIds.contains(uid)
             self.init(status: played, action: isGoingOn ? Self.goOn : Self.play)
         } else {
             self.init(status: "\(played). This game is full.")

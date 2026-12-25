@@ -4,7 +4,7 @@ import FirebaseFunctions
 
 /// Games go through Cloud Functions, so nobody can see an answer before playing or change a
 /// score. The app only reads what the rules allow.
-final class GameRepository: GamePlaying, WordGuessPlaying, GemBlitzPlaying {
+final class GameRepository: GamePlaying, WordGuessPlaying, GemBlitzPlaying, WordHuntPlaying {
     struct StartRequest: Encodable, Sendable {
         let chatId: String
         let kind: String
@@ -22,6 +22,7 @@ final class GameRepository: GamePlaying, WordGuessPlaying, GemBlitzPlaying {
             case .trivia(let level): self.init(chatId: chatId, kind: GameCard.triviaKind, level: level)
             case .wordGuess: self.init(chatId: chatId, kind: GameCard.wordGuessKind)
             case .gemBlitz: self.init(chatId: chatId, kind: GameCard.gemBlitzKind)
+            case .wordHunt: self.init(chatId: chatId, kind: GameCard.wordHuntKind)
             }
         }
     }
@@ -52,6 +53,15 @@ final class GameRepository: GamePlaying, WordGuessPlaying, GemBlitzPlaying {
         let score: Int
     }
 
+    struct WordsRequest: Encodable, Sendable {
+        let chatId: String
+        let gameId: String
+        /// In the order they were found.
+        let words: [String]
+        /// Only for the server's log: it works the score out itself.
+        let score: Int
+    }
+
     struct StartReply: Decodable, Sendable {
         let gameId: String
         /// Only when the chat had its one game of that kind today: `gameId` is that game, not a new one.
@@ -68,7 +78,11 @@ final class GameRepository: GamePlaying, WordGuessPlaying, GemBlitzPlaying {
         let result: GemBlitzResult
     }
 
-    /// Starts a game, which posts its card. For Word Guess and Gem Blitz it can be the one the chat already has today.
+    struct WordsReply: Decodable, Sendable {
+        let result: WordHuntResult
+    }
+
+    /// Starts a game, which posts its card. For every kind but Trivia it can be the one the chat already has today.
     func start(chatId: String, mode: GameMode) async throws -> StartReply {
         try await call("startGame", StartRequest(chatId: chatId, mode: mode))
     }
@@ -99,6 +113,17 @@ final class GameRepository: GamePlaying, WordGuessPlaying, GemBlitzPlaying {
     func submitGemBlitz(chatId: String, gameId: String, moves: [Int], score: Int) async throws -> GemBlitzResult {
         let reply: MovesReply = try await call(
             "submitGame", MovesRequest(chatId: chatId, gameId: gameId, moves: moves, score: score)
+        )
+        return reply.result
+    }
+
+    func joinWordHunt(chatId: String, gameId: String) async throws -> WordHuntEntry {
+        try await call("joinGame", GameRequest(chatId: chatId, gameId: gameId))
+    }
+
+    func submitWordHunt(chatId: String, gameId: String, words: [String], score: Int) async throws -> WordHuntResult {
+        let reply: WordsReply = try await call(
+            "submitGame", WordsRequest(chatId: chatId, gameId: gameId, words: words, score: score)
         )
         return reply.result
     }
