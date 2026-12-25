@@ -28,10 +28,24 @@ export const GAME_NAME = "Trivia";
 /** Room for a whole chat. A game only fills up when people leave after joining and others come. */
 export const MAX_PLAYERS = MAX_GROUP_MEMBERS;
 export const QUESTIONS_PER_GAME = 10;
+/** How hard a question can be, in the order a game asks them. */
+const DIFFICULTIES = ["easy", "medium", "hard"] as const;
+/** How many questions of each difficulty a game of a level has: QUESTIONS_PER_GAME in all. */
+const LEVELS = {
+  easy: {easy: 10, medium: 0, hard: 0},
+  medium: {easy: 0, medium: 10, hard: 0},
+  hard: {easy: 0, medium: 0, hard: 10},
+  mixed: {easy: 3, medium: 4, hard: 3},
+};
 const CHOICES_PER_QUESTION = 4;
 export const GAME_LENGTH_MS = 24 * 60 * 60 * 1000;
 export const START_RATE_LIMIT = 10;
 export const START_RATE_WINDOW_MS = 60 * 60 * 1000;
+
+export type Difficulty = typeof DIFFICULTIES[number];
+export type GameLevel = keyof typeof LEVELS;
+/** Question IDs of each difficulty: those in use (config/trivia), or those a chat has had (triviaHistory). */
+export type QuestionLists = Record<Difficulty, string[]>;
 
 export interface Question {
   text: string;
@@ -96,23 +110,60 @@ export function shuffled<T>(items: readonly T[], random: () => number): T[] {
 }
 
 /**
- * The questions for a chat's next game: ones it hasn't had, then the ones it had longest ago.
- * `history` is what the chat has had, oldest first, and the returned one is ready to store.
- * Undefined when there are too few questions.
+ * `count` questions of one difficulty for a chat's next game: ones it hasn't had, then the ones
+ * it had longest ago. `history` is what the chat has had, oldest first, and the returned one is
+ * ready to store. Undefined when there are too few questions.
  */
 export function pickQuestions(
   bank: string[],
   history: string[],
+  count: number,
   random: () => number,
 ): {ids: string[]; history: string[]} | undefined {
-  if (bank.length < QUESTIONS_PER_GAME) {
+  if (bank.length < count) {
     return undefined;
   }
   const had = history.filter((id) => bank.includes(id));
-  const unused = shuffled(bank.filter((id) => !had.includes(id)), random).slice(0, QUESTIONS_PER_GAME);
-  const again = had.slice(0, QUESTIONS_PER_GAME - unused.length);
+  const unused = shuffled(bank.filter((id) => !had.includes(id)), random).slice(0, count);
+  const again = had.slice(0, count - unused.length);
   const ids = [...unused, ...again];
   return {ids, history: [...had.slice(again.length), ...ids]};
+}
+
+/**
+ * The questions for a chat's next game of a level, with the histories that changed. Undefined
+ * when there are too few of a difficulty it needs.
+ */
+function pickForLevel(
+  level: GameLevel,
+  bank: QuestionLists,
+  history: QuestionLists,
+  random: () => number,
+): {ids: string[]; history: Partial<QuestionLists>} | undefined {
+  const ids: string[] = [];
+  const changed: Partial<QuestionLists> = {};
+  for (const difficulty of DIFFICULTIES) {
+    const count = LEVELS[level][difficulty];
+    if (count === 0) {
+      continue;
+    }
+    const picked = pickQuestions(bank[difficulty], history[difficulty], count, random);
+    if (!picked) {
+      return undefined;
+    }
+    ids.push(...picked.ids);
+    changed[difficulty] = picked.history;
+  }
+  return {ids, history: changed};
+}
+
+/** From config/trivia or triviaHistory. */
+export function questionLists(data: Data | undefined): QuestionLists {
+  return {easy: stringList(data?.easy), medium: stringList(data?.medium), hard: stringList(data?.hard)};
+}
+
+function isLevel(value: unknown): value is GameLevel {
+  return typeof value === "string" && Object.hasOwn(LEVELS, value);
 }
 
 export function parseQuestion(data: Data | undefined): Question | undefined {
@@ -178,6 +229,7 @@ export function cardText(starterName: string): string {
 
 export interface NewGame {
   chatId: string;
+  level: GameLevel;
   starterUid: string;
   questions: Question[];
   finishBy: Date;
@@ -195,13 +247,14 @@ export interface GameTransaction {
   getGame(chatId: string, gameId: string): Promise<Data | undefined>;
   getResults(chatId: string, gameId: string): Promise<Data | undefined>;
   getSecrets(chatId: string, gameId: string): Promise<Data | undefined>;
-  getQuestionIds(): Promise<string[]>;
+  getQuestionIds(): Promise<QuestionLists>;
   getQuestions(ids: string[]): Promise<Array<Data | undefined>>;
-  getHistory(chatId: string): Promise<string[]>;
+  getHistory(chatId: string): Promise<QuestionLists>;
   getStartCount(uid: string): Promise<Data | undefined>;
   /** Writes the card, the chat list preview, the game, its results and its secrets. Returns its id. */
   createGame(game: NewGame): string;
-  setHistory(chatId: string, questionIds: string[]): void;
+  /** Leaves the difficulties that aren't given as they were. */
+  setHistory(chatId: string, lists: Partial<QuestionLists>): void;
   setStartCount(uid: string, state: RateLimitState): void;
   addPlayer(chatId: string, gameId: string, uid: string): void;
   saveAnswers(chatId: string, gameId: string, uid: string, picks: number[], score: number): void;
@@ -339,7 +392,8 @@ export async function handleStartGame(request: CallableRequestLike, deps: GameDe
   const uid = requireAuthUid(request);
   const body = requestObject(request.data);
   const chatId = parseChatId(body.chatId);
-  if (body.kind !== GAME_KIND) {
+  const {kind, level} = body;
+  if (kind !== GAME_KIND || !isLevel(level)) {
     throw new HttpsError("invalid-argument", "Choose a game to start.");
   }
   return deps.runTransaction(async (tx) => {
@@ -357,13 +411,14 @@ export async function handleStartGame(request: CallableRequestLike, deps: GameDe
     if (!quota.allowed) {
       throw new HttpsError("resource-exhausted", "You've started a lot of games. Try again in an hour.");
     }
-    const picked = pickQuestions(bank, history, deps.random);
+    const picked = pickForLevel(level, bank, history, deps.random);
     const questions = picked && (await tx.getQuestions(picked.ids)).map(parseQuestion);
     if (!picked || !questions?.every((question) => question !== undefined)) {
       throw refusal("notReady");
     }
     const gameId = tx.createGame({
       chatId,
+      level,
       starterUid: uid,
       questions: questions.map((question) => withShuffledChoices(question, deps.random)),
       finishBy: new Date(deps.now().getTime() + GAME_LENGTH_MS),

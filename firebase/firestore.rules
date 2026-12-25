@@ -147,9 +147,10 @@ rules_version = '2';
 //       Membership isn't checked: someone may leave while a message waits to be sent, and the
 //       function only notifies members.
 //   - game: map (optional, text only, never changed): id (the same as the message's), kind
-//       ('trivia'). Makes the message a game card. Written only by the startGame Cloud
-//       Function, so nobody can fake one; the text is for app versions from before games. A
-//       game card can't be edited. Deleting it also closes the game's results.
+//       ('trivia'), level ('easy', 'medium', 'hard' or 'mixed'). Makes the message a game
+//       card. Written only by the startGame Cloud Function, so nobody can fake one; the text
+//       is for app versions from before games. A game card can't be edited. Deleting it also
+//       closes the game's results.
 //   - createdAt: timestamp (required, immutable)
 //   - editedAt: timestamp (optional, text only; server time of the sender's last edit)
 //   - reactions: map of uid -> 'thumbsUp' | 'heart' | 'laugh' | any single emoji
@@ -206,7 +207,9 @@ rules_version = '2';
 // Collections: gameSecrets/{chatId}_{gameId}, triviaQuestions/{id}, triviaHistory/{chatId},
 //              gameRateLimits/{uid}, and the document config/trivia
 //   A game's right answers and everyone's picks, the question bank, the questions a chat has
-//   had, how many games someone started, and the IDs of the questions in use. No client access.
+//   had, how many games someone started, and the IDs of the questions in use. triviaHistory and
+//   config/trivia have a list of question IDs for each difficulty: easy, medium and hard. No
+//   client access.
 //
 // Subcollection: chats/{chatId}/lists
 // Document ID: auto-id

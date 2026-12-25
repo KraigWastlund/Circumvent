@@ -106,7 +106,10 @@ describe("notificationBody", () => {
 
   it("never uses a game card's text, which is for older app versions", () => {
     const text = "Ann started Trivia. Update Yak Yak to play.";
-    assert.equal(notificationBody({type: "text", text, game: {id: "g", kind: "trivia"}}), "Started a game of Trivia");
+    for (const [level, title] of [["easy", "Easy"], ["medium", "Medium"], ["hard", "Hard"], ["mixed", "Mixed"]]) {
+      const game = {id: "g", kind: "trivia", level};
+      assert.equal(notificationBody({type: "text", text, game}), `Started a game of ${title} Trivia`);
+    }
     assert.equal(notificationBody({type: "text", text, game: null}), text);
   });
 

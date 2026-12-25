@@ -15,9 +15,11 @@ import {
   resultText,
   winnersOf,
   withShuffledChoices,
+  type Difficulty,
   type GameEnding,
   type GameTransaction,
   type Question,
+  type QuestionLists,
 } from "../src/games";
 
 type Data = Record<string, unknown>;
@@ -30,23 +32,30 @@ const START = Date.parse("2026-01-01T12:00:00Z");
 /** Leaves `shuffled` in order. */
 const IN_ORDER = () => 0.999;
 
+/** Made-up IDs that say their difficulty, such as "easy-0". */
+const idsOf = (difficulty: Difficulty, count: number) => Array.from({length: count}, (_, index) => `${difficulty}-${index}`);
+const difficultiesOf = (ids: string[]) => ids.map((id) => id.split("-")[0]);
+
 const as = (uid: string, data: Data = {}) => ({auth: {uid}, data: {chatId: "chat1", gameId: "game1", ...data}});
 const answers = (right: number) => RIGHT.map((answer, index) => (index < right ? answer : (answer + 1) % 4));
 
 /** In-memory store. Like Firestore, a transaction that throws writes nothing, and reads after writes fail. */
 function fakeStore(options: {
-  members?: string[]; chat?: Data; deleted?: string[]; blocks?: Record<string, string[]>; bankSize?: number;
+  members?: string[]; chat?: Data; deleted?: string[]; blocks?: Record<string, string[]>;
+  bankSizes?: Partial<Record<Difficulty, number>>;
 } = {}) {
-  const bank = Array.from({length: options.bankSize ?? 100}, (_, index) => `q${index}`);
+  const {easy = 100, medium = 100, hard = 100} = options.bankSizes ?? {};
   const state = {
     now: START,
     chat: {isGroup: true, title: "Family", memberIds: options.members ?? ["ann", "ben", "cat"], ...options.chat} as Data,
     deleted: options.deleted ?? [],
     blocks: options.blocks ?? {},
-    bank,
-    history: [] as string[],
+    bank: {easy: idsOf("easy", easy), medium: idsOf("medium", medium), hard: idsOf("hard", hard)},
+    history: {easy: [], medium: [], hard: []} as QuestionLists,
     startCounts: {} as Record<string, Data>,
+    /** The questions of each game that started. */
     asked: [] as string[][],
+    levels: [] as string[],
     card: undefined as Data | undefined,
     game: undefined as Data | undefined,
     results: undefined as Data | undefined,
@@ -59,6 +68,7 @@ function fakeStore(options: {
     announce: async (ending: GameEnding) => { state.announced.push(ending); },
     runTransaction: async <T>(fn: (tx: GameTransaction) => Promise<T>): Promise<T> => {
       const writes: Array<() => void> = [];
+      let asking: string[] = [];
       const read = async <V>(value: V): Promise<V> => {
         assert.equal(writes.length, 0, "read after write");
         return structuredClone(value);
@@ -79,11 +89,16 @@ function fakeStore(options: {
         getResults: () => read(state.results),
         getSecrets: () => read(state.secrets),
         getQuestionIds: () => read(state.bank),
-        getQuestions: (ids) => read(ids.map((_, index) => ({...QUESTIONS[index]}))),
+        getQuestions: (ids) => {
+          asking = ids;
+          return read(ids.map((_, index) => ({...QUESTIONS[index]})));
+        },
         getHistory: () => read(state.history),
         getStartCount: (uid) => read(state.startCounts[uid]),
-        createGame: ({starterUid, questions, finishBy}) => {
+        createGame: ({level, starterUid, questions, finishBy}) => {
           writes.push(() => {
+            state.asked.push(asking);
+            state.levels.push(level);
             state.card = {senderId: starterUid};
             state.game = {status: "open", playerIds: [], playedIds: [], finishBy: finishBy.getTime()};
             state.results = {questions, scores: {}};
@@ -91,10 +106,7 @@ function fakeStore(options: {
           });
           return "game1";
         },
-        setHistory: (_, ids) => writes.push(() => {
-          state.asked.push(ids.slice(-10));
-          state.history = ids;
-        }),
+        setHistory: (_, lists) => writes.push(() => { state.history = {...state.history, ...lists}; }),
         setStartCount: (uid, count) => writes.push(() => { state.startCounts[uid] = {...count}; }),
         addPlayer: (_chat, _game, uid) => change("game", (game) => ({playerIds: [...game.playerIds as string[], uid]})),
         saveAnswers: (_chat, _game, uid, picks, score) => {
@@ -108,7 +120,7 @@ function fakeStore(options: {
       return result;
     },
   };
-  const start = (uid = "ann") => handleStartGame(as(uid, {kind: "trivia"}), deps);
+  const start = (uid = "ann", level = "easy") => handleStartGame(as(uid, {kind: "trivia", level}), deps);
   const join = (uid: string) => handleJoinGame(as(uid), deps);
   const submit = (uid: string, right = 10) => handleSubmitGame(as(uid, {answers: answers(right)}), deps);
   const play = async (uid: string, right = 10) => {
@@ -146,7 +158,7 @@ describe("picking questions", () => {
   it("asks 100 questions once each over 10 games, then the ones used longest ago", () => {
     let history: string[] = [];
     const games = Array.from({length: 11}, () => {
-      const picked = pickQuestions(bank(100), history, Math.random)!;
+      const picked = pickQuestions(bank(100), history, 10, Math.random)!;
       history = picked.history;
       return picked.ids;
     });
@@ -157,7 +169,7 @@ describe("picking questions", () => {
   it("finishes what is left before repeating", () => {
     let history: string[] = [];
     const games = Array.from({length: 4}, () => {
-      const picked = pickQuestions(bank(25), history, Math.random)!;
+      const picked = pickQuestions(bank(25), history, 10, Math.random)!;
       history = picked.history;
       return picked.ids;
     });
@@ -167,12 +179,13 @@ describe("picking questions", () => {
     assert.deepEqual(games[3], [...games[0].slice(5), ...games[1].slice(0, 5)]);
   });
 
-  it("forgets questions that were taken out of the bank, and needs 10", () => {
-    const picked = pickQuestions(bank(10), ["gone", "q3"], Math.random)!;
+  it("forgets questions that were taken out of the bank, and needs enough of them", () => {
+    const picked = pickQuestions(bank(10), ["gone", "q3"], 10, Math.random)!;
     assert.deepEqual([...picked.ids].sort(), bank(10).sort());
     assert.equal(picked.ids[9], "q3");
     assert.ok(!picked.history.includes("gone"));
-    assert.equal(pickQuestions(bank(9), [], Math.random), undefined);
+    assert.equal(pickQuestions(bank(9), [], 10, Math.random), undefined);
+    assert.equal(pickQuestions(bank(3), [], 3, Math.random)?.ids.length, 3);
   });
 
   it("keeps the right answer right when the choices are shuffled", () => {
@@ -227,13 +240,71 @@ describe("startGame", () => {
     await rejectsWith(fakeStore().start("eve"), "permission-denied");
     await rejectsWith(fakeStore({deleted: ["ann"]}).start(), "permission-denied");
     await rejectsWith(handleStartGame({auth: null, data: {}}, fakeStore().deps), "unauthenticated");
-    await rejectsWith(handleStartGame(as("ann", {kind: "chess"}), fakeStore().deps), "invalid-argument");
   });
 
-  it("needs 10 questions", async () => {
-    const {state, start} = fakeStore({bankSize: 9});
-    await refused(start(), "notReady");
-    assert.equal(state.game, undefined);
+  it("is refused without a kind and a level that exist", async () => {
+    for (const request of [{kind: "chess", level: "easy"}, {level: "easy"}, {kind: "trivia"},
+      ...["", "Easy", "expert", "toString", 1, null, ["easy"]].map((level) => ({kind: "trivia", level}))]) {
+      const {state, deps} = fakeStore();
+      await rejectsWith(handleStartGame(as("ann", request), deps), "invalid-argument");
+      assert.equal(state.game, undefined);
+    }
+  });
+
+  it("asks only questions of its level, or 3 easy, 4 medium and 3 hard ones in that order", async () => {
+    const {state, start} = fakeStore();
+    for (const level of ["easy", "medium", "hard", "mixed"]) {
+      await start("ann", level);
+    }
+    assert.deepEqual(state.levels, ["easy", "medium", "hard", "mixed"]);
+    assert.deepEqual(state.asked.map(difficultiesOf), [
+      ...["easy", "medium", "hard"].map((difficulty) => Array(10).fill(difficulty)),
+      ["easy", "easy", "easy", "medium", "medium", "medium", "medium", "hard", "hard", "hard"],
+    ]);
+  });
+
+  it("repeats no question of a difficulty until the chat has had them all, whatever it plays in between", async () => {
+    const {state, start} = fakeStore({bankSizes: {easy: 20, medium: 20, hard: 20}});
+    for (const level of ["easy", "mixed", "hard", "medium", "mixed", "easy", "hard", "medium"]) {
+      state.now += GAME_LENGTH_MS;
+      await start("ann", level);
+    }
+    for (const difficulty of ["easy", "medium", "hard"]) {
+      const asked = state.asked.flat().filter((id) => id.startsWith(difficulty));
+      assert.ok(asked.length > 20);
+      assert.equal(new Set(asked.slice(0, 20)).size, 20, difficulty);
+      // Then the ones it had longest ago.
+      assert.deepEqual(asked.slice(20), asked.slice(0, asked.length - 20));
+    }
+  });
+
+  it("leaves the history of a difficulty it doesn't use as it was", async () => {
+    const {state, start} = fakeStore();
+    // Also a question that is gone by now, which only a medium game would forget.
+    state.history = {easy: [], medium: ["medium-4", "gone"], hard: ["hard-2"]};
+    await start("ann", "easy");
+    assert.deepEqual(state.history, {easy: state.asked[0], medium: ["medium-4", "gone"], hard: ["hard-2"]});
+  });
+
+  it("needs enough questions of every difficulty in the level, and no others", async () => {
+    const cases: Array<[Partial<Record<Difficulty, number>>, string[], string[]]> = [
+      [{easy: 9}, ["easy"], ["medium", "hard", "mixed"]],
+      [{easy: 2}, ["easy", "mixed"], ["medium", "hard"]],
+      [{medium: 3}, ["medium", "mixed"], ["easy", "hard"]],
+      [{hard: 2}, ["hard", "mixed"], ["easy", "medium"]],
+      [{easy: 3, medium: 4, hard: 3}, ["easy", "medium", "hard"], ["mixed"]],
+    ];
+    for (const [bankSizes, tooFew, enough] of cases) {
+      const {state, start} = fakeStore({bankSizes});
+      for (const level of tooFew) {
+        await refused(start("ann", level), "notReady");
+      }
+      assert.equal(state.game, undefined);
+      for (const level of enough) {
+        await start("ann", level);
+      }
+      assert.deepEqual(state.levels, enough);
+    }
   });
 
   it("allows 10 an hour, counting only games that started", async () => {

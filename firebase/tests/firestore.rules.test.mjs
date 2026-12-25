@@ -3070,7 +3070,7 @@ describe("games", () => {
   const ids = Array.from({length: 16}, (_, index) => `member${String(index).padStart(2, "0")}`);
   const [STARTER, PLAYED, JOINED, IDLE] = ids;
   const LEFT = "former";
-  const CARD = {id: "g1", kind: "trivia"};
+  const CARD = {id: "g1", kind: "trivia", level: "medium"};
   const as = (uid) => authed(uid, ALICE_PHONE);
   const at = (db, ...path) => doc(db, "chats", "games", ...path);
   const card = (uid) => at(as(uid), "messages", "g1");
@@ -3164,7 +3164,7 @@ describe("games", () => {
   it("refuses editing a card and changing its game, for the starter and for others", async () => {
     await seeded((db) => updateDoc(at(db, "messages", "g1"), {text: "Short"}));
     for (const uid of [STARTER, PLAYED]) {
-      for (const change of [{text: "New", editedAt: serverTimestamp()}, {game: {id: "g2", kind: "trivia"}}, {game: deleteField()}]) {
+      for (const change of [{text: "New", editedAt: serverTimestamp()}, {game: {...CARD, id: "g2"}}, {game: {...CARD, level: "easy"}}, {game: deleteField()}]) {
         await assertFails(updateDoc(card(uid), change));
       }
     }
@@ -3172,7 +3172,7 @@ describe("games", () => {
 
   it("lets only the starter delete a card, with its game cleared or left as it was", async () => {
     await assertFails(updateDoc(card(PLAYED), tombstone({deletedBy: PLAYED})));
-    await assertFails(updateDoc(card(STARTER), tombstone({game: {id: "g2", kind: "trivia"}})));
+    await assertFails(updateDoc(card(STARTER), tombstone({game: {...CARD, id: "g2"}})));
     await assertSucceeds(updateDoc(card(STARTER), tombstone()));
     await seeded((db) => setDoc(at(db, "messages", "g1"), {
       senderId: STARTER, type: "text", text: "Short", game: CARD, createdAt: new Date(),

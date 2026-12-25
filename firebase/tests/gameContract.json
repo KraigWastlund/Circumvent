@@ -1,6 +1,6 @@
 {
   "about": "Made-up examples of what the game functions and the iOS app exchange. firebase/functions/test/games.test.ts and firebase/tests/games.emulator.test.mjs check the functions against them, and ios/CircumventTests/ChatGameTests.swift checks the app. Times are Firestore timestamps, written as text here.",
-  "startGame": {"request": {"chatId": "chat1", "kind": "trivia"}, "reply": {"gameId": "game1"}},
+  "startGame": {"request": {"chatId": "chat1", "kind": "trivia", "level": "easy"}, "reply": {"gameId": "game1"}},
   "joinGame": {
     "request": {"chatId": "chat1", "gameId": "game1"},
     "replyBeforePlaying": {
@@ -65,7 +65,7 @@
     "senderId": "ann",
     "type": "text",
     "text": "Ann started Trivia. Update Yak Yak to play.",
-    "game": {"id": "game1", "kind": "trivia"},
+    "game": {"id": "game1", "kind": "trivia", "level": "easy"},
     "createdAt": "2026-01-01T12:00:00Z"
   },
   "openGame": {

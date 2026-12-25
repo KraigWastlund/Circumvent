@@ -32,7 +32,7 @@ functionsRequire("firebase-admin/messaging").getMessaging().sendEach = async (me
 const RACE = {timeout: 120_000};
 const DAY = 24 * 3_600_000;
 const call = (name, uid, data) => functions[name].run({auth: {uid}, data: {chatId: "family", ...data}});
-const start = async (uid = "ann") => (await call("startGame", uid, {kind: "trivia"})).gameId;
+const start = async (uid = "ann", level = "easy") => (await call("startGame", uid, {kind: "trivia", level})).gameId;
 const join = (uid, gameId) => call("joinGame", uid, {gameId});
 const submit = (uid, gameId, answers = Array(10).fill(0)) => call("submitGame", uid, {gameId, answers});
 const play = async (uid, gameId, answers) => {
@@ -67,15 +67,21 @@ function shape(value) {
   return Object.fromEntries(Object.entries(value).map(([key, inner]) => [key, shape(inner)]));
 }
 
-async function setQuestions(count) {
+/** Loads this many questions of each difficulty. Their text starts with the difficulty. */
+async function setQuestions(counts) {
   const batch = db.batch();
-  const questionIds = Array.from({length: count}, (_, index) => `placeholder-${index}`);
-  questionIds.forEach((id, index) => batch.set(db.doc(`triviaQuestions/${id}`), {
-    text: `Placeholder question ${index}`, choices: ["Choice A", "Choice B", "Choice C", "Choice D"], answer: index % 4,
-  }));
-  batch.set(db.doc("config/trivia"), {questionIds});
+  const lists = {};
+  for (const [difficulty, count] of Object.entries(counts)) {
+    lists[difficulty] = Array.from({length: count}, (_, index) => `${difficulty}-${index}`);
+    lists[difficulty].forEach((id, index) => batch.set(db.doc(`triviaQuestions/${id}`), {
+      text: `${difficulty} placeholder question ${index}`, choices: ["Choice A", "Choice B", "Choice C", "Choice D"], answer: index % 4,
+    }));
+  }
+  batch.set(db.doc("config/trivia"), lists);
   await batch.commit();
 }
+const askedIn = async (gameId) => (await read(results(gameId))).questions.map(({text}) => text);
+const difficultiesOf = (texts) => texts.map((text) => text.split(" ")[0]);
 
 beforeEach(async () => {
   await fetch(
@@ -89,7 +95,7 @@ beforeEach(async () => {
     await db.doc(`publicProfiles/${uid}`).set({displayName: uid[0].toUpperCase() + uid.slice(1)});
   }
   await setMembers(["ann", "ben", "cat"]);
-  await setQuestions(30);
+  await setQuestions({easy: 30, medium: 30, hard: 30});
 });
 
 describe("a game", () => {
@@ -99,7 +105,7 @@ describe("a game", () => {
 
     assert.deepEqual(shape(await read(card(gameId))), shape(contract.card));
     assert.deepEqual(await read(card(gameId)).then(({createdAt, ...rest}) => rest), {
-      senderId: "ann", type: "text", text: "Ann started Trivia. Update Yak Yak to play.", game: {id: gameId, kind: "trivia"},
+      senderId: "ann", type: "text", text: "Ann started Trivia. Update Yak Yak to play.", game: {id: gameId, kind: "trivia", level: "easy"},
     });
     const {lastMessageText, lastMessageSenderId, lastMessageAt, updatedAt} = await read(chat);
     assert.deepEqual([lastMessageText, lastMessageSenderId], ["Trivia", "ann"]);
@@ -162,24 +168,28 @@ describe("a game", () => {
     assert.ok(isSealed(text) && isSealed(lastMessageText));
     assert.equal(unseal(text, key), "Ann started Trivia. Update Yak Yak to play.");
     assert.equal(unseal(lastMessageText, key), "Trivia");
-    assert.deepEqual(map, {id: gameId, kind: "trivia"});
+    assert.deepEqual(map, {id: gameId, kind: "trivia", level: "easy"});
   });
 
   it("tells every unmuted member but the starter that it started", async () => {
     await setMembers(["ann", "ben", "cat", "dan"], {mutedBy: {dan: true}});
-    const gameId = await start();
+    const gameId = await start("ann", "mixed");
     await functions.onMessageCreated.run({params: {chatId: "family", messageId: gameId}, data: await card(gameId).get()});
     assert.deepEqual(sent.map(({token, notification}) => [token, notification.title, notification.body]).sort(), [
-      ["token-ben", "Family", "Ann: Started a game of Trivia"],
-      ["token-cat", "Family", "Ann: Started a game of Trivia"],
+      ["token-ben", "Family", "Ann: Started a game of Mixed Trivia"],
+      ["token-cat", "Family", "Ann: Started a game of Mixed Trivia"],
     ]);
   });
 
   it("writes nothing when it can't start", async () => {
-    await setQuestions(9);
-    assert.equal(await reasonOf(start()), "notReady");
+    await setQuestions({easy: 9, medium: 30, hard: 2});
+    for (const level of ["easy", "hard", "mixed"]) {
+      assert.equal(await reasonOf(start("ann", level)), "notReady", level);
+    }
+    for (const level of [undefined, "expert"]) {
+      assert.equal(await reasonOf(call("startGame", "ann", {kind: "trivia", level})), "invalid-argument");
+    }
     await setMembers(["ann"]);
-    await setQuestions(30);
     assert.equal(await reasonOf(start()), "nobodyToPlay");
     assert.equal(await reasonOf(start("eve")), "permission-denied");
     for (const collection of ["gameSecrets", "triviaHistory", "gameRateLimits", "chats/family/messages", "chats/family/games"]) {
@@ -187,13 +197,47 @@ describe("a game", () => {
     }
   });
 
-  it("doesn't repeat a question until the chat has had them all", async () => {
-    const asked = [];
-    for (let count = 0; count < 4; count += 1) {
-      asked.push((await read(results(await start()))).questions.map(({text}) => text).sort());
+  it("starts a level that has enough questions when another one doesn't", async () => {
+    await setQuestions({easy: 3, medium: 4, hard: 3});
+    assert.equal(await reasonOf(start("ann", "medium")), "notReady");
+    await start("ann", "mixed");
+    await setQuestions({easy: 0, medium: 10, hard: 0});
+    await start("ann", "medium");
+  });
+
+  it("asks only questions of its level, or 3 easy, 4 medium and 3 hard ones in that order", async () => {
+    for (const level of ["easy", "medium", "hard"]) {
+      assert.deepEqual(difficultiesOf(await askedIn(await start("ann", level))), Array(10).fill(level));
     }
-    assert.equal(new Set(asked.slice(0, 3).flat()).size, 30);
-    assert.deepEqual(asked[3], asked[0]);
+    assert.deepEqual(difficultiesOf(await askedIn(await start("ann", "mixed"))), [
+      "easy", "easy", "easy", "medium", "medium", "medium", "medium", "hard", "hard", "hard",
+    ]);
+  });
+
+  it("repeats no question of a difficulty until the chat has had them all, whatever it plays in between", async () => {
+    await setQuestions({easy: 20, medium: 20, hard: 20});
+    const asked = [];
+    for (const level of ["easy", "mixed", "hard", "medium", "mixed", "easy", "hard", "medium"]) {
+      asked.push(...await askedIn(await start("ann", level)));
+    }
+    for (const difficulty of ["easy", "medium", "hard"]) {
+      const ofIt = asked.filter((text) => text.startsWith(difficulty));
+      assert.ok(ofIt.length > 20);
+      assert.equal(new Set(ofIt.slice(0, 20)).size, 20, difficulty);
+      // Then the ones it had longest ago.
+      assert.deepEqual(ofIt.slice(20), ofIt.slice(0, ofIt.length - 20));
+    }
+  });
+
+  it("changes only the history of the difficulties it uses", async () => {
+    const history = db.doc("triviaHistory/family");
+    await start("ann", "mixed");
+    const before = await read(history);
+    assert.deepEqual([before.easy.length, before.medium.length, before.hard.length], [3, 4, 3]);
+    await start("ann", "easy");
+    const after = await read(history);
+    assert.equal(after.easy.length, 13);
+    assert.deepEqual([after.medium, after.hard], [before.medium, before.hard]);
   });
 });
 

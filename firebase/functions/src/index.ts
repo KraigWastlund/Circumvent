@@ -37,6 +37,7 @@ import {
   handleJoinGame,
   handleStartGame,
   handleSubmitGame,
+  questionLists,
   resultText,
   type GameEnding,
   type GameTransaction,
@@ -1034,15 +1035,13 @@ function gameDeps(card: CardSettings = {starterName: "", encrypt: false}) {
       getGame: async (chatId, gameId) => (await tx.get(gameRef(chatId, gameId))).data(),
       getResults: async (chatId, gameId) => (await tx.get(resultsRef(chatId, gameId))).data(),
       getSecrets: async (chatId, gameId) => (await tx.get(secretsRef(chatId, gameId))).data(),
-      getQuestionIds: async () => (
-        stringList((await tx.get(db.collection("config").doc("trivia"))).get("questionIds"))
-      ),
+      getQuestionIds: async () => questionLists((await tx.get(db.collection("config").doc("trivia"))).data()),
       getQuestions: async (ids) => (
         (await tx.getAll(...ids.map((id) => db.collection("triviaQuestions").doc(id)))).map((doc) => doc.data())
       ),
-      getHistory: async (chatId) => stringList((await tx.get(historyRef(chatId))).get("questionIds")),
+      getHistory: async (chatId) => questionLists((await tx.get(historyRef(chatId))).data()),
       getStartCount: async (uid) => (await tx.get(startCountRef(uid))).data(),
-      createGame: ({chatId, starterUid, questions, finishBy}) => {
+      createGame: ({chatId, level, starterUid, questions, finishBy}) => {
         // The card and its game share an id, so either leads to the other.
         const {id: gameId} = chatRef(chatId).collection("messages").doc();
         const key = () => chatKey(messageKey.value(), chatId);
@@ -1050,7 +1049,7 @@ function gameDeps(card: CardSettings = {starterName: "", encrypt: false}) {
           senderId: starterUid,
           type: "text",
           text: cardText(card.starterName),
-          game: {id: gameId, kind: GAME_KIND},
+          game: {id: gameId, kind: GAME_KIND, level},
           createdAt: FieldValue.serverTimestamp(),
         };
         tx.create(messageRef(chatId, gameId), {
@@ -1075,8 +1074,8 @@ function gameDeps(card: CardSettings = {starterName: "", encrypt: false}) {
         tx.create(secretsRef(chatId, gameId), {chatId, gameId, questions, picks: {}});
         return gameId;
       },
-      setHistory: (chatId, questionIds) => {
-        tx.set(historyRef(chatId), {questionIds, updatedAt: FieldValue.serverTimestamp()});
+      setHistory: (chatId, lists) => {
+        tx.set(historyRef(chatId), {...lists, updatedAt: FieldValue.serverTimestamp()}, {merge: true});
       },
       setStartCount: (uid, state) => {
         tx.set(startCountRef(uid), {...state, updatedAt: FieldValue.serverTimestamp()});

@@ -193,7 +193,8 @@ export function notificationBody(message: ChatMessagePayload): string {
     return "Sent a GIF";
   }
   if (type === "text" && message.game !== null && typeof message.game === "object") {
-    return "Started a game of Trivia";
+    const {level} = message.game as {level: string};
+    return `Started a game of ${level.charAt(0).toUpperCase()}${level.slice(1)} Trivia`;
   }
   const question = type === "text" ? pollQuestion(message.poll) : null;
   if (question !== null) {
