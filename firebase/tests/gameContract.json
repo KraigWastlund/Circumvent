@@ -229,8 +229,8 @@
     "startGame": {
       "request": {"chatId": "chat1", "kind": "gemBlitz"},
       "reply": {"gameId": "game1"},
-      "replyWhenStartedToday": {"gameId": "game1", "already": "started"},
-      "replyWhenPlayedToday": {"gameId": "game1", "already": "played"}
+      "replyWhenStarted": {"gameId": "game1", "already": "started"},
+      "replyWhenPlayed": {"gameId": "game1", "already": "played"}
     },
     "joinGame": {
       "request": {"chatId": "chat1", "gameId": "game1"},

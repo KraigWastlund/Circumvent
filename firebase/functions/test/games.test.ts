@@ -16,14 +16,16 @@ import {
   resultText,
   winnersOf,
   withShuffledChoices,
-  wordGuessDay,
-  type DailyWordGame,
+  gameDay,
+  type DailyGame,
   type Difficulty,
   type GameEnding,
+  type GameResult,
   type GameTransaction,
   type Question,
   type QuestionLists,
 } from "../src/games";
+import {gemScoreOf} from "../src/gemBlitz";
 import {ANSWERS} from "../src/wordGuessWords";
 
 type Data = Record<string, unknown>;
@@ -60,9 +62,10 @@ function fakeStore(options: {
     /** The questions of each game that started. */
     asked: [] as string[][],
     levels: [] as string[],
-    wordHistory: {words: []} as {words: string[]; latest?: DailyWordGame},
+    wordHistory: {words: []} as {words: string[]; latest?: DailyGame},
     /** The word of each game of Word Guess that started. */
     words: [] as string[],
+    latestGems: undefined as DailyGame | undefined,
     card: undefined as Data | undefined,
     game: undefined as Data | undefined,
     results: undefined as Data | undefined,
@@ -102,6 +105,7 @@ function fakeStore(options: {
         },
         getHistory: () => read(state.history),
         getWordHistory: () => read(state.wordHistory),
+        getLatestGems: () => read(state.latestGems),
         getStartCount: (uid) => read(state.startCounts[uid]),
         createGame: (game) => {
           const {kind, starterUid, finishBy} = game;
@@ -112,6 +116,11 @@ function fakeStore(options: {
               state.words.push(game.word);
               state.results = {word: game.word, patterns: {}};
               state.secrets = {word: game.word, guesses: {}};
+              return;
+            }
+            if (game.kind === "gemBlitz") {
+              state.results = {seed: game.seed, scores: {}};
+              state.secrets = {seed: game.seed};
               return;
             }
             const {questions} = game;
@@ -137,6 +146,11 @@ function fakeStore(options: {
         savePattern: (_chat, _game, uid, marks) => {
           change("game", (game) => ({playedIds: [...game.playedIds as string[], uid]}));
           change("results", (results) => ({patterns: {...results.patterns as Data, [uid]: marks}}));
+        },
+        setLatestGems: (_, latest) => writes.push(() => { state.latestGems = latest; }),
+        saveScore: (_chat, _game, uid, score) => {
+          change("game", (game) => ({playedIds: [...game.playedIds as string[], uid]}));
+          change("results", (results) => ({scores: {...results.scores as Data, [uid]: score}}));
         },
         finishGame: () => change("game", () => ({status: "finished", finishBy: undefined})),
       });
@@ -416,7 +430,7 @@ describe("submitGame", () => {
     );
     const again = await store.submit("ann", 10);
     assert.equal(again.result.score, 8);
-    assert.deepEqual(again.result.picks, contract.submitGame.request.answers);
+    assert.deepEqual((again.result as GameResult).picks, contract.submitGame.request.answers);
   });
 
   it("needs a place and 10 whole numbers from 0 to 3", async () => {
@@ -571,10 +585,10 @@ describe("Word Guess", () => {
   });
 
   it("changes the day at midnight in Denver, in winter and summer", () => {
-    assert.equal(wordGuessDay(new Date("2026-01-02T06:59:59Z")), "2026-01-01");
-    assert.equal(wordGuessDay(new Date("2026-01-02T07:00:00Z")), "2026-01-02");
-    assert.equal(wordGuessDay(new Date("2026-07-02T05:59:59Z")), "2026-07-01");
-    assert.equal(wordGuessDay(new Date("2026-07-02T06:00:00Z")), "2026-07-02");
+    assert.equal(gameDay(new Date("2026-01-02T06:59:59Z")), "2026-01-01");
+    assert.equal(gameDay(new Date("2026-01-02T07:00:00Z")), "2026-01-02");
+    assert.equal(gameDay(new Date("2026-07-02T05:59:59Z")), "2026-07-01");
+    assert.equal(gameDay(new Date("2026-07-02T06:00:00Z")), "2026-07-02");
   });
 
   it("gives a chat one game a day, and that one again to whoever asks for another", async () => {
@@ -745,5 +759,107 @@ describe("Word Guess", () => {
     store.state.now += GAME_LENGTH_MS;
     const ending = await finishDueGame("chat1", "game1", store.deps);
     assert.deepEqual([ending?.title, ending?.recipients, ending?.winners], ["Word Guess", ["ann"], []]);
+  });
+});
+
+describe("Gem Blitz", () => {
+  const gems = contract.gemBlitz;
+  const {seed} = gems.joinGame.replyBeforePlaying;
+  const {moves, score} = gems.submitGame.request;
+  /** Leads to the seed of the examples. */
+  const random = () => (seed + 0.5) / 2 ** 32;
+  const startGems = (store: ReturnType<typeof fakeStore>, uid = "ann") => (
+    handleStartGame(as(uid, {kind: "gemBlitz"}), {...store.deps, random})
+  );
+  const startedGems = async (options: Parameters<typeof fakeStore>[0] = {}) => {
+    const store = fakeStore(options);
+    await startGems(store);
+    return store;
+  };
+  const send = (store: ReturnType<typeof fakeStore>, uid: string, data: Data = {moves, score}) => (
+    handleSubmitGame(as(uid, data), store.deps)
+  );
+
+  it("goes from the seed to the result, in the agreed shapes", async () => {
+    // Without any Trivia questions.
+    const store = fakeStore({members: ["ann", "ben"], bankSizes: {easy: 0, medium: 0, hard: 0}});
+    assert.deepEqual(await handleStartGame({auth: {uid: "ann"}, data: gems.startGame.request}, {...store.deps, random}), gems.startGame.reply);
+    assert.deepEqual(store.state.results, gems.newResults);
+    assert.equal(store.state.game?.finishBy, START + GAME_LENGTH_MS);
+    assert.deepEqual(await store.join("ann"), gems.joinGame.replyBeforePlaying);
+    assert.deepEqual(await store.join("ben"), gems.joinGame.replyBeforePlaying);
+    assert.deepEqual(await handleSubmitGame({auth: {uid: "ann"}, data: gems.submitGame.request}, store.deps), gems.submitGame.reply);
+    // Ben still sees nothing of Ann's score.
+    assert.deepEqual(await store.join("ben"), gems.joinGame.replyBeforePlaying);
+    store.state.results!.scores = gems.results.scores;
+    store.state.game = {...store.state.game, playedIds: ["ann", "ben"], status: "finished"};
+    assert.deepEqual(await store.join("ann"), gems.joinGame.replyAfterPlaying);
+  });
+
+  it("works out the score itself, and counts it once", async () => {
+    const store = await startedGems();
+    await store.join("ann");
+    const {result} = await send(store, "ann", {moves, score: 999_999});
+    assert.equal(result.score, gemScoreOf(seed, moves));
+    assert.equal(result.score, score);
+    assert.deepEqual(await send(store, "ann", {moves: [], score: 1}), {result});
+    assert.deepEqual(store.state.game?.playedIds, ["ann"]);
+  });
+
+  it("refuses moves that don't fit, and keeps the place for another try", async () => {
+    const store = await startedGems();
+    await refused(send(store, "ann"), "notJoined");
+    await store.join("ann");
+    for (const wrong of [undefined, [], moves.slice(1), [...moves].reverse(), Array(20).fill(127)]) {
+      await rejectsWith(send(store, "ann", {moves: wrong, score}), "invalid-argument");
+    }
+    await rejectsWith(store.submit("ann"), "invalid-argument");
+    await rejectsWith(store.guess("ann", "apple", 0), "invalid-argument");
+    assert.deepEqual(store.state.game?.playedIds, []);
+    await send(store, "ann");
+  });
+
+  it("gives a chat one game a day, apart from Word Guess", async () => {
+    const store = await startedGems({members: ["ann", "ben"]});
+    assert.deepEqual(store.state.latestGems, {day: "2026-01-01", gameId: "game1"});
+    assert.deepEqual(await startGems(store, "ben"), gems.startGame.replyWhenStarted);
+    await store.join("ann");
+    await send(store, "ann");
+    assert.deepEqual(await startGems(store, "ann"), gems.startGame.replyWhenPlayed);
+    assert.deepEqual(await startGems(store, "ben"), gems.startGame.replyWhenStarted);
+    store.state.card!.deleted = true;
+    await assert.rejects(startGems(store), /Today's Gem Blitz was deleted/);
+    assert.deepEqual(await store.startWord(), {gameId: "game1"});
+    store.state.now += GAME_LENGTH_MS;
+    assert.deepEqual(await startGems(store), gems.startGame.reply);
+  });
+
+  it("is refused once it ended, its card is deleted or the chat is blocked", async () => {
+    const store = await startedGems({members: ["ann", "ben"], chat: {isGroup: false}});
+    await store.join("ann");
+    store.state.blocks = {ben: ["ann"]};
+    await refused(send(store, "ann"), "unavailable");
+    await refused(startGems(store), "unavailable");
+    store.state.blocks = {};
+    store.state.game!.status = "finished";
+    await refused(send(store, "ann"), "ended");
+    store.state.card!.deleted = true;
+    await refused(send(store, "ann"), "deleted");
+  });
+
+  it("announces the winners when the last one has played or the day is over", async () => {
+    const store = await startedGems({members: ["ann", "ben"], chat: {title: undefined}});
+    for (const uid of ["ann", "ben"]) {
+      await store.join(uid);
+      await send(store, uid);
+    }
+    const ending = {kind: "gemBlitz", chatId: "chat1", gameId: "game1", title: "Gem Blitz", score};
+    assert.deepEqual(store.state.announced, [{...ending, recipients: ["ann"], winners: ["ann", "ben"]}]);
+
+    const late = await startedGems({chat: {title: undefined}});
+    await late.join("ann");
+    await send(late, "ann");
+    late.state.now += GAME_LENGTH_MS;
+    assert.deepEqual(await finishDueGame("chat1", "game1", late.deps), {...ending, recipients: ["ann"], winners: ["ann"]});
   });
 });

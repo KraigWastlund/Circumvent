@@ -38,10 +38,11 @@ import {
   handleStartGame,
   handleSubmitGame,
   questionLists,
-  type DailyWordGame,
+  type DailyGame,
   type GameEnding,
   type GameTransaction,
 } from "./games";
+import {GEM_BLITZ_KIND} from "./gemBlitz";
 import {
   handleAddGroupMemberByUid,
   handleCreateGroup,
@@ -1022,6 +1023,7 @@ function gameDeps(card: CardSettings = {starterName: "", encrypt: false}) {
   const secretsRef = (chatId: string, gameId: string) => db.collection("gameSecrets").doc(gameSecretsId(chatId, gameId));
   const historyRef = (chatId: string) => db.collection("triviaHistory").doc(chatId);
   const wordHistoryRef = (chatId: string) => db.collection("wordGuessHistory").doc(chatId);
+  const gemsHistoryRef = (chatId: string) => db.collection("gemBlitzHistory").doc(chatId);
   const startCountRef = (uid: string) => db.collection("gameRateLimits").doc(uid);
   let chat: ChatPayload | undefined;
   return {
@@ -1046,8 +1048,9 @@ function gameDeps(card: CardSettings = {starterName: "", encrypt: false}) {
       getWordHistory: async (chatId) => {
         const history = await tx.get(wordHistoryRef(chatId));
         // Not there in a chat that last played before there was one game a day.
-        return {words: stringList(history.get("words")), latest: history.get("latest") as DailyWordGame | undefined};
+        return {words: stringList(history.get("words")), latest: history.get("latest") as DailyGame | undefined};
       },
+      getLatestGems: async (chatId) => (await tx.get(gemsHistoryRef(chatId))).get("latest") as DailyGame | undefined,
       getStartCount: async (uid) => (await tx.get(startCountRef(uid))).data(),
       createGame: (game) => {
         const {chatId, kind, starterUid, finishBy} = game;
@@ -1084,6 +1087,10 @@ function gameDeps(card: CardSettings = {starterName: "", encrypt: false}) {
           const {questions} = game;
           tx.create(resultsRef(chatId, gameId), {questions, scores: {}});
           tx.create(secretsRef(chatId, gameId), {chatId, gameId, questions, picks: {}});
+        } else if (game.kind === GEM_BLITZ_KIND) {
+          const {seed} = game;
+          tx.create(resultsRef(chatId, gameId), {seed, scores: {}});
+          tx.create(secretsRef(chatId, gameId), {chatId, gameId, seed});
         } else {
           const {word} = game;
           tx.create(resultsRef(chatId, gameId), {word, patterns: {}});
@@ -1096,6 +1103,9 @@ function gameDeps(card: CardSettings = {starterName: "", encrypt: false}) {
       },
       setWordHistory: (chatId, words, latest) => {
         tx.set(wordHistoryRef(chatId), {words, latest, updatedAt: FieldValue.serverTimestamp()});
+      },
+      setLatestGems: (chatId, latest) => {
+        tx.set(gemsHistoryRef(chatId), {latest, updatedAt: FieldValue.serverTimestamp()});
       },
       setStartCount: (uid, state) => {
         tx.set(startCountRef(uid), {...state, updatedAt: FieldValue.serverTimestamp()});
@@ -1114,6 +1124,10 @@ function gameDeps(card: CardSettings = {starterName: "", encrypt: false}) {
       savePattern: (chatId, gameId, uid, marks) => {
         tx.update(gameRef(chatId, gameId), {playedIds: FieldValue.arrayUnion(uid)});
         tx.update(resultsRef(chatId, gameId), new FieldPath("patterns", uid), marks);
+      },
+      saveScore: (chatId, gameId, uid, score) => {
+        tx.update(gameRef(chatId, gameId), {playedIds: FieldValue.arrayUnion(uid)});
+        tx.update(resultsRef(chatId, gameId), new FieldPath("scores", uid), score);
       },
       finishGame: (chatId, gameId) => {
         tx.update(gameRef(chatId, gameId), {status: "finished", finishBy: FieldValue.delete()});
@@ -1141,7 +1155,7 @@ async function announceResult({kind, chatId, gameId, title, recipients, winners,
   }
 }
 
-/** Starts a game of Trivia, or today's Word Guess, in a chat the caller is in. onMessageCreated tells the others. See games.ts. */
+/** Starts a game of Trivia, or today's Word Guess or Gem Blitz, in a chat the caller is in. onMessageCreated tells the others. See games.ts. */
 export const startGame = onCall({secrets: [messageKey]}, async (request) => {
   const [starterName, encrypt] = await Promise.all([displayNameFor(request.auth?.uid ?? "", undefined), isEncryptionOn()]);
   const response = await handleStartGame(request, gameDeps({starterName, encrypt}));
@@ -1149,7 +1163,7 @@ export const startGame = onCall({secrets: [messageKey]}, async (request) => {
   return response;
 });
 
-/** Gives the caller a place and the questions without the answers, or their board of Word Guess. */
+/** Gives the caller a place and the questions without the answers, their board of Word Guess or the seed of Gem Blitz. */
 export const joinGame = onCall(async (request) => {
   const response = await handleJoinGame(request, gameDeps());
   logger.info("joinGame", {
@@ -1158,9 +1172,16 @@ export const joinGame = onCall(async (request) => {
   return response;
 });
 
-/** Scores the caller's answers, once, and ends the game when everyone who can play has. */
+/** Scores the caller's answers or moves, once, and ends the game when everyone who can play has. */
 export const submitGame = onCall(async (request) => {
   const response = await handleSubmitGame(request, {...gameDeps(), announce: announceResult});
+  const {score: claimed} = request.data;
+  if (typeof claimed === "number" && claimed !== response.result.score) {
+    // The app plays by other rules than the server, someone made up a score, or this is a second try.
+    logger.warn("submitGame: score differs", {
+      chatId: request.data.chatId, gameId: request.data.gameId, claimed, score: response.result.score,
+    });
+  }
   logger.info("submitGame", {
     chatId: request.data.chatId,
     gameId: request.data.gameId,
