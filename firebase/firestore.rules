@@ -172,7 +172,7 @@ rules_version = '2';
 //       Membership isn't checked: someone may leave while a message waits to be sent, and the
 //       function only notifies members.
 //   - game: map (optional, text only, never changed): id (the same as the message's), kind
-//       ('trivia', 'wordGuess' or 'gemBlitz'), level (trivia only: 'easy', 'medium', 'hard' or 'mixed').
+//       ('trivia', 'wordGuess', 'gemBlitz', 'wordHunt' or 'links'), level (trivia only: 'easy', 'medium', 'hard' or 'mixed').
 //       Makes the message a game card. Written only by the startGame Cloud Function, so
 //       nobody can fake one; the text is for app versions from before games. A game card can't
 //       be edited. Deleting it also closes the game's results.
@@ -216,7 +216,7 @@ rules_version = '2';
 // Document ID: ID of the game's card in messages
 // Written only by the game Cloud Functions. Readable by members.
 // Fields:
-//   - kind: 'trivia' | 'wordGuess' | 'gemBlitz'
+//   - kind: 'trivia' | 'wordGuess' | 'gemBlitz' | 'wordHunt' | 'links'
 //   - status: 'open' | 'finished'
 //   - playerIds: list of the uids that have a place (max 16, as many as a chat has members)
 //   - playedIds: list of the uids that have sent their answers, or are done guessing
@@ -229,17 +229,23 @@ rules_version = '2';
 //   For a game of Word Guess: word (the secret word), patterns (map of uid -> what each guess of
 //   that person was judged, such as "cpaaa"), and never anyone's guesses.
 //   For a game of Gem Blitz: seed (int, what the board and new gems come from) and scores.
+//   For a game of Word Hunt: grid (list of 16 tiles, row by row: a lowercase letter or 'qu'),
+//   scores, and bestWords (map of uid -> the longest word that person found).
+//   For a game of Links: groups (list of 4 maps, easiest first: name, words), patterns (map of
+//   uid -> for each try of that person the group of each word, such as "0010"), and seconds (map
+//   of uid -> how long that person took).
 //   The right answers and the scores so far. Readable by members who have played, and by every
 //   member once the game is finished, but only while the game's card isn't deleted.
 //
 // Collections: gameSecrets/{chatId}_{gameId}, triviaQuestions/{id}, triviaHistory/{chatId},
-//              wordGuessHistory/{chatId}, gemBlitzHistory/{chatId}, gameRateLimits/{uid}, and the document config/trivia
-//   A game's right answers and everyone's picks (or its secret word and everyone's guesses, or its seed),
+//              wordGuessHistory/{chatId}, gemBlitzHistory/{chatId}, wordHuntHistory/{chatId}, linksHistory/{chatId}, gameRateLimits/{uid}, and the document config/trivia
+//   A game's right answers and everyone's picks (or its secret word and everyone's guesses, its seed, or its grid,
+//   everyone's words and when each one's 90 seconds began, or its groups, everyone's tries and when each one began),
 //   the question bank, the questions and secret words a chat has had, how many games someone
 //   started, and the IDs of the questions in use. triviaHistory and config/trivia have a
 //   list of question IDs for each difficulty: easy, medium and hard. wordGuessHistory has words
 //   and latest ({day, gameId}), the chat's one game of Word Guess of that day.
-//   gemBlitzHistory has only latest, for Gem Blitz. No client access.
+//   gemBlitzHistory, wordHuntHistory and linksHistory have only latest, for those games. No client access.
 //
 // Document: gameStatus/trivia
 // Written only by firebase/scripts/publish-trivia.mjs. Readable by anyone signed in.

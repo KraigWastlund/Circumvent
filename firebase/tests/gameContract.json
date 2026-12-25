@@ -278,5 +278,364 @@
       "three": "Ann, Ben and Cat tied at Gem Blitz with 980 points"
     },
     "startedNotification": "Started a game of Gem Blitz"
+  },
+  "wordHunt": {
+    "about": "Word Hunt. Refusals are the ones above. joinGame gives the grid, 16 tiles row by row from the top left with qu for a Qu tile, and how many of the 90000 milliseconds are left; they run on from the first call. submitGame takes the words in the order they were found and the score the app worked out. The server looks the words up again: ones that aren't in the grid or its dictionary, or come twice, are left out, and its own score is the one that counts. bestWords has the longest word of everyone who found one. startGame replies with already when the chat has had its game of today, as for Word Guess.",
+    "startGame": {
+      "request": {"chatId": "chat1", "kind": "wordHunt"},
+      "reply": {"gameId": "game1"},
+      "replyWhenStarted": {"gameId": "game1", "already": "started"},
+      "replyWhenPlayed": {"gameId": "game1", "already": "played"}
+    },
+    "joinGame": {
+      "request": {"chatId": "chat1", "gameId": "game1"},
+      "replyBeforePlaying": {"grid": ["s", "t", "a", "r", "e", "l", "i", "n", "d", "qu", "o", "g", "e", "a", "r", "t"], "msLeft": 90000},
+      "replyAfterPlaying": {
+        "result": {
+          "score": 3100,
+          "words": ["star", "quilt", "tequila", "nit"],
+          "grid": ["s", "t", "a", "r", "e", "l", "i", "n", "d", "qu", "o", "g", "e", "a", "r", "t"],
+          "scores": {"ann": 3100, "ben": 500},
+          "bestWords": {"ann": "tequila", "ben": "rate"},
+          "finished": true
+        }
+      }
+    },
+    "submitGame": {
+      "request": {"chatId": "chat1", "gameId": "game1", "words": ["star", "quilt", "tequila", "nit"], "score": 3100},
+      "reply": {
+        "result": {
+          "score": 3100,
+          "words": ["star", "quilt", "tequila", "nit"],
+          "grid": ["s", "t", "a", "r", "e", "l", "i", "n", "d", "qu", "o", "g", "e", "a", "r", "t"],
+          "scores": {"ann": 3100},
+          "bestWords": {"ann": "tequila"},
+          "finished": false
+        }
+      }
+    },
+    "card": {
+      "senderId": "ann",
+      "type": "text",
+      "text": "Ann started Word Hunt. Update Yak Yak to play.",
+      "game": {"id": "game1", "kind": "wordHunt"},
+      "createdAt": "2026-01-01T12:00:00Z"
+    },
+    "chatPreview": "Word Hunt",
+    "openGame": {
+      "kind": "wordHunt",
+      "status": "open",
+      "playerIds": ["ann", "ben"],
+      "playedIds": ["ann"],
+      "createdAt": "2026-01-01T12:00:00Z",
+      "finishBy": "2026-01-02T12:00:00Z"
+    },
+    "finishedGame": {
+      "kind": "wordHunt",
+      "status": "finished",
+      "playerIds": ["ann", "ben"],
+      "playedIds": ["ann", "ben"],
+      "createdAt": "2026-01-01T12:00:00Z"
+    },
+    "newResults": {"grid": ["s", "t", "a", "r", "e", "l", "i", "n", "d", "qu", "o", "g", "e", "a", "r", "t"], "scores": {}, "bestWords": {}},
+    "results": {"grid": ["s", "t", "a", "r", "e", "l", "i", "n", "d", "qu", "o", "g", "e", "a", "r", "t"], "scores": {"ann": 3100, "ben": 500}, "bestWords": {"ann": "tequila", "ben": "rate"}},
+    "newSecrets": {"chatId": "chat1", "gameId": "game1", "grid": ["s", "t", "a", "r", "e", "l", "i", "n", "d", "qu", "o", "g", "e", "a", "r", "t"], "startedAt": {}, "words": {}},
+    "secrets": {
+      "chatId": "chat1",
+      "gameId": "game1",
+      "grid": ["s", "t", "a", "r", "e", "l", "i", "n", "d", "qu", "o", "g", "e", "a", "r", "t"],
+      "startedAt": {"ann": 1767268800000, "ben": 1767269700000},
+      "words": {"ann": ["star", "quilt", "tequila", "nit"]}
+    },
+    "resultTexts": {
+      "one": "Ann won Word Hunt with 4,200 points",
+      "two": "Ann and Ben tied at Word Hunt with 4,200 points",
+      "three": "Ann, Ben and Cat tied at Word Hunt with 900 points"
+    },
+    "startedNotification": "Started a game of Word Hunt"
+  },
+  "links": {
+    "about": "Links. Refusals are the ones above. joinGame gives the board: the 16 words in the same order for everyone, one's tries so far, the groups found (level 0 is yellow and the easiest, then green, blue and 3 for purple) and how many seconds ago the first joinGame was. guessLinks takes four words and replies like joinGame, always with the whole board; turn is how many tries the app knew of. A try with another turn, or with the same four words as an earlier one, isn't counted. mark is correct, oneAway (three of the four belong together) or wrong. The game is over for someone with the fourth group or the fourth mistake. patterns has the level of each word of each try, so colors without words. Most groups wins, then fewest mistakes, then fewest seconds. startGame replies with already when the chat has had its game of today, as for Word Guess.",
+    "startGame": {
+      "request": {"chatId": "chat1", "kind": "links"},
+      "reply": {"gameId": "game1"},
+      "replyWhenStarted": {"gameId": "game1", "already": "started"},
+      "replyWhenPlayed": {"gameId": "game1", "already": "played"}
+    },
+    "joinGame": {
+      "request": {"chatId": "chat1", "gameId": "game1"},
+      "replyBeforeGuessing": {
+        "board": {
+          "words": [
+            "Mars",
+            "Twix",
+            "Ear",
+            "Giggle",
+            "Key",
+            "Venus",
+            "Chuckle",
+            "Snickers",
+            "Milky Way",
+            "Cackle",
+            "Saturn",
+            "Nose",
+            "Chortle",
+            "Onion",
+            "KitKat",
+            "Neptune"
+          ],
+          "guesses": [],
+          "found": [],
+          "seconds": 0
+        }
+      },
+      "replyWhileGuessing": {
+        "board": {
+          "words": [
+            "Mars",
+            "Twix",
+            "Ear",
+            "Giggle",
+            "Key",
+            "Venus",
+            "Chuckle",
+            "Snickers",
+            "Milky Way",
+            "Cackle",
+            "Saturn",
+            "Nose",
+            "Chortle",
+            "Onion",
+            "KitKat",
+            "Neptune"
+          ],
+          "guesses": [
+            {"words": ["Mars", "Twix", "Snickers", "KitKat"], "mark": "oneAway"},
+            {"words": ["Snickers", "Twix", "Milky Way", "KitKat"], "mark": "correct"}
+          ],
+          "found": [{"level": 1, "name": "Candy bars", "words": ["Snickers", "Twix", "Milky Way", "KitKat"]}],
+          "seconds": 75
+        }
+      },
+      "replyAfterPlaying": {
+        "result": {
+          "groups": [
+            {"name": "Planets", "words": ["Mars", "Venus", "Saturn", "Neptune"]},
+            {"name": "Candy bars", "words": ["Snickers", "Twix", "Milky Way", "KitKat"]},
+            {"name": "Ways to laugh", "words": ["Giggle", "Chuckle", "Cackle", "Chortle"]},
+            {"name": "___ ring", "words": ["Ear", "Key", "Nose", "Onion"]}
+          ],
+          "guesses": [
+            {"words": ["Mars", "Twix", "Snickers", "KitKat"], "mark": "oneAway"},
+            {"words": ["Snickers", "Twix", "Milky Way", "KitKat"], "mark": "correct"},
+            {"words": ["Mars", "Venus", "Saturn", "Neptune"], "mark": "correct"},
+            {"words": ["Giggle", "Chuckle", "Cackle", "Chortle"], "mark": "correct"},
+            {"words": ["Ear", "Key", "Nose", "Onion"], "mark": "correct"}
+          ],
+          "patterns": {"ann": ["0111", "1111", "0000", "2222", "3333"], "ben": ["0123", "0000", "0112", "1123", "2233"]},
+          "seconds": {"ann": 125, "ben": 240},
+          "finished": true
+        }
+      }
+    },
+    "guessLinks": {
+      "request": {"chatId": "chat1", "gameId": "game1", "words": ["Mars", "Twix", "Snickers", "KitKat"], "turn": 0},
+      "reply": {
+        "board": {
+          "words": [
+            "Mars",
+            "Twix",
+            "Ear",
+            "Giggle",
+            "Key",
+            "Venus",
+            "Chuckle",
+            "Snickers",
+            "Milky Way",
+            "Cackle",
+            "Saturn",
+            "Nose",
+            "Chortle",
+            "Onion",
+            "KitKat",
+            "Neptune"
+          ],
+          "guesses": [{"words": ["Mars", "Twix", "Snickers", "KitKat"], "mark": "oneAway"}],
+          "found": [],
+          "seconds": 30
+        }
+      },
+      "lastRequest": {"chatId": "chat1", "gameId": "game1", "words": ["Ear", "Key", "Nose", "Onion"], "turn": 4},
+      "lastReply": {
+        "result": {
+          "groups": [
+            {"name": "Planets", "words": ["Mars", "Venus", "Saturn", "Neptune"]},
+            {"name": "Candy bars", "words": ["Snickers", "Twix", "Milky Way", "KitKat"]},
+            {"name": "Ways to laugh", "words": ["Giggle", "Chuckle", "Cackle", "Chortle"]},
+            {"name": "___ ring", "words": ["Ear", "Key", "Nose", "Onion"]}
+          ],
+          "guesses": [
+            {"words": ["Mars", "Twix", "Snickers", "KitKat"], "mark": "oneAway"},
+            {"words": ["Snickers", "Twix", "Milky Way", "KitKat"], "mark": "correct"},
+            {"words": ["Mars", "Venus", "Saturn", "Neptune"], "mark": "correct"},
+            {"words": ["Giggle", "Chuckle", "Cackle", "Chortle"], "mark": "correct"},
+            {"words": ["Ear", "Key", "Nose", "Onion"], "mark": "correct"}
+          ],
+          "patterns": {"ann": ["0111", "1111", "0000", "2222", "3333"]},
+          "seconds": {"ann": 125},
+          "finished": false
+        }
+      }
+    },
+    "card": {
+      "senderId": "ann",
+      "type": "text",
+      "text": "Ann started Links. Update Yak Yak to play.",
+      "game": {"id": "game1", "kind": "links"},
+      "createdAt": "2026-01-01T12:00:00Z"
+    },
+    "chatPreview": "Links",
+    "openGame": {
+      "kind": "links",
+      "status": "open",
+      "playerIds": ["ann", "ben"],
+      "playedIds": ["ann"],
+      "createdAt": "2026-01-01T12:00:00Z",
+      "finishBy": "2026-01-02T12:00:00Z"
+    },
+    "finishedGame": {
+      "kind": "links",
+      "status": "finished",
+      "playerIds": ["ann", "ben"],
+      "playedIds": ["ann", "ben"],
+      "createdAt": "2026-01-01T12:00:00Z"
+    },
+    "newResults": {
+      "groups": [
+        {"name": "Planets", "words": ["Mars", "Venus", "Saturn", "Neptune"]},
+        {"name": "Candy bars", "words": ["Snickers", "Twix", "Milky Way", "KitKat"]},
+        {"name": "Ways to laugh", "words": ["Giggle", "Chuckle", "Cackle", "Chortle"]},
+        {"name": "___ ring", "words": ["Ear", "Key", "Nose", "Onion"]}
+      ],
+      "patterns": {},
+      "seconds": {}
+    },
+    "results": {
+      "groups": [
+        {"name": "Planets", "words": ["Mars", "Venus", "Saturn", "Neptune"]},
+        {"name": "Candy bars", "words": ["Snickers", "Twix", "Milky Way", "KitKat"]},
+        {"name": "Ways to laugh", "words": ["Giggle", "Chuckle", "Cackle", "Chortle"]},
+        {"name": "___ ring", "words": ["Ear", "Key", "Nose", "Onion"]}
+      ],
+      "patterns": {"ann": ["0111", "1111", "0000", "2222", "3333"], "ben": ["0123", "0000", "0112", "1123", "2233"]},
+      "seconds": {"ann": 125, "ben": 240}
+    },
+    "newSecrets": {
+      "chatId": "chat1",
+      "gameId": "game1",
+      "groups": [
+        {"name": "Planets", "words": ["Mars", "Venus", "Saturn", "Neptune"]},
+        {"name": "Candy bars", "words": ["Snickers", "Twix", "Milky Way", "KitKat"]},
+        {"name": "Ways to laugh", "words": ["Giggle", "Chuckle", "Cackle", "Chortle"]},
+        {"name": "___ ring", "words": ["Ear", "Key", "Nose", "Onion"]}
+      ],
+      "words": [
+        "Mars",
+        "Twix",
+        "Ear",
+        "Giggle",
+        "Key",
+        "Venus",
+        "Chuckle",
+        "Snickers",
+        "Milky Way",
+        "Cackle",
+        "Saturn",
+        "Nose",
+        "Chortle",
+        "Onion",
+        "KitKat",
+        "Neptune"
+      ],
+      "startedAt": {},
+      "guesses": {}
+    },
+    "secrets": {
+      "chatId": "chat1",
+      "gameId": "game1",
+      "groups": [
+        {"name": "Planets", "words": ["Mars", "Venus", "Saturn", "Neptune"]},
+        {"name": "Candy bars", "words": ["Snickers", "Twix", "Milky Way", "KitKat"]},
+        {"name": "Ways to laugh", "words": ["Giggle", "Chuckle", "Cackle", "Chortle"]},
+        {"name": "___ ring", "words": ["Ear", "Key", "Nose", "Onion"]}
+      ],
+      "words": [
+        "Mars",
+        "Twix",
+        "Ear",
+        "Giggle",
+        "Key",
+        "Venus",
+        "Chuckle",
+        "Snickers",
+        "Milky Way",
+        "Cackle",
+        "Saturn",
+        "Nose",
+        "Chortle",
+        "Onion",
+        "KitKat",
+        "Neptune"
+      ],
+      "startedAt": {"ann": 1767268800000},
+      "guesses": {
+        "ann": [
+          {"words": ["Mars", "Twix", "Snickers", "KitKat"]},
+          {"words": ["Snickers", "Twix", "Milky Way", "KitKat"]},
+          {"words": ["Mars", "Venus", "Saturn", "Neptune"]},
+          {"words": ["Giggle", "Chuckle", "Cackle", "Chortle"]},
+          {"words": ["Ear", "Key", "Nose", "Onion"]}
+        ]
+      }
+    },
+    "winners": [
+      {
+        "about": "More groups beat fewer mistakes and less time.",
+        "patterns": {"ann": ["0123", "0000", "1111", "2222", "3333"], "ben": ["0000", "0123", "0123", "0123", "0123"]},
+        "seconds": {"ann": 900, "ben": 20},
+        "winners": ["ann"]
+      },
+      {
+        "about": "Then fewer mistakes win, also when slower.",
+        "patterns": {"ann": ["0001", "0000", "1111", "2222", "3333"], "ben": ["0000", "1111", "2222", "3333"]},
+        "seconds": {"ann": 20, "ben": 900},
+        "winners": ["ben"]
+      },
+      {
+        "about": "Then the fastest.",
+        "patterns": {"ann": ["0000", "1111", "2222", "3333"], "ben": ["3333", "1111", "2222", "0000"]},
+        "seconds": {"ann": 61, "ben": 60},
+        "winners": ["ben"]
+      },
+      {
+        "about": "A tie is only when all is the same.",
+        "patterns": {"ann": ["0000", "1111", "2222", "3333"], "ben": ["3333", "1111", "2222", "0000"]},
+        "seconds": {"ann": 60, "ben": 60},
+        "winners": ["ann", "ben"]
+      },
+      {
+        "about": "Nobody wins without a group.",
+        "patterns": {"ann": ["0123", "0123", "0123", "0123"], "ben": ["0001", "0123", "0123", "0123"]},
+        "seconds": {"ann": 60, "ben": 60},
+        "winners": []
+      }
+    ],
+    "resultTexts": {
+      "one": "Ann won Links with all 4 groups",
+      "two": "Ann and Ben tied at Links with all 4 groups",
+      "three": "Ann, Ben and Cat tied at Links with 2 of 4 groups",
+      "nobody": "Nobody found a group in Links"
+    },
+    "startedNotification": "Started a game of Links"
   }
 }
