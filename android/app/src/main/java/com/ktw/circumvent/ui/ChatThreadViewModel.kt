@@ -35,6 +35,7 @@ import com.ktw.circumvent.model.Tapback
 import com.ktw.circumvent.model.ThreadStyle
 import com.ktw.circumvent.model.TodaysGame
 import com.ktw.circumvent.util.ChatIdentity
+import com.ktw.circumvent.util.ChatSurprise
 import com.ktw.circumvent.util.ContactInvites
 import com.ktw.circumvent.util.ContactPick
 import com.ktw.circumvent.util.DirectoryPerson
@@ -99,6 +100,8 @@ data class ThreadState(
     /** The report screen, while it is open. */
     val report: ReportDraft? = null,
     val nowEpochMs: Long = System.currentTimeMillis(),
+    /** Temporary; see [ChatSurprise]. */
+    val surpriseStarts: List<ChatSurprise.Start> = emptyList(),
 )
 
 class ChatThreadViewModel(
@@ -168,6 +171,13 @@ class ChatThreadViewModel(
         },
     )
 
+    private val surpriseWatch = ChatSurpriseWatch(
+        listen = { range, onChange ->
+            chats.listenToMessages(chatId, range, viewModelScope, onProblem = {}, onChange = onChange)
+        },
+        onChange = { starts -> _state.update { it.copy(surpriseStarts = starts) } },
+    )
+
     init {
         viewModelScope.launch {
             chats.observeChat(chatId)
@@ -193,6 +203,7 @@ class ChatThreadViewModel(
                 }
         }
         pager.start()
+        surpriseWatch.start()
         viewModelScope.launch {
             // Once typing pauses. Leaving the chat or the app saves right away.
             snapshotFlow { currentDraft to currentEffect }.collectLatest {
@@ -772,6 +783,7 @@ class ChatThreadViewModel(
     override fun onCleared() {
         ticker?.cancel()
         pager.stop()
+        surpriseWatch.stop()
         saveDraft()
         super.onCleared()
     }

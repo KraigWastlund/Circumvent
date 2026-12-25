@@ -89,6 +89,7 @@ import com.ktw.circumvent.model.ThreadStyle
 import com.ktw.circumvent.push.ActiveChatTracker
 import com.ktw.circumvent.push.PushNotifications
 import com.ktw.circumvent.util.ChatIdentity
+import com.ktw.circumvent.util.ChatSurprise
 import com.ktw.circumvent.util.MediaLimits
 import com.ktw.circumvent.util.MediaViewerTarget
 import com.ktw.circumvent.util.MessageDeletion
@@ -210,7 +211,13 @@ fun ChatThreadScreen(
     }
     LaunchedEffect(mentionPeople) { viewModel.draft.mentionPeople = mentionPeople }
     val zone = ZoneId.systemDefault()
-    val dayStarts = remember(state.messages, zone) { ThreadDays.startIds(state.messages, zone) }
+    val surpriseLines = ChatSurprise.shownLines(
+        state.surpriseStarts, state.chat?.memberIds.orEmpty(), ChatSurprise.seconds(state.nowEpochMs),
+    )
+    val surprise = remember(state.messages, surpriseLines) { ChatSurprise.places(surpriseLines, state.messages) }
+    val dayStarts = remember(state.messages, surprise, zone) {
+        ThreadDays.startIdsOfRows(ChatSurprise.dayRows(state.messages, surprise), zone)
+    }
     val runStarts = remember(state.messages, zone) { ThreadGrouping.runStartIds(state.messages, zone) }
     // A date line already separates people, so rows below one get no extra space.
     val senderChanges = remember(state.messages, dayStarts) {
@@ -661,6 +668,10 @@ fun ChatThreadScreen(
                                 )
                             }
                         }
+                        ChatSurpriseLines(
+                            surprise[message.id].orEmpty(), dayStarts,
+                            nameOf = { session.profileIn(state.chat, it)?.displayName }, state.nowEpochMs, zone, timeReveal,
+                        )
                     }
                 }
                 if (state.hasOlderMessages) {
@@ -929,7 +940,7 @@ private fun ThreadTitle(chat: Chat?, session: SessionState, titleFor: (Chat) -> 
 
 /** Centered date line above the first message of a day. */
 @Composable
-private fun DayDivider(title: String) {
+internal fun DayDivider(title: String) {
     Box(Modifier.fillMaxWidth().padding(vertical = 6.dp), contentAlignment = Alignment.Center) {
         Text(
             title,

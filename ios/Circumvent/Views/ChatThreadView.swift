@@ -87,6 +87,8 @@ struct ChatThreadView: View {
     @State private var isStartingGame = false
     /// The games whose cards are on screen, and the open one.
     @State private var gameFollower = GameFollower()
+    /// Temporary; see `ChatSurprise`.
+    @State private var surpriseWatch = ChatSurpriseWatch()
     /// Something the + button opened is up.
     @State private var isAttaching = false
     /// Shared list opened from the thread line about it.
@@ -191,8 +193,9 @@ struct ChatThreadView: View {
                                     .padding(.vertical, 12)
                                     .accessibilityLabel("Loading older messages")
                             }
+                            let surprise = ChatSurprise.places(of: surpriseWatch.lines, in: messages)
                             let dayStarts = ThreadDays.startIds(
-                                messages.map { ($0.id, $0.createdAt) } + pendingMedia.map { ($0.id, $0.createdAt) }
+                                ChatSurprise.dayRows(messages, places: surprise) + pendingMedia.map { ($0.id, $0.createdAt) }
                             )
                             // A date line already separates people, so rows below one get no extra space.
                             let senderChanges = ThreadGrouping.senderChangeIds(messages).subtracting(dayStarts)
@@ -201,7 +204,9 @@ struct ChatThreadView: View {
                                     ForEach(segment.messages) { message in
                                         withDividers(
                                             day: dayStarts.contains(message.id) ? message.createdAt : nil,
-                                            isFirstUnread: message.id == unreadJump.dividerId
+                                            isFirstUnread: message.id == unreadJump.dividerId,
+                                            surprise: surprise[message.id] ?? [],
+                                            dayStarts: dayStarts
                                         ) {
                                             messageRow(
                                                 for: message,
@@ -270,6 +275,8 @@ struct ChatThreadView: View {
                         Color.clear
                             .frame(height: 1)
                             .id(Self.bottomAnchorId)
+                            // Here only because the compiler gives up on a longer chain below.
+                            .onChange(of: PlusStore.shared.isTestBuild) { startSurprise() }
                     }
                     .revealsSentTimes(timeReveal, isEnabled: reactionTarget == nil)
                     .onGeometryChange(for: CGRect.self) { geometry in
@@ -582,6 +589,7 @@ struct ChatThreadView: View {
             pinsListener?.remove()
             joinRequestsListener?.remove()
             messagePager?.stop()
+            surpriseWatch.stop()
             mediaOutbox.stopWatchingDelivery(chatId: chatId)
             quotedOriginals.stop()
             effects.stop()
@@ -596,6 +604,7 @@ struct ChatThreadView: View {
         }
         .onReceive(typingTicker) { date in
             updateTypingNow(date)
+            surpriseWatch.tick(now: date, memberIds: currentChat?.memberIds ?? [])
         }
     }
 
@@ -959,19 +968,14 @@ struct ChatThreadView: View {
         }
     }
 
-    /// A row, with its day's date line above it when `day` is set, and the "Unread" line. They
-    /// are one row to the list, so scrolling to a message and auto-scroll see them together.
     private func withDividers<Row: View>(
-        day: Date?, isFirstUnread: Bool = false, @ViewBuilder row: () -> Row
+        day: Date?, isFirstUnread: Bool = false, surprise: [ChatSurprise.Line] = [], dayStarts: Set<String> = [],
+        @ViewBuilder row: () -> Row
     ) -> some View {
-        VStack(alignment: .leading, spacing: threadStyle.rowSpacing) {
-            if let day {
-                // `typingNow` moves on when the day changes, so "Today" turns over at midnight.
-                DayDividerRow(title: RelativeTimestamp.dayTitle(for: day, now: typingNow))
-            }
-            if isFirstUnread { UnreadDividerRow() }
-            row()
-        }
+        ThreadRow(
+            day: day, isFirstUnread: isFirstUnread, lines: surprise, dayStarts: dayStarts,
+            names: surprise.isEmpty ? [:] : knownNames, now: typingNow, spacing: threadStyle.rowSpacing, row: row
+        )
     }
 
     @ViewBuilder
@@ -2101,6 +2105,14 @@ struct ChatThreadView: View {
             dropTargetsDeletedRemotely(messages)
             mediaOutbox.reconcile(chatId: chatId, messageIds: messages.map(\.id))
             mediaOutbox.watchDelivery(chatId: chatId, messages: messages)
+        }
+        startSurprise()
+    }
+
+    private func startSurprise() {
+        surpriseWatch.start(isTestBuild: PlusStore.shared.isTestBuild) { [repository, chatId] range, onChange in
+            let listener = repository.listenToMessages(chatId: chatId, range: range, onChange: onChange)
+            return { listener.remove() }
         }
     }
 

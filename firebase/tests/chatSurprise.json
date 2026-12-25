@@ -1,0 +1,326 @@
+{
+  "about": "Made-up examples for the tests of both apps: ios/CircumventTests/ChatSurpriseTests.swift and android/app/src/test/java/com/ktw/circumvent/ChatSurpriseTest.kt. The sentence here is not the real one. The hash is text because it doesn't fit in a JSON number. Times are seconds since 1970, and milliseconds where the name says so.",
+  "sentence": "Please bring a blue umbrella to the picnic! #picnic2026",
+  "sentenceHash": "6286961137441656010",
+  "matching": [
+    "Please bring a blue umbrella to the picnic! #picnic2026",
+    "PLEASE BRING A BLUE UMBRELLA TO THE PICNIC! #PICNIC2026",
+    "please bring a blue umbrella to the picnic! #picnic2026",
+    "  Please bring a blue umbrella to the picnic! #picnic2026\n",
+    "Please  bring  a  blue  umbrella  to  the  picnic!  #picnic2026",
+    "Please bring a\nblue\tumbrella to the picnic! #picnic2026",
+    "Please\u00a0bring\u00a0a\u00a0blue\u00a0umbrella\u00a0to\u00a0the\u00a0picnic!\u00a0#picnic2026",
+    "Please bring a blue umbrella to \r\n the picnic! #picnic2026"
+  ],
+  "notMatching": [
+    "",
+    " ",
+    "Please bring a umbrella to the picnic! #picnic2026",
+    "Hey! Please bring a blue umbrella to the picnic! #picnic2026",
+    "Please bring a blue umbrella to the picnic! #picnic2026 Thanks",
+    "Please bring a blue umbrella to the picnic! #picnic2026!",
+    "Please bring a blue umbrella to the picnic #picnic2026",
+    "Please bring a blue umbrella to the picnic! picnic2026",
+    "Pleasebringablueumbrellatothepicnic!#picnic2026",
+    "Please bring \u00e0 blue umbrella to the picnic! #picnic2026",
+    "Please\u2003bring\u2003a\u2003blue\u2003umbrella\u2003to\u2003the\u2003picnic!\u2003#picnic2026",
+    "Please bring a blue umbrella to the picnic! #p\u0130cnic2026"
+  ],
+  "schedules": [
+    {
+      "about": "Two people",
+      "id": "Kq3vXw8LmT2bRz5YcN7d",
+      "sentAtMs": 1799788805999,
+      "memberIds": ["ann", "ben"],
+      "names": {"ann": "Ann", "ben": "Ben"},
+      "lines": [
+        {"at": 1799800084, "text": "Ann was removed from the conversation."},
+        {"at": 1799810841, "text": "Ann was added to the conversation."},
+        {"at": 1799854435, "text": "Text Message \u2022 RCS"},
+        {"at": 1799877965, "text": "Ben named the conversation \"New Group (2)\"."},
+        {"at": 1799881925, "text": "Ann was removed from the conversation."},
+        {"at": 1799948699, "text": "Ann added Ann to the conversation."},
+        {"at": 1799956171, "text": "Not Encrypted"},
+        {"at": 1799958995, "text": "Sort Of Encrypted"},
+        {"at": 1799962730, "text": "Ben was added to the conversation. Ben is now here twice."},
+        {"at": 1799964035, "text": "Text Message \u2022 Fax"},
+        {"at": 1799965387, "text": "Ann tried to leave the conversation. The conversation said no."},
+        {"at": 1799974335, "text": "The conversation named Ann \"New Group (3)\"."},
+        {"at": 1800032200, "text": "Encryption has left the conversation."},
+        {"at": 1800034422, "text": "Someone was added. Nobody knows who."},
+        {"at": 1800040487, "text": "Ann named the conversation \"Ann named the conversation\"."},
+        {"at": 1800041552, "text": "The conversation was removed from the conversation."},
+        {"at": 1800048005, "text": "Everyone was removed from the conversation."},
+        {"at": 1800048305, "text": "Just kidding! Nobody was removed. This is Yak Yak, not the old group text."}
+      ],
+      "goneAt": 1800134705
+    },
+    {
+      "about": "Three people, sent late in the evening, so the ending waits for the morning",
+      "id": "p0GhJ4sWcVnE9uQxAa1f",
+      "sentAtMs": 1800078090001,
+      "memberIds": ["cat", "ann", "ben"],
+      "names": {"cat": "Cat", "ann": "Ann", "ben": "Ben"},
+      "lines": [
+        {"at": 1800111937, "text": "Cat was removed from the conversation."},
+        {"at": 1800133603, "text": "Cat was added to the conversation."},
+        {"at": 1800145603, "text": "Text Message \u2022 RCS"},
+        {"at": 1800200009, "text": "Ben named the conversation \"New Group (2)\"."},
+        {"at": 1800215705, "text": "Ann was removed from the conversation."},
+        {"at": 1800217750, "text": "Ann added Ann to the conversation."},
+        {"at": 1800222524, "text": "Not Encrypted"},
+        {"at": 1800229726, "text": "Sort Of Encrypted"},
+        {"at": 1800286003, "text": "Ben was added to the conversation. Ben is now here twice."},
+        {"at": 1800289365, "text": "Text Message \u2022 Fax"},
+        {"at": 1800294594, "text": "Cat tried to leave the conversation. The conversation said no."},
+        {"at": 1800296536, "text": "The conversation named Ann \"New Group (3)\"."},
+        {"at": 1800305538, "text": "Encryption has left the conversation."},
+        {"at": 1800307447, "text": "Someone was added. Nobody knows who."},
+        {"at": 1800319216, "text": "Cat named the conversation \"Cat named the conversation\"."},
+        {"at": 1800323226, "text": "The conversation was removed from the conversation."},
+        {"at": 1800370800, "text": "Everyone was removed from the conversation."},
+        {"at": 1800371100, "text": "Just kidding! Nobody was removed. This is Yak Yak, not the old group text."}
+      ],
+      "goneAt": 1800457500
+    },
+    {
+      "about": "Six people, over the night the clocks go back",
+      "id": "Zz81yTbUoMk3HdRfLe6S",
+      "sentAtMs": 1793405159500,
+      "memberIds": ["finn", "ann", "eva", "ben", "dan", "cat"],
+      "names": {"finn": "Finn", "ann": "Ann", "eva": "Eva", "ben": "Ben", "dan": "Dan", "cat": "Cat"},
+      "lines": [
+        {"at": 1793475412, "text": "Ann was removed from the conversation."},
+        {"at": 1793484814, "text": "Ann was added to the conversation."},
+        {"at": 1793486824, "text": "Text Message \u2022 RCS"},
+        {"at": 1793491934, "text": "Cat named the conversation \"New Group (2)\"."},
+        {"at": 1793552969, "text": "Dan was removed from the conversation."},
+        {"at": 1793558141, "text": "Dan added Dan to the conversation."},
+        {"at": 1793570290, "text": "Not Encrypted"},
+        {"at": 1793576316, "text": "Sort Of Encrypted"},
+        {"at": 1793586331, "text": "Cat was added to the conversation. Cat is now here twice."},
+        {"at": 1793636333, "text": "Text Message \u2022 Fax"},
+        {"at": 1793640155, "text": "Ann tried to leave the conversation. The conversation said no."},
+        {"at": 1793648718, "text": "The conversation named Dan \"New Group (3)\"."},
+        {"at": 1793652084, "text": "Encryption has left the conversation."},
+        {"at": 1793653185, "text": "Someone was added. Nobody knows who."},
+        {"at": 1793657502, "text": "Ann named the conversation \"Ann named the conversation\"."},
+        {"at": 1793660187, "text": "The conversation was removed from the conversation."},
+        {"at": 1793664359, "text": "Everyone was removed from the conversation."},
+        {"at": 1793664659, "text": "Just kidding! Nobody was removed. This is Yak Yak, not the old group text."}
+      ],
+      "goneAt": 1793751059
+    },
+    {
+      "about": "Four people, over the night the clocks go forward",
+      "id": "a7NcXe2QvPq9IwJmGt4B",
+      "sentAtMs": 1804857300000,
+      "memberIds": ["dan", "cat", "ben", "ann"],
+      "names": {"dan": "Dan", "cat": "Cat", "ben": "Ben", "ann": "Ann"},
+      "lines": [
+        {"at": 1804869564, "text": "Ben was removed from the conversation."},
+        {"at": 1804874429, "text": "Ben was added to the conversation."},
+        {"at": 1804877879, "text": "Text Message \u2022 RCS"},
+        {"at": 1804958798, "text": "Ann named the conversation \"New Group (2)\"."},
+        {"at": 1804966652, "text": "Cat was removed from the conversation."},
+        {"at": 1804976668, "text": "Cat added Cat to the conversation."},
+        {"at": 1804979442, "text": "Not Encrypted"},
+        {"at": 1804988521, "text": "Sort Of Encrypted"},
+        {"at": 1805033182, "text": "Ann was added to the conversation. Ann is now here twice."},
+        {"at": 1805043657, "text": "Text Message \u2022 Fax"},
+        {"at": 1805044281, "text": "Ben tried to leave the conversation. The conversation said no."},
+        {"at": 1805064471, "text": "The conversation named Cat \"New Group (3)\"."},
+        {"at": 1805066571, "text": "Encryption has left the conversation."},
+        {"at": 1805069314, "text": "Someone was added. Nobody knows who."},
+        {"at": 1805071283, "text": "Ben named the conversation \"Ben named the conversation\"."},
+        {"at": 1805076050, "text": "The conversation was removed from the conversation."},
+        {"at": 1805119200, "text": "Everyone was removed from the conversation."},
+        {"at": 1805119500, "text": "Just kidding! Nobody was removed. This is Yak Yak, not the old group text."}
+      ],
+      "goneAt": 1805205900
+    },
+    {
+      "about": "The ending comes just before 9 PM, and the reveal after it",
+      "id": "Vb5KfYs0DjUrO8hWlC3x",
+      "sentAtMs": 1801627080000,
+      "memberIds": ["ann", "ben", "cat"],
+      "names": {"ann": "Ann", "ben": "Ben", "cat": "Cat"},
+      "lines": [
+        {"at": 1801671809, "text": "Ben was removed from the conversation."},
+        {"at": 1801674271, "text": "Ben was added to the conversation."},
+        {"at": 1801700284, "text": "Text Message \u2022 RCS"},
+        {"at": 1801764362, "text": "Cat named the conversation \"New Group (2)\"."},
+        {"at": 1801770302, "text": "Ann was removed from the conversation."},
+        {"at": 1801790781, "text": "Ann added Ann to the conversation."},
+        {"at": 1801791671, "text": "Not Encrypted"},
+        {"at": 1801793444, "text": "Sort Of Encrypted"},
+        {"at": 1801840142, "text": "Cat was added to the conversation. Cat is now here twice."},
+        {"at": 1801851821, "text": "Text Message \u2022 Fax"},
+        {"at": 1801855295, "text": "Ben tried to leave the conversation. The conversation said no."},
+        {"at": 1801857936, "text": "The conversation named Ann \"New Group (3)\"."},
+        {"at": 1801859619, "text": "Encryption has left the conversation."},
+        {"at": 1801865476, "text": "Someone was added. Nobody knows who."},
+        {"at": 1801868407, "text": "Ben named the conversation \"Ben named the conversation\"."},
+        {"at": 1801873714, "text": "The conversation was removed from the conversation."},
+        {"at": 1801886280, "text": "Everyone was removed from the conversation."},
+        {"at": 1801886580, "text": "Just kidding! Nobody was removed. This is Yak Yak, not the old group text."}
+      ],
+      "goneAt": 1801972980
+    },
+    {
+      "about": "Nobody has a name: one is missing, one is blank",
+      "id": "mE6iTzRg1oBqSn4LaHpU",
+      "sentAtMs": 1808233200000,
+      "memberIds": ["ann", "ben"],
+      "names": {"ann": " "},
+      "lines": [
+        {"at": 1808262725, "text": "Someone was removed from the conversation."},
+        {"at": 1808263951, "text": "Someone was added to the conversation."},
+        {"at": 1808268861, "text": "Text Message \u2022 RCS"},
+        {"at": 1808321296, "text": "Someone named the conversation \"New Group (2)\"."},
+        {"at": 1808333209, "text": "Someone was removed from the conversation."},
+        {"at": 1808339103, "text": "Someone added Someone to the conversation."},
+        {"at": 1808345891, "text": "Not Encrypted"},
+        {"at": 1808403457, "text": "Sort Of Encrypted"},
+        {"at": 1808413340, "text": "Someone was added to the conversation. Someone is now here twice."},
+        {"at": 1808417213, "text": "Text Message \u2022 Fax"},
+        {"at": 1808426814, "text": "Someone tried to leave the conversation. The conversation said no."},
+        {"at": 1808428148, "text": "The conversation named Someone \"New Group (3)\"."},
+        {"at": 1808429469, "text": "Encryption has left the conversation."},
+        {"at": 1808435320, "text": "Someone was added. Nobody knows who."},
+        {"at": 1808436576, "text": "Someone named the conversation \"Someone named the conversation\"."},
+        {"at": 1808446095, "text": "The conversation was removed from the conversation."},
+        {"at": 1808492400, "text": "Everyone was removed from the conversation."},
+        {"at": 1808492700, "text": "Just kidding! Nobody was removed. This is Yak Yak, not the old group text."}
+      ],
+      "goneAt": 1808579100
+    },
+    {
+      "about": "Only one person is left",
+      "id": "Wd2uCkJ7yFxNvMe0GsPi",
+      "sentAtMs": 1809453600000,
+      "memberIds": ["ann"],
+      "names": {"ann": "Ann"},
+      "lines": [],
+      "goneAt": 1809799500
+    }
+  ],
+  "histories": [
+    {
+      "about": "Any other message",
+      "messages": [{"id": "a", "sentAtMs": 1799788805000, "text": "See you there"}],
+      "starts": []
+    },
+    {
+      "about": "One sentence, between other messages",
+      "messages": [
+        {"id": "a", "sentAtMs": 1799788805000, "text": "Hi"},
+        {"id": "b", "sentAtMs": 1799788810000, "text": "Please bring a blue umbrella to the picnic! #picnic2026"},
+        {"id": "c", "sentAtMs": 1799788814000, "text": "What?"}
+      ],
+      "starts": ["b"]
+    },
+    {
+      "about": "The first of two counts",
+      "messages": [
+        {"id": "a", "sentAtMs": 1799788805000, "text": "Please bring a blue umbrella to the picnic! #picnic2026"},
+        {"id": "b", "sentAtMs": 1799792405000, "text": "Please bring a blue umbrella to the picnic! #picnic2026"}
+      ],
+      "starts": ["a"]
+    },
+    {
+      "about": "The second counts when the first is deleted",
+      "messages": [
+        {
+          "id": "a",
+          "sentAtMs": 1799788805000,
+          "text": "Please bring a blue umbrella to the picnic! #picnic2026",
+          "deleted": true
+        },
+        {"id": "b", "sentAtMs": 1799792405000, "text": "Please bring a blue umbrella to the picnic! #picnic2026"}
+      ],
+      "starts": ["b"]
+    },
+    {
+      "about": "The second counts when the first is edited",
+      "messages": [
+        {
+          "id": "a",
+          "sentAtMs": 1799788805000,
+          "text": "Please bring a blue umbrella to the picnic! #picnic2026",
+          "edited": true
+        },
+        {"id": "b", "sentAtMs": 1799792405000, "text": "Please bring a blue umbrella to the picnic! #picnic2026"}
+      ],
+      "starts": ["b"]
+    },
+    {
+      "about": "One second before the lines are gone",
+      "messages": [
+        {"id": "a", "sentAtMs": 1799788805000, "text": "Please bring a blue umbrella to the picnic! #picnic2026"},
+        {"id": "b", "sentAtMs": 1800134704000, "text": "Please bring a blue umbrella to the picnic! #picnic2026"}
+      ],
+      "starts": ["a"]
+    },
+    {
+      "about": "Right when the lines are gone",
+      "messages": [
+        {"id": "a", "sentAtMs": 1799788805000, "text": "Please bring a blue umbrella to the picnic! #picnic2026"},
+        {"id": "b", "sentAtMs": 1800134705000, "text": "Please bring a blue umbrella to the picnic! #picnic2026"}
+      ],
+      "starts": ["a", "b"]
+    },
+    {
+      "about": "The second is inside the first, the third after it",
+      "messages": [
+        {"id": "a", "sentAtMs": 1799788805000, "text": "Please bring a blue umbrella to the picnic! #picnic2026"},
+        {"id": "b", "sentAtMs": 1800004805000, "text": "Please bring a blue umbrella to the picnic! #picnic2026"},
+        {"id": "c", "sentAtMs": 1800220805000, "text": "Please bring a blue umbrella to the picnic! #picnic2026"}
+      ],
+      "starts": ["a", "c"]
+    },
+    {
+      "about": "Messages that never count",
+      "messages": [
+        {
+          "id": "a",
+          "sentAtMs": 1799788805000,
+          "text": "Please bring a blue umbrella to the picnic! #picnic2026",
+          "gif": true
+        },
+        {
+          "id": "b",
+          "sentAtMs": 1799788806000,
+          "text": "Please bring a blue umbrella to the picnic! #picnic2026",
+          "poll": true
+        },
+        {
+          "id": "c",
+          "sentAtMs": 1799788807000,
+          "text": "Please bring a blue umbrella to the picnic! #picnic2026",
+          "event": true
+        },
+        {
+          "id": "d",
+          "sentAtMs": 1799788808000,
+          "text": "Please bring a blue umbrella to the picnic! #picnic2026",
+          "sending": true
+        },
+        {
+          "id": "e",
+          "sentAtMs": 1799788809000,
+          "text": "Please bring a blue umbrella to the picnic! #picnic2026",
+          "edited": true
+        },
+        {
+          "id": "f",
+          "sentAtMs": 1799788810000,
+          "text": "Please bring a blue umbrella to the picnic! #picnic2026",
+          "deleted": true
+        },
+        {"id": "g", "sentAtMs": 1799788811000, "text": null}
+      ],
+      "starts": []
+    }
+  ]
+}

@@ -78,6 +78,16 @@ class ThreadDaysTest {
         )
     }
 
+    @Test
+    fun rowsThatAreNotMessages() {
+        assertEquals(
+            setOf("a", "line"),
+            ThreadDays.startIdsOfRows(
+                listOf("a" to at(2026, 12, 21, 9), "line" to at(2026, 12, 22, 9), "b" to at(2026, 12, 22, 10)), zone,
+            ),
+        )
+    }
+
     private fun message(id: String, createdAtEpochMs: Long) = Message(
         id = id,
         chatId = "chat",
