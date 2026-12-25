@@ -16,10 +16,9 @@ final class VideoMessageTests: XCTestCase {
         XCTAssertEqual(action(-110, limit: true), .cancel)
     }
 
-    func testFullLengthSendsUnlessSlidingToCancel() {
-        XCTAssertEqual(action(0, limit: true), .send)
-        XCTAssertEqual(action(-10, limit: true), .send)
-        XCTAssertEqual(action(-60, limit: true), .keepRecording)
+    func testFullLengthAsksInsteadOfSending() {
+        XCTAssertEqual(action(0, limit: true), .askToSend)
+        XCTAssertEqual(action(-60, limit: true), .askToSend)
     }
 
     // MARK: Writer
