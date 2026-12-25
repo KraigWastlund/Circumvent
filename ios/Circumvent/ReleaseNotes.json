@@ -1,5 +1,11 @@
 [
   {
+    "build": 60,
+    "version": "1.1",
+    "date": "2026-12-24",
+    "notes": "Changed: when a quick video reaches 5 seconds, it no longer sends by itself. Recording stops, and you choose to send it or cancel it, also with Live Mode on. If you let go before 5 seconds with Live Mode on, it still sends right away, and sliding left still cancels."
+  },
+  {
     "build": 59,
     "version": "1.1",
     "date": "2026-12-24",
