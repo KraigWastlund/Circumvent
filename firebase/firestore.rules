@@ -192,7 +192,7 @@ rules_version = '2';
 // Fields:
 //   - kind: 'trivia'
 //   - status: 'open' | 'finished'
-//   - playerIds: list of the uids that have a place (max 8)
+//   - playerIds: list of the uids that have a place (max 16, as many as a chat has members)
 //   - playedIds: list of the uids that have sent their answers
 //   - createdAt: timestamp
 //   - finishBy: timestamp (only while open; when the finishGames function ends it)
