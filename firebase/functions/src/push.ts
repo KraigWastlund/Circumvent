@@ -1,6 +1,7 @@
 import {SYSTEM_SOUND} from "./alertSounds";
 import {GEM_BLITZ_KIND, GEM_BLITZ_NAME} from "./gemBlitz";
 import {WORD_GUESS_KIND, WORD_GUESS_NAME} from "./wordGuess";
+import {WORD_HUNT_KIND, WORD_HUNT_NAME} from "./wordHunt";
 
 export type MessageType = "text" | "image" | "video" | "audio";
 
@@ -211,6 +212,9 @@ export function notificationBody(message: ChatMessagePayload): string {
     }
     if (kind === GEM_BLITZ_KIND) {
       return `Started a game of ${GEM_BLITZ_NAME}`;
+    }
+    if (kind === WORD_HUNT_KIND) {
+      return `Started a game of ${WORD_HUNT_NAME}`;
     }
     return `Started a game of ${level.charAt(0).toUpperCase()}${level.slice(1)} Trivia`;
   }

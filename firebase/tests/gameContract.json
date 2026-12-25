@@ -278,5 +278,80 @@
       "three": "Ann, Ben and Cat tied at Gem Blitz with 980 points"
     },
     "startedNotification": "Started a game of Gem Blitz"
+  },
+  "wordHunt": {
+    "about": "Word Hunt. Refusals are the ones above. joinGame gives the grid, 16 tiles row by row from the top left with qu for a Qu tile, and how many of the 90000 milliseconds are left; they run on from the first call. submitGame takes the words in the order they were found and the score the app worked out. The server looks the words up again: ones that aren't in the grid or its dictionary, or come twice, are left out, and its own score is the one that counts. bestWords has the longest word of everyone who found one. startGame replies with already when the chat has had its game of today, as for Word Guess.",
+    "startGame": {
+      "request": {"chatId": "chat1", "kind": "wordHunt"},
+      "reply": {"gameId": "game1"},
+      "replyWhenStarted": {"gameId": "game1", "already": "started"},
+      "replyWhenPlayed": {"gameId": "game1", "already": "played"}
+    },
+    "joinGame": {
+      "request": {"chatId": "chat1", "gameId": "game1"},
+      "replyBeforePlaying": {"grid": ["s", "t", "a", "r", "e", "l", "i", "n", "d", "qu", "o", "g", "e", "a", "r", "t"], "msLeft": 90000},
+      "replyAfterPlaying": {
+        "result": {
+          "score": 3100,
+          "words": ["star", "quilt", "tequila", "nit"],
+          "grid": ["s", "t", "a", "r", "e", "l", "i", "n", "d", "qu", "o", "g", "e", "a", "r", "t"],
+          "scores": {"ann": 3100, "ben": 500},
+          "bestWords": {"ann": "tequila", "ben": "rate"},
+          "finished": true
+        }
+      }
+    },
+    "submitGame": {
+      "request": {"chatId": "chat1", "gameId": "game1", "words": ["star", "quilt", "tequila", "nit"], "score": 3100},
+      "reply": {
+        "result": {
+          "score": 3100,
+          "words": ["star", "quilt", "tequila", "nit"],
+          "grid": ["s", "t", "a", "r", "e", "l", "i", "n", "d", "qu", "o", "g", "e", "a", "r", "t"],
+          "scores": {"ann": 3100},
+          "bestWords": {"ann": "tequila"},
+          "finished": false
+        }
+      }
+    },
+    "card": {
+      "senderId": "ann",
+      "type": "text",
+      "text": "Ann started Word Hunt. Update Yak Yak to play.",
+      "game": {"id": "game1", "kind": "wordHunt"},
+      "createdAt": "2026-01-01T12:00:00Z"
+    },
+    "chatPreview": "Word Hunt",
+    "openGame": {
+      "kind": "wordHunt",
+      "status": "open",
+      "playerIds": ["ann", "ben"],
+      "playedIds": ["ann"],
+      "createdAt": "2026-01-01T12:00:00Z",
+      "finishBy": "2026-01-02T12:00:00Z"
+    },
+    "finishedGame": {
+      "kind": "wordHunt",
+      "status": "finished",
+      "playerIds": ["ann", "ben"],
+      "playedIds": ["ann", "ben"],
+      "createdAt": "2026-01-01T12:00:00Z"
+    },
+    "newResults": {"grid": ["s", "t", "a", "r", "e", "l", "i", "n", "d", "qu", "o", "g", "e", "a", "r", "t"], "scores": {}, "bestWords": {}},
+    "results": {"grid": ["s", "t", "a", "r", "e", "l", "i", "n", "d", "qu", "o", "g", "e", "a", "r", "t"], "scores": {"ann": 3100, "ben": 500}, "bestWords": {"ann": "tequila", "ben": "rate"}},
+    "newSecrets": {"chatId": "chat1", "gameId": "game1", "grid": ["s", "t", "a", "r", "e", "l", "i", "n", "d", "qu", "o", "g", "e", "a", "r", "t"], "startedAt": {}, "words": {}},
+    "secrets": {
+      "chatId": "chat1",
+      "gameId": "game1",
+      "grid": ["s", "t", "a", "r", "e", "l", "i", "n", "d", "qu", "o", "g", "e", "a", "r", "t"],
+      "startedAt": {"ann": 1767268800000, "ben": 1767269700000},
+      "words": {"ann": ["star", "quilt", "tequila", "nit"]}
+    },
+    "resultTexts": {
+      "one": "Ann won Word Hunt with 4,200 points",
+      "two": "Ann and Ben tied at Word Hunt with 4,200 points",
+      "three": "Ann, Ben and Cat tied at Word Hunt with 900 points"
+    },
+    "startedNotification": "Started a game of Word Hunt"
   }
 }
