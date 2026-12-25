@@ -25,6 +25,7 @@ export interface ChatPayload {
   title?: unknown;
   isGroup?: unknown;
   mutedBy?: unknown;
+  memberDisplayNames?: unknown;
 }
 
 export interface DeviceToken {

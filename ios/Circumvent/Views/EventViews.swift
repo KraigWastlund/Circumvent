@@ -132,7 +132,10 @@ struct EventsView: View {
     private func source(of event: FamilyEvent) -> String? {
         if event.isOwnProfileEntry { return "From your profile" }
         return event.profileOwner
-            .flatMap { appSession.profile(for: $0)?.displayName }
+            .flatMap { owner in
+                // Outside a chat it's their regular name.
+                chatId.map { appSession.name(for: owner, inChatId: $0) } ?? appSession.profile(for: owner)?.displayName
+            }
             .map { "From \($0)'s profile" }
     }
 }

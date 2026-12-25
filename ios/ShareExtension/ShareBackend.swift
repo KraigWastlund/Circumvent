@@ -151,7 +151,8 @@ final class ShareBackend {
             title: title,
             createdBy: createdBy,
             createdAt: createdAt,
-            updatedAt: updatedAt
+            updatedAt: updatedAt,
+            memberDisplayNames: (data["memberDisplayNames"] as? [String: Any] ?? [:]).compactMapValues { $0 as? String }
         )
     }
 
@@ -160,6 +161,7 @@ final class ShareBackend {
         return PublicProfile(
             uid: uid,
             displayName: name,
+            chatDisplayName: data["chatDisplayName"] as? String,
             avatarColor: data["avatarColor"] as? String ?? AvatarPalette.colors[0],
             photoURL: data["photoURL"] as? String,
             updatedAt: Date()

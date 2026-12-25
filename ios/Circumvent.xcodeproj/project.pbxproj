@@ -89,6 +89,7 @@
 		7C1A000000000000062AA001 /* GroupInvite.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A000000000000062AA002 /* GroupInvite.swift */; };
 		7C1A00000000000000000091 /* PhoneNumberNormalizer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A00000000000000000131 /* PhoneNumberNormalizer.swift */; };
 		7C1A00000000000000000092 /* ChatIdentity.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A00000000000000000132 /* ChatIdentity.swift */; };
+		7D2230000000000000000002 /* ChatDisplayName.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D2230000000000000000001 /* ChatDisplayName.swift */; };
 		7C1A00000000000000000093 /* AvatarPalette.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A00000000000000000133 /* AvatarPalette.swift */; };
 		7C1A00000000000000000094 /* RelativeTimestamp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A00000000000000000134 /* RelativeTimestamp.swift */; };
 		7D1E00000000000000440002 /* MessageLinks.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1E00000000000000440001 /* MessageLinks.swift */; };
@@ -142,6 +143,7 @@
 		7C1A000000000000004200A3 /* MessagePagerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A000000000000004200A4 /* MessagePagerTests.swift */; };
 		7C45000000000000000AA001 /* MessageMenuOverlay.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C45000000000000000AA002 /* MessageMenuOverlay.swift */; };
 		7C44000000000000000DA001 /* ThreadTimeReveal.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C44000000000000000DA002 /* ThreadTimeReveal.swift */; };
+		7D2230000000000000000005 /* ChatDisplayNameView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D2230000000000000000004 /* ChatDisplayNameView.swift */; };
 		7C45000000000000000AA003 /* MessageMenuPlacementTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C45000000000000000AA004 /* MessageMenuPlacementTests.swift */; };
 		7C44000000000000000DA003 /* ThreadTimeRevealTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C44000000000000000DA004 /* ThreadTimeRevealTests.swift */; };
 		7D1E000000000000000DD001 /* MessageDeletion.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1E000000000000000DD002 /* MessageDeletion.swift */; };
@@ -177,6 +179,7 @@
 		7D7A000000000000000A0025 /* WordGuessTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D7A000000000000000A0026 /* WordGuessTests.swift */; };
 		7D680000000000000000B003 /* MessagePinsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D680000000000000000B004 /* MessagePinsTests.swift */; };
 		7D710000000000000000B003 /* MessageMentionsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D710000000000000000B004 /* MessageMentionsTests.swift */; };
+		7D2230000000000000000007 /* ChatDisplayNameTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D2230000000000000000006 /* ChatDisplayNameTests.swift */; };
 		7D1F000000000000000000C8 /* GifMessageTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1F000000000000000000C7 /* GifMessageTests.swift */; };
 		7D1E00000000000000300011 /* RichTextTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1E00000000000000300010 /* RichTextTests.swift */; };
 		7D1E0000000000000187000C /* MessageEffectTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1E0000000000000187000B /* MessageEffectTests.swift */; };
@@ -272,6 +275,7 @@
 		7D1E0000000000000073B038 /* MessageType.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A00000000000000000105 /* MessageType.swift */; };
 		7D1E0000000000000073B039 /* AvatarPalette.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A00000000000000000133 /* AvatarPalette.swift */; };
 		7D1E0000000000000073B040 /* ChatIdentity.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A00000000000000000132 /* ChatIdentity.swift */; };
+		7D2230000000000000000003 /* ChatDisplayName.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D2230000000000000000001 /* ChatDisplayName.swift */; };
 		7D1E0000000000000073B042 /* ShareViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1E0000000000000073F041 /* ShareViewController.swift */; };
 		7D1E0000000000000073B044 /* ShareView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1E0000000000000073F043 /* ShareView.swift */; };
 		7D1E0000000000000073B046 /* ShareModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1E0000000000000073F045 /* ShareModel.swift */; };
@@ -381,6 +385,7 @@
 		7C1A000000000000062AA002 /* GroupInvite.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GroupInvite.swift; sourceTree = "<group>"; };
 		7C1A00000000000000000131 /* PhoneNumberNormalizer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneNumberNormalizer.swift; sourceTree = "<group>"; };
 		7C1A00000000000000000132 /* ChatIdentity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatIdentity.swift; sourceTree = "<group>"; };
+		7D2230000000000000000001 /* ChatDisplayName.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatDisplayName.swift; sourceTree = "<group>"; };
 		7C1A00000000000000000133 /* AvatarPalette.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AvatarPalette.swift; sourceTree = "<group>"; };
 		7C1A00000000000000000134 /* RelativeTimestamp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RelativeTimestamp.swift; sourceTree = "<group>"; };
 		7D1E00000000000000440001 /* MessageLinks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessageLinks.swift; sourceTree = "<group>"; };
@@ -462,6 +467,7 @@
 		7C1A000000000000004200A4 /* MessagePagerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessagePagerTests.swift; sourceTree = "<group>"; };
 		7C45000000000000000AA002 /* MessageMenuOverlay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessageMenuOverlay.swift; sourceTree = "<group>"; };
 		7C44000000000000000DA002 /* ThreadTimeReveal.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ThreadTimeReveal.swift; sourceTree = "<group>"; };
+		7D2230000000000000000004 /* ChatDisplayNameView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatDisplayNameView.swift; sourceTree = "<group>"; };
 		7C45000000000000000AA004 /* MessageMenuPlacementTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessageMenuPlacementTests.swift; sourceTree = "<group>"; };
 		7C44000000000000000DA004 /* ThreadTimeRevealTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ThreadTimeRevealTests.swift; sourceTree = "<group>"; };
 		7D1E000000000000000DD002 /* MessageDeletion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessageDeletion.swift; sourceTree = "<group>"; };
@@ -497,6 +503,7 @@
 		7D7A000000000000000A0026 /* WordGuessTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WordGuessTests.swift; sourceTree = "<group>"; };
 		7D680000000000000000B004 /* MessagePinsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessagePinsTests.swift; sourceTree = "<group>"; };
 		7D710000000000000000B004 /* MessageMentionsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessageMentionsTests.swift; sourceTree = "<group>"; };
+		7D2230000000000000000006 /* ChatDisplayNameTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatDisplayNameTests.swift; sourceTree = "<group>"; };
 		7D1F000000000000000000C7 /* GifMessageTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GifMessageTests.swift; sourceTree = "<group>"; };
 		7D1E00000000000000300010 /* RichTextTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RichTextTests.swift; sourceTree = "<group>"; };
 		7D1E0000000000000187000B /* MessageEffectTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessageEffectTests.swift; sourceTree = "<group>"; };
@@ -714,6 +721,7 @@
 				7D7A000000000000000A0026 /* WordGuessTests.swift */,
 				7D680000000000000000B004 /* MessagePinsTests.swift */,
 				7D710000000000000000B004 /* MessageMentionsTests.swift */,
+				7D2230000000000000000006 /* ChatDisplayNameTests.swift */,
 				7D1F000000000000000000C7 /* GifMessageTests.swift */,
 				7D1E00000000000000300010 /* RichTextTests.swift */,
 				7D1E0000000000000187000B /* MessageEffectTests.swift */,
@@ -787,6 +795,7 @@
 				7C1A0000000000000000019D /* ThreadStyleViews.swift */,
 				7C45000000000000000AA002 /* MessageMenuOverlay.swift */,
 				7C44000000000000000DA002 /* ThreadTimeReveal.swift */,
+				7D2230000000000000000004 /* ChatDisplayNameView.swift */,
 				7C1A00000000000000000141 /* SettingsView.swift */,
 				7D1E00000000000000260004 /* WhatsNewView.swift */,
 				7D1E0000000000000059F002 /* AccountDeletionView.swift */,
@@ -917,6 +926,7 @@
 				7D1E00000000000000180002 /* ChatListRowLogic.swift */,
 				7D1E00000000000000570002 /* ChatSplitNavigation.swift */,
 				7C1A00000000000000000132 /* ChatIdentity.swift */,
+				7D2230000000000000000001 /* ChatDisplayName.swift */,
 				7C1A00000000000000000133 /* AvatarPalette.swift */,
 				7C1A00000000000000000134 /* RelativeTimestamp.swift */,
 				7D1E00000000000000440001 /* MessageLinks.swift */,
@@ -1239,6 +1249,7 @@
 				7C1A000000000000062AA001 /* GroupInvite.swift in Sources */,
 				7C1A00000000000000000091 /* PhoneNumberNormalizer.swift in Sources */,
 				7C1A00000000000000000092 /* ChatIdentity.swift in Sources */,
+				7D2230000000000000000002 /* ChatDisplayName.swift in Sources */,
 				7C1A00000000000000000093 /* AvatarPalette.swift in Sources */,
 				7C1A00000000000000000094 /* RelativeTimestamp.swift in Sources */,
 				7D1E00000000000000440002 /* MessageLinks.swift in Sources */,
@@ -1309,6 +1320,7 @@
 				7C1A000000000000004200A1 /* MessagePager.swift in Sources */,
 				7C45000000000000000AA001 /* MessageMenuOverlay.swift in Sources */,
 				7C44000000000000000DA001 /* ThreadTimeReveal.swift in Sources */,
+				7D2230000000000000000005 /* ChatDisplayNameView.swift in Sources */,
 				7D1E000000000000000DD001 /* MessageDeletion.swift in Sources */,
 				7D1E00000000000000260001 /* ReleaseNotes.swift in Sources */,
 				7D1E0000000000000000B001 /* MessageEditing.swift in Sources */,
@@ -1431,6 +1443,7 @@
 				7D7A000000000000000A0025 /* WordGuessTests.swift in Sources */,
 				7D680000000000000000B003 /* MessagePinsTests.swift in Sources */,
 				7D710000000000000000B003 /* MessageMentionsTests.swift in Sources */,
+				7D2230000000000000000007 /* ChatDisplayNameTests.swift in Sources */,
 				7D1F000000000000000000C8 /* GifMessageTests.swift in Sources */,
 				7D1E00000000000000300011 /* RichTextTests.swift in Sources */,
 				7D1E0000000000000187000C /* MessageEffectTests.swift in Sources */,
@@ -1478,6 +1491,7 @@
 				7D1E0000000000000073B038 /* MessageType.swift in Sources */,
 				7D1E0000000000000073B039 /* AvatarPalette.swift in Sources */,
 				7D1E0000000000000073B040 /* ChatIdentity.swift in Sources */,
+				7D2230000000000000000003 /* ChatDisplayName.swift in Sources */,
 				7D1E0000000000000073B042 /* ShareViewController.swift in Sources */,
 				7D1E0000000000000073B044 /* ShareView.swift in Sources */,
 				7D1E0000000000000073B046 /* ShareModel.swift in Sources */,

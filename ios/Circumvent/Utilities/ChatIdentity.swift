@@ -29,13 +29,13 @@ enum ChatIdentity {
             return title
         }
         if !chat.isGroup, let otherId = otherMemberId(in: chat, currentUid: currentUid) {
-            if let name = profiles[otherId]?.displayName, !name.isEmpty {
+            if let name = ChatDisplayName.name(for: otherId, in: chat, profile: profiles[otherId]) {
                 return name
             }
         }
         // Untitled group (e.g. created before default titles were saved).
         let others = chat.memberIds.filter { $0 != currentUid }
-        let names = others.map { profiles[$0]?.displayName }
+        let names = others.map { ChatDisplayName.name(for: $0, in: chat, profile: profiles[$0]) }
         if names.contains(where: { !($0?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true) }) {
             return defaultGroupTitle(memberNames: names)
         }
@@ -141,7 +141,7 @@ enum ChatIdentity {
         let ordered = chat.memberIds.contains(chat.createdBy)
             ? [chat.createdBy] + chat.memberIds.filter { $0 != chat.createdBy }
             : chat.memberIds
-        return ordered.map { profiles[$0]?.displayName }
+        return ordered.map { ChatDisplayName.name(for: $0, in: chat, profile: profiles[$0]) }
     }
 
     static func sortedChats(_ chats: [Chat]) -> [Chat] {

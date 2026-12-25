@@ -59,10 +59,14 @@ it("deletes the caller everywhere, leaves everyone else alone, and can be repeat
     await bucket.file(`customAlertSounds/${uid}/custom-a.caf`).save("x", {contentType: "audio/x-caf"});
   }
   const members = {memberIds: [me, "bob"], memberPhones: {[me]: PHONE, bob: "+15555550101"}, updatedAt: now};
-  await db.doc("chats/dm").set({...members, isGroup: false, typingAt: {[me]: now}});
+  await db.doc("chats/dm").set({...members, isGroup: false, typingAt: {[me]: now}, memberDisplayNames: {[me]: "Boss", bob: "Bob"}});
+  await db.doc("chats/leftGroup").set({
+    memberIds: ["bob"], isGroup: true, memberDisplayNames: {[me]: "Boss", bob: "Bob"}, updatedAt: now,
+  });
   await db.doc("chats/group").set({
     ...members, isGroup: true, createdBy: me,
     typingAt: {[me]: now}, lastReadAt: {[me]: now, bob: now}, mutedBy: {[me]: true, bob: true},
+    memberDisplayNames: {[me]: "Boss"},
   });
   for (const uid of [me, "bob"]) {
     await db.doc(`chats/other/invites/${uid}`).set({chatId: "other", uid, invitedBy: "cara", createdAt: now});
@@ -123,6 +127,10 @@ it("deletes the caller everywhere, leaves everyone else alone, and can be repeat
   const dm = (await db.doc("chats/dm").get()).data();
   assert.deepEqual(dm.memberIds, [me, "bob"]);
   assert.deepEqual(dm.memberPhones, {[me]: "Deleted account", bob: "+15555550101"});
+  assert.deepEqual(group.memberDisplayNames, {});
+  for (const path of ["chats/dm", "chats/leftGroup"]) {
+    assert.deepEqual((await db.doc(path).get()).data().memberDisplayNames, {bob: "Bob"}, path);
+  }
   assert.equal(await exists("chats/group/messages/m1"), true);
   for (const path of ["users/bob", "users/bob/events/e1", "publicProfiles/bob", "phoneNumbers/+15555550101",
     "alertSoundSettings/bob", "complimentaryPlus/bob"]) {

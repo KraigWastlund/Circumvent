@@ -11,6 +11,8 @@ rules_version = '2';
 //   - displayName: string (required, 1-40 chars)
 //   - phoneNumber: string (required, E.164, immutable) — PII, owner-only
 //   - avatarColor: string (required, #RRGGBB)
+//   - chatDisplayName: string (optional, 1-40 chars): the name to show in chats instead of
+//       displayName, unless the chat has one in memberDisplayNames
 //   - bubbleTextColor: string (optional, #RRGGBB): font color of the person's message bubbles;
 //       missing means black or white by contrast
 //   - photoURL: string (optional, https URL, max 500 chars) — M3
@@ -26,6 +28,8 @@ rules_version = '2';
 //   - uid: string (required, immutable)
 //   - displayName: string (required, 1-40 chars)
 //   - avatarColor: string (required, #RRGGBB)
+//   - chatDisplayName: string (optional, 1-40 chars): the name to show in chats instead of
+//       displayName, unless the chat has one in memberDisplayNames
 //   - bubbleTextColor: string (optional, #RRGGBB): font color of the person's message bubbles;
 //       missing means black or white by contrast
 //   - photoURL: string (optional, https URL, max 500 chars)
@@ -72,6 +76,10 @@ rules_version = '2';
 //   - typingAt: map of uid -> timestamp (optional, max 16 keys)
 //   - lastReadAt: map of uid -> timestamp (optional, max 16 keys)
 //   - mutedBy: map of uid -> bool (optional, max 16 keys)
+//   - memberDisplayNames: map of uid -> string (optional, 1-40 chars): the name each person chose
+//       for themselves in this chat, shown before their profile's. Everyone may set, change or
+//       remove only their own, on its own (updatedAt untouched), never on create. Entries of
+//       people who left a group stay, for the messages they sent.
 //   - threadStyle: string (optional, 'bubbles' | 'leftAligned' | 'compact' | 'notes' | 'stickyNote');
 //       shared by the whole chat. Any member may set it, only on its own (no other field,
 //       updatedAt untouched), never on create, and it can't be removed once set.
@@ -418,7 +426,7 @@ service cloud.firestore {
 
     function isValidUser(data, uid) {
       return data.keys().hasOnly([
-          'uid', 'displayName', 'phoneNumber', 'avatarColor', 'bubbleTextColor',
+          'uid', 'displayName', 'chatDisplayName', 'phoneNumber', 'avatarColor', 'bubbleTextColor',
           'photoURL', 'fcmTokens', 'reactionCounts', 'createdAt', 'updatedAt'
         ])
         && data.keys().hasAll([
@@ -429,6 +437,7 @@ service cloud.firestore {
         && isValidDisplayName(data.displayName)
         && isValidE164(data.phoneNumber)
         && isValidAvatarColor(data.avatarColor)
+        && isValidOptionalChatDisplayName(data)
         && isValidOptionalBubbleTextColor(data)
         && isValidOptionalPhotoURL(data)
         && (!('fcmTokens' in data) || isValidFcmTokens(data.fcmTokens))
@@ -436,6 +445,10 @@ service cloud.firestore {
           || (data.reactionCounts is map && data.reactionCounts.size() <= 1000))
         && isValidTimestamp(data.createdAt)
         && isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidOptionalChatDisplayName(data) {
+      return !('chatDisplayName' in data) || isValidDisplayName(data.chatDisplayName);
     }
 
     function isValidOptionalBubbleTextColor(data) {
@@ -453,13 +466,14 @@ service cloud.firestore {
 
     function isValidPublicProfile(data, uid) {
       return data.keys().hasOnly([
-          'uid', 'displayName', 'avatarColor', 'bubbleTextColor', 'photoURL', 'updatedAt'
+          'uid', 'displayName', 'chatDisplayName', 'avatarColor', 'bubbleTextColor', 'photoURL', 'updatedAt'
         ])
         && data.keys().hasAll(['uid', 'displayName', 'avatarColor', 'updatedAt'])
         && data.uid == uid
         && isValidUid(data.uid)
         && isValidDisplayName(data.displayName)
         && isValidAvatarColor(data.avatarColor)
+        && isValidOptionalChatDisplayName(data)
         && isValidOptionalBubbleTextColor(data)
         && isValidOptionalPhotoURL(data)
         && isValidTimestamp(data.updatedAt);
@@ -526,7 +540,8 @@ service cloud.firestore {
           'memberIds', 'memberPhones', 'isGroup', 'dmKey', 'title',
           'createdBy', 'createdAt', 'updatedAt',
           'lastMessageText', 'lastMessageSenderId', 'lastMessageAt',
-          'typingAt', 'lastReadAt', 'mutedBy', 'threadStyle', 'backgroundPath', 'backgroundArea'
+          'typingAt', 'lastReadAt', 'mutedBy', 'threadStyle', 'backgroundPath', 'backgroundArea',
+          'memberDisplayNames'
         ])
         && data.keys().hasAll([
           'memberIds', 'isGroup', 'createdBy', 'createdAt', 'updatedAt'
@@ -617,12 +632,13 @@ service cloud.firestore {
         && ownPresenceFieldsValid();
     }
 
-    // Touches the chat's shared style or background, or rewrites them with the same values.
-    // isThreadStyleUpdate and isBackgroundUpdate then make sure that nothing else changes.
+    // Touches the chat's shared style, background or the names people chose for this chat, or
+    // rewrites them with the same values. isThreadStyleUpdate, isBackgroundUpdate and
+    // isOwnDisplayNameUpdate then make sure that nothing else changes.
     function isLookUpdate() {
       let affected = request.resource.data.diff(resource.data).affectedKeys();
       return affected.size() == 0
-        || affected.hasAny(['threadStyle', 'backgroundPath', 'backgroundArea']);
+        || affected.hasAny(['threadStyle', 'backgroundPath', 'backgroundArea', 'memberDisplayNames']);
     }
 
     // Any member may set the chat's shared style, and nothing else in the same write.
@@ -662,6 +678,17 @@ service cloud.firestore {
           && request.resource.data.backgroundPath.matches(
             '^chats/' + chatId + '/background/[A-Za-z0-9_-]{1,128}[.]jpg$')
         ));
+    }
+
+    // Your own name in this chat, and nothing else in the same write. Like threadStyle, this is
+    // the only write that can touch the field.
+    function isOwnDisplayNameUpdate() {
+      let uid = request.auth.uid;
+      let names = mapField(request.resource.data, 'memberDisplayNames');
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(['memberDisplayNames'])
+        && names is map
+        && names.diff(mapField(resource.data, 'memberDisplayNames')).affectedKeys().hasOnly([uid])
+        && (!(uid in names) || isValidDisplayName(names[uid]));
     }
 
     // Entries can be removed from the legacy memberPhones, never added or changed.
@@ -1150,6 +1177,7 @@ service cloud.firestore {
         && !('threadStyle' in request.resource.data)
         && !('backgroundPath' in request.resource.data)
         && !('backgroundArea' in request.resource.data)
+        && !('memberDisplayNames' in request.resource.data)
         && request.auth.uid in request.resource.data.memberIds
         && request.resource.data.createdBy == request.auth.uid
         && request.resource.data.createdAt == request.time
@@ -1159,7 +1187,7 @@ service cloud.firestore {
         && request.auth.uid in resource.data.memberIds
         && (isLookUpdate()
           // Nothing else changes, so the rest of the chat isn't checked again.
-          ? (isThreadStyleUpdate() || isBackgroundUpdate(chatId)) && isOpenChat(resource.data)
+          ? (isThreadStyleUpdate() || isBackgroundUpdate(chatId) || isOwnDisplayNameUpdate()) && isOpenChat(resource.data)
           : isValidChat(request.resource.data, chatId, 0)
             && ((request.resource.data.updatedAt == request.time
                 && ((isChatMetadataUpdate() && (isOpenChat(resource.data) || isDeletedPreviewUpdate()))

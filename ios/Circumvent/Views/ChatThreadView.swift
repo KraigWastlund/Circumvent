@@ -492,7 +492,7 @@ struct ChatThreadView: View {
         )) {
             if let poll = messages.first(where: { $0.id == pollVotesTargetId }),
                let results = PollMessage.results(for: poll, currentUid: appSession.auth.userId ?? "") {
-                PollVotesView(results: results) { appSession.profile(for: $0)?.displayName ?? "Family" }
+                PollVotesView(results: results) { displayName(for: $0) ?? "Family" }
                     // Voters who left the group aren't in memberIds.
                     .task(id: poll.pollVotes.count) {
                         await appSession.prefetchProfiles(uids: Set(poll.pollVotes.keys))
@@ -502,7 +502,7 @@ struct ChatThreadView: View {
         .modifier(GameSheetPresenter(
             openGame: $openGame, chatId: chatId, feed: gameFeed, follower: gameFollower,
             repository: repository, gameRepository: gameRepository,
-            name: { appSession.profile(for: $0)?.displayName }
+            name: { displayName(for: $0) }
         ))
         .sheet(isPresented: $showPaywall) { PaywallView() }
         .sheet(item: $advancedDraft) { advanced in
@@ -621,7 +621,7 @@ struct ChatThreadView: View {
                     .foregroundStyle(.red)
                     .padding([.horizontal, .top])
             }
-            BlockedChatBar(name: appSession.profile(for: uid)?.displayName ?? "this person") {
+            BlockedChatBar(name: displayName(for: uid) ?? "this person") {
                 errorMessage = nil
                 do {
                     try await appSession.setBlocked(false, uid: uid)
@@ -909,7 +909,7 @@ struct ChatThreadView: View {
                     reportTarget = ReportTarget(
                         chatId: chatId,
                         uid: reactionTarget.senderId,
-                        name: appSession.profile(for: reactionTarget.senderId)?.displayName ?? "this person",
+                        name: displayName(for: reactionTarget.senderId) ?? "this person",
                         messageId: reactionTarget.id
                     )
                 }
@@ -985,7 +985,7 @@ struct ChatThreadView: View {
             GameCardInfo(
                 mode: mode,
                 state: GameCardState(gameFollower.games[gameId], mode: mode, uid: appSession.auth.userId ?? "") {
-                    appSession.profile(for: $0)?.displayName
+                    displayName(for: $0)
                 },
                 onOpen: { if !accessLost { openGame = OpenGame(id: gameId, mode: mode) } }
             )
@@ -1080,15 +1080,20 @@ struct ChatThreadView: View {
     private func rowAvatar(for message: Message) -> MessageSenderAvatar {
         let profile = appSession.profile(for: message.senderId)
         return MessageSenderAvatar(
-            name: profile?.displayName ?? "Family",
+            name: senderName(for: message),
             colorHex: profile?.avatarColor ?? AvatarPalette.colors[0],
             photoURL: profile?.photoURL
         )
     }
 
+    /// The name to show in this chat, or nil when it isn't known yet.
+    private func displayName(for uid: String) -> String? {
+        appSession.name(for: uid, in: currentChat)
+    }
+
     private var memberNames: [String: String] {
         Dictionary(uniqueKeysWithValues: (chat?.memberIds ?? []).map { uid in
-            (uid, appSession.profile(for: uid)?.displayName ?? "Family")
+            (uid, displayName(for: uid) ?? "Family")
         })
     }
 
@@ -1098,7 +1103,7 @@ struct ChatThreadView: View {
             .filter { $0 != appSession.auth.userId }
             .compactMap { uid in
                 guard let profile = appSession.profile(for: uid) else { return nil }
-                let name = MessageMentions.trimmed(profile.displayName)
+                let name = MessageMentions.trimmed(displayName(for: uid) ?? "")
                 return name.isEmpty ? nil : MentionCandidate(
                     uid: uid, name: name, colorHex: profile.avatarColor, photoURL: profile.photoURL
                 )
@@ -1111,17 +1116,16 @@ struct ChatThreadView: View {
     private var knownNames: [String: String] {
         var names: [String: String] = [:]
         for uid in chat?.memberIds ?? [] {
-            if let name = appSession.profile(for: uid)?.displayName { names[uid] = name }
+            if let name = displayName(for: uid) { names[uid] = name }
         }
         // Deleted messages may come from people who have since left the group.
         for message in messages where message.isDeleted {
             let uid = message.deletedBy ?? message.senderId
-            if names[uid] == nil, let name = appSession.profile(for: uid)?.displayName {
+            if names[uid] == nil, let name = displayName(for: uid) {
                 names[uid] = name
             }
         }
-        if let uid = appSession.auth.userId, names[uid] == nil,
-           let name = appSession.profile?.displayName {
+        if let uid = appSession.auth.userId, names[uid] == nil, let name = displayName(for: uid) {
             names[uid] = name
         }
         return names
@@ -1281,7 +1285,7 @@ struct ChatThreadView: View {
         let profile = original.flatMap { appSession.profile(for: $0.senderId) }
         return MessageReply.quote(
             of: original,
-            senderName: profile?.displayName ?? "Family",
+            senderName: original.flatMap { displayName(for: $0.senderId) } ?? "Family",
             senderColorHex: profile?.avatarColor,
             isHidden: original.map(effects.isHidden) ?? false
         )
@@ -1518,7 +1522,7 @@ struct ChatThreadView: View {
     private var joinRequestsBar: some View {
         let waiting = joinRequests.filter { currentChat?.memberIds.contains($0) == false }
         if !waiting.isEmpty, !showsAccessLost {
-            JoinRequestsBar(names: waiting.map { appSession.profile(for: $0)?.displayName ?? "Someone" }) {
+            JoinRequestsBar(names: waiting.map { displayName(for: $0) ?? "Someone" }) {
                 showInfo = true
             }
         }
@@ -1541,7 +1545,7 @@ struct ChatThreadView: View {
                 pinnedByText: MessagePins.pinnedByText(
                     uid: pin.pinnedBy,
                     currentUid: appSession.auth.userId,
-                    name: appSession.profile(for: pin.pinnedBy)?.displayName
+                    name: displayName(for: pin.pinnedBy)
                 )
             )
         }
@@ -1989,14 +1993,14 @@ struct ChatThreadView: View {
         guard chat?.isGroup == true, message.senderId != appSession.auth.userId else { return nil }
         let profile = appSession.profile(for: message.senderId)
         return MessageSenderAvatar(
-            name: profile?.displayName ?? "Family",
+            name: senderName(for: message),
             colorHex: profile?.avatarColor ?? AvatarPalette.colors[0],
             photoURL: profile?.photoURL
         )
     }
 
     private func senderName(for message: Message) -> String {
-        appSession.profile(for: message.senderId)?.displayName ?? "Family"
+        displayName(for: message.senderId) ?? "Family"
     }
 
     private func statusText(for message: Message) -> String? {

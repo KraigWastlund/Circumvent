@@ -44,7 +44,7 @@ struct ProfileSetupView: View {
                         .font(.title2.bold())
                     Text("Your family will see this name in chats.")
                         .foregroundStyle(Color.smallPrint)
-                    TextField("Display name", text: $displayName)
+                    TextField("Name", text: $displayName)
                         .textContentType(.name)
                         .padding(12)
                         .background(Color.appSurface, in: RoundedRectangle(cornerRadius: 12))

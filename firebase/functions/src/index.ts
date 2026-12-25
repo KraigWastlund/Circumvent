@@ -56,6 +56,7 @@ import {
   joinRequestCopy,
   type JoinLinkTransaction,
 } from "./joinLinks";
+import {nameInChat, profileChatName} from "./displayNames";
 import {
   applyRateLimit,
   handleSearchUsersByName,
@@ -144,19 +145,18 @@ async function isEncryptionOn(): Promise<boolean> {
   return config.get("enabled") === true;
 }
 
-async function displayNameFor(uid: string): Promise<string> {
+/** The name to show for `uid` in `chat`, or "" when it isn't known. See displayNames.ts. */
+async function displayNameFor(uid: string, chat: ChatPayload | undefined): Promise<string> {
   if (!uid) {
     return "";
   }
-  const db = getFirestore();
-  const publicSnap = await db.collection("publicProfiles").doc(uid).get();
-  const publicName = publicSnap.get("displayName");
-  if (typeof publicName === "string" && publicName.trim().length > 0) {
-    return publicName.trim();
+  const chosen = nameInChat(uid, chat);
+  if (chosen) {
+    return chosen;
   }
-  const userSnap = await db.collection("users").doc(uid).get();
-  const userName = userSnap.get("displayName");
-  return typeof userName === "string" ? userName.trim() : "";
+  const db = getFirestore();
+  return profileChatName((await db.collection("publicProfiles").doc(uid).get()).data())
+    || profileChatName((await db.collection("users").doc(uid).get()).data());
 }
 
 /** If the profile can't be loaded, the push goes out without a picture. */
@@ -294,7 +294,7 @@ export const onMessageCreated = onDocumentCreated(
     const devices = uniqueTokens(userSnaps.flatMap((userSnap) => (
       tokenEntries(userSnap.id, userSnap.get("fcmTokens"))
     )));
-    const senderName = await displayNameFor(senderId);
+    const senderName = await displayNameFor(senderId, chat);
     const copy = notificationCopy(chat, message, senderName);
 
     logger.info("onMessageCreated: prepared FCM notification", {
@@ -435,7 +435,7 @@ export const onChatMemberAdded = onDocumentUpdatedWithAuthContext(
       });
     }
 
-    const label = async (uid: string) => memberLabel(await displayNameFor(uid));
+    const label = async (uid: string) => memberLabel(await displayNameFor(uid, chat));
     const [actorLabel, addedLabels] = await Promise.all([
       actorId ? label(actorId) : null,
       Promise.all(addedIds.map(label)),
@@ -701,7 +701,7 @@ async function notifyJoinRequest(chatId: string, chat: ChatPayload, requesterUid
   if (uids.length === 0) {
     return;
   }
-  const copy = joinRequestCopy(chat.title, memberLabel(await displayNameFor(requesterUid)));
+  const copy = joinRequestCopy(chat.title, memberLabel(await displayNameFor(requesterUid, chat)));
   await sendChatNotice(uids, copy, chatId, "joinRequest");
 }
 
@@ -1007,6 +1007,7 @@ export const sendEventReminders = onSchedule(
 
 /** What a new card needs that isn't part of the game: its starter's name, and whether to encrypt it. */
 interface CardSettings {
+  /** Their profile's name. One they chose for the chat goes before it. */
   starterName: string;
   encrypt: boolean;
 }
@@ -1021,11 +1022,12 @@ function gameDeps(card: CardSettings = {starterName: "", encrypt: false}) {
   const historyRef = (chatId: string) => db.collection("triviaHistory").doc(chatId);
   const wordHistoryRef = (chatId: string) => db.collection("wordGuessHistory").doc(chatId);
   const startCountRef = (uid: string) => db.collection("gameRateLimits").doc(uid);
+  let chat: ChatPayload | undefined;
   return {
     now: () => new Date(),
     random: Math.random,
     runTransaction: <T>(fn: (tx: GameTransaction) => Promise<T>): Promise<T> => db.runTransaction((tx) => fn({
-      getChat: async (chatId) => (await tx.get(chatRef(chatId))).data(),
+      getChat: async (chatId) => (chat = (await tx.get(chatRef(chatId))).data()),
       deletedAmong: async (uids) => (
         (await tx.getAll(...uids.map((uid) => db.collection("deletedAccounts").doc(uid))))
           .filter((marker) => marker.exists).map((marker) => marker.id)
@@ -1051,7 +1053,7 @@ function gameDeps(card: CardSettings = {starterName: "", encrypt: false}) {
         const message = {
           senderId: starterUid,
           type: "text",
-          text: textOf(card.starterName),
+          text: textOf(nameInChat(starterUid, chat) || card.starterName),
           game: {id: gameId, kind, ...(game.kind === GAME_KIND ? {level: game.level} : {})},
           createdAt: FieldValue.serverTimestamp(),
         };
@@ -1121,7 +1123,8 @@ async function announceResult({kind, chatId, gameId, title, recipients, winners,
     return;
   }
   try {
-    const body = GAME_TEXTS[kind].result(await Promise.all(winners.map(displayNameFor)), score);
+    const chat = (await getFirestore().collection("chats").doc(chatId).get()).data();
+    const body = GAME_TEXTS[kind].result(await Promise.all(winners.map((uid) => displayNameFor(uid, chat))), score);
     await sendChatNotice(recipients, {title, body}, chatId, "gameResult");
     logger.info("announceResult: sent", {chatId, gameId, recipientCount: recipients.length});
   } catch (error) {
@@ -1135,7 +1138,7 @@ async function announceResult({kind, chatId, gameId, title, recipients, winners,
 
 /** Starts a game of Trivia or Word Guess in a chat the caller is in. onMessageCreated tells the others. See games.ts. */
 export const startGame = onCall({secrets: [messageKey]}, async (request) => {
-  const [starterName, encrypt] = await Promise.all([displayNameFor(request.auth?.uid ?? ""), isEncryptionOn()]);
+  const [starterName, encrypt] = await Promise.all([displayNameFor(request.auth?.uid ?? "", undefined), isEncryptionOn()]);
   const response = await handleStartGame(request, gameDeps({starterName, encrypt}));
   logger.info("startGame", {chatId: request.data.chatId, gameId: response.gameId});
   return response;

@@ -501,6 +501,14 @@ final class ChatRepository {
         ])
     }
 
+    /// Sets the user's own name in this chat, or with nil removes it. Leaves `updatedAt` alone,
+    /// like the thread style.
+    func setDisplayName(chatId: String, uid: String, name: String?) async throws {
+        try await db.collection("chats").document(chatId).updateData([
+            FieldPath(["memberDisplayNames", uid]): name ?? FieldValue.delete()
+        ])
+    }
+
     /// Sets the thread style for everyone in the chat. Leaves `updatedAt` alone (the rules
     /// require it) so a style change doesn't move the chat up everyone's list.
     func setThreadStyle(chatId: String, style: ThreadStyle) async throws {

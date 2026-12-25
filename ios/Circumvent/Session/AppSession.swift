@@ -191,7 +191,8 @@ final class AppSession {
     /// profile: it's uploaded first so photoURL can go into the initial write. A
     /// failed upload never blocks profile creation; it's reported afterwards.
     func saveProfile(
-        displayName: String, avatarColor: String, bubbleTextColor: String?, pendingPhoto: Data? = nil
+        displayName: String, chatDisplayName: String? = nil, avatarColor: String, bubbleTextColor: String?,
+        pendingPhoto: Data? = nil
     ) async {
         guard let uid = auth.userId, let phone = auth.phoneNumber else {
             bannerError = UserRepositoryError.missingPhoneNumber.localizedDescription
@@ -216,6 +217,7 @@ final class AppSession {
                 uid: uid,
                 phoneNumber: phone,
                 displayName: displayName,
+                chatDisplayName: chatDisplayName,
                 avatarColor: avatarColor,
                 bubbleTextColor: bubbleTextColor,
                 existing: existing,
@@ -241,7 +243,8 @@ final class AppSession {
     @MainActor
     func saveProfileAfterClose(_ edit: ProfileEdit) async {
         await saveProfile(
-            displayName: edit.displayName, avatarColor: edit.avatarColor, bubbleTextColor: edit.bubbleTextColor
+            displayName: edit.displayName, chatDisplayName: edit.chatDisplayName,
+            avatarColor: edit.avatarColor, bubbleTextColor: edit.bubbleTextColor
         )
         if let error = bannerError {
             bannerError = nil
@@ -300,6 +303,16 @@ final class AppSession {
 
     func profile(for uid: String) -> PublicProfile? {
         PublicProfile.shown(for: uid, own: profile, publicProfiles: publicProfiles)
+    }
+
+    /// The name to show for `uid` in `chat`, or nil when it isn't known yet.
+    func name(for uid: String, in chat: Chat?) -> String? {
+        ChatDisplayName.name(for: uid, in: chat, profile: profile(for: uid))
+    }
+
+    /// The same for one of the user's chats by ID.
+    func name(for uid: String, inChatId chatId: String) -> String? {
+        name(for: uid, in: chatList.first { $0.id == chatId })
     }
 
     /// Loads public profiles for chat members.
