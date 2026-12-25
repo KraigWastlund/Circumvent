@@ -10,6 +10,8 @@ import com.ktw.circumvent.model.LetterMark.ABSENT
 import com.ktw.circumvent.model.LetterMark.CORRECT
 import com.ktw.circumvent.model.LetterMark.PRESENT
 import com.ktw.circumvent.model.MessageHelpers
+import com.ktw.circumvent.model.StartedGame
+import com.ktw.circumvent.model.TodaysWordGuess
 import com.ktw.circumvent.model.TriviaEntry
 import com.ktw.circumvent.model.TriviaLevel
 import com.ktw.circumvent.model.TriviaResults
@@ -56,7 +58,25 @@ class GameMapperTest {
         assertEquals(GameContract.at("startGame", "request"), GameMapper.startRequest("chat1", GameKind.WordGuessGame))
         assertEquals(GameContract.at("joinGame", "request"), GameMapper.joinRequest("chat1", "game1"))
         assertEquals(GameContract.at("guessWord", "request"), GameMapper.guessRequest("chat1", "game1", "PAPER", 0))
-        assertEquals("game1", GameMapper.startedId(GameContract.at("startGame", "reply")))
+    }
+
+    @Test
+    fun startingSaysWhetherTheChatHadItsGameToday() {
+        assertEquals(StartedGame("game1"), GameMapper.started(GameContract.at("startGame", "reply")))
+        assertEquals(
+            StartedGame("game1", TodaysWordGuess.STARTED),
+            GameMapper.started(GameContract.at("startGame", "replyWhenStarted")),
+        )
+        assertEquals(
+            StartedGame("game1", TodaysWordGuess.PLAYED),
+            GameMapper.started(GameContract.at("startGame", "replyWhenPlayed")),
+        )
+        // A word from a later version still opens the game.
+        assertEquals(StartedGame("game1"), GameMapper.started(mapOf("gameId" to "game1", "already" to "new")))
+        assertNull(GameMapper.started(mapOf("already" to "played")))
+        // Today's card was deleted: the server's own sentence shows.
+        val deleted = "Today's Word Guess was deleted. Come back tomorrow for a new one."
+        assertEquals(deleted, GameException.of("FAILED_PRECONDITION", null, deleted).message)
     }
 
     @Test

@@ -7,9 +7,11 @@ import com.ktw.circumvent.model.ChatGame
 import com.ktw.circumvent.model.GameKind
 import com.ktw.circumvent.model.GameResults
 import com.ktw.circumvent.model.JudgedGuess
+import com.ktw.circumvent.model.TodaysWordGuess
 import com.ktw.circumvent.model.WordGuessResults
 import com.ktw.circumvent.model.WordGuessState
 import com.ktw.circumvent.ui.ChatGames
+import com.ktw.circumvent.ui.WordGuessContent
 import com.ktw.circumvent.ui.WordGuessPlay
 import com.ktw.circumvent.ui.WordGuessSession.Phase
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -51,8 +53,6 @@ private class FakeGames : FakeGameSource() {
 
     private fun results() = WordGuessResults("APPLE", mapOf("ben" to pattern("ccccc"), "ann" to board.map { it.marks }))
 
-    override suspend fun start(chatId: String, kind: GameKind) = "game1"
-
     override suspend fun join(chatId: String, gameId: String): WordGuessState {
         joins++
         failure?.let { throw it }
@@ -81,8 +81,12 @@ private class FakeGames : FakeGameSource() {
 class WordGuessPlayTest {
     private val server = FakeGames()
 
-    private fun TestScope.open(): WordGuessPlay =
-        ChatGames("chat1", "ann", backgroundScope, server).open("game1", GameKind.WordGuessGame).also { runCurrent() } as WordGuessPlay
+    private fun TestScope.open(today: TodaysWordGuess? = null): WordGuessPlay =
+        ChatGames("chat1", "ann", backgroundScope, server).open("game1", GameKind.WordGuessGame, today)
+            .also { runCurrent() } as WordGuessPlay
+
+    private fun content(play: WordGuessPlay) =
+        WordGuessContent.of(play.session, play.followed.value, "ann") { it }
 
     private fun TestScope.guess(play: WordGuessPlay, word: String) {
         word.forEach(play::type)
@@ -121,6 +125,40 @@ class WordGuessPlayTest {
         play.play()
         runCurrent()
         assertEquals(Phase.GUESSING, play.session.phase)
+    }
+
+    @Test
+    fun saysThatTodaysGameIsAlreadyThere() = runTest {
+        val play = open(TodaysWordGuess.STARTED)
+        val ready = content(play) as WordGuessContent.Ready
+        assertEquals("Today's Word Guess is already in this chat.", ready.notice)
+        assertTrue(ready.canPlay)
+        play.play()
+        runCurrent()
+        guess(play, "APPLE")
+        advanceTimeBy(5_000)
+        // They played it just now.
+        assertNull((content(play) as WordGuessContent.Results).notice)
+    }
+
+    @Test
+    fun todaysGameGoesOnWhereItWasLeft() = runTest {
+        server.game.value = ChatGame(playerIds = listOf("ann"))
+        server.board = listOf(guess("PAPER", "ppcpa"))
+        val play = open(TodaysWordGuess.STARTED)
+        assertEquals(Phase.GUESSING, play.session.phase)
+        assertEquals(server.board, play.session.guesses)
+    }
+
+    @Test
+    fun saysToComeBackTomorrowOncePlayed() = runTest {
+        server.game.value = ChatGame(playerIds = listOf("ann"), playedIds = listOf("ann"))
+        server.board = listOf(guess("APPLE", "ccccc"))
+        val results = content(open(TodaysWordGuess.PLAYED)) as WordGuessContent.Results
+        assertEquals("Today's Word Guess is already played — come back tomorrow.", results.notice)
+        assertEquals(server.board, results.guesses)
+        // Only when they asked for a new game, not from the card.
+        assertNull((content(open()) as WordGuessContent.Results).notice)
     }
 
     @Test

@@ -5,6 +5,7 @@ import com.ktw.circumvent.data.Reading
 import com.ktw.circumvent.model.ChatGame
 import com.ktw.circumvent.model.GameKind
 import com.ktw.circumvent.model.GameResults
+import com.ktw.circumvent.model.StartedGame
 import com.ktw.circumvent.model.TriviaEntry
 import com.ktw.circumvent.model.WordGuessState
 import kotlinx.coroutines.flow.Flow
@@ -15,7 +16,7 @@ internal open class FakeGameSource : GameSource {
     override fun observeTriviaReady(): Flow<Boolean> = emptyFlow()
     override fun observeGame(chatId: String, gameId: String): Flow<Reading<ChatGame?>> = emptyFlow()
     override fun observeResults(chatId: String, gameId: String): Flow<Reading<GameResults?>> = emptyFlow()
-    override suspend fun start(chatId: String, kind: GameKind): String = error("Not used")
+    override suspend fun start(chatId: String, kind: GameKind): StartedGame = error("Not used")
     override suspend fun join(chatId: String, gameId: String): WordGuessState = error("Not used")
     override suspend fun guess(chatId: String, gameId: String, word: String, turn: Int): WordGuessState = error("Not used")
     override suspend fun joinTrivia(chatId: String, gameId: String): TriviaEntry = error("Not used")

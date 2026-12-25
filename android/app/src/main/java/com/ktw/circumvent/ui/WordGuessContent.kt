@@ -5,6 +5,7 @@ import com.ktw.circumvent.model.ChatGame
 import com.ktw.circumvent.model.FollowedGame
 import com.ktw.circumvent.model.GuessPattern
 import com.ktw.circumvent.model.JudgedGuess
+import com.ktw.circumvent.model.TodaysWordGuess
 import com.ktw.circumvent.model.WordGuess
 import com.ktw.circumvent.model.WordGuessResults
 
@@ -54,6 +55,8 @@ sealed interface WordGuessContent {
     data class Message(val text: String) : WordGuessContent
 
     data class Ready(
+        /** Why this game opened instead of a new one. */
+        val notice: String?,
         val played: String,
         val canPlay: Boolean,
         /** "Play" or "Continue". */
@@ -99,6 +102,7 @@ sealed interface WordGuessContent {
                         // Getting back to a game needs no Play.
                         followed.isPlaying(uid) && session.phase == WordGuessSession.Phase.JOINING -> Loading
                         else -> Ready(
+                            notice = session.today?.message,
                             played = GameTexts.played(game.playedIds.size),
                             canPlay = game.hasPlace(uid),
                             action = if (followed.isPlaying(uid)) GameCardState.CONTINUE else GameCardState.PLAY,
@@ -129,7 +133,8 @@ sealed interface WordGuessContent {
             val isFinished = game.isFinished || done?.isFinished == true
             val ownPattern = done?.guesses?.map { it.marks }
             return Results(
-                notice = session.notice,
+                // Not after playing it just now.
+                notice = session.notice ?: session.today?.takeIf { it == TodaysWordGuess.PLAYED }?.message,
                 own = ownPattern?.let {
                     (if (WordGuess.isSolved(it)) "You found the word: " else "You didn't find the word: ") + WordGuess.points(it)
                 },

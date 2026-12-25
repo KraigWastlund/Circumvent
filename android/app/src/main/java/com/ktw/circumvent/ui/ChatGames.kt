@@ -11,6 +11,7 @@ import com.ktw.circumvent.data.keepListening
 import com.ktw.circumvent.model.FollowedGame
 import com.ktw.circumvent.model.GameKind
 import com.ktw.circumvent.model.JudgedGuess
+import com.ktw.circumvent.model.TodaysWordGuess
 import com.ktw.circumvent.model.WordGuess
 import com.ktw.circumvent.model.WordGuessState
 import kotlinx.coroutines.CoroutineScope
@@ -75,8 +76,8 @@ class ChatGames(
         source.observeTriviaReady().stateIn(scope, SharingStarted.WhileSubscribed(STOP_LISTENING_MS), false)
     }
 
-    fun open(gameId: String, kind: GameKind): OpenGame = when (kind) {
-        GameKind.WordGuessGame -> WordGuessPlay(gameId, this)
+    fun open(gameId: String, kind: GameKind, today: TodaysWordGuess? = null): OpenGame = when (kind) {
+        GameKind.WordGuessGame -> WordGuessPlay(gameId, this, today)
         is GameKind.TriviaGame -> TriviaPlay(gameId, kind, this)
     }
 
@@ -109,6 +110,8 @@ data class WordGuessSession(
     /** Shown above the results. */
     val notice: String? = null,
     val isDeleted: Boolean = false,
+    /** Set when this game opened in place of a new one. */
+    val today: TodaysWordGuess? = null,
 ) {
     /** [REVEALING] shows the last guess on the board before going on to the results. */
     enum class Phase { READY, JOINING, GUESSING, REVEALING, RESULTS }
@@ -170,16 +173,21 @@ data class WordGuessSession(
 }
 
 /** Runs a [WordGuessSession] against the server while the game's screen is open. */
-class WordGuessPlay(override val gameId: String, private val games: ChatGames) : OpenGame {
+class WordGuessPlay(
+    override val gameId: String,
+    private val games: ChatGames,
+    today: TodaysWordGuess? = null,
+) : OpenGame {
+    private val untouched = WordGuessSession(today = today)
     val followed: StateFlow<FollowedGame> = games.follow(gameId)
-    var session by mutableStateOf(WordGuessSession())
+    var session by mutableStateOf(untouched)
         private set
 
     private val job = games.scope.launch {
         followed.collect { game ->
             // Halfway or done already: the guesses are only on the server. Looking at a game
             // without a place doesn't take one; only Play does.
-            if (session == WordGuessSession() && (game.isPlaying(games.uid) || game.hasPlayed(games.uid))) play()
+            if (session == untouched && (game.isPlaying(games.uid) || game.hasPlayed(games.uid))) play()
         }
     }
 

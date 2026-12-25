@@ -8,6 +8,7 @@ import com.google.firebase.functions.FirebaseFunctionsException
 import com.ktw.circumvent.model.ChatGame
 import com.ktw.circumvent.model.GameKind
 import com.ktw.circumvent.model.GameResults
+import com.ktw.circumvent.model.StartedGame
 import com.ktw.circumvent.model.TriviaEntry
 import com.ktw.circumvent.model.TriviaStatus
 import com.ktw.circumvent.model.WordGuessState
@@ -33,8 +34,8 @@ interface GameSource {
     /** Only for people who are done, or once the game has ended. */
     fun observeResults(chatId: String, gameId: String): Flow<Reading<GameResults?>>
 
-    /** Starts a game, which posts its card, and returns its id. */
-    suspend fun start(chatId: String, kind: GameKind): String
+    /** Starts a game, which posts its card. For Word Guess it can be the one the chat already has today. */
+    suspend fun start(chatId: String, kind: GameKind): StartedGame
 
     /** Takes a place in a game of Word Guess, or gets back to one that was left halfway. */
     suspend fun join(chatId: String, gameId: String): WordGuessState
@@ -84,8 +85,8 @@ class GameRepository(
         awaitClose { registration.remove() }
     }
 
-    override suspend fun start(chatId: String, kind: GameKind): String =
-        call("startGame", GameMapper.startRequest(chatId, kind), GameMapper::startedId)
+    override suspend fun start(chatId: String, kind: GameKind): StartedGame =
+        call("startGame", GameMapper.startRequest(chatId, kind), GameMapper::started)
 
     override suspend fun join(chatId: String, gameId: String): WordGuessState =
         call("joinGame", GameMapper.joinRequest(chatId, gameId), GameMapper::state)

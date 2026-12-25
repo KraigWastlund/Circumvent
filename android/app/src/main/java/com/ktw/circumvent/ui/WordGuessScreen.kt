@@ -101,6 +101,7 @@ internal fun WordGuessPage(
 
 @Composable
 private fun ReadyPage(ready: WordGuessContent.Ready, onPlay: () -> Unit) = GamePage {
+    ready.notice?.let { Text(it) }
     Text(ready.played, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.semantics { heading() })
     if (ready.canPlay) {
         Text(

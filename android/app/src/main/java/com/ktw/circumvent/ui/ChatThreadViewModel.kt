@@ -31,6 +31,7 @@ import com.ktw.circumvent.model.PublicProfile
 import com.ktw.circumvent.model.SharedListLink
 import com.ktw.circumvent.model.Tapback
 import com.ktw.circumvent.model.ThreadStyle
+import com.ktw.circumvent.model.TodaysWordGuess
 import com.ktw.circumvent.util.ChatIdentity
 import com.ktw.circumvent.util.ContactInvites
 import com.ktw.circumvent.util.ContactPick
@@ -491,15 +492,18 @@ class ChatThreadViewModel(
         sharedLists = null
     }
 
-    /** Posts the game's card and opens it, unless the person went on to something else ([canOpen]) meanwhile. */
+    /**
+     * Posts the game's card and opens it, or opens today's Word Guess if the chat has it already.
+     * Opens nothing when the person went on to something else ([canOpen]) meanwhile.
+     */
     fun startGame(kind: GameKind, canOpen: () -> Boolean) {
         if (isStartingGame) return
         isStartingGame = true
         _state.update { it.copy(error = null) }
         viewModelScope.launch {
             try {
-                val gameId = games.source.start(chatId, kind)
-                if (isOnScreen && canOpen()) openGame(gameId, kind)
+                val started = games.source.start(chatId, kind)
+                if (isOnScreen && canOpen()) openGame(started.gameId, kind, started.today)
             } catch (error: GameException) {
                 _state.update { it.copy(error = error.message) }
             }
@@ -507,8 +511,9 @@ class ChatThreadViewModel(
         }
     }
 
-    fun openGame(gameId: String, kind: GameKind) {
-        if (openGame == null) openGame = games.open(gameId, kind)
+    /** @param today Set when a new Word Guess was asked for and this is the one the chat already has today. */
+    fun openGame(gameId: String, kind: GameKind, today: TodaysWordGuess? = null) {
+        if (openGame == null) openGame = games.open(gameId, kind, today)
     }
 
     fun closeGame() {

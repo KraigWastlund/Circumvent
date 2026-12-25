@@ -7,6 +7,8 @@ import com.ktw.circumvent.model.GameResults
 import com.ktw.circumvent.model.GuessPattern
 import com.ktw.circumvent.model.JudgedGuess
 import com.ktw.circumvent.model.LetterMark
+import com.ktw.circumvent.model.StartedGame
+import com.ktw.circumvent.model.TodaysWordGuess
 import com.ktw.circumvent.model.Trivia
 import com.ktw.circumvent.model.TriviaEntry
 import com.ktw.circumvent.model.TriviaLevel
@@ -36,7 +38,12 @@ object GameMapper {
     fun submitRequest(chatId: String, gameId: String, answers: List<Int>): Map<String, Any> =
         joinRequest(chatId, gameId) + mapOf("answers" to answers)
 
-    fun startedId(reply: Any?): String? = ((reply as? Map<*, *>)?.get("gameId") as? String)?.takeIf { it.isNotEmpty() }
+    fun started(reply: Any?): StartedGame? {
+        val fields = reply as? Map<*, *>
+        val gameId = (fields?.get("gameId") as? String)?.takeIf { it.isNotEmpty() } ?: return null
+        // A word this version doesn't know still opens the game.
+        return StartedGame(gameId, TodaysWordGuess.entries.firstOrNull { it.wire == fields["already"] })
+    }
 
     /** From the reply to joining a game of Word Guess, or guessing. */
     fun state(reply: Any?): WordGuessState? {
