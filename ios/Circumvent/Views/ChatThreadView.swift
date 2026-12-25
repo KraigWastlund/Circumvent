@@ -1894,7 +1894,7 @@ struct ChatThreadView: View {
             do {
                 let gameId = try await gameRepository.start(chatId: chatId)
                 // The card is in the thread for whoever is busy with something else by now.
-                guard ActiveChatTracker.shared.viewingChatId == chatId, !accessLost, !isAnythingOpen else { return }
+                guard ActiveChatTracker.shared.viewingChatId == chatId, !accessLost, !isAnythingOpen, !isRecording else { return }
                 openGame = OpenGame(id: gameId)
             } catch {
                 errorMessage = error.localizedDescription
