@@ -1,5 +1,11 @@
 [
   {
+    "build": 61,
+    "version": "1.1",
+    "date": "2026-12-24",
+    "notes": "Changed: in Birthdays & Events, it's now easier to see what you can edit. Birthdays and events you can change have an orange icon and an arrow on the right. Tap one to edit it. Those from someone else's profile, which only they can change, have a gray icon and no arrow."
+  },
+  {
     "build": 60,
     "version": "1.1",
     "date": "2026-12-24",
