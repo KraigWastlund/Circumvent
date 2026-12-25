@@ -11,6 +11,8 @@ rules_version = '2';
 //   - displayName: string (required, 1-40 chars)
 //   - phoneNumber: string (required, E.164, immutable) — PII, owner-only
 //   - avatarColor: string (required, #RRGGBB)
+//   - bubbleTextColor: string (optional, #RRGGBB): font color of the person's message bubbles;
+//       missing means black or white by contrast
 //   - photoURL: string (optional, https URL, max 500 chars) — M3
 //   - fcmTokens: map of deviceId -> token string (optional, max 8)
 //   - reactionCounts: map of reaction (as stored in messages) -> int (optional, max 1000): how
@@ -24,6 +26,8 @@ rules_version = '2';
 //   - uid: string (required, immutable)
 //   - displayName: string (required, 1-40 chars)
 //   - avatarColor: string (required, #RRGGBB)
+//   - bubbleTextColor: string (optional, #RRGGBB): font color of the person's message bubbles;
+//       missing means black or white by contrast
 //   - photoURL: string (optional, https URL, max 500 chars)
 //   - updatedAt: timestamp (required)
 //   Non-PII card used for chat titles and member lists.
@@ -210,6 +214,12 @@ rules_version = '2';
 //   had, how many games someone started, and the IDs of the questions in use. triviaHistory and
 //   config/trivia have a list of question IDs for each difficulty: easy, medium and hard. No
 //   client access.
+//
+// Document: gameStatus/trivia
+// Written only by firebase/scripts/publish-trivia.mjs. Readable by anyone signed in.
+// Fields: easy, medium, hard (ints)
+//   How many questions of each difficulty are loaded, so apps can leave Trivia out of the menu
+//   until there are enough. Never any question, answer or question ID.
 //
 // Subcollection: chats/{chatId}/lists
 // Document ID: auto-id
@@ -406,7 +416,7 @@ service cloud.firestore {
 
     function isValidUser(data, uid) {
       return data.keys().hasOnly([
-          'uid', 'displayName', 'phoneNumber', 'avatarColor',
+          'uid', 'displayName', 'phoneNumber', 'avatarColor', 'bubbleTextColor',
           'photoURL', 'fcmTokens', 'reactionCounts', 'createdAt', 'updatedAt'
         ])
         && data.keys().hasAll([
@@ -417,12 +427,17 @@ service cloud.firestore {
         && isValidDisplayName(data.displayName)
         && isValidE164(data.phoneNumber)
         && isValidAvatarColor(data.avatarColor)
+        && isValidOptionalBubbleTextColor(data)
         && isValidOptionalPhotoURL(data)
         && (!('fcmTokens' in data) || isValidFcmTokens(data.fcmTokens))
         && (!('reactionCounts' in data)
           || (data.reactionCounts is map && data.reactionCounts.size() <= 1000))
         && isValidTimestamp(data.createdAt)
         && isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidOptionalBubbleTextColor(data) {
+      return !('bubbleTextColor' in data) || isValidAvatarColor(data.bubbleTextColor);
     }
 
     function isValidOptionalPhotoURL(data) {
@@ -435,12 +450,15 @@ service cloud.firestore {
     }
 
     function isValidPublicProfile(data, uid) {
-      return data.keys().hasOnly(['uid', 'displayName', 'avatarColor', 'photoURL', 'updatedAt'])
+      return data.keys().hasOnly([
+          'uid', 'displayName', 'avatarColor', 'bubbleTextColor', 'photoURL', 'updatedAt'
+        ])
         && data.keys().hasAll(['uid', 'displayName', 'avatarColor', 'updatedAt'])
         && data.uid == uid
         && isValidUid(data.uid)
         && isValidDisplayName(data.displayName)
         && isValidAvatarColor(data.avatarColor)
+        && isValidOptionalBubbleTextColor(data)
         && isValidOptionalPhotoURL(data)
         && isValidTimestamp(data.updatedAt);
     }
@@ -1254,6 +1272,11 @@ service cloud.firestore {
           allow delete: if isChatMember(chatId) && isOpenChat(chatDoc(chatId).data);
         }
       }
+    }
+
+    match /gameStatus/trivia {
+      allow get: if isAuthenticated();
+      allow list, write: if false;
     }
 
     match /alertSounds/{fileName} {

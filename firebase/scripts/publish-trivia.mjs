@@ -11,6 +11,9 @@
 //   node firebase/scripts/publish-trivia.mjs <file> --project circumvent-ktw            (shows what would change)
 //   node firebase/scripts/publish-trivia.mjs <file> --project circumvent-ktw --apply
 //
+// Also stores how many questions of each difficulty there are in gameStatus/trivia, which apps can
+// read: they offer Trivia only once there are enough.
+//
 // Checks the whole file first, and prints only ids, topics and difficulties, never a question or an answer.
 //
 // Signs in with `gcloud auth print-access-token`. With FIRESTORE_EMULATOR_HOST set it uses the
@@ -178,6 +181,13 @@ const lists = DIFFICULTIES.map((difficulty) => (
 const listedFields = (await call("config/trivia"))?.fields;
 const listed = DIFFICULTIES.map((difficulty) => textsIn(listedFields?.[difficulty]));
 const areListsSame = JSON.stringify(listed) === JSON.stringify(lists);
+// How many questions there are, for apps. It says nothing else about them.
+const counts = Object.fromEntries(DIFFICULTIES.map((difficulty, index) => (
+  [difficulty, {integerValue: String(lists[index].length)}]
+)));
+const storedCounts = (await call("gameStatus/trivia"))?.fields ?? {};
+const areCountsSame = Object.keys(storedCounts).length === DIFFICULTIES.length
+  && DIFFICULTIES.every((difficulty) => storedCounts[difficulty]?.integerValue === counts[difficulty].integerValue);
 const listedDifficulty = (id) => DIFFICULTIES.find((_, index) => listed[index].includes(id));
 const moved = questions.filter(({id, difficulty}) => ![undefined, difficulty].includes(listedDifficulty(id)));
 
@@ -186,8 +196,9 @@ for (const {id, topic} of changed) console.log(`Change ${id} (${topic})`);
 for (const {id, difficulty} of moved) console.log(`Move ${id} from ${listedDifficulty(id)} to ${difficulty}`);
 for (const id of removed) console.log(`Remove ${id}`);
 console.log(`${added.length} to add, ${changed.length} to change, ${moved.length} to move, ${removed.length} to remove.`);
+if (!areCountsSame) console.log("Update the counts that apps see.");
 
-if (added.length + changed.length + removed.length === 0 && areListsSame) {
+if (added.length + changed.length + removed.length === 0 && areListsSame && areCountsSame) {
   console.log("No changes.");
 } else if (!apply) {
   console.log("Nothing was changed. Add --apply to publish.");
@@ -197,6 +208,8 @@ if (added.length + changed.length + removed.length === 0 && areListsSame) {
   if (!areListsSame) {
     await write("config/trivia", Object.fromEntries(DIFFICULTIES.map((difficulty, index) => [difficulty, texts(lists[index])])));
   }
+  // After the lists, so no app offers Trivia before a game can start.
+  if (!areCountsSame) await write("gameStatus/trivia", counts);
   for (const id of removed) await call(`triviaQuestions/${id}`, {method: "DELETE"});
   console.log("Done.");
 }

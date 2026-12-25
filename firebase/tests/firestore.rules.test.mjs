@@ -192,6 +192,24 @@ describe("users/{uid}", () => {
   });
 });
 
+describe("bubble font color", () => {
+  it("can be set and cleared on both profile documents, only as #RRGGBB", async () => {
+    await seedFamily();
+    const db = authed(ALICE, ALICE_PHONE);
+    for (const path of ["users", "publicProfiles"]) {
+      const ref = doc(db, path, ALICE);
+      const save = (bubbleTextColor) => updateDoc(ref, {bubbleTextColor, updatedAt: serverTimestamp()});
+      await assertSucceeds(save("#FFE066"));
+      for (const invalid of ["yellow", "#FFF", "#FFE066FF", "", 7, null]) {
+        await assertFails(save(invalid));
+      }
+      await assertSucceeds(save(deleteField()));
+      // Clearing it when it isn't set: every save on Auto does this.
+      await assertSucceeds(save(deleteField()));
+    }
+  });
+});
+
 describe("publicProfiles and phoneNumbers", () => {
   it("lets authenticated users read public profiles and phone lookups", async () => {
     await seedFamily();
@@ -3152,6 +3170,23 @@ describe("games", () => {
       await assertFails(getDoc(doc(as(PLAYED), ...path)));
       await assertFails(setDoc(doc(as(PLAYED), ...path), {placeholder: false}));
     }
+  });
+
+  it("lets anyone signed in read how many questions there are, and nobody change it", async () => {
+    const counts = {easy: 10, medium: 10, hard: 10};
+    const status = (db, id = "trivia") => doc(db, "gameStatus", id);
+    await assertSucceeds(getDoc(status(as("outsider"))));
+    await seeded(async (db) => {
+      await setDoc(status(db), counts);
+      await setDoc(status(db, "other"), counts);
+    });
+    await assertSucceeds(getDoc(status(as("outsider"))));
+    await assertFails(getDoc(status(testEnv.unauthenticatedContext().firestore())));
+    await assertFails(getDoc(status(as(PLAYED), "other")));
+    await assertFails(getDocs(collection(as(PLAYED), "gameStatus")));
+    await assertFails(setDoc(status(as(PLAYED)), counts));
+    await assertFails(updateDoc(status(as(PLAYED)), {easy: 0}));
+    await assertFails(deleteDoc(status(as(PLAYED))));
   });
 
   it("refuses a game card written by an app", async () => {

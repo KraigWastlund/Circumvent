@@ -215,6 +215,7 @@ enum FirestoreMapper {
             phoneNumber: phoneNumber,
             displayName: displayName,
             avatarColor: data["avatarColor"] as? String ?? AvatarPalette.colors[0],
+            bubbleTextColor: data["bubbleTextColor"] as? String,
             photoURL: data["photoURL"] as? String,
             fcmTokens: stringMap(data["fcmTokens"]),
             reactionCounts: reactionCounts(data["reactionCounts"]),
@@ -239,6 +240,7 @@ enum FirestoreMapper {
             uid: data["uid"] as? String ?? id,
             displayName: displayName,
             avatarColor: data["avatarColor"] as? String ?? AvatarPalette.colors[0],
+            bubbleTextColor: data["bubbleTextColor"] as? String,
             photoURL: data["photoURL"] as? String,
             updatedAt: date(from: data["updatedAt"]) ?? Date()
         )

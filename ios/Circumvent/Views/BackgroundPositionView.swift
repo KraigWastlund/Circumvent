@@ -13,7 +13,9 @@ struct BackgroundSample: Equatable {
     var title: String
     var otherName: String
     var otherColorHex: String
+    var otherTextColorHex: String?
     var myColorHex: String?
+    var myTextColorHex: String?
 }
 
 /// A screen the background can be shown on, in points.
@@ -295,7 +297,8 @@ private struct SampleThread: View {
             showSenderName: false,
             now: Self.sent,
             senderAvatar: isMine ? nil : MessageSenderAvatar(name: sample.otherName, colorHex: sample.otherColorHex),
-            bubbleColorHex: isMine ? sample.myColorHex : sample.otherColorHex
+            bubbleColorHex: isMine ? sample.myColorHex : sample.otherColorHex,
+            bubbleTextColorHex: isMine ? sample.myTextColorHex : sample.otherTextColorHex
         )
     }
 
