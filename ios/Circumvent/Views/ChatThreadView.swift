@@ -131,6 +131,7 @@ struct ChatThreadView: View {
     @State private var openedAt = Date()
     /// Hold to record, and auto-play new voice messages while this chat is open.
     @LiveModeStorage private var liveMode
+    @LabsStorage private var recordLayout: ComposerRecordLayout
 
     private static let failedReplyText =
         "Your reply from the notification wasn't sent. It's in the message box so you can try again."
@@ -732,35 +733,7 @@ struct ChatThreadView: View {
                         )
                     }
                 }
-                // Left of the mic, so the mic and Send stay where they always were.
-                if VideoMessageRecorder.isAvailable, !isRecording || videoHoldActive {
-                    VideoMessageButton(
-                        mode: liveMode ? .holdToRecord : .tapToggle,
-                        isHolding: videoHoldActive,
-                        onStart: startVideoMessage,
-                        onHoldChanged: videoHoldChanged,
-                        onHoldEnded: videoHoldEnded,
-                        onHoldInterrupted: videoHoldInterrupted,
-                        onReady: { showVoiceHint(Self.videoHoldHint) }
-                    )
-                }
-                if !isRecording || holdActive || videoHoldActive {
-                    RecordButton(
-                        mode: liveMode ? .holdToRecord : .tapToggle,
-                        systemImage: "mic.fill",
-                        label: "Record voice message",
-                        isHolding: holdActive,
-                        onTap: { startRecording(hold: false) },
-                        onHoldBegan: { startRecording(hold: true) },
-                        onHoldChanged: holdChanged,
-                        onHoldEnded: holdEnded,
-                        onHoldInterrupted: holdInterrupted
-                    )
-                    // Still takes up its room, so a held video button stays under the finger.
-                    .opacity(videoRecorder.isActive ? 0 : 1)
-                    .allowsHitTesting(!videoRecorder.isActive)
-                    .accessibilityHidden(videoRecorder.isActive)
-                }
+                recordButtons
                 Button(action: sendTapped) {
                     SendIcon()
                         .modifier(ComposerButtonBacking(diameter: 30))
@@ -797,6 +770,75 @@ struct ChatThreadView: View {
         }
         .onChange(of: advancedDraft == nil) { _, isClosed in
             if isClosed { restoreFailedReplies() }
+        }
+    }
+
+    /// Mic and video button, or the one button for both that can be chosen in Settings > Labs.
+    @ViewBuilder
+    private var recordButtons: some View {
+        if usesRecordPicker {
+            if !isRecording || holdActive || videoHoldActive {
+                RecordPickerButton(
+                    mode: liveMode ? .holdToRecord : .tapToggle,
+                    isHolding: holdActive || videoHoldActive,
+                    onOpen: { voiceHint = nil },
+                    onStart: { choice, isHold in
+                        switch choice {
+                        case .voice: startRecording(hold: isHold)
+                        case .video: startVideoMessage(isHold: isHold)
+                        }
+                    },
+                    // Only the one that is being recorded reacts to these.
+                    onHoldChanged: {
+                        holdChanged($0)
+                        videoHoldChanged($0)
+                    },
+                    onHoldEnded: {
+                        holdEnded()
+                        videoHoldEnded()
+                    },
+                    onHoldInterrupted: {
+                        holdInterrupted()
+                        videoHoldInterrupted()
+                    },
+                    onHint: { showVoiceHint(Self.pickerHoldHint) }
+                )
+            }
+        } else {
+            separateRecordButtons
+        }
+    }
+
+    @ViewBuilder
+    private var separateRecordButtons: some View {
+        // Left of the mic, so the mic and Send stay where they always were.
+        if VideoMessageRecorder.isAvailable, !isRecording || videoHoldActive {
+            VideoMessageButton(
+                mode: liveMode ? .holdToRecord : .tapToggle,
+                isHolding: videoHoldActive,
+                onStart: startVideoMessage,
+                onHoldChanged: videoHoldChanged,
+                onHoldEnded: videoHoldEnded,
+                onHoldInterrupted: videoHoldInterrupted,
+                onReady: { showVoiceHint(videoHoldHint) }
+            )
+        }
+        if !isRecording || holdActive || videoHoldActive {
+            RecordButton(
+                mode: liveMode ? .holdToRecord : .tapToggle,
+                systemImage: "mic.fill",
+                label: "Record voice message",
+                isHolding: holdActive,
+                onTap: { startRecording(hold: false) },
+                onHoldBegan: { startRecording(hold: true) },
+                onHoldChanged: holdChanged,
+                onHoldEnded: holdEnded,
+                onHoldInterrupted: holdInterrupted
+            )
+            // Still takes up its room, so a held video button stays under the finger.
+            .opacity(videoRecorder.isActive ? 0 : 1)
+            .allowsHitTesting(!videoRecorder.isActive)
+            .accessibilityHidden(videoRecorder.isActive)
         }
     }
 
@@ -1591,7 +1633,7 @@ struct ChatThreadView: View {
                 }
                 // The permission prompt ended the press; start fresh on the next one.
                 if hold {
-                    showVoiceHint("Hold the mic to record, release to send.")
+                    showVoiceHint(voiceHoldHint)
                 } else {
                     beginRecording(hold: false)
                 }
@@ -1648,7 +1690,7 @@ struct ChatThreadView: View {
         }
         guard let recording = recorder.finish() else {
             showVoiceHint(liveMode
-                          ? "Hold the mic to record, release to send."
+                          ? voiceHoldHint
                           : "Too short to send.")
             return
         }
@@ -1675,7 +1717,20 @@ struct ChatThreadView: View {
 
     // MARK: Quick video messages
 
-    private static let videoHoldHint = "Hold the video button to record, release to send."
+    private static let pickerHoldHint = "Hold the button, slide up to the mic or camera, release to send."
+
+    private var voiceHoldHint: String {
+        usesRecordPicker ? Self.pickerHoldHint : "Hold the mic to record, release to send."
+    }
+
+    private var videoHoldHint: String {
+        usesRecordPicker ? Self.pickerHoldHint : "Hold the video button to record, release to send."
+    }
+
+    /// One button for voice and video messages. Without a camera there is only the mic.
+    private var usesRecordPicker: Bool {
+        recordLayout == .fourButtons && VideoMessageRecorder.isAvailable
+    }
 
     /// A voice or video message is being recorded in the composer.
     private var isRecording: Bool { recorder.isActive || videoRecorder.isActive }
@@ -1703,13 +1758,10 @@ struct ChatThreadView: View {
         videoSlideOrLimitChanged()
     }
 
-    /// A held button sends the clip. Otherwise it waits for Send or Cancel, like a voice message.
+    /// The clip waits for Send or Cancel, also when the button is still held.
     private func videoReachedLimit() {
-        if videoHoldActive {
-            videoSlideOrLimitChanged()
-        } else {
-            AccessibilityNotification.Announcement("Recording stopped. Send or cancel it.").post()
-        }
+        if videoHoldActive { videoSlideOrLimitChanged() }
+        AccessibilityNotification.Announcement("Recording stopped. Send or cancel it.").post()
     }
 
     /// The held button moved, or the clip has its full length.
@@ -1725,8 +1777,10 @@ struct ChatThreadView: View {
             cancelRecording()
             UINotificationFeedbackGenerator().notificationOccurred(.warning)
             showVoiceHint("Recording cancelled")
-        case .send:
-            sendVideoMessage()
+        case .askToSend:
+            // Lifting the finger does nothing from here on.
+            videoHoldActive = false
+            videoHoldOffset = 0
         }
     }
 
@@ -1752,7 +1806,7 @@ struct ChatThreadView: View {
         }
         guard videoRecorder.elapsed >= VideoMessageLimits.minDuration else {
             videoRecorder.cancel()
-            showVoiceHint(wasHold ? Self.videoHoldHint : "Too short to send.")
+            showVoiceHint(wasHold ? videoHoldHint : "Too short to send.")
             return
         }
         let replyToId = takeReplyTarget()
@@ -1762,7 +1816,7 @@ struct ChatThreadView: View {
                 errorMessage = "Couldn't record a video."
                 return
             }
-            mediaOutbox.sendCapture(.video(clip), chatId: chatId, senderId: uid, replyToId: replyToId)
+            mediaOutbox.sendCapture(.quickVideo(clip), chatId: chatId, senderId: uid, replyToId: replyToId)
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
         }
     }

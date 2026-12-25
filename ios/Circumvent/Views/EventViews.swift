@@ -119,11 +119,10 @@ struct EventsView: View {
                 sharedWith: chatId == nil ? appSession.sharedWithLabel(for: event) : nil,
                 source: source(of: event)
             )
-            if event.profileOwner == nil {
+            if event.isEditable {
                 Button { editor = .edit(event) } label: { row }
                     .foregroundStyle(.primary)
             } else {
-                // Only its owner can change it.
                 row
             }
         }
@@ -165,6 +164,7 @@ extension AppSession {
     }
 }
 
+/// Rows that open an editor have an orange icon and a chevron; read-only ones a gray icon.
 struct EventRow: View {
     let event: FamilyEvent
     let now: Date
@@ -172,25 +172,35 @@ struct EventRow: View {
     var source: String?
 
     var body: some View {
-        Label {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(event.kind == .birthday ? "\(event.title)'s birthday" : event.title)
-                Text(when)
-                    .font(.subheadline)
-                    .foregroundStyle(Color.smallPrint)
-                if let sharedWith {
-                    Label(sharedWith, systemImage: event.isPrivate ? "lock" : "person.2")
-                        .font(.footnote)
+        HStack {
+            Label {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(event.kind == .birthday ? "\(event.title)'s birthday" : event.title)
+                    Text(when)
+                        .font(.subheadline)
                         .foregroundStyle(Color.smallPrint)
+                    if let sharedWith {
+                        Label(sharedWith, systemImage: event.isPrivate ? "lock" : "person.2")
+                            .font(.footnote)
+                            .foregroundStyle(Color.smallPrint)
+                    }
+                    if let source {
+                        Label(source, systemImage: "person.crop.circle")
+                            .font(.footnote)
+                            .foregroundStyle(Color.smallPrint)
+                    }
                 }
-                if let source {
-                    Label(source, systemImage: "person.crop.circle")
-                        .font(.footnote)
-                        .foregroundStyle(Color.smallPrint)
-                }
+            } icon: {
+                Image(systemName: event.kind == .birthday ? "gift" : "calendar")
+                    .foregroundStyle(event.isEditable ? Color.accentColor : .smallPrint)
             }
-        } icon: {
-            Image(systemName: event.kind == .birthday ? "gift" : "calendar")
+            if event.isEditable {
+                Spacer()
+                Image(systemName: "chevron.right")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+                    .accessibilityHidden(true)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())

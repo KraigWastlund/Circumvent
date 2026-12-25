@@ -257,6 +257,14 @@ enum VideoProcessor {
         throw lastError
     }
 
+    /// A quick video message, which `VideoMessageWriter` already made small: the file is sent
+    /// as it is, without compressing it again.
+    static func prepareRecorded(at url: URL) async throws -> PreparedVideo {
+        let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+        try MediaLimits.validate(byteCount: size, kind: .video)
+        return try await describe(exported: url, sizeBytes: size)
+    }
+
     static func removeTemporaryFile(_ url: URL) {
         guard url.path.hasPrefix(FileManager.default.temporaryDirectory.path) else { return }
         try? FileManager.default.removeItem(at: url)

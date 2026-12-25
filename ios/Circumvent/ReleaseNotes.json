@@ -1,5 +1,29 @@
 [
   {
+    "build": 61,
+    "version": "1.1",
+    "date": "2026-12-24",
+    "notes": "Changed: in Birthdays & Events, it's now easier to see what you can edit. Birthdays and events you can change have an orange icon and an arrow on the right. Tap one to edit it. Those from someone else's profile, which only they can change, have a gray icon and no arrow."
+  },
+  {
+    "build": 60,
+    "version": "1.1",
+    "date": "2026-12-24",
+    "notes": "Changed: when a quick video reaches 5 seconds, it no longer sends by itself. Recording stops, and you choose to send it or cancel it, also with Live Mode on. If you let go before 5 seconds with Live Mode on, it still sends right away, and sliding left still cancels."
+  },
+  {
+    "build": 59,
+    "version": "1.1",
+    "date": "2026-12-24",
+    "notes": "Changed: quick videos, recorded with the video button in a chat, are now much smaller, so they send and play faster. For a higher quality video, use the regular camera or your photo library, which work as before."
+  },
+  {
+    "build": 58,
+    "version": "1.1",
+    "date": "2026-12-24",
+    "notes": "New: Settings has a Labs section, near the bottom, for things we're trying out. The first one is Composer Mic & Video Layout. 5 buttons is what you have now, with separate mic and video buttons. 4 buttons has one record button that opens into a mic and a camera above it. With Live Mode on, hold the button, slide up to the mic or camera to start recording, let go to send, or slide left to cancel. With Live Mode off, tap the button, tap the mic or camera, then tap Send, or tap the trash can to cancel. Videos still use the front camera and stop at 5 seconds."
+  },
+  {
     "build": 57,
     "version": "1.1",
     "date": "2026-12-24",
