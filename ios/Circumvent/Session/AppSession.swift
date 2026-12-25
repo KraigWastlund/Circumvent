@@ -23,6 +23,7 @@ final class AppSession {
 
     private(set) var profile: UserProfile?
     private(set) var profileLoaded = false
+    /// Every chat, also those deleted from the list. See `listedChats`.
     private(set) var chatList: [Chat] = []
     /// Set when the chat list listener fails, so the list isn't mistaken for
     /// "no chats". Cleared when the listener delivers chats again.
@@ -73,6 +74,8 @@ final class AppSession {
     /// from an older listener are ignored.
     private var chatListenerGeneration = 0
     private var chatListenerFailed = false
+    /// A chat opened before the chats were loaded, such as from a notification.
+    @ObservationIgnored private var openedBeforeLoading: String?
     /// The read times notifications were last cleared for.
     @ObservationIgnored private var clearedReadAt: [String: Date] = [:]
     private var chatRetryAttempt = 0
@@ -102,6 +105,7 @@ final class AppSession {
         profile = nil
         profileLoaded = false
         chatList = []
+        openedBeforeLoading = nil
         unfinishedReadAt = [:]
         groupInvites = []
         chatListError = nil
@@ -188,6 +192,42 @@ final class AppSession {
         } else {
             try await chats.markRead(chatId: chatId, uid: uid)
         }
+    }
+
+    /// The chats to show in the chat list: without those the user deleted from it.
+    var listedChats: [Chat] {
+        let uid = auth.userId ?? ""
+        return chatList.filter { !$0.isHidden(for: uid) }
+    }
+
+    /// Deletes the chat from the user's own list until its next message. The row goes away at
+    /// once; when saving fails, the chat list listener brings it back.
+    /// `chat` is as they saw it: a message that arrived since keeps it in the list.
+    @MainActor
+    func hideChat(_ chat: Chat, onFailure: @escaping @MainActor () -> Void) {
+        guard let uid = auth.userId, let index = chatList.firstIndex(where: { $0.id == chat.id }) else { return }
+        let time = chat.timeToHide
+        chatList[index].hiddenAt[uid] = time ?? Date()
+        PushNotificationService.shared.clearNotifications(openedChatId: chat.id)
+        Task {
+            do {
+                try await chats.hide(chatId: chat.id, uid: uid, time: time)
+            } catch {
+                onFailure()
+            }
+        }
+    }
+
+    /// Opening a chat that was deleted from the list, such as from New Chat, brings it back.
+    func unhideOpenedChat(_ chatId: String) {
+        guard let uid = auth.userId else { return }
+        guard chatListLoaded else {
+            openedBeforeLoading = chatId
+            return
+        }
+        guard chatList.contains(where: { $0.id == chatId && $0.isHidden(for: uid) }) else { return }
+        // Not worth an error: the chat is open, and its next message brings it back too.
+        Task { try? await chats.unhide(chatId: chatId, uid: uid) }
     }
 
     /// The profile listener shows the result. Not tied to the reaction itself: a count that
@@ -529,6 +569,10 @@ final class AppSession {
             guard let self, generation == self.chatListenerGeneration else { return }
             self.chatList = chats
             self.chatListLoaded = true
+            if let opened = self.openedBeforeLoading {
+                self.openedBeforeLoading = nil
+                self.unhideOpenedChat(opened)
+            }
             self.chatListError = nil
             self.chatListenerFailed = false
             self.chatRetryAttempt = 0

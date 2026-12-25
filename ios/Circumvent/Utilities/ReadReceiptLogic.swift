@@ -10,6 +10,8 @@ enum DeliveryStatus: Equatable {
 enum ReadReceiptLogic {
     static func isUnread(chat: Chat, currentUid: String) -> Bool {
         guard let lastMessageAt = chat.lastMessageAt else { return false }
+        // Nobody could find it in the list to read it.
+        if chat.isHidden(for: currentUid) { return false }
         if isMarkedUnread(chat: chat, currentUid: currentUid) { return true }
         if chat.lastMessageSenderId == currentUid { return false }
         guard let readAt = chat.lastReadAt[currentUid] else { return true }

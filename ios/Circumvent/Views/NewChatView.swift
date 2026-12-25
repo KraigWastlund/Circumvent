@@ -199,6 +199,13 @@ struct NewChatView: View {
             errorMessage = "A chat can have up to \(NewChatPeople.maxMembers) people, including you. Swipe left on a name to remove it."
             return
         }
+        if let hidden = ChatIdentity.hiddenGroup(
+            in: appSession.chatList, currentUid: uid,
+            recipientUids: people.recipients.map(\.uid), enteredTitle: groupName
+        ) {
+            onCreated(hidden)
+            return
+        }
         do {
             let chat = try await chats.openOrCreateChat(
                 currentUid: uid,

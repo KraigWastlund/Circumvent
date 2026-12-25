@@ -118,6 +118,21 @@ enum ChatIdentity {
         return defaultGroupTitle(memberNames: memberNames, maxLength: maxLength)
     }
 
+    /// A group deleted from the user's list with exactly these people, so that starting it again
+    /// brings it back with its messages. A name typed for the new group must be the same.
+    static func hiddenGroup(
+        in chats: [Chat], currentUid: String, recipientUids: [String], enteredTitle: String
+    ) -> Chat? {
+        let title = enteredTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        let people = Set(recipientUids).union([currentUid])
+        // One other person and no name is a 1:1 chat.
+        guard people.count > 2 || !title.isEmpty else { return nil }
+        return chats.first { chat in
+            chat.isGroup && chat.isHidden(for: currentUid) && Set(chat.memberIds) == people
+                && (title.isEmpty || !groupTitleChanged(entered: title, current: chat.title))
+        }
+    }
+
     /// Whether the Group name field differs from the saved title, ignoring outer spaces.
     /// Clearing a named group counts: it goes back to the default title.
     static func groupTitleChanged(entered: String, current: String?) -> Bool {
