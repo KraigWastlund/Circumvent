@@ -81,7 +81,7 @@ struct ChatAlbumView: View {
         let kind = message.type == .video ? "Video" : "Photo"
         let sender = message.senderId == appSession.auth.userId
             ? "you"
-            : appSession.profile(for: message.senderId)?.displayName ?? "a family member"
+            : appSession.name(for: message.senderId, inChatId: chatId) ?? "a family member"
         return "\(kind) from \(sender), \(message.createdAt.formatted(date: .long, time: .shortened))"
     }
 

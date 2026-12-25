@@ -127,13 +127,13 @@ struct ShareView: View {
         if chat.isGroup {
             GroupAvatarView(
                 cluster: ChatListRowLogic.cluster(for: chat, currentUid: model.currentUid),
-                profiles: model.profiles,
+                profiles: model.profiles.named(in: chat),
                 size: 40
             )
         } else {
             let other = ChatIdentity.otherMemberId(in: chat, currentUid: model.currentUid).flatMap { model.profiles[$0] }
             AvatarView(
-                name: other?.displayName ?? model.title(of: chat),
+                name: model.title(of: chat),
                 colorHex: other?.avatarColor ?? AvatarPalette.colors[0],
                 photoURL: other?.photoURL
             )

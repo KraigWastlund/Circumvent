@@ -485,7 +485,7 @@ struct ChatRowView: View {
         if chat.isGroup {
             GroupAvatarView(
                 cluster: ChatListRowLogic.cluster(for: chat, currentUid: currentUid),
-                profiles: appSession.publicProfiles,
+                profiles: appSession.publicProfiles.named(in: chat),
                 size: Self.avatarSize
             )
             .accessibilityElement(children: .ignore)

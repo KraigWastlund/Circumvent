@@ -18,15 +18,21 @@ struct PersonProfileView: View {
             Section {
                 VStack(spacing: 12) {
                     AvatarView(
-                        name: profile?.displayName ?? "Member",
+                        name: chatName ?? "Member",
                         colorHex: profile?.avatarColor ?? AvatarPalette.colors[0],
                         photoURL: profile?.photoURL,
                         size: 112
                     )
                     .accessibilityHidden(true)
-                    Text(profile?.displayName ?? "Family member")
+                    Text(chatName ?? "Family member")
                         .font(.title2.weight(.semibold))
                         .multilineTextAlignment(.center)
+                    // Who it really is, when they go by another name in the chat.
+                    if let regularName = profile?.displayName, let chatName, regularName != chatName {
+                        Text(regularName)
+                            .font(.subheadline)
+                            .foregroundStyle(Color.smallPrint)
+                    }
                     if isBlocked {
                         Text("Blocked")
                             .font(.subheadline)
@@ -97,7 +103,9 @@ struct PersonProfileView: View {
     }
 
     private var profile: PublicProfile? { appSession.profile(for: uid) }
-    private var name: String { profile?.displayName ?? "this person" }
+    /// Their name in the chat this was opened from.
+    private var chatName: String? { appSession.name(for: uid, inChatId: chatId) }
+    private var name: String { chatName ?? "this person" }
     private var isBlocked: Bool { appSession.blockedUids.contains(uid) }
 
     /// The blocks listener shows the result.

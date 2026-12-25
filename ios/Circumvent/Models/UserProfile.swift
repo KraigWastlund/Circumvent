@@ -5,6 +5,8 @@ struct UserProfile: Identifiable, Codable, Equatable, Hashable, Sendable {
     var uid: String
     var phoneNumber: String
     var displayName: String
+    /// The optional Display Name, shown in chats instead of `displayName`. See `ChatDisplayName`.
+    var chatDisplayName: String?
     var avatarColor: String
     /// Font color of this person's message bubbles; nil picks black or white by contrast (Auto).
     var bubbleTextColor: String?
@@ -19,6 +21,7 @@ struct UserProfile: Identifiable, Codable, Equatable, Hashable, Sendable {
         uid: String,
         phoneNumber: String,
         displayName: String,
+        chatDisplayName: String? = nil,
         avatarColor: String,
         bubbleTextColor: String? = nil,
         photoURL: String? = nil,
@@ -30,6 +33,7 @@ struct UserProfile: Identifiable, Codable, Equatable, Hashable, Sendable {
         self.uid = uid
         self.phoneNumber = phoneNumber
         self.displayName = displayName
+        self.chatDisplayName = chatDisplayName
         self.avatarColor = avatarColor
         self.bubbleTextColor = bubbleTextColor
         self.photoURL = photoURL
@@ -48,6 +52,8 @@ struct PublicProfile: Identifiable, Codable, Equatable, Hashable, Sendable {
     var id: String { uid }
     var uid: String
     var displayName: String
+    /// As in `UserProfile`.
+    var chatDisplayName: String? = nil
     var avatarColor: String
     /// nil is Auto, as in `UserProfile`.
     var bubbleTextColor: String? = nil
@@ -64,6 +70,7 @@ extension PublicProfile {
         self.init(
             uid: profile.uid,
             displayName: profile.displayName,
+            chatDisplayName: profile.chatDisplayName,
             avatarColor: profile.avatarColor,
             bubbleTextColor: profile.bubbleTextColor,
             photoURL: profile.photoURL,
@@ -83,9 +90,11 @@ extension PublicProfile {
     }
 }
 
-/// The name and colors entered in Settings.
+/// The names and colors entered in Settings.
 struct ProfileEdit: Equatable, Sendable {
     var displayName: String
+    /// The optional Display Name; blank or nil is none.
+    var chatDisplayName: String?
     var avatarColor: String
     /// nil is Auto.
     var bubbleTextColor: String?
@@ -100,10 +109,14 @@ struct ProfileEdit: Equatable, Sendable {
         let name = hasValidName
             ? displayName.trimmingCharacters(in: .whitespacesAndNewlines)
             : saved.displayName
+        let chatName = ChatDisplayName.clean(chatDisplayName)
         guard name != saved.displayName
+            || chatName != ChatDisplayName.clean(saved.chatDisplayName)
             || avatarColor.caseInsensitiveCompare(saved.avatarColor) != .orderedSame
             || bubbleTextColor?.uppercased() != saved.bubbleTextColor?.uppercased() else { return nil }
-        return ProfileEdit(displayName: name, avatarColor: avatarColor, bubbleTextColor: bubbleTextColor)
+        return ProfileEdit(
+            displayName: name, chatDisplayName: chatName, avatarColor: avatarColor, bubbleTextColor: bubbleTextColor
+        )
     }
 }
 

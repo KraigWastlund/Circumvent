@@ -228,7 +228,7 @@ struct SharedListView: View {
 
     private func doneByName(_ item: SharedListItem) -> String? {
         guard item.isDone, let uid = item.doneBy else { return nil }
-        return uid == appSession.auth.userId ? "you" : appSession.profile(for: uid)?.displayName
+        return uid == appSession.auth.userId ? "you" : appSession.name(for: uid, inChatId: chatId)
     }
 
     private var entry: String? {

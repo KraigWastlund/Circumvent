@@ -84,7 +84,7 @@ struct ChatInfoView: View {
                             JoinRequestRow(
                                 chatId: chat.id,
                                 uid: uid,
-                                name: appSession.profile(for: uid)?.displayName ?? "this person"
+                                name: appSession.name(for: uid, in: chat) ?? "this person"
                             ) {
                                 personRow(uid)
                             }
@@ -109,6 +109,8 @@ struct ChatInfoView: View {
                         Label("Birthdays & Events", systemImage: "gift")
                     }
                 }
+
+                ChatDisplayNameSection(chat: chat)
 
                 Section {
                     Toggle("Mute notifications", isOn: Binding(
@@ -329,7 +331,7 @@ struct ChatInfoView: View {
     }
 
     private func memberMenu(for uid: String) -> some View {
-        let name = appSession.profile(for: uid)?.displayName ?? "this person"
+        let name = appSession.name(for: uid, in: chat) ?? "this person"
         return Menu {
             Button {
                 reportTarget = ReportTarget(chatId: chat.id, uid: uid, name: name)
@@ -423,10 +425,11 @@ struct ChatInfoView: View {
     private var backgroundSample: BackgroundSample {
         let uid = appSession.auth.userId
         let me = uid.flatMap { appSession.profile(for: $0) }
-        let other = chat.memberIds.first { $0 != uid }.flatMap { appSession.profile(for: $0) }
+        let otherUid = chat.memberIds.first { $0 != uid }
+        let other = otherUid.flatMap { appSession.profile(for: $0) }
         return BackgroundSample(
             title: appSession.title(for: chat),
-            otherName: other?.displayName ?? "Family member",
+            otherName: otherUid.flatMap { appSession.name(for: $0, in: chat) } ?? "Family member",
             otherColorHex: other?.avatarColor ?? AvatarPalette.colors[0],
             otherTextColorHex: other?.bubbleTextColor,
             myColorHex: me?.avatarColor,
@@ -466,13 +469,13 @@ struct ChatInfoView: View {
     private func personRow(_ uid: String) -> some View {
         HStack {
             AvatarView(
-                name: appSession.profile(for: uid)?.displayName ?? "Member",
+                name: appSession.name(for: uid, in: chat) ?? "Member",
                 colorHex: appSession.profile(for: uid)?.avatarColor ?? AvatarPalette.colors[0],
                 photoURL: appSession.profile(for: uid)?.photoURL,
                 size: 32
             )
             VStack(alignment: .leading) {
-                Text(appSession.profile(for: uid)?.displayName ?? "Family member")
+                Text(appSession.name(for: uid, in: chat) ?? "Family member")
                 if appSession.blockedUids.contains(uid) {
                     Text("Blocked")
                         .font(.caption)

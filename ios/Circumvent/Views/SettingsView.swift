@@ -6,6 +6,8 @@ struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
     @State private var displayName = ""
+    /// The optional Display Name for every chat.
+    @State private var chatDisplayName = ""
     @State private var avatarColor = AvatarPalette.colors[0]
     @State private var bubbleTextColor: String?
     @State private var hasLoadedProfile = false
@@ -52,7 +54,18 @@ struct SettingsView: View {
                     // The default separator under this row aligns to the centered
                     // "Add photo" label, so it looks short and inset. Hide it.
                     .listRowSeparator(.hidden, edges: .bottom)
-                    TextField("Display name", text: $displayName)
+                    TextField("Name", text: $displayName)
+                    VStack(alignment: .leading, spacing: 4) {
+                        TextField("Display Name (optional)", text: $chatDisplayName)
+                            .onChange(of: chatDisplayName) { _, new in
+                                let limited = ChatDisplayName.limited(new)
+                                if limited != new { chatDisplayName = limited }
+                            }
+                            .accessibilityIdentifier("chatDisplayName")
+                        Text("People see your Display Name in chats. Leave it blank to use your regular name. To change it for one chat, open the chat's info.")
+                            .font(.footnote)
+                            .foregroundStyle(Color.smallPrint)
+                    }
                     ProfileColorPicker(hex: $avatarColor)
                     ProfileFontColorPicker(hex: $bubbleTextColor, bubbleHex: avatarColor)
                     if let phone = appSession.profile?.phoneNumber {
@@ -273,6 +286,7 @@ struct SettingsView: View {
             guard !hasLoadedProfile, let profile = appSession.profile else { return }
             hasLoadedProfile = true
             displayName = profile.displayName
+            chatDisplayName = profile.chatDisplayName ?? ""
             avatarColor = profile.avatarColor
             bubbleTextColor = profile.bubbleTextColor
         }
@@ -291,7 +305,10 @@ struct SettingsView: View {
     }
 
     private var edit: ProfileEdit {
-        ProfileEdit(displayName: displayName, avatarColor: avatarColor, bubbleTextColor: bubbleTextColor)
+        ProfileEdit(
+            displayName: displayName, chatDisplayName: chatDisplayName,
+            avatarColor: avatarColor, bubbleTextColor: bubbleTextColor
+        )
     }
 
     /// Goes away as soon as the name is fixed.
