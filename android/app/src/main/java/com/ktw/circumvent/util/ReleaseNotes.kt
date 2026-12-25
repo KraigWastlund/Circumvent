@@ -30,6 +30,7 @@ object ReleaseNotes {
                 • Mention someone in a group: type their name or @, pick them from the suggestions, and they get a notification.
                 • Add a Display Name that others see, for every chat or just one.
                 • Pick the font color of your message bubbles in your profile.
+                • A message of just one to three emoji is shown big, without a bubble.
                 • Photos you pick from the gallery now wait in the message box, so you can add text before sending.
                 • Fixed a crash right after sending a photo.
                 • Fixed the phone number box on the sign-in screen moving its cursor while you type.
