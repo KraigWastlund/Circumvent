@@ -96,8 +96,12 @@ class UserRepository(
         phoneNumber: String,
         displayName: String,
         avatarColor: String,
+        /** Null for Auto. */
+        bubbleTextColor: String?,
         existing: UserProfile?,
         initialPhotoURL: String? = null,
+        /** Null for none. */
+        chatDisplayName: String? = null,
     ) {
         val trimmed = displayName.trim()
         require(ProfileEdit.isValidName(trimmed)) { ProfileEdit.INVALID_NAME }
@@ -109,12 +113,22 @@ class UserRepository(
         val now = FieldValue.serverTimestamp()
 
         if (existing == null) {
-            batch.set(userRef, ProfileFields.newUser(uid, phoneNumber, trimmed, avatarColor, now, initialPhotoURL))
+            batch.set(
+                userRef,
+                ProfileFields.newUser(uid, phoneNumber, trimmed, avatarColor, now, initialPhotoURL, bubbleTextColor),
+            )
         } else {
-            batch.update(userRef, ProfileFields.userUpdate(trimmed, avatarColor, now))
+            val textColor = bubbleTextColor ?: FieldValue.delete()
+            val chatName = chatDisplayName ?: FieldValue.delete()
+            batch.update(userRef, ProfileFields.userUpdate(trimmed, avatarColor, textColor, chatName, now))
         }
 
-        batch.set(publicRef, ProfileFields.publicCard(uid, trimmed, avatarColor, existing, now, initialPhotoURL))
+        batch.set(
+            publicRef,
+            ProfileFields.publicCard(
+                uid, trimmed, avatarColor, existing, now, initialPhotoURL, bubbleTextColor, chatDisplayName,
+            ),
+        )
         batch.set(
             phoneRef,
             mapOf(

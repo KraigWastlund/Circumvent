@@ -385,6 +385,13 @@ class ChatRepository(
         ).await()
     }
 
+    /** What [uid] is called in this chat; null goes back to the name on their profile. */
+    suspend fun setDisplayName(chatId: String, uid: String, name: String?) {
+        db.collection("chats").document(chatId).update(
+            mapOf("memberDisplayNames.$uid" to (name ?: FieldValue.delete())),
+        ).await()
+    }
+
     /**
      * Sets the thread style for everyone in the chat. Leaves `updatedAt` alone (the rules require
      * it) so a style change doesn't move the chat up everyone's list.

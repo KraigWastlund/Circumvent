@@ -17,10 +17,12 @@ import com.ktw.circumvent.model.SharedListItem
 import com.ktw.circumvent.model.SharedListLink
 import com.ktw.circumvent.model.Tapback
 import com.ktw.circumvent.model.ThreadStyle
+import com.ktw.circumvent.model.TriviaStatus
 import com.ktw.circumvent.model.UserProfile
 import com.ktw.circumvent.util.ChatBackgroundPaths
 import com.ktw.circumvent.util.DirectoryPerson
 import com.ktw.circumvent.util.GifMessage
+import com.ktw.circumvent.util.ThreadNames
 
 /**
  * The document's fields, with this device's time standing in for server timestamps that aren't
@@ -98,6 +100,7 @@ object FirestoreMapper {
             typingAtEpochMs = typingAt,
             lastReadAtEpochMs = epochMap(data["lastReadAt"]),
             mutedBy = boolMap(data["mutedBy"]),
+            memberDisplayNames = stringMap(data["memberDisplayNames"]),
             threadStyle = ThreadStyle.fromWire(data["threadStyle"] as? String),
             backgroundPath = backgroundPath,
             backgroundArea = BackgroundArea.fromWire(data["backgroundArea"], backgroundPath),
@@ -162,8 +165,8 @@ object FirestoreMapper {
             text = (data["text"] as? String)?.let { keys.open(it, chatId) },
             formatting = (data["formatting"] as? String).takeIf { type == MessageType.TEXT },
             effect = MessageEffect.fromWire(data["celebration"])
-                .takeIf { type == MessageType.TEXT && "gif" !in data && "poll" !in data },
-            isGifOrPoll = "gif" in data || "poll" in data,
+                .takeIf { type == MessageType.TEXT && "gif" !in data && "poll" !in data && "game" !in data },
+            isStandIn = "gif" in data || "poll" in data || "game" in data,
             // The time itself is null until the server confirms the edit.
             isEdited = "editedAt" in data,
             mediaPath = data["mediaPath"] as? String,
@@ -175,6 +178,7 @@ object FirestoreMapper {
             contentType = data["contentType"] as? String,
             waveform = data["waveform"] as? String,
             gif = if (type == MessageType.TEXT && data["deleted"] != true) GifMessage.decode(data[GifMessage.FIELD]) else null,
+            game = if (type == MessageType.TEXT) GameMapper.cardKind(data["game"]) else null,
             list = if (type == MessageType.LIST_CHANGE) sharedListLink(data) else null,
             createdAtEpochMs = createdAt,
             tapbacks = tapbacks,
@@ -187,6 +191,11 @@ object FirestoreMapper {
     private fun sharedListLink(data: Map<String, *>): SharedListLink? =
         (data["listId"] as? String)?.takeIf { it.isNotEmpty() }
             ?.let { SharedListLink(it, data["listTitle"] as? String ?: "List") }
+
+    fun triviaStatus(data: Map<String, *>): TriviaStatus {
+        fun count(difficulty: String) = (data[difficulty] as? Number)?.toInt() ?: 0
+        return TriviaStatus(easy = count("easy"), medium = count("medium"), hard = count("hard"))
+    }
 
     fun sharedList(id: String, data: Map<String, *>): SharedList? {
         val title = data["title"] as? String ?: return null
@@ -218,6 +227,8 @@ object FirestoreMapper {
             displayName = displayName,
             avatarColor = data["avatarColor"] as? String ?: AvatarPalette.colors.first(),
             photoURL = data["photoURL"] as? String,
+            bubbleTextColor = data["bubbleTextColor"] as? String,
+            chatDisplayName = ThreadNames.known(data["chatDisplayName"] as? String),
             fcmTokens = stringMap(data["fcmTokens"]),
             reactionCounts = reactionCounts(data["reactionCounts"]),
             createdAtEpochMs = createdAt,
@@ -240,6 +251,8 @@ object FirestoreMapper {
             displayName = displayName,
             avatarColor = data["avatarColor"] as? String ?: AvatarPalette.colors.first(),
             photoURL = data["photoURL"] as? String,
+            bubbleTextColor = data["bubbleTextColor"] as? String,
+            chatDisplayName = ThreadNames.known(data["chatDisplayName"] as? String),
             updatedAtEpochMs = epochMs(data["updatedAt"]) ?: 0L,
         )
     }
