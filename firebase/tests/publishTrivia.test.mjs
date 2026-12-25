@@ -63,6 +63,10 @@ const storedLists = async () => {
   return fields && Object.fromEntries(Object.entries(fields)
     .map(([name, list]) => [name, list.arrayValue.values.map((value) => value.stringValue)]));
 };
+const storedCounts = async () => (await documents("gameStatus/trivia"))?.fields;
+const countsOf = (easy, medium, hard) => ({
+  easy: {integerValue: String(easy)}, medium: {integerValue: String(medium)}, hard: {integerValue: String(hard)},
+});
 const listsOf = (questions) => Object.fromEntries(DIFFICULTIES.map((difficulty) => (
   [difficulty, questions.filter((item) => item.difficulty === difficulty).map(({id}) => id)]
 )));
@@ -86,6 +90,7 @@ test("shows what would change, and writes nothing without --apply", async () => 
   assert.match(output, /Nothing was changed/);
   assert.equal((await storedQuestions()).size, 0);
   assert.equal(await storedLists(), undefined);
+  assert.equal(await storedCounts(), undefined);
 });
 
 test("writes the questions and the lists, and has nothing to do the second time", async () => {
@@ -100,6 +105,8 @@ test("writes the questions and the lists, and has nothing to do the second time"
     answer: {integerValue: "3"},
   });
   assert.deepEqual(await storedLists(), listsOf(bank()));
+  // Only the counts, because every app can read this.
+  assert.deepEqual(await storedCounts(), countsOf(11, 11, 11));
 
   for (const apply of [false, true]) {
     const {output} = await run(path, {apply});
@@ -141,6 +148,24 @@ test("moves a question to another difficulty", async () => {
 
   await run(path, {apply: true});
   assert.deepEqual(await storedLists(), listsOf(next));
+  assert.deepEqual(await storedCounts(), countsOf(11, 10, 12));
+  assert.match((await run(path)).output, /^No changes\.$/m);
+});
+
+test("adds the counts when the questions were loaded before there were any", async () => {
+  const path = save({questions: bank()});
+  await run(path, {apply: true});
+  const response = await fetch(`${root}/gameStatus/trivia`, {method: "DELETE", headers: {Authorization: "Bearer owner"}});
+  assert.ok(response.ok);
+
+  const {output} = await run(path);
+  assert.match(output, /^0 to add, 0 to change, 0 to move, 0 to remove\.$/m);
+  assert.match(output, /^Update the counts that apps see\.$/m);
+  assert.match(output, /Nothing was changed/);
+  assert.equal(await storedCounts(), undefined);
+
+  await run(path, {apply: true});
+  assert.deepEqual(await storedCounts(), countsOf(11, 11, 11));
   assert.match((await run(path)).output, /^No changes\.$/m);
 });
 

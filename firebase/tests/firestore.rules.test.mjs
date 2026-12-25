@@ -3154,6 +3154,23 @@ describe("games", () => {
     }
   });
 
+  it("lets anyone signed in read how many questions there are, and nobody change it", async () => {
+    const counts = {easy: 10, medium: 10, hard: 10};
+    const status = (db, id = "trivia") => doc(db, "gameStatus", id);
+    await assertSucceeds(getDoc(status(as("outsider"))));
+    await seeded(async (db) => {
+      await setDoc(status(db), counts);
+      await setDoc(status(db, "other"), counts);
+    });
+    await assertSucceeds(getDoc(status(as("outsider"))));
+    await assertFails(getDoc(status(testEnv.unauthenticatedContext().firestore())));
+    await assertFails(getDoc(status(as(PLAYED), "other")));
+    await assertFails(getDocs(collection(as(PLAYED), "gameStatus")));
+    await assertFails(setDoc(status(as(PLAYED)), counts));
+    await assertFails(updateDoc(status(as(PLAYED)), {easy: 0}));
+    await assertFails(deleteDoc(status(as(PLAYED))));
+  });
+
   it("refuses a game card written by an app", async () => {
     for (const text of ["Hi", "t".repeat(4000)]) {
       await assertFails(setDoc(at(as(PLAYED), "messages", "forged"), message({text, game: CARD})));

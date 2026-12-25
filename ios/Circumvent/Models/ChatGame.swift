@@ -68,6 +68,19 @@ extension TriviaGame {
     }
 }
 
+/// `gameStatus/trivia`: how many questions of each difficulty are loaded. Written by
+/// `publish-trivia.mjs`.
+struct TriviaStatus: Equatable, Sendable {
+    /// A game of any level can start, so the + menu offers Trivia.
+    var isReady: Bool
+}
+
+extension TriviaStatus {
+    init(data: [String: Any]) {
+        isReady = ["easy", "medium", "hard"].allSatisfy { (data[$0] as? Int ?? 0) >= TriviaGame.questionCount }
+    }
+}
+
 struct TriviaQuestion: Decodable, Equatable, Sendable {
     var text: String
     var choices: [String]

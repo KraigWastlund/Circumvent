@@ -136,6 +136,8 @@ node firebase/scripts/publish-trivia.mjs ~/questions.json --project circumvent-k
 
 Run it again after changing the file. The questions go in `triviaQuestions`, and `config/trivia` has a list of IDs for each difficulty (`easy`, `medium` and `hard`). `triviaHistory/{chatId}` has the same three lists, with what the chat has had: it gets no question twice until it has had all of that difficulty, and a game only adds to the lists it takes questions from. When too few questions are loaded for a level, starting it says that games aren't ready yet.
 
+The script also stores how many questions of each difficulty there are in `gameStatus/trivia`, the only one of these documents that apps can read. The + menu has Game > Trivia only while there are at least 10 of each, so it appears by itself once the questions are loaded. If the questions were loaded before the script did this, run it once more with `--apply`.
+
 The first time, deploy in this order:
 
 1. The Firestore rules and indexes: `npx -y firebase-tools@latest deploy --only firestore`
