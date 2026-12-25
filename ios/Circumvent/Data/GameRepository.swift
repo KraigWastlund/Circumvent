@@ -4,7 +4,7 @@ import FirebaseFunctions
 
 /// Games go through Cloud Functions, so nobody can see an answer before playing or change a
 /// score. The app only reads what the rules allow.
-final class GameRepository: GamePlaying, WordGuessPlaying, GemBlitzPlaying {
+final class GameRepository: GamePlaying, WordGuessPlaying, GemBlitzPlaying, LinksPlaying {
     struct StartRequest: Encodable, Sendable {
         let chatId: String
         let kind: String
@@ -22,6 +22,7 @@ final class GameRepository: GamePlaying, WordGuessPlaying, GemBlitzPlaying {
             case .trivia(let level): self.init(chatId: chatId, kind: GameCard.triviaKind, level: level)
             case .wordGuess: self.init(chatId: chatId, kind: GameCard.wordGuessKind)
             case .gemBlitz: self.init(chatId: chatId, kind: GameCard.gemBlitzKind)
+            case .links: self.init(chatId: chatId, kind: GameCard.linksKind)
             }
         }
     }
@@ -52,6 +53,13 @@ final class GameRepository: GamePlaying, WordGuessPlaying, GemBlitzPlaying {
         let score: Int
     }
 
+    struct LinksRequest: Encodable, Sendable {
+        let chatId: String
+        let gameId: String
+        let words: [String]
+        let turn: Int
+    }
+
     struct StartReply: Decodable, Sendable {
         let gameId: String
         /// Only when the chat had its one game of that kind today: `gameId` is that game, not a new one.
@@ -68,7 +76,7 @@ final class GameRepository: GamePlaying, WordGuessPlaying, GemBlitzPlaying {
         let result: GemBlitzResult
     }
 
-    /// Starts a game, which posts its card. For Word Guess and Gem Blitz it can be the one the chat already has today.
+    /// Starts a game, which posts its card. For every kind but Trivia it can be the one the chat already has today.
     func start(chatId: String, mode: GameMode) async throws -> StartReply {
         try await call("startGame", StartRequest(chatId: chatId, mode: mode))
     }
@@ -101,6 +109,14 @@ final class GameRepository: GamePlaying, WordGuessPlaying, GemBlitzPlaying {
             "submitGame", MovesRequest(chatId: chatId, gameId: gameId, moves: moves, score: score)
         )
         return reply.result
+    }
+
+    func joinLinks(chatId: String, gameId: String) async throws -> LinksEntry {
+        try await call("joinGame", GameRequest(chatId: chatId, gameId: gameId))
+    }
+
+    func guessLinks(chatId: String, gameId: String, words: [String], turn: Int) async throws -> LinksEntry {
+        try await call("guessLinks", LinksRequest(chatId: chatId, gameId: gameId, words: words, turn: turn))
     }
 
     private func call<Request: Encodable & Sendable, Reply: Decodable & Sendable>(

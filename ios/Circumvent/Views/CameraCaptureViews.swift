@@ -199,6 +199,9 @@ struct AttachmentMenu: View, Equatable {
                 Button { onGame(.gemBlitz) } label: {
                     Label(GameMode.gemBlitz.previewText, systemImage: GameMode.gemBlitz.symbol)
                 }
+                Button { onGame(.links) } label: {
+                    Label(GameMode.links.previewText, systemImage: GameMode.links.symbol)
+                }
             } label: {
                 Label("Game", systemImage: "gamecontroller")
             }
