@@ -50,6 +50,7 @@ import com.ktw.circumvent.util.MessageDeletion
 import com.ktw.circumvent.util.MessageEditing
 import com.ktw.circumvent.util.MessagePager
 import com.ktw.circumvent.util.TapbackLogic
+import com.ktw.circumvent.util.ThreadNames
 import com.ktw.circumvent.util.TypingPresence
 import com.ktw.circumvent.util.UnreadJump
 import kotlinx.coroutines.CancellationException
@@ -422,6 +423,22 @@ class ChatThreadViewModel(
         viewModelScope.launch {
             runCatching { chats.setThreadStyle(chatId, style) }.onFailure {
                 _state.update { it.withInfoError("Couldn't change the thread style. Please try again.") }
+            }
+        }
+    }
+
+    /**
+     * What this person is called in this chat; blank goes back to the name on their profile. Shows
+     * right away, and is undone if the server refuses it.
+     */
+    fun setDisplayName(entered: String) {
+        val name = ThreadNames.known(entered)
+        if (!ThreadNames.isValid(entered)) return
+        if (name == ThreadNames.known(_state.value.chat?.memberDisplayNames?.get(currentUid))) return
+        updateInfo { it.copy(error = null) }
+        viewModelScope.launch {
+            runCatching { chats.setDisplayName(chatId, currentUid, name) }.onFailure {
+                _state.update { it.withInfoError("Couldn't change your Display Name. Please try again.") }
             }
         }
     }

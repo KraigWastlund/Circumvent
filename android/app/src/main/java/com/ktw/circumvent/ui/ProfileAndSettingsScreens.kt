@@ -25,6 +25,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -71,6 +72,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleStartEffect
@@ -89,6 +91,7 @@ import com.ktw.circumvent.util.AccountDeletion
 import com.ktw.circumvent.util.AppLinks
 import com.ktw.circumvent.util.PhoneNumberNormalizer
 import com.ktw.circumvent.util.RgbColor
+import com.ktw.circumvent.util.ThreadNames
 
 @Composable
 fun ProfileSetupScreen(appViewModel: AppViewModel) {
@@ -123,7 +126,7 @@ fun ProfileSetupScreen(appViewModel: AppViewModel) {
         OutlinedTextField(
             value = name,
             onValueChange = { name = it },
-            label = { Text("Display name") },
+            label = { Text("Name") },
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(top = 20.dp),
@@ -164,7 +167,11 @@ fun SettingsScreen(
     var editedColor by rememberSaveable { mutableStateOf<String?>(null) }
     // ProfileEdit.AUTO for a change back to Auto.
     var editedTextColor by rememberSaveable { mutableStateOf<String?>(null) }
+    // Blank to remove it.
+    var editedChatName by rememberSaveable { mutableStateOf<String?>(null) }
     val name = editedName ?: session.profile?.displayName.orEmpty()
+    val chatName = editedChatName ?: session.profile?.chatDisplayName.orEmpty()
+    val hasValidChatName = ProfileEdit(chatDisplayName = editedChatName).hasValidChatName
     val color = editedColor ?: session.profile?.avatarColor ?: AvatarPalette.colors.first()
     val textColor = ProfileEdit(bubbleTextColor = editedTextColor).textColorOver(session.profile?.bubbleTextColor)
     val hasValidName = ProfileEdit(displayName = editedName).hasValidName
@@ -178,9 +185,10 @@ fun SettingsScreen(
         onStopOrDispose {
             // Turning the phone isn't leaving: the edits carry over.
             if (activity?.isChangingConfigurations != true) {
-                val edit = ProfileEdit(editedName, editedColor, editedTextColor)
+                val edit = ProfileEdit(editedName, editedColor, editedTextColor, editedChatName)
                 onSaveChanges(edit)
                 if (edit.hasValidName) editedName = null
+                if (edit.hasValidChatName) editedChatName = null
                 editedColor = null
                 editedTextColor = null
             }
@@ -222,7 +230,7 @@ fun SettingsScreen(
                 OutlinedTextField(
                     value = name,
                     onValueChange = { editedName = it },
-                    label = { Text("Display name") },
+                    label = { Text("Name") },
                     isError = !hasValidName,
                     supportingText = if (hasValidName) {
                         null
@@ -232,6 +240,27 @@ fun SettingsScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(top = 16.dp),
+                )
+                OutlinedTextField(
+                    value = chatName,
+                    onValueChange = { editedChatName = it },
+                    label = { Text("Display Name (optional)") },
+                    isError = !hasValidChatName,
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
+                    supportingText = {
+                        Text(
+                            if (hasValidChatName) {
+                                "People see your Display Name in chats. Leave it blank to use your regular name. " +
+                                    "To change it for one chat, open the chat's info."
+                            } else {
+                                "${ThreadNames.TOO_LONG} Until then, your old Display Name is kept."
+                            },
+                        )
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 12.dp),
                 )
                 ProfileColorPicker(name = name.ifBlank { "You" }, selected = color, onSelect = { editedColor = it })
                 FontColorPicker(

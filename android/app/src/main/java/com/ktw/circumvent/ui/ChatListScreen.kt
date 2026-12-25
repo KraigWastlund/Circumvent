@@ -276,10 +276,10 @@ private fun ChatRow(chat: Chat, title: String, session: SessionState, isOpen: Bo
 private fun RowAvatar(chat: Chat, title: String, session: SessionState, background: Color) {
     if (chat.isGroup) {
         val currentUid = session.uid.orEmpty()
-        val description = ChatListRowLogic.clusterDescription(chat, currentUid) { session.profileFor(it)?.displayName }
+        val description = ChatListRowLogic.clusterDescription(chat, currentUid) { session.profileIn(chat, it)?.displayName }
         GroupAvatar(
             cluster = ChatListRowLogic.cluster(chat, currentUid),
-            profileFor = session::profileFor,
+            profileFor = { session.profileIn(chat, it) },
             size = ROW_AVATAR_SIZE,
             modifier = Modifier.clearAndSetSemantics { contentDescription = description },
             background = background,
@@ -335,7 +335,7 @@ private fun iconBaseline(icon: Measured): Int = icon.measuredHeight * 7 / 8
 @Composable
 private fun preview(chat: Chat, session: SessionState, background: Int): AnnotatedString {
     val text = chat.lastMessageText?.ifBlank { null } ?: return AnnotatedString("No messages yet")
-    val sender = ChatListRowLogic.senderLabel(chat, session.uid.orEmpty()) { session.profileFor(it)?.displayName }
+    val sender = ChatListRowLogic.senderLabel(chat, session.uid.orEmpty()) { session.profileIn(chat, it)?.displayName }
         ?: return AnnotatedString(text)
     val color = session.profileFor(chat.lastMessageSenderId)?.avatarColor
         ?.let(RgbColor::parse)
@@ -350,4 +350,4 @@ private fun preview(chat: Chat, session: SessionState, background: Int): Annotat
 
 /** The other person in a one-to-one chat; null in a group. */
 fun otherMember(chat: Chat, session: SessionState): PublicProfile? =
-    if (chat.isGroup) null else session.profileFor(ChatIdentity.otherMemberId(chat, session.uid.orEmpty()))
+    if (chat.isGroup) null else session.profileIn(chat, ChatIdentity.otherMemberId(chat, session.uid.orEmpty()))

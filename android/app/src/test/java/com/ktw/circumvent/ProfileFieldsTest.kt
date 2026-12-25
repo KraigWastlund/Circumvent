@@ -41,8 +41,14 @@ class ProfileFieldsTest {
     @Test
     fun updatingTheUserLeavesThePhotoAlone() {
         assertEquals(
-            mapOf("displayName" to "Alice B", "avatarColor" to "#C45C26", "bubbleTextColor" to "#FFE680", "updatedAt" to NOW),
-            ProfileFields.userUpdate("Alice B", "#C45C26", "#FFE680", NOW),
+            mapOf(
+                "displayName" to "Alice B",
+                "avatarColor" to "#C45C26",
+                "bubbleTextColor" to "#FFE680",
+                "chatDisplayName" to "Ali",
+                "updatedAt" to NOW,
+            ),
+            ProfileFields.userUpdate("Alice B", "#C45C26", "#FFE680", "Ali", NOW),
         )
     }
 
@@ -53,6 +59,13 @@ class ProfileFieldsTest {
         assertEquals("#FFE680", user["bubbleTextColor"])
         assertEquals("#FFE680", card["bubbleTextColor"])
         assertEquals(PHOTO, card["photoURL"])
+    }
+
+    @Test
+    fun theDisplayNameIsOnThePublicCardBesideTheName() {
+        val card = ProfileFields.publicCard("alice", "Alice", "#2E6150", profile(PHOTO), NOW, chatDisplayName = "Ali")
+        assertEquals("Alice", card["displayName"])
+        assertEquals("Ali", card["chatDisplayName"])
     }
 
     @Test

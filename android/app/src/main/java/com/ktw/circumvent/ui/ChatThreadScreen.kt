@@ -182,7 +182,7 @@ fun ChatThreadScreen(
         state.messages.firstOrNull { it.id == id }?.let(MediaViewerTarget::of)
     }
     val people = remember(state.chat, state.messages) { ChatIdentity.people(state.chat, state.messages) }
-    val names = people.associateWith { uid -> session.profileFor(uid)?.displayName ?: "Family" }
+    val names = people.associateWith { uid -> session.profileIn(state.chat, uid)?.displayName ?: "Family" }
 
     // Group info also names the people who are invited.
     // A shared list names who checked things off, who may have left.
@@ -195,7 +195,7 @@ fun ChatThreadScreen(
     LaunchedEffect(followed) { onShowPeople(followed) }
     // The other person in this one-to-one chat, when the user has blocked them.
     val blockedUid = ModerationLogic.blockedPerson(state.chat, session.uid, session.blockedUids)
-    val myName = session.uid?.let(session::profileFor)?.displayName
+    val myName = session.profileIn(state.chat, session.uid)?.displayName
     val zone = ZoneId.systemDefault()
     val dayStarts = remember(state.messages, zone) { ThreadDays.startIds(state.messages, zone) }
     val runStarts = remember(state.messages, zone) { ThreadGrouping.runStartIds(state.messages, zone) }
@@ -303,7 +303,7 @@ fun ChatThreadScreen(
 
     // Over Chat info when opened from there, so Back returns to it.
     viewModel.sharedLists?.let { lists ->
-        SharedListsScreen(lists, session, onClose = viewModel::closeLists)
+        SharedListsScreen(lists, session, state.chat, onClose = viewModel::closeLists)
         return
     }
 
@@ -311,7 +311,7 @@ fun ChatThreadScreen(
         WordGuessScreen(
             play = play,
             uid = session.uid.orEmpty(),
-            name = { session.profileFor(it)?.displayName },
+            name = { session.profileIn(state.chat, it)?.displayName },
             isCardDeleted = state.messages.any { it.id == play.gameId && it.isDeleted },
             onClose = viewModel::closeGame,
         )
@@ -354,6 +354,7 @@ fun ChatThreadScreen(
             onLeave = viewModel::leave,
             onOpenLists = { viewModel.openLists() },
             onMuteChanged = viewModel::setMuted,
+            onDisplayNameChanged = viewModel::setDisplayName,
             onThreadStyleChanged = viewModel::setThreadStyle,
             onBackgroundPicked = { uri -> viewModel.pickBackground { PickedBackground.from(appContext, uri) } },
             onBackgroundRemoved = viewModel::removeBackground,
@@ -498,7 +499,7 @@ fun ChatThreadScreen(
                             PendingMediaBubble(
                                 item,
                                 voiceColors = if (style == ThreadStyle.BUBBLES) {
-                                    val sender = session.profileFor(item.senderId)
+                                    val sender = session.profileIn(state.chat, item.senderId)
                                     threadBubbleColors(sender?.avatarColor, sender?.bubbleTextColor, outgoing = true)
                                 } else {
                                     plainVoiceColors()
@@ -512,14 +513,14 @@ fun ChatThreadScreen(
                 }
                 items(state.messages.asReversed(), key = { it.id }) { message ->
                     val outgoing = message.senderId == session.uid
-                    val profile = session.profileFor(message.senderId)
+                    val profile = session.profileIn(state.chat, message.senderId)
                     val statusText = state.chat?.let { chat ->
                         ReadReceiptLogic.statusText(message, state.messages, chat, session.uid.orEmpty(), names)
                     }
                     val tombstone = if (message.isDeleted) {
                         // Whoever deleted it may have left the group since.
                         val deleter = message.deletedBy ?: message.senderId
-                        val name = if (deleter == session.uid) myName else session.profileFor(deleter)?.displayName
+                        val name = session.profileIn(state.chat, deleter)?.displayName
                         Tombstone(
                             MessageDeletion.tombstoneText(message, listOfNotNull(name).associateBy { deleter }),
                             MessageDeletion.tombstoneTimeText(message, state.nowEpochMs),
@@ -542,7 +543,9 @@ fun ChatThreadScreen(
                     val game = message.game?.let {
                         val followedGame by viewModel.games.follow(message.id).collectAsStateWithLifecycle()
                         GameCardInfo(
-                            GameCardState.of(followedGame, session.uid.orEmpty()) { session.profileFor(it)?.displayName },
+                            GameCardState.of(followedGame, session.uid.orEmpty()) {
+                                session.profileIn(state.chat, it)?.displayName
+                            },
                             onOpen = {
                                 if (!state.accessLost) {
                                     VoicePlayer.shared.pause()
@@ -695,7 +698,7 @@ fun ChatThreadScreen(
                 }
                 if (blockedUid != null) {
                     BlockedChatBar(
-                        name = session.profileFor(blockedUid)?.displayName ?: "this person",
+                        name = session.profileIn(state.chat, blockedUid)?.displayName ?: "this person",
                         isWorking = session.changingBlockUid != null,
                         onUnblock = { onSetBlocked(blockedUid, false) },
                     )
@@ -785,7 +788,7 @@ fun ChatThreadScreen(
             onReport = if (ModerationLogic.canReport(message, session.uid)) {
                 {
                     stopRecording()
-                    val name = session.profileFor(message.senderId)?.displayName ?: "this person"
+                    val name = session.profileIn(state.chat, message.senderId)?.displayName ?: "this person"
                     viewModel.startReport(ReportTarget(chatId, message.senderId, name, message.id))
                     reactionTarget = null
                 }
@@ -841,7 +844,7 @@ fun ChatThreadScreen(
     }
 
     if (isChoosingEffect) {
-        val me = session.profileFor(session.uid)
+        val me = session.profileIn(state.chat, session.uid)
         EffectPickerSheet(
             text = viewModel.draft.formatted,
             start = viewModel.draft.effect,

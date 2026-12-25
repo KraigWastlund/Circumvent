@@ -30,12 +30,19 @@ object ProfileFields {
 
     /**
      * An update, not a full write: fields left out here, such as `photoURL`, stay as they are.
-     * [bubbleTextColor] is the marker for deleting it for Auto.
+     * [bubbleTextColor] is the marker for deleting it for Auto, and so is [chatDisplayName] for none.
      */
-    fun userUpdate(displayName: String, avatarColor: String, bubbleTextColor: Any, now: Any): Map<String, Any> = mapOf(
+    fun userUpdate(
+        displayName: String,
+        avatarColor: String,
+        bubbleTextColor: Any,
+        chatDisplayName: Any,
+        now: Any,
+    ): Map<String, Any> = mapOf(
         "displayName" to displayName,
         "avatarColor" to avatarColor,
         "bubbleTextColor" to bubbleTextColor,
+        "chatDisplayName" to chatDisplayName,
         "updatedAt" to now,
     )
 
@@ -52,6 +59,7 @@ object ProfileFields {
         now: Any,
         initialPhotoURL: String? = null,
         bubbleTextColor: String? = null,
+        chatDisplayName: String? = null,
     ): Map<String, Any> = buildMap {
         put("uid", uid)
         put("displayName", displayName)
@@ -59,5 +67,6 @@ object ProfileFields {
         put("updatedAt", now)
         (if (existing != null) existing.photoURL else initialPhotoURL)?.let { put("photoURL", it) }
         bubbleTextColor?.let { put("bubbleTextColor", it) }
+        chatDisplayName?.let { put("chatDisplayName", it) }
     }
 }

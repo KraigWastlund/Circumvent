@@ -100,6 +100,8 @@ class UserRepository(
         bubbleTextColor: String?,
         existing: UserProfile?,
         initialPhotoURL: String? = null,
+        /** Null for none. */
+        chatDisplayName: String? = null,
     ) {
         val trimmed = displayName.trim()
         require(ProfileEdit.isValidName(trimmed)) { ProfileEdit.INVALID_NAME }
@@ -117,12 +119,15 @@ class UserRepository(
             )
         } else {
             val textColor = bubbleTextColor ?: FieldValue.delete()
-            batch.update(userRef, ProfileFields.userUpdate(trimmed, avatarColor, textColor, now))
+            val chatName = chatDisplayName ?: FieldValue.delete()
+            batch.update(userRef, ProfileFields.userUpdate(trimmed, avatarColor, textColor, chatName, now))
         }
 
         batch.set(
             publicRef,
-            ProfileFields.publicCard(uid, trimmed, avatarColor, existing, now, initialPhotoURL, bubbleTextColor),
+            ProfileFields.publicCard(
+                uid, trimmed, avatarColor, existing, now, initialPhotoURL, bubbleTextColor, chatDisplayName,
+            ),
         )
         batch.set(
             phoneRef,

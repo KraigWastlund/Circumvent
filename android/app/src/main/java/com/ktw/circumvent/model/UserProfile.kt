@@ -1,6 +1,7 @@
 package com.ktw.circumvent.model
 
 import com.ktw.circumvent.util.RgbColor
+import com.ktw.circumvent.util.ThreadNames
 
 data class UserProfile(
     val uid: String,
@@ -10,6 +11,8 @@ data class UserProfile(
     val photoURL: String? = null,
     /** The font color of this person's message bubbles; null is Auto, black or white. */
     val bubbleTextColor: String? = null,
+    /** The optional Display Name: shown in chats instead of [displayName]. See `ThreadNames`. */
+    val chatDisplayName: String? = null,
     val fcmTokens: Map<String, String> = emptyMap(),
     /** How often this person added each reaction. Private to them. */
     val reactionCounts: Map<Tapback, Int> = emptyMap(),
@@ -27,22 +30,31 @@ data class PublicProfile(
     val photoURL: String? = null,
     /** See [UserProfile.bubbleTextColor]. */
     val bubbleTextColor: String? = null,
+    /** See [UserProfile.chatDisplayName]. */
+    val chatDisplayName: String? = null,
 ) {
     val initials: String get() = AvatarPalette.initials(displayName)
 }
 
 /** What others see of this profile. */
 fun UserProfile.publicCard() =
-    PublicProfile(uid, displayName, avatarColor, updatedAtEpochMs, photoURL, bubbleTextColor)
+    PublicProfile(uid, displayName, avatarColor, updatedAtEpochMs, photoURL, bubbleTextColor, chatDisplayName)
 
-/** What was changed in Settings; null for what wasn't touched. [bubbleTextColor] is [AUTO] to go back to Auto. */
+/**
+ * What was changed in Settings; null for what wasn't touched. [bubbleTextColor] is [AUTO] to go
+ * back to Auto, and a blank [chatDisplayName] removes the optional Display Name.
+ */
 data class ProfileEdit(
     val displayName: String? = null,
     val avatarColor: String? = null,
     val bubbleTextColor: String? = null,
+    val chatDisplayName: String? = null,
 ) {
     /** False for a changed name that can't be saved. */
     val hasValidName: Boolean get() = displayName == null || isValidName(displayName)
+
+    /** The same for the optional Display Name, which may be blank. */
+    val hasValidChatName: Boolean get() = ThreadNames.isValid(chatDisplayName.orEmpty())
 
     /**
      * The profile to save, or null if nothing changed. A name that can't be saved keeps the old
@@ -53,7 +65,17 @@ data class ProfileEdit(
         val color = avatarColor?.takeUnless { it.equals(saved.avatarColor, ignoreCase = true) } ?: saved.avatarColor
         val textColor = textColorOver(saved.bubbleTextColor)
             .let { if (it.equals(saved.bubbleTextColor, ignoreCase = true)) saved.bubbleTextColor else it }
-        return saved.copy(displayName = name, avatarColor = color, bubbleTextColor = textColor).takeIf { it != saved }
+        val chatName = if (chatDisplayName != null && hasValidChatName) {
+            ThreadNames.known(chatDisplayName)
+        } else {
+            saved.chatDisplayName
+        }
+        return saved.copy(
+            displayName = name,
+            avatarColor = color,
+            bubbleTextColor = textColor,
+            chatDisplayName = chatName,
+        ).takeIf { it != saved }
     }
 
     /** The font color with this edit made to [saved]; null is Auto. */

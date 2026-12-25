@@ -27,6 +27,7 @@ import com.ktw.circumvent.model.publicCard
 import com.ktw.circumvent.push.PushNotifications
 import com.ktw.circumvent.util.AccountDeletion
 import com.ktw.circumvent.util.ChatIdentity
+import com.ktw.circumvent.util.shownIn
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -101,6 +102,9 @@ data class SessionState(
     /** Someone's name, color and photo. Your own come from your profile, which is always current. */
     fun profileFor(uid: String?): PublicProfile? =
         if (profile != null && profile.uid == uid) profile.publicCard() else publicProfiles[uid]
+
+    /** The same, but with the name they go by in [chat]. For everything that shows people in a chat. */
+    fun profileIn(chat: Chat?, uid: String?): PublicProfile? = profileFor(uid)?.shownIn(chat)
 
     val chatListStatus: ChatListStatus
         get() = when {
@@ -206,7 +210,15 @@ class AppViewModel(
         }
         launchToTheEnd {
             runCatching {
-                users.saveProfile(uid, phone, changed.displayName, changed.avatarColor, changed.bubbleTextColor, saved)
+                users.saveProfile(
+                    uid,
+                    phone,
+                    changed.displayName,
+                    changed.avatarColor,
+                    changed.bubbleTextColor,
+                    saved,
+                    chatDisplayName = changed.chatDisplayName,
+                )
             }.onSuccess {
                 // Not worth an error: saving the birthday again also corrects the name.
                 if (changed.displayName != saved.displayName) {

@@ -68,4 +68,26 @@ class ProfileEditTest {
         assertFalse(ProfileEdit(" ").hasValidName)
         assertFalse(ProfileEdit("x".repeat(41)).hasValidName)
     }
+
+    @Test
+    fun theDisplayNameIsSetChangedAndCleared() {
+        val named = saved.copy(chatDisplayName = "Dad")
+        assertEquals(named, ProfileEdit(chatDisplayName = " Dad ").appliedTo(saved))
+        assertEquals(saved, ProfileEdit(chatDisplayName = " ").appliedTo(named))
+        assertNull(ProfileEdit(chatDisplayName = "").appliedTo(saved))
+        // Another edit keeps it, on the public card too.
+        val recolored = ProfileEdit(avatarColor = "#C45C26").appliedTo(named)
+        assertEquals("Dad", recolored?.chatDisplayName)
+        assertEquals("Dad", recolored?.publicCard()?.chatDisplayName)
+    }
+
+    @Test
+    fun aDisplayNameThatIsTooLongKeepsTheOldOne() {
+        val named = saved.copy(chatDisplayName = "Dad")
+        val edit = ProfileEdit(avatarColor = "#C45C26", chatDisplayName = "x".repeat(41))
+        assertFalse(edit.hasValidChatName)
+        assertEquals(named.copy(avatarColor = "#C45C26"), edit.appliedTo(named))
+        assertTrue(ProfileEdit(chatDisplayName = "x".repeat(40)).hasValidChatName)
+        assertTrue(ProfileEdit(chatDisplayName = " ").hasValidChatName)
+    }
 }

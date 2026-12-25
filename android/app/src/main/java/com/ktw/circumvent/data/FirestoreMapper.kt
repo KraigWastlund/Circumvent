@@ -21,6 +21,7 @@ import com.ktw.circumvent.model.UserProfile
 import com.ktw.circumvent.util.ChatBackgroundPaths
 import com.ktw.circumvent.util.DirectoryPerson
 import com.ktw.circumvent.util.GifMessage
+import com.ktw.circumvent.util.ThreadNames
 
 /**
  * The document's fields, with this device's time standing in for server timestamps that aren't
@@ -98,6 +99,7 @@ object FirestoreMapper {
             typingAtEpochMs = typingAt,
             lastReadAtEpochMs = epochMap(data["lastReadAt"]),
             mutedBy = boolMap(data["mutedBy"]),
+            memberDisplayNames = stringMap(data["memberDisplayNames"]),
             threadStyle = ThreadStyle.fromWire(data["threadStyle"] as? String),
             backgroundPath = backgroundPath,
             backgroundArea = BackgroundArea.fromWire(data["backgroundArea"], backgroundPath),
@@ -220,6 +222,7 @@ object FirestoreMapper {
             avatarColor = data["avatarColor"] as? String ?: AvatarPalette.colors.first(),
             photoURL = data["photoURL"] as? String,
             bubbleTextColor = data["bubbleTextColor"] as? String,
+            chatDisplayName = ThreadNames.known(data["chatDisplayName"] as? String),
             fcmTokens = stringMap(data["fcmTokens"]),
             reactionCounts = reactionCounts(data["reactionCounts"]),
             createdAtEpochMs = createdAt,
@@ -243,6 +246,7 @@ object FirestoreMapper {
             avatarColor = data["avatarColor"] as? String ?: AvatarPalette.colors.first(),
             photoURL = data["photoURL"] as? String,
             bubbleTextColor = data["bubbleTextColor"] as? String,
+            chatDisplayName = ThreadNames.known(data["chatDisplayName"] as? String),
             updatedAtEpochMs = epochMs(data["updatedAt"]) ?: 0L,
         )
     }
