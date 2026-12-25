@@ -1,5 +1,11 @@
 [
   {
+    "build": 73,
+    "version": "1.1",
+    "date": "2026-12-25",
+    "notes": "New: add text to your photos and videos before you send them. Pick them from Photo Library and they wait above the message box instead of going out right away. Type a message if you like, then tap Send. The photos go first, and your text follows right below them. You can pick up to 10 at a time, add more before sending, or tap the X on one to take it out. Photos you take with the camera or paste still send right away."
+  },
+  {
     "build": 72,
     "version": "1.1",
     "date": "2026-12-25",
