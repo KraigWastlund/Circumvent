@@ -62,12 +62,13 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.ktw.circumvent.model.Chat
 import com.ktw.circumvent.model.SharedList
 import com.ktw.circumvent.model.SharedListItem
 
 /** The chat's shared lists, or the one that is open. [onClose] leaves them. */
 @Composable
-internal fun SharedListsScreen(lists: SharedLists, session: SessionState, onClose: () -> Unit) {
+internal fun SharedListsScreen(lists: SharedLists, session: SessionState, chat: Chat?, onClose: () -> Unit) {
     val onBack = { if (!lists.back()) onClose() }
     // The phone's Back button goes back one screen, not out of the chat.
     BackHandler(onBack = onBack)
@@ -75,7 +76,7 @@ internal fun SharedListsScreen(lists: SharedLists, session: SessionState, onClos
     val listState = rememberLazyListState()
     val open = lists.open
     if (open != null) {
-        key(open) { SharedListScreen(open, session, onBack) }
+        key(open) { SharedListScreen(open, session, chat, onBack) }
     } else {
         lists.all?.let { AllSharedListsScreen(it, listState, onOpen = lists::openList, onBack = onBack) }
     }
@@ -208,7 +209,7 @@ private fun NewListDialog(onCreate: (String) -> Unit, onDismiss: () -> Unit) {
 
 /** One shared list: add items at the top, tap to check off. */
 @Composable
-private fun SharedListScreen(list: OpenSharedList, session: SessionState, onBack: () -> Unit) {
+private fun SharedListScreen(list: OpenSharedList, session: SessionState, chat: Chat?, onBack: () -> Unit) {
     SharedListScaffold(title = list.link.title, onBack = onBack) {
         if (list.isDeleted) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -241,7 +242,7 @@ private fun SharedListScreen(list: OpenSharedList, session: SessionState, onBack
                             doneByName = when (item.doneBy) {
                                 null -> null
                                 session.uid -> "you"
-                                else -> session.profileFor(item.doneBy)?.displayName
+                                else -> session.profileIn(chat, item.doneBy)?.displayName
                             },
                             onToggle = { list.toggle(item) },
                             onRemove = { list.remove(item) },

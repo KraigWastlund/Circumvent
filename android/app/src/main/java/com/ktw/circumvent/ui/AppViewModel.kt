@@ -27,6 +27,7 @@ import com.ktw.circumvent.model.publicCard
 import com.ktw.circumvent.push.PushNotifications
 import com.ktw.circumvent.util.AccountDeletion
 import com.ktw.circumvent.util.ChatIdentity
+import com.ktw.circumvent.util.shownIn
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -102,6 +103,9 @@ data class SessionState(
     fun profileFor(uid: String?): PublicProfile? =
         if (profile != null && profile.uid == uid) profile.publicCard() else publicProfiles[uid]
 
+    /** The same, but with the name they go by in [chat]. For everything that shows people in a chat. */
+    fun profileIn(chat: Chat?, uid: String?): PublicProfile? = profileFor(uid)?.shownIn(chat)
+
     val chatListStatus: ChatListStatus
         get() = when {
             chats.isNotEmpty() || invites.isNotEmpty() -> ChatListStatus.LIST
@@ -150,8 +154,10 @@ class AppViewModel(
     fun titleFor(chat: Chat): String =
         ChatIdentity.displayTitle(chat, _state.value.uid.orEmpty(), _state.value.publicProfiles)
 
-    /** [newPhoto] is the finished JPEG chosen during profile setup. */
-    fun saveProfile(displayName: String, avatarColor: String, newPhoto: ByteArray? = null) {
+    /**
+     * [newPhoto] is the finished JPEG chosen during profile setup. [bubbleTextColor] is null for Auto.
+     */
+    fun saveProfile(displayName: String, avatarColor: String, bubbleTextColor: String?, newPhoto: ByteArray? = null) {
         val uid = _state.value.uid ?: return
         val phone = _state.value.phoneNumber
         if (phone.isNullOrBlank()) {
@@ -171,7 +177,7 @@ class AppViewModel(
                     .onFailure { photoProblem = it.message.orEmpty() }
             }
             runCatching {
-                users.saveProfile(uid, phone, displayName, avatarColor, existing, photoURL)
+                users.saveProfile(uid, phone, displayName, avatarColor, bubbleTextColor, existing, photoURL)
             }.onSuccess {
                 photoProblem?.let { problem ->
                     val notice = "Your profile was saved, but the photo couldn't be uploaded. $problem " +
@@ -204,7 +210,15 @@ class AppViewModel(
         }
         launchToTheEnd {
             runCatching {
-                users.saveProfile(uid, phone, changed.displayName, changed.avatarColor, saved)
+                users.saveProfile(
+                    uid,
+                    phone,
+                    changed.displayName,
+                    changed.avatarColor,
+                    changed.bubbleTextColor,
+                    saved,
+                    chatDisplayName = changed.chatDisplayName,
+                )
             }.onSuccess {
                 // Not worth an error: saving the birthday again also corrects the name.
                 if (changed.displayName != saved.displayName) {

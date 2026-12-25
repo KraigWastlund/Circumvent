@@ -118,15 +118,41 @@ class VideoClipTest {
     }
 
     @Test
-    fun sendsByItselfAtTheMaximumLength() = runTest {
+    fun waitsForSendAtTheMaximumLengthWhileHeld() = runTest {
+        val controls = controls()
+        var vibrations = 0
+        controls.vibrate = { vibrations++ }
+        controls.start(held = true)
+        recordAll()
+        assertEquals(Phase.READY, controls.recorder.phase)
+        assertFalse(controls.isHeld)
+        assertEquals(2, vibrations)
+
+        // The finger that is still down does nothing any more, however it leaves.
+        controls.slide(100f, 100f)
+        controls.release()
+        controls.loseTouch()
+        assertEquals(Phase.READY, controls.recorder.phase)
+        assertNull(controls.hint)
+        assertEquals(emptyList<String>(), sent)
+        assertEquals(1, left.size)
+
+        controls.send()
+        assertEquals(left, sent)
+        assertEquals(1, sent.size)
+        assertEquals(Phase.IDLE, controls.recorder.phase)
+        assertEquals(listOf(true, false), active)
+    }
+
+    @Test
+    fun liftingJustBeforeTheVideoIsFinishedStillSends() = runTest {
         val controls = controls()
         controls.start(held = true)
-        camera.record(5.0)
+        camera.record(4.9)
+        controls.release()
         camera.listener.onFinished(isComplete = true)
         assertEquals(1, sent.size)
-        controls.release()
-        assertEquals(1, sent.size)
-        assertNull(controls.hint)
+        assertEquals(Phase.IDLE, controls.recorder.phase)
     }
 
     @Test
@@ -240,13 +266,17 @@ class VideoClipTest {
 
     @Test
     fun aFinishedVideoCanBeCancelled() = runTest {
-        val controls = controls(isLiveMode = false)
-        controls.start(held = false)
-        recordAll()
-        controls.recorder.cancel()
-        assertEquals(emptyList<String>(), sent + left)
-        assertEquals(Phase.IDLE, controls.recorder.phase)
-        assertEquals(listOf(true, false), active)
+        for (isLiveMode in listOf(false, true)) {
+            active.clear()
+            val controls = controls(isLiveMode)
+            controls.start(held = isLiveMode)
+            recordAll()
+            controls.recorder.cancel()
+            controls.release()
+            assertEquals(emptyList<String>(), sent + left)
+            assertEquals(Phase.IDLE, controls.recorder.phase)
+            assertEquals(listOf(true, false), active)
+        }
     }
 
     @Test
@@ -259,39 +289,6 @@ class VideoClipTest {
         controls.onPermissionAnswer(hasCamera = true)
         assertTrue(camera.isOn)
         assertNull(controls.hint)
-    }
-
-    @Test
-    fun theMaximumLengthDoesNotSendWhileCancelling() = runTest {
-        val controls = controls()
-        fun reachLimitSliding() {
-            controls.start(held = true)
-            controls.slide(50f, 100f)
-            recordAll()
-            assertEquals(Phase.READY, controls.recorder.phase)
-        }
-        reachLimitSliding()
-        controls.slide(100f, 100f)
-        controls.release()
-        assertEquals(emptyList<String>(), sent + left)
-
-        reachLimitSliding()
-        controls.release()
-        assertEquals(1, sent.size)
-
-        reachLimitSliding()
-        controls.slide(5f, 100f)
-        assertEquals(2, sent.size)
-        controls.release()
-        assertEquals(2, sent.size)
-
-        // The phone took the touch away: now it waits for Send or Cancel.
-        reachLimitSliding()
-        controls.loseTouch()
-        assertFalse(controls.recorder.isHeld)
-        assertEquals(2, sent.size)
-        controls.send()
-        assertEquals(3, sent.size)
     }
 
     @Test

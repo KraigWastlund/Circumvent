@@ -17,7 +17,7 @@ object MessageEditing {
 
     fun canEdit(message: Message, currentUid: String?): Boolean =
         !currentUid.isNullOrEmpty() && message.senderId == currentUid &&
-            !message.isGifOrPoll && MessageHelpers.copyableText(message) != null
+            !message.isStandIn && MessageHelpers.copyableText(message) != null
 
     /** What the editor starts with: the text as the bubble shows it. */
     fun startingText(message: Message): FormattedText = MessageHelpers.formattedText(message)

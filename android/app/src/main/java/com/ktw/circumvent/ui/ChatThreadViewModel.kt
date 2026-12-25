@@ -12,6 +12,7 @@ import com.google.firebase.functions.FirebaseFunctionsException
 import com.google.firebase.storage.StorageException
 import com.ktw.circumvent.data.ChatAccess
 import com.ktw.circumvent.data.ChatRepository
+import com.ktw.circumvent.data.GameException
 import com.ktw.circumvent.data.KlipyClient
 import com.ktw.circumvent.data.MessageDrafts
 import com.ktw.circumvent.data.ModerationRepository
@@ -22,6 +23,7 @@ import com.ktw.circumvent.data.isPermissionDenied
 import com.ktw.circumvent.data.keepListening
 import com.ktw.circumvent.model.BackgroundArea
 import com.ktw.circumvent.model.Chat
+import com.ktw.circumvent.model.GameKind
 import com.ktw.circumvent.model.GroupInvite
 import com.ktw.circumvent.model.Message
 import com.ktw.circumvent.model.MessageEffect
@@ -48,6 +50,7 @@ import com.ktw.circumvent.util.MessageDeletion
 import com.ktw.circumvent.util.MessageEditing
 import com.ktw.circumvent.util.MessagePager
 import com.ktw.circumvent.util.TapbackLogic
+import com.ktw.circumvent.util.ThreadNames
 import com.ktw.circumvent.util.TypingPresence
 import com.ktw.circumvent.util.UnreadJump
 import kotlinx.coroutines.CancellationException
@@ -125,6 +128,13 @@ class ChatThreadViewModel(
     /** The chat's shared lists, while they are open. */
     var sharedLists by mutableStateOf<SharedLists?>(null)
         private set
+    /** The games whose cards show. */
+    val games by lazy { ChatGames(chatId, currentUid, viewModelScope) }
+
+    /** The game on the screen, while that is open. */
+    var openGame by mutableStateOf<OpenGame?>(null)
+        private set
+    private var isStartingGame = false
     private var lastTypingPublishAt: Long? = null
     private var ticker: Job? = null
     private var searchJob: Job? = null
@@ -417,6 +427,22 @@ class ChatThreadViewModel(
         }
     }
 
+    /**
+     * What this person is called in this chat; blank goes back to the name on their profile. Shows
+     * right away, and is undone if the server refuses it.
+     */
+    fun setDisplayName(entered: String) {
+        val name = ThreadNames.known(entered)
+        if (!ThreadNames.isValid(entered)) return
+        if (name == ThreadNames.known(_state.value.chat?.memberDisplayNames?.get(currentUid))) return
+        updateInfo { it.copy(error = null) }
+        viewModelScope.launch {
+            runCatching { chats.setDisplayName(chatId, currentUid, name) }.onFailure {
+                _state.update { it.withInfoError("Couldn't change your Display Name. Please try again.") }
+            }
+        }
+    }
+
     /** Opens the positioning screen with the photo that [read] gets. */
     fun pickBackground(read: suspend () -> PickedBackground) = changeBackground {
         val picked = read()
@@ -463,6 +489,31 @@ class ChatThreadViewModel(
     fun closeLists() {
         sharedLists?.stop()
         sharedLists = null
+    }
+
+    /** Posts the game's card and opens it, unless the person went on to something else ([canOpen]) meanwhile. */
+    fun startGame(kind: GameKind, canOpen: () -> Boolean) {
+        if (isStartingGame) return
+        isStartingGame = true
+        _state.update { it.copy(error = null) }
+        viewModelScope.launch {
+            try {
+                val gameId = games.source.start(chatId, kind)
+                if (isOnScreen && canOpen()) openGame(gameId, kind)
+            } catch (error: GameException) {
+                _state.update { it.copy(error = error.message) }
+            }
+            isStartingGame = false
+        }
+    }
+
+    fun openGame(gameId: String, kind: GameKind) {
+        if (openGame == null) openGame = games.open(gameId, kind)
+    }
+
+    fun closeGame() {
+        openGame?.stop()
+        openGame = null
     }
 
     fun openInfo() {

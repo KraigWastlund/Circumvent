@@ -18,14 +18,20 @@ data class BubbleColors(val fill: Color, val text: Color, val solid: Color = fil
 /**
  * A bubble in the sender's profile color, with black or white text, whichever reads better.
  * The same in light and dark mode. Null when there is no valid color.
+ *
+ * @param textHex The font color the sender picked, used exactly as it is. Null, or anything that
+ * isn't a color, is Auto.
  */
-fun profileBubbleColors(hex: String?): BubbleColors? {
+fun profileBubbleColors(hex: String?, textHex: String? = null): BubbleColors? {
     val rgb = hex?.let(RgbColor::parse) ?: return null
     return BubbleColors(
         fill = rgb.toColor(),
-        text = if (rgb.prefersDarkText) Color.Black else Color.White,
+        text = bubbleTextColor(rgb, textHex),
     )
 }
+
+private fun bubbleTextColor(bubble: RgbColor, picked: String?): Color =
+    picked?.let(RgbColor::parse)?.toColor() ?: if (bubble.prefersDarkText) Color.Black else Color.White
 
 /** For a sender whose color isn't known. */
 @Composable
@@ -34,19 +40,19 @@ fun defaultBubbleColors(outgoing: Boolean): BubbleColors = with(MaterialTheme.co
 }
 
 /** The same colors, see-through but readable over any background photo. */
-internal fun glassBubbleColors(hex: String?): BubbleColors? {
+internal fun glassBubbleColors(hex: String?, textHex: String? = null): BubbleColors? {
     val rgb = hex?.let(RgbColor::parse) ?: return null
     return BubbleColors(
         fill = ThreadGlass.bubble(rgb).toColor().copy(alpha = ThreadGlass.BUBBLE_OPACITY.toFloat()),
-        text = if (rgb.prefersDarkText) Color.Black else Color.White,
+        text = bubbleTextColor(rgb, textHex),
     )
 }
 
 /** A bubble in this chat, with or without a background photo. */
 @Composable
-internal fun threadBubbleColors(hex: String?, outgoing: Boolean): BubbleColors =
+internal fun threadBubbleColors(hex: String?, textHex: String?, outgoing: Boolean): BubbleColors =
     if (LocalThreadSurface.current.isOverPhoto) {
-        glassBubbleColors(hex) ?: plainVoiceColors()
+        glassBubbleColors(hex, textHex) ?: plainVoiceColors()
     } else {
-        profileBubbleColors(hex) ?: defaultBubbleColors(outgoing)
+        profileBubbleColors(hex, textHex) ?: defaultBubbleColors(outgoing)
     }
