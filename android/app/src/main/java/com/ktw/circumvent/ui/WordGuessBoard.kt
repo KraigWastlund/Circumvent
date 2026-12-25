@@ -213,7 +213,7 @@ private fun LetterTile(letter: Char?, mark: LetterMark?, size: Dp, flipDelayMs: 
 private val KeyGap = 5.dp
 private val KeyHeight = 52.dp
 
-/** The letters in their usual places, with Enter and Backspace. Letters are colored by [marks]. */
+/** The letters in their usual places, with Backspace at the bottom left and Enter at the bottom right. Letters are colored by [marks]. */
 @Composable
 internal fun WordGuessKeyboard(
     marks: Map<Char, LetterMark>,
@@ -231,7 +231,9 @@ internal fun WordGuessKeyboard(
                 // Half a key in from the sides, as on every keyboard.
                 if (index == 1) Box(Modifier.weight(0.5f))
                 if (isLast) {
-                    Key("Enter", null, isEnabled, onEnter, Modifier.weight(1.6f)) { color -> KeyText("Enter", color, 13.dp) }
+                    Key("Delete letter", null, isEnabled, onBackspace, Modifier.weight(1.6f)) { color ->
+                        Icon(Icons.AutoMirrored.Outlined.Backspace, contentDescription = null, tint = color)
+                    }
                 }
                 letters.forEach { letter ->
                     Key(letter.toString(), marks[letter], isEnabled, { onLetter(letter) }, Modifier.weight(1f)) { color ->
@@ -239,9 +241,7 @@ internal fun WordGuessKeyboard(
                     }
                 }
                 if (isLast) {
-                    Key("Delete letter", null, isEnabled, onBackspace, Modifier.weight(1.6f)) { color ->
-                        Icon(Icons.AutoMirrored.Outlined.Backspace, contentDescription = null, tint = color)
-                    }
+                    Key("Enter", null, isEnabled, onEnter, Modifier.weight(1.6f)) { color -> KeyText("Enter", color, 13.dp) }
                 }
                 if (index == 1) Box(Modifier.weight(0.5f))
             }
