@@ -16,6 +16,8 @@ import {
   resultText,
   winnersOf,
   withShuffledChoices,
+  wordGuessDay,
+  type DailyWordGame,
   type Difficulty,
   type GameEnding,
   type GameTransaction,
@@ -58,7 +60,7 @@ function fakeStore(options: {
     /** The questions of each game that started. */
     asked: [] as string[][],
     levels: [] as string[],
-    wordHistory: [] as string[],
+    wordHistory: {words: []} as {words: string[]; latest?: DailyWordGame},
     /** The word of each game of Word Guess that started. */
     words: [] as string[],
     card: undefined as Data | undefined,
@@ -128,7 +130,7 @@ function fakeStore(options: {
           change("results", (results) => ({scores: {...results.scores as Data, [uid]: score}}));
           change("secrets", (secrets) => ({picks: {...secrets.picks as Data, [uid]: picks}}));
         },
-        setWordHistory: (_, words) => writes.push(() => { state.wordHistory = words; }),
+        setWordHistory: (_, words, latest) => writes.push(() => { state.wordHistory = {words, latest}; }),
         saveGuesses: (_chat, _game, uid, guesses) => {
           change("secrets", (secrets) => ({guesses: {...secrets.guesses as Data, [uid]: guesses}}));
         },
@@ -556,12 +558,80 @@ describe("Word Guess", () => {
 
   it("shares the limit of 10 games an hour with Trivia", async () => {
     const {start, startWord} = fakeStore();
-    for (let count = 0; count < 5; count += 1) {
+    await startWord();
+    for (let count = 0; count < 9; count += 1) {
       await start();
-      await startWord();
     }
-    await rejectsWith(startWord(), "resource-exhausted");
     await rejectsWith(start(), "resource-exhausted");
+    const other = fakeStore();
+    for (let count = 0; count < 10; count += 1) {
+      await other.start();
+    }
+    await rejectsWith(other.startWord(), "resource-exhausted");
+  });
+
+  it("changes the day at midnight in Denver, in winter and summer", () => {
+    assert.equal(wordGuessDay(new Date("2026-01-02T06:59:59Z")), "2026-01-01");
+    assert.equal(wordGuessDay(new Date("2026-01-02T07:00:00Z")), "2026-01-02");
+    assert.equal(wordGuessDay(new Date("2026-07-02T05:59:59Z")), "2026-07-01");
+    assert.equal(wordGuessDay(new Date("2026-07-02T06:00:00Z")), "2026-07-02");
+  });
+
+  it("gives a chat one game a day, and that one again to whoever asks for another", async () => {
+    const store = await startedWord({members: ["ann", "ben"]});
+    const {state, startWord} = store;
+    assert.deepEqual(state.wordHistory.latest, {day: "2026-01-01", gameId: "game1"});
+    // More often than the limit of games an hour, which this doesn't count toward.
+    for (let count = 0; count < 12; count += 1) {
+      assert.deepEqual(await startWord("ben"), word.startGame.replyWhenStarted);
+    }
+    assert.equal(state.startCounts.ben, undefined);
+    await store.guessAll("ann", ["apple"]);
+    assert.deepEqual(await startWord("ann"), word.startGame.replyWhenPlayed);
+    assert.deepEqual(await startWord("ben"), word.startGame.replyWhenStarted);
+    await store.guessAll("ben", ["apple"]);
+    assert.equal(state.game?.status, "finished");
+    assert.deepEqual(await startWord("ben"), word.startGame.replyWhenPlayed);
+    // Someone who came after it ended can't play it either.
+    state.chat.memberIds = ["ann", "ben", "cat"];
+    assert.deepEqual(await startWord("cat"), word.startGame.replyWhenPlayed);
+    assert.equal(state.words.length, 1);
+
+    state.now = Date.parse("2026-01-02T06:59:59Z");
+    assert.deepEqual(await startWord(), word.startGame.replyWhenPlayed);
+    state.now += 1000;
+    assert.deepEqual(await startWord(), word.startGame.reply);
+    assert.equal(new Set(state.words).size, 2);
+  });
+
+  it("still keeps outsiders and blocked people out of today's game", async () => {
+    const {state, startWord} = await startedWord({members: ["ann", "ben"], chat: {isGroup: false}});
+    await rejectsWith(startWord("eve"), "permission-denied");
+    state.blocks = {ben: ["ann"]};
+    await refused(startWord(), "unavailable");
+  });
+
+  it("starts another one after a deleted card only if nobody had tapped Play", async () => {
+    const {state, startWord, join} = await startedWord();
+    state.card!.deleted = true;
+    assert.deepEqual(await startWord("ben"), word.startGame.reply);
+    assert.equal(state.words.length, 2);
+    await join("ann");
+    state.card!.deleted = true;
+    await assert.rejects(startWord("ben"), (error: unknown) => (
+      error instanceof HttpsError && error.code === "failed-precondition" && /deleted.*tomorrow/.test(error.message)
+    ));
+    assert.equal(state.words.length, 2);
+    state.now += GAME_LENGTH_MS;
+    assert.deepEqual(await startWord("ben"), word.startGame.reply);
+  });
+
+  it("starts one in a chat whose history is from before there was one a day", async () => {
+    const {state, startWord} = fakeStore();
+    state.wordHistory = {words: [ANSWERS[0]]};
+    assert.deepEqual(await startWord(), word.startGame.reply);
+    assert.notEqual(state.words[0], ANSWERS[0]);
+    assert.equal(state.wordHistory.latest?.gameId, "game1");
   });
 
   it("gives a chat no word twice until it has had them all, then the one used longest ago", async () => {
