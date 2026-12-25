@@ -20,6 +20,7 @@ import {HttpsError} from "firebase-functions/https";
 import {gameSecretsId} from "./games";
 import {LINKS_KIND} from "./links";
 import {SPRINT_KIND} from "./sprint2048";
+import {SUDOKU_KIND} from "./sudokuMini";
 import {WORD_GUESS_KIND} from "./wordGuess";
 import {WORD_HUNT_KIND} from "./wordHunt";
 import {requireAuthUid, type CallableRequestLike} from "./members";
@@ -138,6 +139,7 @@ const FIELDS_BY_PERSON: Record<string, [string[], string[]]> = {
   [WORD_HUNT_KIND]: [["scores", "bestWords"], ["words", "startedAt"]],
   [LINKS_KIND]: [["patterns", "seconds"], ["guesses", "startedAt"]],
   [SPRINT_KIND]: [["scores", "topTiles"], ["startedAt"]],
+  [SUDOKU_KIND]: [["seconds", "mistakes", "hints"], ["startedAt"]],
 };
 
 /**
