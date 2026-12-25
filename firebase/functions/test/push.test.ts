@@ -19,6 +19,7 @@ import {
   uniqueTokens,
   unreadChatCount,
   unmutedRecipientIds,
+  mentionCopy,
   mentionedMutedIds,
   mentionedUids,
 } from "../src/push";
@@ -55,9 +56,12 @@ describe("mentions", () => {
   const mentions = {bob: "Bob Lee", cara: "Cara"};
   const chat = {memberIds: ["alice", "bob", "cara", "dan"], mutedBy: {bob: true, dan: true, alice: true}};
 
-  it("finds the people whose name is in the text after an @", () => {
+  it("finds the people whose name is in the text, with or without an @", () => {
     assert.deepEqual([...mentionedUids({type: "text", text, mentions})], ["bob", "cara"]);
-    assert.deepEqual([...mentionedUids({type: "text", text: "Hi Bob Lee", mentions})], []);
+    assert.deepEqual([...mentionedUids({type: "text", text: "Hi Bob Lee, Caraway", mentions})], ["bob"]);
+    assert.deepEqual([...mentionedUids({type: "text", text: "Hi Bob", mentions})], []);
+    const odd = {zoe: "Zoë", dee: "D. (Dee)", al: "Al"};
+    assert.deepEqual([...mentionedUids({type: "text", text: "Zoë's, D. (Dee)! Él Aló", mentions: odd})], ["zoe", "dee"]);
   });
 
   it("ignores malformed mentions and other message types", () => {
@@ -73,6 +77,37 @@ describe("mentions", () => {
     // cara isn't muted, so unmutedRecipientIds already has her; eve isn't in the chat.
     assert.deepEqual(mentionedMutedIds(chat, message), ["bob"]);
     assert.deepEqual(unmutedRecipientIds(chat.memberIds, "alice", chat.mutedBy), ["cara"]);
+  });
+
+  it("tells mentioned people so, muted or not, and nobody else", () => {
+    const message = {type: "text", senderId: "alice", text: "Bob Lee and Cara, dinner?", mentions};
+    const group = {...chat, isGroup: true, title: " Family "};
+    const recipients = [
+      ...unmutedRecipientIds([...group.memberIds, "eve"], "alice", group.mutedBy), ...mentionedMutedIds(group, message),
+    ];
+    assert.deepEqual(recipients, ["cara", "eve", "bob"]);
+    const copy = mentionCopy(group, message, " Alice ");
+    assert.deepEqual(copy, {title: "Alice mentioned you in Family", body: "Bob Lee and Cara, dinner?"});
+    const pushes = buildPushMessages({
+      devices: recipients.map((uid) => ({uid, deviceId: "d", token: uid})),
+      badges: new Map(),
+      ...notificationCopy(group, message, "Alice"),
+      mention: {uids: mentionedUids(message), ...copy!},
+      chatId: "c",
+      messageId: "m",
+      senderId: "alice",
+      mutedBy: group.mutedBy,
+    });
+    assert.deepEqual(pushes.map((push) => push.notification.title), [copy!.title, "Family", copy!.title]);
+    assert.deepEqual(pushes.map((push) => push.apns.payload.aps.alert), pushes.map((push) => push.notification));
+    assert.equal(pushes[1].notification.body, "Alice: Bob Lee and Cara, dinner?");
+  });
+
+  it("has mention text for groups without a name, not for one-to-one chats", () => {
+    const message = {type: "text", text: "Hi Cara"};
+    assert.equal(mentionCopy({isGroup: true}, message, "Alice")?.title, "Alice mentioned you");
+    assert.equal(mentionCopy({isGroup: true, title: "Family"}, message)?.title, "You were mentioned in Family");
+    assert.equal(mentionCopy({isGroup: false}, message, "Alice"), undefined);
   });
 
   it("doesn't let someone the person blocked through", () => {

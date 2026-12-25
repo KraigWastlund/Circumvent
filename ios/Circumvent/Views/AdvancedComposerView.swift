@@ -18,6 +18,7 @@ struct AdvancedComposerView: View {
         draft: RichText,
         effect: MessageEffect? = nil,
         mentionCandidates: [MentionCandidate] = [],
+        plainMentions: PlainMentions? = nil,
         onChange: @escaping (RichText, MessageEffect?) -> Void,
         onSend: @escaping (RichText, MessageEffect?) -> Void,
         onClose: @escaping (RichText, MessageEffect?) -> Void
@@ -26,7 +27,9 @@ struct AdvancedComposerView: View {
         self.onChange = onChange
         self.onSend = onSend
         self.onClose = onClose
-        _controller = State(initialValue: RichTextEditorController(draft))
+        _controller = State(initialValue: RichTextEditorController(
+            draft, mentionPeople: mentionCandidates, plainMentions: plainMentions
+        ))
         _effect = State(initialValue: effect)
     }
 

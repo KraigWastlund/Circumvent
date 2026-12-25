@@ -30,7 +30,7 @@ struct Message: Identifiable, Codable, Equatable, Hashable, Sendable {
     var game: GameCard?
     /// ID of the message in this chat that this one replies to; see `MessageReply`.
     var replyToId: String?
-    /// Members mentioned with "@Name": uid -> the name as written in `text`; see `MessageMentions`.
+    /// Members mentioned by name: uid -> the name as written in `text`; see `MessageMentions`.
     var mentions: [String: String]
     /// The shared list a `.listChange` line is about, to open when it's tapped; nil when the line
     /// says it was deleted.
