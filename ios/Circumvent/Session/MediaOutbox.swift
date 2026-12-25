@@ -334,7 +334,11 @@ final class MediaOutbox {
 
             var draft = try await upload(payload, id: id, job: job)
             draft.replyToId = job.replyToId
-            guard jobs[id] != nil else { return }
+            guard jobs[id] != nil else {
+                // Discarded, which settled it, or an earlier try got through after all.
+                settle(id, wasSent: true)
+                return
+            }
             state.setPhase(.sending, for: id)
             try await chats.sendMedia(draft)
             state.markDelivered(id: id)
