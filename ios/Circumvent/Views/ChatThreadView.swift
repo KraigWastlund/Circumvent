@@ -1952,10 +1952,10 @@ struct ChatThreadView: View {
         Task {
             defer { isStartingGame = false }
             do {
-                let gameId = try await gameRepository.start(chatId: chatId, mode: mode)
+                let started = try await gameRepository.start(chatId: chatId, mode: mode)
                 // The card is in the thread for whoever is busy with something else by now.
                 guard ActiveChatTracker.shared.viewingChatId == chatId, !accessLost, !isAnythingOpen, !isRecording else { return }
-                openGame = OpenGame(id: gameId, mode: mode)
+                openGame = OpenGame(id: started.gameId, mode: mode, today: started.today)
             } catch {
                 errorMessage = error.localizedDescription
             }
@@ -2686,6 +2686,8 @@ private struct SendIcon: View {
 private struct OpenGame: Identifiable, Equatable {
     let id: String
     let mode: GameMode
+    /// Set when a new Word Guess was asked for and this is the one the chat already has today.
+    var today: TodaysWordGuess?
 }
 
 /// The thread's game sheet, which keeps its game up to date while it is open.
@@ -2717,7 +2719,7 @@ private struct GameSheetPresenter: ViewModifier {
                     )
                 case .wordGuess:
                     WordGuessSheet(
-                        play: WordGuessPlay(chatId: chatId, gameId: open.id, server: gameRepository),
+                        play: WordGuessPlay(chatId: chatId, gameId: open.id, server: gameRepository, today: open.today),
                         followed: follower.games[open.id],
                         uid: feed.uid,
                         name: name,

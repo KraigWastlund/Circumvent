@@ -223,5 +223,60 @@
       {"word": "level", "guess": "hello", "marks": "acppa"},
       {"word": "light", "guess": "moody", "marks": "aaaaa"}
     ]
+  },
+  "gemBlitz": {
+    "about": "Gem Blitz. Refusals are the ones above. joinGame gives the seed, which the board and every new gem come from; see gemBlitz.json. submitGame takes the 20 moves and the score the app worked out. The server plays the moves again, and its own score is the one that counts and is in the reply. startGame replies with already when the chat has had its game of today, as for Word Guess.",
+    "startGame": {
+      "request": {"chatId": "chat1", "kind": "gemBlitz"},
+      "reply": {"gameId": "game1"},
+      "replyWhenStarted": {"gameId": "game1", "already": "started"},
+      "replyWhenPlayed": {"gameId": "game1", "already": "played"}
+    },
+    "joinGame": {
+      "request": {"chatId": "chat1", "gameId": "game1"},
+      "replyBeforePlaying": {"seed": 20261225},
+      "replyAfterPlaying": {"result": {"score": 8360, "scores": {"ann": 8360, "ben": 2960}, "finished": true}}
+    },
+    "submitGame": {
+      "request": {
+        "chatId": "chat1",
+        "gameId": "game1",
+        "moves": [107, 91, 44, 38, 89, 40, 74, 79, 10, 54, 58, 38, 70, 41, 89, 88, 90, 83, 87, 99],
+        "score": 8360
+      },
+      "reply": {"result": {"score": 8360, "scores": {"ann": 8360}, "finished": false}}
+    },
+    "card": {
+      "senderId": "ann",
+      "type": "text",
+      "text": "Ann started Gem Blitz. Update Yak Yak to play.",
+      "game": {"id": "game1", "kind": "gemBlitz"},
+      "createdAt": "2026-01-01T12:00:00Z"
+    },
+    "chatPreview": "Gem Blitz",
+    "openGame": {
+      "kind": "gemBlitz",
+      "status": "open",
+      "playerIds": ["ann", "ben"],
+      "playedIds": ["ann"],
+      "createdAt": "2026-01-01T12:00:00Z",
+      "finishBy": "2026-01-02T12:00:00Z"
+    },
+    "finishedGame": {
+      "kind": "gemBlitz",
+      "status": "finished",
+      "playerIds": ["ann", "ben"],
+      "playedIds": ["ann", "ben"],
+      "createdAt": "2026-01-01T12:00:00Z"
+    },
+    "newResults": {"seed": 20261225, "scores": {}},
+    "results": {"seed": 20261225, "scores": {"ann": 8360, "ben": 2960}},
+    "secrets": {"chatId": "chat1", "gameId": "game1", "seed": 20261225},
+    "resultTexts": {
+      "one": "Ann won Gem Blitz with 4,520 points",
+      "two": "Ann and Ben tied at Gem Blitz with 4,520 points",
+      "three": "Ann, Ben and Cat tied at Gem Blitz with 980 points"
+    },
+    "startedNotification": "Started a game of Gem Blitz"
   }
 }

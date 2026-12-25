@@ -1,6 +1,7 @@
 /**
  * Pure logic for games in a chat. In Trivia everyone in the chat can answer the same 10
- * questions; in Word Guess they all look for the same word (see wordGuess.ts). Each plays in
+ * questions; in Word Guess they all look for the same word (see wordGuess.ts); in Gem Blitz they
+ * all get the same board (see gemBlitz.ts). Each plays in
  * their own time within a day. The app can't write any of it, so nobody can see an answer before
  * playing or change a score. Firestore access is injected, as in groupInvites.ts; index.ts wires
  * it to the Admin SDK.
@@ -9,6 +10,14 @@
  * and refusals the app relies on are in firebase/tests/gameContract.json, which tests both sides.
  */
 import {HttpsError} from "firebase-functions/https";
+import {
+  GEM_BLITZ_KIND,
+  GEM_BLITZ_NAME,
+  gemCardText,
+  gemResultText,
+  gemScoreOf,
+  SEED_LIMIT,
+} from "./gemBlitz";
 import {MAX_GROUP_MEMBERS, memberIdsOf, parseChatId, trimmed} from "./groupInvites";
 import {
   applyRateLimit,
@@ -53,10 +62,12 @@ const LEVELS = {
 };
 const CHOICES_PER_QUESTION = 4;
 export const GAME_LENGTH_MS = 24 * 60 * 60 * 1000;
+/** A chat gets one game of Word Guess and one of Gem Blitz a day. The day is the same for everyone, wherever they are. */
+export const GAME_TIME_ZONE = "America/Denver";
 export const START_RATE_LIMIT = 10;
 export const START_RATE_WINDOW_MS = 60 * 60 * 1000;
 
-export type GameKind = typeof GAME_KIND | typeof WORD_GUESS_KIND;
+export type GameKind = typeof GAME_KIND | typeof WORD_GUESS_KIND | typeof GEM_BLITZ_KIND;
 export type Difficulty = typeof DIFFICULTIES[number];
 export type GameLevel = keyof typeof LEVELS;
 /** Question IDs of each difficulty: those in use (config/trivia), or those a chat has had (triviaHistory). */
@@ -90,6 +101,27 @@ export interface WordResult extends WordBoard {
 /** How a game of Word Guess stands for one person. The board is the whole one every time. */
 export type WordState = {board: WordBoard} | {result: WordResult};
 
+/** What someone gets once they have used every move of Gem Blitz. The score never changes after that. */
+export interface GemResult {
+  score: number;
+  /** Everyone's so far. */
+  scores: Record<string, number>;
+  finished: boolean;
+}
+
+/** Which game of Word Guess or Gem Blitz a chat has on a day, such as "2026-01-31". */
+export interface DailyGame {
+  day: string;
+  gameId: string;
+}
+
+/** `already` is only there when the chat had its one game of that kind today: `gameId` is that game, not a new one. */
+export interface StartReply {
+  gameId: string;
+  /** "played" when the caller is done with it or it has ended, "started" while they can still play. */
+  already?: "started" | "played";
+}
+
 /** Who to tell that a game ended, and what the message is worked out from. */
 export interface GameEnding {
   kind: GameKind;
@@ -99,7 +131,7 @@ export interface GameEnding {
   recipients: string[];
   /** Empty when nobody found the word. */
   winners: string[];
-  /** Right answers of the winners, or how many guesses they needed. */
+  /** Right answers or points of the winners, or how many guesses they needed. */
   score: number;
 }
 
@@ -214,6 +246,13 @@ export function withShuffledChoices(question: Question, random: () => number): Q
   };
 }
 
+/** The day it is for games there is one of a day, such as "2026-01-31". */
+export function gameDay(at: Date): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: GAME_TIME_ZONE, year: "numeric", month: "2-digit", day: "2-digit",
+  }).format(at);
+}
+
 function isPick(value: unknown): value is number {
   return Number.isInteger(value) && (value as number) >= 0 && (value as number) < CHOICES_PER_QUESTION;
 }
@@ -223,7 +262,7 @@ export function scoreOf(questions: Question[], picks: number[]): number {
 }
 
 /**
- * Everyone with the most right answers, in the order they played. Worked out each time rather
+ * Everyone with the most right answers or points, in the order they played. Worked out each time rather
  * than stored, so it stays right when someone deletes their account.
  * Keep the same as TriviaGame.winners in the iOS app.
  */
@@ -261,6 +300,7 @@ export const GAME_TEXTS: Record<GameKind, {
 }> = {
   [GAME_KIND]: {name: GAME_NAME, card: cardText, result: resultText},
   [WORD_GUESS_KIND]: {name: WORD_GUESS_NAME, card: wordCardText, result: wordResultText},
+  [GEM_BLITZ_KIND]: {name: GEM_BLITZ_NAME, card: gemCardText, result: gemResultText},
 };
 
 // ---------------------------------------------------------------
@@ -270,6 +310,7 @@ export const GAME_TEXTS: Record<GameKind, {
 export type NewGame = {chatId: string; starterUid: string; finishBy: Date} & (
   {kind: typeof GAME_KIND; level: GameLevel; questions: Question[]}
   | {kind: typeof WORD_GUESS_KIND; word: string}
+  | {kind: typeof GEM_BLITZ_KIND; seed: number}
 );
 
 /** Like every Firestore transaction: all reads come before the first write. */
@@ -287,25 +328,30 @@ export interface GameTransaction {
   getQuestionIds(): Promise<QuestionLists>;
   getQuestions(ids: string[]): Promise<Array<Data | undefined>>;
   getHistory(chatId: string): Promise<QuestionLists>;
-  /** The secret words a chat has had, oldest first. */
-  getWordHistory(chatId: string): Promise<string[]>;
+  /** The secret words a chat has had, oldest first, and its latest game. */
+  getWordHistory(chatId: string): Promise<{words: string[]; latest?: DailyGame}>;
+  /** The chat's latest game of Gem Blitz. */
+  getLatestGems(chatId: string): Promise<DailyGame | undefined>;
   getStartCount(uid: string): Promise<Data | undefined>;
   /** Writes the card, the chat list preview, the game, its results and its secrets. Returns its id. */
   createGame(game: NewGame): string;
   /** Leaves the difficulties that aren't given as they were. */
   setHistory(chatId: string, lists: Partial<QuestionLists>): void;
-  setWordHistory(chatId: string, words: string[]): void;
+  setWordHistory(chatId: string, words: string[], latest: DailyGame): void;
+  setLatestGems(chatId: string, latest: DailyGame): void;
   setStartCount(uid: string, state: RateLimitState): void;
   addPlayer(chatId: string, gameId: string, uid: string): void;
   saveAnswers(chatId: string, gameId: string, uid: string, picks: number[], score: number): void;
   saveGuesses(chatId: string, gameId: string, uid: string, guesses: string[]): void;
   /** Counts someone as having played Word Guess. */
   savePattern(chatId: string, gameId: string, uid: string, marks: string[]): void;
+  /** Counts someone as having played Gem Blitz. */
+  saveScore(chatId: string, gameId: string, uid: string, score: number): void;
   /** Ends the game, so finishDueGame doesn't find it again. */
   finishGame(chatId: string, gameId: string): void;
 }
 
-/** Document ID of a game's right answers and picks, or its word and guesses, in gameSecrets. */
+/** Document ID of a game's right answers and picks, its word and guesses, or its seed, in gameSecrets. */
 export function gameSecretsId(chatId: string, gameId: string): string {
   return `${chatId}_${gameId}`;
 }
@@ -352,7 +398,7 @@ interface OpenedGame {
   playerIds: string[];
   playedIds: string[];
   isFinished: boolean;
-  content: TriviaContent | WordContent;
+  content: GameContent;
 }
 
 interface TriviaContent {
@@ -369,7 +415,18 @@ interface WordContent {
   patterns: Record<string, string[]>;
 }
 
-function contentOf(game: Data, results: Data, secrets: Data): TriviaContent | WordContent {
+interface GemContent {
+  kind: typeof GEM_BLITZ_KIND;
+  seed: number;
+  scores: Record<string, number>;
+}
+
+type GameContent = TriviaContent | WordContent | GemContent;
+
+function contentOf(game: Data, results: Data, secrets: Data): GameContent {
+  if (game.kind === GEM_BLITZ_KIND) {
+    return {kind: GEM_BLITZ_KIND, seed: secrets.seed as number, scores: results.scores as Record<string, number>};
+  }
   return game.kind === WORD_GUESS_KIND
     ? {
       kind: WORD_GUESS_KIND,
@@ -411,6 +468,10 @@ function resultFor(uid: string, game: OpenedGame, {questions, picks, scores}: Tr
     : undefined;
 }
 
+function gemResultFor(uid: string, game: OpenedGame, {scores}: GemContent): GemResult | undefined {
+  return game.playedIds.includes(uid) ? {score: scores[uid], scores, finished: game.isFinished} : undefined;
+}
+
 /** The board of someone who is still guessing, or the result of someone who is done. */
 function wordStateFor(uid: string, game: OpenedGame, {word, guesses, patterns}: WordContent): WordState {
   const board = boardOf(guesses[uid] ?? [], word);
@@ -419,8 +480,8 @@ function wordStateFor(uid: string, game: OpenedGame, {word, guesses, patterns}: 
     : {board};
 }
 
-/** The winners of either kind of game, from its results. */
-function outcomeOf(playedIds: string[], content: Pick<TriviaContent, "kind" | "scores"> | Pick<WordContent, "kind" | "patterns">): {
+/** The winners of any kind of game, from its results. */
+function outcomeOf(playedIds: string[], content: Pick<TriviaContent | GemContent, "kind" | "scores"> | Pick<WordContent, "kind" | "patterns">): {
   winners: string[]; score: number;
 } {
   if (content.kind === WORD_GUESS_KIND) {
@@ -469,19 +530,58 @@ function parseGame(request: CallableRequestLike): {uid: string; chatId: string; 
   return {uid, chatId, gameId: body.gameId, body};
 }
 
-/** Starts a game and posts its card. The starter gets no place until they tap Play. */
-export async function handleStartGame(request: CallableRequestLike, deps: GameDeps): Promise<{gameId: string}> {
+/** The chat's game of Word Guess or Gem Blitz of today, for someone who asks for a new one. Undefined when they can have one. */
+async function todaysGame(
+  tx: GameTransaction,
+  chatId: string,
+  uid: string,
+  name: string,
+  latest: DailyGame | undefined,
+  day: string,
+): Promise<StartReply | undefined> {
+  if (latest?.day !== day) {
+    return undefined;
+  }
+  const {gameId} = latest;
+  const [card, game] = await Promise.all([tx.getCard(chatId, gameId), tx.getGame(chatId, gameId)]);
+  if (!game) {
+    return undefined;
+  }
+  if (!card || card.deleted === true) {
+    // Otherwise deleting the card would be a way to a second one. Nothing is lost if nobody tapped Play.
+    if (stringList(game.playerIds).length === 0) {
+      return undefined;
+    }
+    // Without a reason, so every app version shows this sentence.
+    throw new HttpsError("failed-precondition", `Today's ${name} was deleted. Come back tomorrow for a new one.`);
+  }
+  const isOver = game.status === "finished" || stringList(game.playedIds).includes(uid);
+  return {gameId, already: isOver ? "played" : "started"};
+}
+
+/**
+ * Starts a game and posts its card. The starter gets no place until they tap Play. A chat has one
+ * game of Word Guess and one of Gem Blitz a day, the same for everyone: asking again returns it.
+ */
+export async function handleStartGame(request: CallableRequestLike, deps: GameDeps): Promise<StartReply> {
   const uid = requireAuthUid(request);
   const body = requestObject(request.data);
   const chatId = parseChatId(body.chatId);
   const {kind, level} = body;
-  if (kind !== WORD_GUESS_KIND && (kind !== GAME_KIND || !isLevel(level))) {
+  if (kind !== WORD_GUESS_KIND && kind !== GEM_BLITZ_KIND && (kind !== GAME_KIND || !isLevel(level))) {
     throw new HttpsError("invalid-argument", "Choose a game to start.");
   }
   return deps.runTransaction(async (tx) => {
     const {chat, activeIds} = await openChat(tx, chatId, uid);
     if (await isBlockedChat(tx, chat)) {
       throw refusal("unavailable");
+    }
+    const day = gameDay(deps.now());
+    const had = kind === WORD_GUESS_KIND ? await tx.getWordHistory(chatId) : undefined;
+    const latest = kind === GEM_BLITZ_KIND ? await tx.getLatestGems(chatId) : had?.latest;
+    const today = await todaysGame(tx, chatId, uid, GAME_TEXTS[kind].name, latest, day);
+    if (today) {
+      return today;
     }
     if (activeIds.length < 2) {
       throw refusal("nobodyToPlay");
@@ -491,11 +591,17 @@ export async function handleStartGame(request: CallableRequestLike, deps: GameDe
       throw new HttpsError("resource-exhausted", "You've started a lot of games. Try again in an hour.");
     }
     const newGame = {chatId, starterUid: uid, finishBy: new Date(deps.now().getTime() + GAME_LENGTH_MS)};
-    if (kind === WORD_GUESS_KIND) {
+    if (had) {
       // Never undefined: there are more than enough words.
-      const {ids: [word], history: words} = pickQuestions([...ANSWERS], await tx.getWordHistory(chatId), 1, deps.random)!;
-      const gameId = tx.createGame({...newGame, kind, word});
-      tx.setWordHistory(chatId, words);
+      const {ids: [word], history: words} = pickQuestions([...ANSWERS], had.words, 1, deps.random)!;
+      const gameId = tx.createGame({...newGame, kind: WORD_GUESS_KIND, word});
+      tx.setWordHistory(chatId, words, {day, gameId});
+      tx.setStartCount(uid, quota.next);
+      return {gameId};
+    }
+    if (kind === GEM_BLITZ_KIND) {
+      const gameId = tx.createGame({...newGame, kind, seed: Math.floor(deps.random() * SEED_LIMIT)});
+      tx.setLatestGems(chatId, {day, gameId});
       tx.setStartCount(uid, quota.next);
       return {gameId};
     }
@@ -520,20 +626,26 @@ export async function handleStartGame(request: CallableRequestLike, deps: GameDe
 
 /**
  * Takes a place and returns the questions, or the first result to someone who has played. In Word
- * Guess it returns the board so far, so a game goes on where it was left, also on another phone.
+ * Guess it returns the board so far, so a game goes on where it was left, also on another phone. In
+ * Gem Blitz it returns the seed, which the whole game follows from.
  */
 export async function handleJoinGame(
   request: CallableRequestLike,
   deps: GameDeps,
-): Promise<{questions: Array<Omit<Question, "answer">>} | {result: GameResult} | WordState> {
+): Promise<{questions: Array<Omit<Question, "answer">>} | {seed: number} | {result: GameResult | GemResult} | WordState> {
   const {uid, chatId, gameId} = parseGame(request);
   return deps.runTransaction(async (tx) => {
     const game = await openGame(tx, chatId, gameId, uid);
     const {content} = game;
     if (game.playedIds.includes(uid)) {
-      return content.kind === WORD_GUESS_KIND
-        ? wordStateFor(uid, game, content)
-        : {result: resultFor(uid, game, content)!};
+      switch (content.kind) {
+      case WORD_GUESS_KIND:
+        return wordStateFor(uid, game, content);
+      case GEM_BLITZ_KIND:
+        return {result: gemResultFor(uid, game, content)!};
+      default:
+        return {result: resultFor(uid, game, content)!};
+      }
     }
     if (await isBlockedChat(tx, game.chat)) {
       throw refusal("unavailable");
@@ -547,9 +659,14 @@ export async function handleJoinGame(
       }
       tx.addPlayer(chatId, gameId, uid);
     }
-    return content.kind === WORD_GUESS_KIND
-      ? wordStateFor(uid, game, content)
-      : {questions: content.questions.map(({text, choices}) => ({text, choices}))};
+    switch (content.kind) {
+    case WORD_GUESS_KIND:
+      return wordStateFor(uid, game, content);
+    case GEM_BLITZ_KIND:
+      return {seed: content.seed};
+    default:
+      return {questions: content.questions.map(({text, choices}) => ({text, choices}))};
+    }
   });
 }
 
@@ -577,24 +694,47 @@ function parseAnswers(value: unknown): number[] {
   return value;
 }
 
-/** Counts someone's answers once, and ends the game when there is nobody left to wait for. */
+/** Plays the moves again. What the app says the score is doesn't count. */
+function parseGemScore(seed: number, moves: unknown): number {
+  const score = gemScoreOf(seed, moves);
+  if (score === undefined) {
+    throw new HttpsError("invalid-argument", "These moves don't fit this game.");
+  }
+  return score;
+}
+
+/** Counts someone's answers or moves once, and ends the game when there is nobody left to wait for. */
 export async function handleSubmitGame(
   request: CallableRequestLike,
   deps: SubmitDeps,
-): Promise<{result: GameResult}> {
+): Promise<{result: GameResult | GemResult}> {
   const {uid, chatId, gameId, body} = parseGame(request);
-  const {result, ending} = await deps.runTransaction(async (tx) => {
+  const {result, ending} = await deps.runTransaction<{result: GameResult | GemResult; ending?: GameEnding}>(async (tx) => {
     const game = await openGame(tx, chatId, gameId, uid);
     const {content} = game;
-    if (content.kind !== GAME_KIND) {
+    if (content.kind === WORD_GUESS_KIND) {
       throw wrongGame();
     }
-    const earlier = resultFor(uid, game, content);
+    const earlier = content.kind === GEM_BLITZ_KIND ? gemResultFor(uid, game, content) : resultFor(uid, game, content);
     if (earlier) {
       // Also when these answers ended the game and the first reply was lost.
-      return {result: earlier, ending: undefined};
+      return {result: earlier};
     }
     await requireTurn(tx, game, uid);
+    if (content.kind === GEM_BLITZ_KIND) {
+      const score = parseGemScore(content.seed, body.moves);
+      const playedIds = [...game.playedIds, uid];
+      const scores = {...content.scores, [uid]: score};
+      const finished = !canSomeoneStillPlay(game.activeIds, game.playerIds, playedIds);
+      tx.saveScore(chatId, gameId, uid, score);
+      if (finished) {
+        tx.finishGame(chatId, gameId);
+      }
+      return {
+        result: {score, scores, finished},
+        ending: finished ? endingOf(chatId, gameId, game.chat, playedIds, {kind: GEM_BLITZ_KIND, scores}, uid) : undefined,
+      };
+    }
     const picks = parseAnswers(body.answers);
     const score = scoreOf(content.questions, picks);
     const playedIds = [...game.playedIds, uid];
@@ -698,6 +838,9 @@ export function finishDueGame(chatId: string, gameId: string, deps: GameDeps): P
       ? undefined
       : endingOf(chatId, gameId, chat, stringList(game.playedIds), game.kind === WORD_GUESS_KIND
         ? {kind: WORD_GUESS_KIND, patterns: (results?.patterns ?? {}) as Record<string, string[]>}
-        : {kind: GAME_KIND, scores: (results?.scores ?? {}) as Record<string, number>});
+        : {
+          kind: game.kind === GEM_BLITZ_KIND ? GEM_BLITZ_KIND : GAME_KIND,
+          scores: (results?.scores ?? {}) as Record<string, number>,
+        });
   });
 }

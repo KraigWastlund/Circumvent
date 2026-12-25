@@ -14,6 +14,7 @@ process.env.MESSAGE_KEY = Buffer.alloc(32, 7).toString("base64");
 const functionsRequire = createRequire(new URL("../functions/package.json", import.meta.url));
 const functions = functionsRequire("./lib/index.js");
 const {deleteIdentity, leaveChats, leaveGames} = functionsRequire("./lib/accountDeletion.js");
+const {allowedMoves, GemGame} = functionsRequire("./lib/gemBlitz.js");
 const {chatKey, isSealed, unseal} = functionsRequire("./lib/messageCrypto.js");
 const {FieldValue, getFirestore, Timestamp} = functionsRequire("firebase-admin/firestore");
 const contract = JSON.parse(readFileSync(new URL("gameContract.json", import.meta.url), "utf8"));
@@ -40,6 +41,8 @@ const play = async (uid, gameId, answers) => {
   return (await submit(uid, gameId, answers)).result;
 };
 const startWord = async (uid = "ann") => (await call("startGame", uid, {kind: "wordGuess"})).gameId;
+/** Makes the chat's latest game of Word Guess one of an earlier day. */
+const dayPasses = () => db.doc("wordGuessHistory/family").update({"latest.day": "2026-01-01"});
 const guess = (uid, gameId, word, turn) => call("guessWord", uid, {gameId, guess: word, turn});
 /** Joins and makes these guesses. Returns the last reply. */
 const guessAll = async (uid, gameId, words) => {
@@ -52,6 +55,18 @@ const guessAll = async (uid, gameId, words) => {
 };
 /** Five words that aren't the secret one. */
 const missesFor = (word) => ["crane", "paper", "light", "moody", "story", "think"].filter((miss) => miss !== word).slice(0, 5);
+const startGems = async (uid = "ann") => (await call("startGame", uid, {kind: "gemBlitz"})).gameId;
+/** Joins and makes the first allowed move, or the last one, 20 times. */
+const playGems = async (uid, gameId, place = 0) => {
+  const {seed} = await join(uid, gameId);
+  const game = new GemGame(seed);
+  const moves = Array.from({length: 20}, () => {
+    const move = allowedMoves(game.board).at(place);
+    game.play(move);
+    return move;
+  });
+  return {moves, score: game.score, reply: await call("submitGame", uid, {gameId, moves, score: game.score})};
+};
 const runJob = () => functions.finishGames.run({scheduleTime: new Date().toISOString()});
 
 const chat = db.doc("chats/family");
@@ -356,7 +371,9 @@ describe("Word Guess", () => {
     assert.equal((await read(chat)).lastMessageText, word.chatPreview);
     assert.deepEqual(shape(await read(results(gameId))), shape(word.newResults));
     const {word: secret} = await read(secrets(gameId));
-    assert.deepEqual((await read(db.doc("wordGuessHistory/family"))).words, [secret]);
+    const {words, latest} = await read(db.doc("wordGuessHistory/family"));
+    assert.deepEqual([words, latest.gameId], [[secret], gameId]);
+    assert.match(latest.day, /^\d{4}-\d\d-\d\d$/);
 
     assert.deepEqual(await join("ann", gameId), word.joinGame.replyBeforeGuessing);
     assert.deepEqual(await join("ben", gameId), word.joinGame.replyBeforeGuessing);
@@ -414,8 +431,37 @@ describe("Word Guess", () => {
     assert.equal(sent.length, 2);
   });
 
+  it("has one game a day, which everyone who asks for another gets", async () => {
+    await setMembers(["ann", "ben"]);
+    const gameId = await startWord();
+    const before = await read(chat);
+    const again = (uid) => call("startGame", uid, {kind: "wordGuess"});
+    assert.deepEqual(await again("ben"), {...word.startGame.replyWhenStarted, gameId});
+    const {word: secret} = await read(secrets(gameId));
+    await guessAll("ann", gameId, [secret]);
+    assert.deepEqual(await again("ann"), {...word.startGame.replyWhenPlayed, gameId});
+    assert.deepEqual(await again("ben"), {...word.startGame.replyWhenStarted, gameId});
+    assert.equal((await chat.collection("messages").get()).size, 1);
+    assert.deepEqual(await read(chat), before);
+    await dayPasses();
+    const next = await again("ann");
+    assert.deepEqual(Object.keys(next), ["gameId"]);
+    assert.notEqual(next.gameId, gameId);
+    assert.notEqual((await read(secrets(next.gameId))).word, secret);
+  });
+
+  it("starts one game when two people start it together", RACE, async () => {
+    const replies = await Promise.all(["ann", "ben"].map((uid) => call("startGame", uid, {kind: "wordGuess"})));
+    assert.equal(replies[0].gameId, replies[1].gameId);
+    assert.deepEqual(replies.map(({already}) => already ?? "new").sort(), ["new", "started"]);
+    assert.equal((await chat.collection("messages").get()).size, 1);
+    assert.equal((await chat.collection("games").get()).size, 1);
+  });
+
   it("ends after a day, with nobody told when nobody was done", async () => {
-    const [unfinished, unsolved] = [await startWord(), await startWord()];
+    const unfinished = await startWord();
+    await dayPasses();
+    const unsolved = await startWord();
     await guessAll("ann", unfinished, missesFor((await read(secrets(unfinished))).word));
     const misses = missesFor((await read(secrets(unsolved))).word);
     await guessAll("ben", unsolved, [...misses, misses[0]]);
@@ -438,6 +484,65 @@ describe("Word Guess", () => {
     }
     assert.deepEqual(await read(results(gameId)), {word: secret, patterns: {ann: ["ccccc"]}});
     assert.deepEqual((await read(secrets(gameId))).guesses, {ann: [secret]});
+  });
+});
+
+describe("Gem Blitz", () => {
+  const gems = contract.gemBlitz;
+
+  it("runs from the card to the result, in the agreed shapes", async () => {
+    await db.doc("config/trivia").delete();
+    await setMembers(["ann", "ben"]);
+    const gameId = await startGems();
+    const {createdAt: sentAt, ...cardFields} = await read(card(gameId));
+    assert.deepEqual(cardFields, {senderId: "ann", type: "text", text: gems.card.text, game: {id: gameId, kind: "gemBlitz"}});
+    assert.equal((await read(chat)).lastMessageText, gems.chatPreview);
+    assert.deepEqual(shape(await read(results(gameId))), shape(gems.newResults));
+    assert.deepEqual(shape(await read(secrets(gameId))), shape(gems.secrets));
+    await functions.onMessageCreated.run({params: {chatId: "family", messageId: gameId}, data: await card(gameId).get()});
+    assert.equal(sent.pop().notification.body, `Ann: ${gems.startedNotification}`);
+
+    assert.deepEqual(shape(await join("ann", gameId)), shape(gems.joinGame.replyBeforePlaying));
+    assert.deepEqual(await join("ben", gameId), await join("ann", gameId));
+    const ann = await playGems("ann", gameId);
+    assert.deepEqual(shape(ann.reply), shape(gems.submitGame.reply));
+    assert.equal(ann.reply.result.score, ann.score);
+    assert.deepEqual(shape(await read(game(gameId))), shape(gems.openGame));
+    const ben = await playGems("ben", gameId, -1);
+    assert.deepEqual(shape(await read(game(gameId))), shape(gems.finishedGame));
+    assert.deepEqual((await read(results(gameId))).scores, {ann: ann.score, ben: ben.score});
+    assert.deepEqual(shape(await join("ann", gameId)), shape(gems.joinGame.replyAfterPlaying));
+    assert.deepEqual(sent.map(({token}) => token), ["token-ann"]);
+    assert.match(sent[0].notification.body, /Gem Blitz with [\d,]+ points$/);
+  });
+
+  it("gives a chat one game when two people start it together", RACE, async () => {
+    const replies = await Promise.all(["ann", "ben"].map((uid) => call("startGame", uid, {kind: "gemBlitz"})));
+    assert.deepEqual(replies.map(({already}) => already ?? "new").sort(), ["new", "started"]);
+    assert.equal(replies[0].gameId, replies[1].gameId);
+    assert.equal((await chat.collection("messages").get()).size, 1);
+    assert.equal((await read(db.doc("gemBlitzHistory/family"))).latest.gameId, replies[0].gameId);
+  });
+
+  it("refuses a made-up game and takes the real score over a made-up one", async () => {
+    const gameId = await startGems();
+    await join("ann", gameId);
+    assert.equal(await reasonOf(call("submitGame", "ann", {gameId, moves: Array(20).fill(0), score: 50_000})), "invalid-argument");
+    const {moves, score} = await playGems("ann", gameId);
+    await join("ben", gameId);
+    const {result} = await call("submitGame", "ben", {gameId, moves, score: 50_000});
+    assert.equal(result.score, score);
+  });
+
+  it("forgets the score of someone who deletes their account", async () => {
+    const gameId = await startGems();
+    const {score} = await playGems("ann", gameId);
+    await playGems("ben", gameId);
+    await deleteAccount("ben");
+    const {seed} = await read(secrets(gameId));
+    assert.deepEqual(await read(results(gameId)), {seed, scores: {ann: score}});
+    assert.deepEqual(await read(secrets(gameId)), {chatId: "family", gameId, seed});
+    assert.deepEqual((await read(game(gameId))).playedIds, ["ann"]);
   });
 });
 
