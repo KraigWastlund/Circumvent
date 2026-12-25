@@ -89,6 +89,13 @@ rules_version = '2';
 //       Unread. The chat is unread for them while this is later than their lastReadAt, so
 //       reading the chat ends it and other people's read receipts don't change. Everyone may
 //       set or remove only their own, on its own (updatedAt untouched), never on create.
+//   - hiddenAt: map of uid -> timestamp (optional): set when a person deletes the chat from their
+//       list. It is off that person's list until lastMessageAt is later than this (or while there
+//       is no message at all); messages and other people are untouched. Opening the chat again
+//       removes the entry. Apps should write the time of the last message they know of, rounded
+//       up, so that messages that arrived while the phone was offline are not hidden unseen.
+//       Everyone may set or remove only their own, on its own (updatedAt untouched), never on
+//       create.
 //   - memberDisplayNames: map of uid -> string (optional, 1-40 chars): the name each person chose
 //       for themselves in this chat, shown before their profile's. Everyone may set, change or
 //       remove only their own, on its own (updatedAt untouched), never on create. Entries of
@@ -305,7 +312,7 @@ rules_version = '2';
 //   Both are written only by the setUserBlocked Cloud Function, in one transaction.
 //   While either person in a 1:1 chat has blocked the other, nobody can send, edit or react
 //   there, or change the chat's preview, style, background, pins or shared lists. Muting, read
-//   markers, marking the chat unread, bookmarks and deleting your own messages (with their pins) keep working. Someone you blocked can't invite you to a
+//   markers, marking the chat unread, hiding it, bookmarks and deleting your own messages (with their pins) keep working. Someone you blocked can't invite you to a
 //   group (the invite functions check that). Groups you already share are not affected.
 //
 // Collection: alertSounds
@@ -557,7 +564,7 @@ service cloud.firestore {
           'createdBy', 'createdAt', 'updatedAt',
           'lastMessageText', 'lastMessageSenderId', 'lastMessageAt',
           'typingAt', 'lastReadAt', 'mutedBy', 'threadStyle', 'backgroundPath', 'backgroundArea',
-          'memberDisplayNames', 'markedUnreadAt'
+          'memberDisplayNames', 'markedUnreadAt', 'hiddenAt'
         ])
         && data.keys().hasAll([
           'memberIds', 'isGroup', 'createdBy', 'createdAt', 'updatedAt'
@@ -648,15 +655,16 @@ service cloud.firestore {
         && ownPresenceFieldsValid();
     }
 
-    // Touches the chat's shared style, background, the names people chose for this chat or who
-    // marked it unread, or rewrites them with the same values. isThreadStyleUpdate,
-    // isBackgroundUpdate, isOwnDisplayNameUpdate and isMarkedUnreadUpdate then make sure that
-    // nothing else changes.
+    // Touches the chat's shared style, background, the names people chose for this chat, who
+    // marked it unread or who hid it, or rewrites them with the same values. isThreadStyleUpdate,
+    // isBackgroundUpdate, isOwnDisplayNameUpdate, isMarkedUnreadUpdate and isHideUpdate then make
+    // sure that nothing else changes.
     function isLookUpdate() {
       let affected = request.resource.data.diff(resource.data).affectedKeys();
       return affected.size() == 0
         || affected.hasAny([
-          'threadStyle', 'backgroundPath', 'backgroundArea', 'memberDisplayNames', 'markedUnreadAt'
+          'threadStyle', 'backgroundPath', 'backgroundArea', 'memberDisplayNames', 'markedUnreadAt',
+          'hiddenAt'
         ]);
     }
 
@@ -719,6 +727,18 @@ service cloud.firestore {
         && marks is map
         && marks.diff(mapField(resource.data, 'markedUnreadAt')).affectedKeys().hasOnly([uid])
         && (!(uid in marks) || marks[uid] == request.time);
+    }
+
+    // Hiding the chat from your own list or bringing it back, and nothing else in the same write.
+    // Like threadStyle, this is the only write that can touch the field. Not later than now, or
+    // new messages would stay hidden.
+    function isHideUpdate() {
+      let uid = request.auth.uid;
+      let hidden = mapField(request.resource.data, 'hiddenAt');
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(['hiddenAt'])
+        && hidden is map
+        && hidden.diff(mapField(resource.data, 'hiddenAt')).affectedKeys().hasOnly([uid])
+        && (!(uid in hidden) || (hidden[uid] is timestamp && hidden[uid] <= request.time));
     }
 
     // Entries can be removed from the legacy memberPhones, never added or changed.
@@ -1227,6 +1247,7 @@ service cloud.firestore {
         && !('backgroundArea' in request.resource.data)
         && !('memberDisplayNames' in request.resource.data)
         && !('markedUnreadAt' in request.resource.data)
+        && !('hiddenAt' in request.resource.data)
         && request.auth.uid in request.resource.data.memberIds
         && request.resource.data.createdBy == request.auth.uid
         && request.resource.data.createdAt == request.time
@@ -1238,6 +1259,7 @@ service cloud.firestore {
           // Nothing else changes, so the rest of the chat isn't checked again.
           ? ((isThreadStyleUpdate() || isBackgroundUpdate(chatId) || isOwnDisplayNameUpdate()) && isOpenChat(resource.data))
             || isMarkedUnreadUpdate()
+            || isHideUpdate()
           : isValidChat(request.resource.data, chatId, 0)
             && ((request.resource.data.updatedAt == request.time
                 && ((isChatMetadataUpdate() && (isOpenChat(resource.data) || isDeletedPreviewUpdate()))

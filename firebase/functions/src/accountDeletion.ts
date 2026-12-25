@@ -114,6 +114,7 @@ export async function leaveChats(db: Firestore, uid: string): Promise<void> {
         new FieldPath("lastReadAt", uid), FieldValue.delete(),
         new FieldPath("mutedBy", uid), FieldValue.delete(),
         new FieldPath("markedUnreadAt", uid), FieldValue.delete(),
+        new FieldPath("hiddenAt", uid), FieldValue.delete(),
         chatName, FieldValue.delete(),
       )
       : writer.update(

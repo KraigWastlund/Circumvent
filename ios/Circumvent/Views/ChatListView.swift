@@ -8,7 +8,9 @@ struct ChatListView: View {
     @State private var showBookmarks = false
     /// Bookmark picked in the list; opened once the list has closed.
     @State private var pickedBookmark: MessageBookmark?
-    @State private var unreadError: String?
+    @State private var updateError: String?
+    /// Chat to delete from the list, once confirmed.
+    @State private var chatToDelete: Chat?
     /// Open chat on iPhone.
     @State private var path: [String] = []
     @State private var closedChatNotice: String?
@@ -55,12 +57,21 @@ struct ChatListView: View {
             }
         }
         .alert("Chat not updated", isPresented: Binding(
-            get: { unreadError != nil },
-            set: { if !$0 { unreadError = nil } }
+            get: { updateError != nil },
+            set: { if !$0 { updateError = nil } }
         )) {
-            Button("OK", role: .cancel) { unreadError = nil }
+            Button("OK", role: .cancel) { updateError = nil }
         } message: {
-            Text(unreadError ?? "")
+            Text(updateError ?? "")
+        }
+        .alert("Delete this chat?", isPresented: Binding(
+            get: { chatToDelete != nil },
+            set: { if !$0 { chatToDelete = nil } }
+        ), presenting: chatToDelete) { chat in
+            Button("Delete", role: .destructive) { delete(chat) }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text("It's only removed from your list. A new message brings it back with all its messages.")
         }
         .sheet(item: Binding(
             get: { appSession.openedJoinLink },
@@ -159,8 +170,22 @@ struct ChatListView: View {
                 do {
                     try await appSession.setUnread(!isUnread, chatId: chat.id)
                 } catch {
-                    unreadError = "Couldn't mark the chat as \(isUnread ? "read" : "unread"). Please try again."
+                    updateError = "Couldn't mark the chat as \(isUnread ? "read" : "unread"). Please try again."
                 }
+            }
+        }
+    }
+
+    private func deleteButton(for chat: Chat, role: ButtonRole? = nil) -> some View {
+        Button("Delete", systemImage: "trash", role: role) { chatToDelete = chat }
+    }
+
+    private func delete(_ chat: Chat) {
+        // On iPad it may be open beside the list.
+        if selectedChatId == chat.id { selectedChatId = nil }
+        withAnimation {
+            appSession.hideChat(chat) {
+                updateError = "Couldn't delete the chat. Please try again."
             }
         }
     }
@@ -249,7 +274,7 @@ struct ChatListView: View {
             }
             .selectionDisabled()
         }
-        ForEach(appSession.chatList) { chat in
+        ForEach(appSession.listedChats) { chat in
             NavigationLink(value: chat.id) {
                 ChatRowView(chat: chat)
             }
@@ -259,8 +284,14 @@ struct ChatListView: View {
                     unreadButton(for: chat).tint(.blue)
                 }
             }
+            .swipeActions(edge: .trailing) {
+                // Red, but without the destructive role: that takes the row away before the
+                // question is answered.
+                deleteButton(for: chat).tint(.red)
+            }
             .contextMenu {
                 if chat.lastMessageAt != nil { unreadButton(for: chat) }
+                deleteButton(for: chat, role: .destructive)
             }
         }
     }
@@ -270,7 +301,7 @@ struct ChatListView: View {
         Group {
             if isSearching {
                 MessageSearchResultsView(search: messageSearch, text: searchText, rowBackground: rowBackground, onOpen: openResult)
-            } else if appSession.chatList.isEmpty && appSession.groupInvites.isEmpty {
+            } else if appSession.listedChats.isEmpty && appSession.groupInvites.isEmpty {
                 // ContentUnavailableView isn't scrollable, so wrap it in a
                 // ScrollView to make pull to refresh work on the empty screen.
                 ScrollView {
@@ -421,6 +452,7 @@ struct ChatListView: View {
         } else if path.last != chatId {
             path.append(chatId)
         }
+        appSession.unhideOpenedChat(chatId)
     }
 }
 
