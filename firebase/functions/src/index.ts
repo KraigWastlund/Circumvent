@@ -1,6 +1,6 @@
 import {initializeApp} from "firebase-admin/app";
 import {getAuth} from "firebase-admin/auth";
-import {FieldValue, getFirestore, Timestamp, type DocumentReference} from "firebase-admin/firestore";
+import {FieldPath, FieldValue, getFirestore, Timestamp, type DocumentReference} from "firebase-admin/firestore";
 import {getMessaging} from "firebase-admin/messaging";
 import {getStorage} from "firebase-admin/storage";
 import {logger} from "firebase-functions";
@@ -18,6 +18,7 @@ import {
   deleteSignIn,
   handleDeleteMyAccount,
   leaveChats,
+  leaveGames,
 } from "./accountDeletion";
 import {alertSoundFor} from "./alertSounds";
 import {
@@ -27,6 +28,20 @@ import {
   parseEvent,
   reminderCopy,
 } from "./events";
+import {
+  cardText,
+  finishDueGame,
+  GAME_KIND,
+  GAME_NAME,
+  gameSecretsId,
+  handleJoinGame,
+  handleStartGame,
+  handleSubmitGame,
+  questionLists,
+  resultText,
+  type GameEnding,
+  type GameTransaction,
+} from "./games";
 import {
   handleAddGroupMemberByUid,
   handleCreateGroup,
@@ -661,6 +676,23 @@ export const setJoinLink = onCall(async (request) => {
 /** The group's name and where the caller stands, for someone who opened a join link. */
 export const openJoinLink = onCall((request) => handleOpenJoinLink(request, groupDeps));
 
+/** Pushes a notice about a chat that isn't a message, so it leaves the badge alone. */
+async function sendChatNotice(
+  uids: string[],
+  copy: {title: string; body: string},
+  chatId: string,
+  type: string,
+): Promise<void> {
+  const db = getFirestore();
+  const users = await db.getAll(...uids.map((uid) => db.collection("users").doc(uid)));
+  const devices = uniqueTokens(users.flatMap((user) => tokenEntries(user.id, user.get("fcmTokens"))));
+  if (devices.length === 0) {
+    return;
+  }
+  const response = await getMessaging().sendEach(buildReminderMessages(devices, copy, chatId, type));
+  await pruneStaleTokens(staleTokensFromResponses(devices, response.responses));
+}
+
 /** Pushes "Pat asked to join" to members, except those who muted the group or blocked that person. */
 async function notifyJoinRequest(chatId: string, chat: ChatPayload, requesterUid: string): Promise<void> {
   const db = getFirestore();
@@ -670,14 +702,8 @@ async function notifyJoinRequest(chatId: string, chat: ChatPayload, requesterUid
   if (uids.length === 0) {
     return;
   }
-  const users = await db.getAll(...uids.map((uid) => db.collection("users").doc(uid)));
-  const devices = uniqueTokens(users.flatMap((user) => tokenEntries(user.id, user.get("fcmTokens"))));
-  if (devices.length === 0) {
-    return;
-  }
   const copy = joinRequestCopy(chat.title, memberLabel(await displayNameFor(requesterUid)));
-  const response = await getMessaging().sendEach(buildReminderMessages(devices, copy, chatId, "joinRequest"));
-  await pruneStaleTokens(staleTokensFromResponses(devices, response.responses));
+  await sendChatNotice(uids, copy, chatId, "joinRequest");
 }
 
 /** Asks to join the group behind a link. A member has to approve. */
@@ -708,7 +734,7 @@ export const answerJoinRequest = onCall(async (request) => {
 
 /**
  * Deletes the caller's own account: profile, phone lookup, push tokens, photo, alert sounds, group
- * memberships and sign-in. See accountDeletion.ts for the order and what a retry does.
+ * memberships, games and sign-in. See accountDeletion.ts for the order and what a retry does.
  */
 export const deleteMyAccount = onCall({timeoutSeconds: 120}, async (request) => {
   const db = getFirestore();
@@ -720,6 +746,7 @@ export const deleteMyAccount = onCall({timeoutSeconds: 120}, async (request) => 
       }
     },
     leaveChats: (uid) => leaveChats(db, uid),
+    leaveGames: (uid) => leaveGames(db, uid),
     deleteSignIn: (uid) => deleteSignIn(getAuth(), uid),
     onStepFailed: (uid, step, error) => {
       logger.error("deleteMyAccount: step failed", {
@@ -975,6 +1002,176 @@ export const sendEventReminders = onSchedule(
           error: error instanceof Error ? error.message : String(error),
         });
       }
+    }
+  },
+);
+
+/** What a new card needs that isn't part of the game: its starter's name, and whether to encrypt it. */
+interface CardSettings {
+  starterName: string;
+  encrypt: boolean;
+}
+
+function gameDeps(card: CardSettings = {starterName: "", encrypt: false}) {
+  const db = getFirestore();
+  const chatRef = (chatId: string) => db.collection("chats").doc(chatId);
+  const messageRef = (chatId: string, gameId: string) => chatRef(chatId).collection("messages").doc(gameId);
+  const gameRef = (chatId: string, gameId: string) => chatRef(chatId).collection("games").doc(gameId);
+  const resultsRef = (chatId: string, gameId: string) => gameRef(chatId, gameId).collection("results").doc("current");
+  const secretsRef = (chatId: string, gameId: string) => db.collection("gameSecrets").doc(gameSecretsId(chatId, gameId));
+  const historyRef = (chatId: string) => db.collection("triviaHistory").doc(chatId);
+  const startCountRef = (uid: string) => db.collection("gameRateLimits").doc(uid);
+  return {
+    now: () => new Date(),
+    random: Math.random,
+    runTransaction: <T>(fn: (tx: GameTransaction) => Promise<T>): Promise<T> => db.runTransaction((tx) => fn({
+      getChat: async (chatId) => (await tx.get(chatRef(chatId))).data(),
+      deletedAmong: async (uids) => (
+        (await tx.getAll(...uids.map((uid) => db.collection("deletedAccounts").doc(uid))))
+          .filter((marker) => marker.exists).map((marker) => marker.id)
+      ),
+      getBlocked: async (uid) => stringList((await tx.get(db.collection("blocks").doc(uid))).get("uids")),
+      getCard: async (chatId, gameId) => (await tx.get(messageRef(chatId, gameId))).data(),
+      getGame: async (chatId, gameId) => (await tx.get(gameRef(chatId, gameId))).data(),
+      getResults: async (chatId, gameId) => (await tx.get(resultsRef(chatId, gameId))).data(),
+      getSecrets: async (chatId, gameId) => (await tx.get(secretsRef(chatId, gameId))).data(),
+      getQuestionIds: async () => questionLists((await tx.get(db.collection("config").doc("trivia"))).data()),
+      getQuestions: async (ids) => (
+        (await tx.getAll(...ids.map((id) => db.collection("triviaQuestions").doc(id)))).map((doc) => doc.data())
+      ),
+      getHistory: async (chatId) => questionLists((await tx.get(historyRef(chatId))).data()),
+      getStartCount: async (uid) => (await tx.get(startCountRef(uid))).data(),
+      createGame: ({chatId, level, starterUid, questions, finishBy}) => {
+        // The card and its game share an id, so either leads to the other.
+        const {id: gameId} = chatRef(chatId).collection("messages").doc();
+        const key = () => chatKey(messageKey.value(), chatId);
+        const message = {
+          senderId: starterUid,
+          type: "text",
+          text: cardText(card.starterName),
+          game: {id: gameId, kind: GAME_KIND, level},
+          createdAt: FieldValue.serverTimestamp(),
+        };
+        tx.create(messageRef(chatId, gameId), {
+          ...message,
+          ...(card.encrypt ? sealedMessageFields(message, key) : {}),
+        });
+        tx.update(chatRef(chatId), {
+          lastMessageText: (card.encrypt ? sealedPreview(GAME_NAME, key) : null) ?? GAME_NAME,
+          lastMessageSenderId: starterUid,
+          lastMessageAt: FieldValue.serverTimestamp(),
+          updatedAt: FieldValue.serverTimestamp(),
+        });
+        tx.create(gameRef(chatId, gameId), {
+          kind: GAME_KIND,
+          status: "open",
+          playerIds: [],
+          playedIds: [],
+          createdAt: FieldValue.serverTimestamp(),
+          finishBy: Timestamp.fromDate(finishBy),
+        });
+        tx.create(resultsRef(chatId, gameId), {questions, scores: {}});
+        tx.create(secretsRef(chatId, gameId), {chatId, gameId, questions, picks: {}});
+        return gameId;
+      },
+      setHistory: (chatId, lists) => {
+        tx.set(historyRef(chatId), {...lists, updatedAt: FieldValue.serverTimestamp()}, {merge: true});
+      },
+      setStartCount: (uid, state) => {
+        tx.set(startCountRef(uid), {...state, updatedAt: FieldValue.serverTimestamp()});
+      },
+      addPlayer: (chatId, gameId, uid) => {
+        tx.update(gameRef(chatId, gameId), {playerIds: FieldValue.arrayUnion(uid)});
+      },
+      saveAnswers: (chatId, gameId, uid, picks, score) => {
+        tx.update(gameRef(chatId, gameId), {playedIds: FieldValue.arrayUnion(uid)});
+        tx.update(resultsRef(chatId, gameId), new FieldPath("scores", uid), score);
+        tx.update(secretsRef(chatId, gameId), new FieldPath("picks", uid), picks);
+      },
+      finishGame: (chatId, gameId) => {
+        tx.update(gameRef(chatId, gameId), {status: "finished", finishBy: FieldValue.delete()});
+      },
+    })),
+  };
+}
+
+/** Pushes "Logan won Trivia with 8 out of 10". The game has ended by now, so a failure is only logged. */
+async function announceResult({chatId, gameId, title, recipients, winners, score}: GameEnding): Promise<void> {
+  if (recipients.length === 0) {
+    return;
+  }
+  try {
+    const body = resultText(await Promise.all(winners.map(displayNameFor)), score);
+    await sendChatNotice(recipients, {title, body}, chatId, "gameResult");
+    logger.info("announceResult: sent", {chatId, gameId, recipientCount: recipients.length});
+  } catch (error) {
+    logger.error("announceResult: could not send", {
+      chatId,
+      gameId,
+      error: error instanceof Error ? error.message : String(error),
+    });
+  }
+}
+
+/** Starts a game of Trivia in a chat the caller is in. onMessageCreated tells the others. See games.ts. */
+export const startGame = onCall({secrets: [messageKey]}, async (request) => {
+  const [starterName, encrypt] = await Promise.all([displayNameFor(request.auth?.uid ?? ""), isEncryptionOn()]);
+  const response = await handleStartGame(request, gameDeps({starterName, encrypt}));
+  logger.info("startGame", {chatId: request.data.chatId, gameId: response.gameId});
+  return response;
+});
+
+/** Gives the caller a place and the questions, without the answers. */
+export const joinGame = onCall(async (request) => {
+  const response = await handleJoinGame(request, gameDeps());
+  logger.info("joinGame", {
+    chatId: request.data.chatId, gameId: request.data.gameId, hasPlayed: "result" in response,
+  });
+  return response;
+});
+
+/** Scores the caller's answers, once, and ends the game when everyone who can play has. */
+export const submitGame = onCall(async (request) => {
+  const response = await handleSubmitGame(request, {...gameDeps(), announce: announceResult});
+  logger.info("submitGame", {
+    chatId: request.data.chatId,
+    gameId: request.data.gameId,
+    playedCount: Object.keys(response.result.scores).length,
+    finished: response.result.finished,
+  });
+  return response;
+});
+
+/** Most games ended in one run. The rest end in the next one, five minutes later. */
+const GAMES_PER_RUN = 200;
+
+/** Ends the games that started a day ago. */
+export const finishGames = onSchedule(
+  {schedule: "every 5 minutes", timeoutSeconds: 300, maxInstances: 1},
+  async () => {
+    const due = await getFirestore()
+      .collectionGroup("games")
+      .where("finishBy", "<=", Timestamp.now())
+      .orderBy("finishBy")
+      .limit(GAMES_PER_RUN)
+      .get();
+    for (const doc of due.docs) {
+      const chatId = doc.ref.parent.parent?.id ?? "";
+      try {
+        const ending = await finishDueGame(chatId, doc.id, gameDeps());
+        if (ending) {
+          await announceResult(ending);
+        }
+      } catch (error) {
+        logger.error("finishGames: could not end a game", {
+          chatId,
+          gameId: doc.id,
+          error: error instanceof Error ? error.message : String(error),
+        });
+      }
+    }
+    if (due.size > 0) {
+      logger.info("finishGames", {dueCount: due.size});
     }
   },
 );

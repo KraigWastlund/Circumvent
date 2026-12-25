@@ -104,6 +104,15 @@ describe("notificationBody", () => {
     assert.equal(notificationBody({type: "text", text: "GIF"}), "GIF");
   });
 
+  it("never uses a game card's text, which is for older app versions", () => {
+    const text = "Ann started Trivia. Update Yak Yak to play.";
+    for (const [level, title] of [["easy", "Easy"], ["medium", "Medium"], ["hard", "Hard"], ["mixed", "Mixed"]]) {
+      const game = {id: "g", kind: "trivia", level};
+      assert.equal(notificationBody({type: "text", text, game}), `Started a game of ${title} Trivia`);
+    }
+    assert.equal(notificationBody({type: "text", text, game: null}), text);
+  });
+
   it("uses trimmed text and truncates long previews", () => {
     assert.equal(notificationBody({type: "text", text: "  hello  "}), "hello");
     const longText = "a".repeat(130);

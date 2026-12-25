@@ -81,6 +81,14 @@ struct ChatThreadView: View {
     @State private var pollDraft = PollDraft()
     /// Poll whose voters are listed.
     @State private var pollVotesTargetId: String?
+    /// Game whose screen is open.
+    @State private var openGame: OpenGame?
+    /// A game was asked for and isn't there yet.
+    @State private var isStartingGame = false
+    /// The games whose cards are on screen, and the open one.
+    @State private var gameFollower = GameFollower()
+    /// Something the + button opened is up.
+    @State private var isAttaching = false
     /// Shared list opened from the thread line about it.
     @State private var openList: SharedListLink?
     @State private var reportTarget: ReportTarget?
@@ -133,6 +141,7 @@ struct ChatThreadView: View {
     private static let slideToCancelDistance: CGFloat = 110
 
     private let repository = ChatRepository()
+    private let gameRepository = GameRepository()
     private let typingTicker = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
     /// Live from the chat listener. The chat list's copy covers the moment before that
@@ -213,13 +222,19 @@ struct ChatThreadView: View {
                                             rowGeometryChanged(id: message.id, fold: fold, proxy: proxy)
                                         } onDisappear: {
                                             autoScroll.forgetRow(message.id)
+                                            // Not `gameId`, which a card deleted meanwhile no longer has.
+                                            // A card has the same id as its game.
+                                            gameFollower.cardDisappeared(message.id)
                                         })
                                         .onGeometryChange(for: CGRect.self) { geometry in
                                             geometry.frame(in: .named(Self.scrollSpace))
                                         } action: { frame in
                                             autoScroll.rowMoved(message.id, to: frame)
                                         }
-                                        .onAppear { autoScroll.rowAppeared(message.id) }
+                                        .onAppear {
+                                            autoScroll.rowAppeared(message.id)
+                                            gameCardAppeared(message)
+                                        }
                                     }
                                 }
                             }
@@ -313,6 +328,10 @@ struct ChatThreadView: View {
                     if ChatAutoScroll.hasOlderRowsAdded(old: oldValue, new: newValue) { keepPlace(proxy) }
                     rowsChanged(ChatAutoScroll.changedIds(old: oldValue, new: newValue), proxy: proxy)
                     voiceMessagesChanged(old: oldValue, new: newValue)
+                }
+                .onChange(of: gameFollower.games) { oldValue, newValue in
+                    // A card has the same id as its game.
+                    rowsChanged(newValue.keys.filter { oldValue[$0] != newValue[$0] }, proxy: proxy)
                 }
                 .onChange(of: mediaOutbox.deliveredIds) { _, _ in
                     let confirmed = mediaOutbox.confirmingDelivered(messages)
@@ -451,7 +470,10 @@ struct ChatThreadView: View {
         .sheet(item: $reportTarget) { ReportView(target: $0) }
         .onChange(of: blockedUid) { _, blocked in
             // The message box is gone, so a recording can't be sent or cancelled.
-            if blocked != nil { cancelRecording() }
+            if blocked != nil {
+                cancelRecording()
+                isAttaching = false
+            }
         }
         .modifier(EmojiReactionKeyboard(target: $emojiReactionTarget) { applyReaction($0, to: $1) })
         .sheet(item: $selectTextTarget) { message in
@@ -476,6 +498,11 @@ struct ChatThreadView: View {
                     }
             }
         }
+        .modifier(GameSheetPresenter(
+            openGame: $openGame, chatId: chatId, feed: gameFeed, follower: gameFollower,
+            repository: repository, gameRepository: gameRepository,
+            name: { appSession.profile(for: $0)?.displayName }
+        ))
         .sheet(isPresented: $showPaywall) { PaywallView() }
         .sheet(item: $advancedDraft) { advanced in
             AdvancedComposerView(
@@ -502,9 +529,7 @@ struct ChatThreadView: View {
             }
             Button("Cancel", role: .cancel) { deleteTarget = nil }
         } message: { message in
-            Text(message.isMedia || message.isVoice || message.isGif || message.isPoll
-                 ? "This removes the \(deletionNoun(for: message)) for everyone in this chat."
-                 : "This removes the message for everyone in this chat.")
+            Text(deletionText(for: message))
         }
         .fullScreenCover(item: $viewerTarget) { target in
             MediaViewer(target: target)
@@ -668,11 +693,14 @@ struct ChatThreadView: View {
                         AttachmentButton(
                             chatId: chatId,
                             showCamera: $showCamera,
+                            isPresenting: $isAttaching,
                             hasFormatting: formattedDraft != nil,
+                            isStartingGame: isStartingGame,
                             onPicked: sendPicked,
                             onCaptured: sendCaptured,
                             onGif: sendGif,
                             onPoll: { showPollComposer = true },
+                            onTrivia: startGame,
                             onFormat: openAdvancedComposer,
                             onError: { errorMessage = $0 }
                         )
@@ -911,6 +939,15 @@ struct ChatThreadView: View {
         let pollResults = message.isPoll
             ? PollMessage.results(for: message, currentUid: appSession.auth.userId ?? "")
             : nil
+        let gameCard = message.trivia.map { gameId, level in
+            GameCardInfo(
+                level: level,
+                state: GameCardState(gameFollower.games[gameId], uid: appSession.auth.userId ?? "") {
+                    appSession.profile(for: $0)?.displayName
+                },
+                onOpen: { if !accessLost { openGame = OpenGame(id: gameId, level: level) } }
+            )
+        }
         let canVote = !accessLost && blockedUid == nil
         let onVote: (Int) -> Void = { vote(for: $0, in: message) }
         if message.isSystem {
@@ -938,6 +975,7 @@ struct ChatThreadView: View {
                 canVote: canVote,
                 onVote: onVote,
                 onShowVotes: { pollVotesTargetId = message.id },
+                gameCard: gameCard,
                 onLongPress: onLongPress,
                 onInspect: onInspect,
                 onOpenMedia: onOpenMedia,
@@ -960,6 +998,7 @@ struct ChatThreadView: View {
                 canVote: canVote,
                 onVote: onVote,
                 onShowVotes: { pollVotesTargetId = message.id },
+                gameCard: gameCard,
                 onLongPress: onLongPress,
                 onInspect: onInspect,
                 onOpenMedia: onOpenMedia,
@@ -1517,6 +1556,14 @@ struct ChatThreadView: View {
 
     // MARK: Voice messages
 
+    private func deletionText(for message: Message) -> String {
+        if message.gameId != nil {
+            return "This removes the game for everyone in this chat. Nobody can play it or see its results after that."
+        }
+        let isAttachment = message.isMedia || message.isVoice || message.isGif || message.isPoll
+        return "This removes the \(isAttachment ? deletionNoun(for: message) : "message") for everyone in this chat."
+    }
+
     private func deletionNoun(for message: Message) -> String {
         if message.isGif { return "GIF" }
         if message.isPoll { return "poll" }
@@ -1819,6 +1866,52 @@ struct ChatThreadView: View {
         }
     }
 
+    // MARK: Games
+
+    private var gameFeed: GameFeed {
+        GameFeed(
+            uid: appSession.auth.userId ?? "",
+            listenToGame: { [gameRepository, chatId] in
+                gameRepository.listenToGame(chatId: chatId, gameId: $0, onChange: $1)
+            },
+            listenToResults: { [gameRepository, chatId] in
+                gameRepository.listenToResults(chatId: chatId, gameId: $0, onChange: $1)
+            },
+            // Players who left the group aren't in memberIds.
+            onPeople: { [appSession] uids in Task { await appSession.prefetchProfiles(uids: uids) } }
+        )
+    }
+
+    private func gameCardAppeared(_ message: Message) {
+        if let gameId = message.gameId { gameFollower.cardAppeared(gameId, feed: gameFeed) }
+    }
+
+    private func startGame(level: TriviaLevel) {
+        guard !isStartingGame, appSession.auth.userId != nil else { return }
+        isStartingGame = true
+        errorMessage = nil
+        Task {
+            defer { isStartingGame = false }
+            do {
+                let gameId = try await gameRepository.start(chatId: chatId, level: level)
+                // The card is in the thread for whoever is busy with something else by now.
+                guard ActiveChatTracker.shared.viewingChatId == chatId, !accessLost, !isAnythingOpen, !isRecording else { return }
+                openGame = OpenGame(id: gameId, level: level)
+            } catch {
+                errorMessage = error.localizedDescription
+            }
+        }
+    }
+
+    /// A sheet, menu, alert or full-screen view is up, so no other one can open.
+    private var isAnythingOpen: Bool {
+        editDraft != nil || advancedDraft != nil || selectTextTarget != nil || reactionTarget != nil
+            || emojiReactionTarget != nil || reportTarget != nil || deleteTarget != nil || viewerTarget != nil
+            || showInfo || showPollComposer || pollVotesTargetId != nil || openGame != nil
+            || showPins || openList != nil || effectPickerDraft != nil || inspector != nil
+            || showPaywall || showMicDenied || isAttaching
+    }
+
     private func sendCaptured(_ capture: CameraCapture) {
         guard let uid = appSession.auth.userId else {
             capture.removeFile()
@@ -1940,6 +2033,7 @@ struct ChatThreadView: View {
         effectPickerDraft = nil
         showPollComposer = false
         pollVotesTargetId = nil
+        openGame = nil
         openList = nil
         reportTarget = nil
         inspector = nil
@@ -2036,7 +2130,8 @@ struct ChatThreadView: View {
 
     /// A message deleted (by its sender, maybe on another device) while its reaction picker,
     /// text selection, edit or poll votes sheet, delete confirmation, or full-screen viewer is open, or while
-    /// a reply to it is being written: close them.
+    /// a reply to it is being written: close them. An open game isn't among them: its screen
+    /// says that the game was deleted and closes itself.
     private func dropTargetsDeletedRemotely(_ messages: [Message]) {
         let deletedIds = Set(messages.filter(\.isDeleted).map(\.id))
         guard !deletedIds.isEmpty else { return }
@@ -2069,10 +2164,7 @@ struct ChatThreadView: View {
                 let failure = "Couldn't save your edit. \(error.localizedDescription)"
                 // Reopen with what was typed, unless the message is gone or something else is open.
                 if let current = messages.first(where: { $0.id == message.id }),
-                   MessageEditing.canEdit(current, currentUid: uid),
-                   editDraft == nil, advancedDraft == nil, selectTextTarget == nil, reactionTarget == nil,
-                   emojiReactionTarget == nil, reportTarget == nil, deleteTarget == nil, viewerTarget == nil, !showInfo,
-                   !showPollComposer, pollVotesTargetId == nil {
+                   MessageEditing.canEdit(current, currentUid: uid), !isAnythingOpen {
                     editDraft = MessageEditDraft(message: current, text: newText, effect: effect, errorText: failure)
                 } else {
                     errorMessage = failure
@@ -2531,6 +2623,43 @@ private struct SendIcon: View {
     }
 }
 
+/// The game shown in the thread's game sheet.
+private struct OpenGame: Identifiable, Equatable {
+    let id: String
+    let level: TriviaLevel
+}
+
+/// The thread's game sheet, which keeps its game up to date while it is open.
+private struct GameSheetPresenter: ViewModifier {
+    @Binding var openGame: OpenGame?
+    let chatId: String
+    let feed: GameFeed
+    let follower: GameFollower
+    let repository: ChatRepository
+    let gameRepository: GameRepository
+    let name: (String) -> String?
+
+    func body(content: Content) -> some View {
+        content
+            .sheet(item: $openGame) { open in
+                GameSheet(
+                    play: GamePlay(chatId: chatId, gameId: open.id, server: gameRepository),
+                    level: open.level,
+                    followed: follower.games[open.id],
+                    uid: feed.uid,
+                    name: name,
+                    listenToCard: { [repository, chatId] onChange in
+                        let listener = repository.listenToMessage(chatId: chatId, messageId: open.id, onChange: onChange)
+                        return { listener.remove() }
+                    }
+                )
+            }
+            .onChange(of: openGame) { _, open in
+                follower.setOpen(open?.id, feed: feed)
+            }
+    }
+}
+
 struct MessageBubbleView: View {
     let message: Message
     let isOutgoing: Bool
@@ -2554,6 +2683,8 @@ struct MessageBubbleView: View {
     var canVote = true
     var onVote: (Int) -> Void = { _ in }
     var onShowVotes: () -> Void = {}
+    /// Set when the message is a game's card.
+    var gameCard: GameCardInfo? = nil
     var onLongPress: () -> Void = {}
     var onInspect: (TapbackAggregate) -> Void = { _ in }
     var onOpenMedia: () -> Void = {}
@@ -2651,6 +2782,13 @@ struct MessageBubbleView: View {
                     .messageMenuTarget(id: message.id)
                     .background(look.fill, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                     .overlay { bubbleEdge(look.edge, lineWidth: 1.5) }
+                } else if let gameCard {
+                    let look = look
+                    GameCardContent(info: gameCard, onLongPress: onLongPress)
+                        .foregroundStyle(look.text)
+                        .messageMenuTarget(id: message.id)
+                        .background(look.fill, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                        .overlay { bubbleEdge(look.edge, lineWidth: 1.5) }
                 } else if message.isVoice {
                     let look = look
                     VoiceMessageBubble(

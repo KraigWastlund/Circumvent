@@ -70,6 +70,11 @@ it("deletes the caller everywhere, leaves everyone else alone, and can be repeat
     await db.doc(`blocks/${uid}`).set({uids: ["cara"], updatedAt: now});
   }
   await db.doc("chats/group/messages/m1").set({senderId: me, type: "text", text: "Hi"});
+  await db.doc(`gameRateLimits/${me}`).set({windowStartMs: 0, count: 1});
+  // In a group they left before.
+  await db.doc("chats/left/games/g1").set({status: "finished", playerIds: [me, "bob"], playedIds: [me, "bob"]});
+  await db.doc("chats/left/games/g1/results/current").set({questions: [], scores: {[me]: 9, bob: 4}});
+  await db.doc("gameSecrets/left_g1").set({questions: [], picks: {[me]: [0], bob: [1]}});
 
   // On their profile and shared with the 1:1 chat, which they stay a member of.
   await db.doc(`users/${me}/events/mine`).set({
@@ -101,6 +106,12 @@ it("deletes the caller everywhere, leaves everyone else alone, and can be repeat
     assert.equal(await exists(`${collection}/${me}`), false, collection);
     assert.equal(await exists(`${collection}/bob`), true, collection);
   }
+
+  assert.equal(await exists(`gameRateLimits/${me}`), false);
+  const inGame = async (path) => (await db.doc(path).get()).data();
+  assert.deepEqual(await inGame("chats/left/games/g1"), {status: "finished", playerIds: ["bob"], playedIds: ["bob"]});
+  assert.deepEqual((await inGame("chats/left/games/g1/results/current")).scores, {bob: 4});
+  assert.deepEqual((await inGame("gameSecrets/left_g1")).picks, {bob: [1]});
 
   const group = (await db.doc("chats/group").get()).data();
   assert.deepEqual(group.memberIds, ["bob"]);

@@ -13,6 +13,8 @@ export interface ChatMessagePayload {
   gif?: unknown;
   /** Polls are text messages that carry this map; their text lists every choice. */
   poll?: unknown;
+  /** Game cards are text messages that carry this map; their text is for older app versions. */
+  game?: unknown;
   /** Mentioned members: uid -> the name as written after an @ in the text. */
   mentions?: unknown;
 }
@@ -189,6 +191,10 @@ export function notificationBody(message: ChatMessagePayload): string {
   }
   if (type === "text" && message.gif !== null && typeof message.gif === "object") {
     return "Sent a GIF";
+  }
+  if (type === "text" && message.game !== null && typeof message.game === "object") {
+    const {level} = message.game as {level: string};
+    return `Started a game of ${level.charAt(0).toUpperCase()}${level.slice(1)} Trivia`;
   }
   const question = type === "text" ? pollQuestion(message.poll) : null;
   if (question !== null) {

@@ -111,6 +111,39 @@ node firebase/scripts/message-encryption.mjs disable --project circumvent-ktw   
 - Poll in the composer's + menu asks for a question and 2-10 choices. Everyone in the chat has one vote, can change it or take it back, and sees results and who voted live.
 - A poll is a `text` message whose text spells out the question and choices, plus a `poll` map (`question`, `options`). App versions without poll support show the text. Votes are in `votes` (uid -> index of the choice); the Firestore rules let people change only their own entry. Polls can be reacted to and deleted, not edited.
 
+## Games (iOS)
+
+- Game > Trivia in the composer's + menu offers Easy, Medium, Hard and Mixed. Tapping one starts a game of that level and puts its card in the chat. An easy, medium or hard game has 10 questions of that difficulty; a mixed one has 3 easy, then 4 medium, then 3 hard ones. Everyone in the chat (up to 16 people) can tap Play and answer the same 10 questions, whenever it suits them. After sending answers you see the right ones and everyone's scores so far, and the card shows who won when the game ends.
+- A game ends when nobody is left who can still play, or after 24 hours (the `finishGames` function looks every 5 minutes). Everyone in the chat counts, also people whose app can't show games: with one of them in the chat, a game always runs the full 24 hours.
+- The card is a `text` message with a `game` map (`id`, `kind`, `level`). The level is stored only there, and shows on the card, in the title of the game's screens and in the notification that a game started. Everywhere else it's only "Trivia". Android and older iOS versions show its text, "Ann started Trivia. Update Yak Yak to play." It can be reacted to, replied to, pinned and deleted by whoever started it, not copied or edited. Deleting it closes the game for everyone.
+- Only the functions `startGame`, `joinGame` and `submitGame` write games. `chats/{chatId}/games/{gameId}` says who has a place and who has played. The right answers and scores are in `results/current` under it, which the Firestore rules open to people who have played, and to the whole chat once the game has ended. Everyone's answers are in `gameSecrets`, for the server only.
+- `firebase/tests/gameContract.json` has examples of what the functions and the app exchange. The tests of both use it, so change it together with them.
+
+This repo is public, so the questions aren't in it. Keep them in a file somewhere else, and load them with a script that checks the file first:
+
+```json
+{"questions": [
+  {"id": "food-01", "topic": "food", "difficulty": "easy", "text": "…", "choices": ["…", "…", "…", "…"], "answer": 2}
+]}
+```
+
+`answer` is the position of the right choice, counted from 0. `difficulty` is `easy`, `medium` or `hard`, and the script refuses a file with fewer than 10 questions of any of them. The topics are in the script.
+
+```bash
+node firebase/scripts/publish-trivia.mjs ~/questions.json --project circumvent-ktw            # shows what would change
+node firebase/scripts/publish-trivia.mjs ~/questions.json --project circumvent-ktw --apply
+```
+
+Run it again after changing the file. The questions go in `triviaQuestions`, and `config/trivia` has a list of IDs for each difficulty (`easy`, `medium` and `hard`). `triviaHistory/{chatId}` has the same three lists, with what the chat has had: it gets no question twice until it has had all of that difficulty, and a game only adds to the lists it takes questions from. When too few questions are loaded for a level, starting it says that games aren't ready yet.
+
+The first time, deploy in this order:
+
+1. The Firestore rules and indexes: `npx -y firebase-tools@latest deploy --only firestore`
+2. Wait until the Firebase console shows both `games` indexes as enabled. Without them, deleting an account fails.
+3. The functions: `npx -y firebase-tools@latest deploy --only functions`
+4. The questions, with the script above.
+5. The app.
+
 ## M3 behavior (iOS)
 
 - Photo Library in the composer's + menu opens the system photo picker (up to 10 photos/videos at a time; no photo-library permission prompt is needed). The menu also offers "Take Photo or Video", which opens the camera (clips up to 60 seconds, so they always fit the 50 MB cap).
@@ -300,6 +333,12 @@ npx -y firebase-tools@latest --project demo-circumvent emulators:exec --only fir
 # Thread lines about shared lists
 npx -y firebase-tools@latest --project demo-circumvent emulators:exec --only firestore "npm run test:shared-list-lines"
 
+# Games
+npx -y firebase-tools@latest --project demo-circumvent emulators:exec --only firestore "npm run test:games"
+
+# The script that loads the Trivia questions
+npx -y firebase-tools@latest --project demo-circumvent emulators:exec --only firestore "npm run test:publish-trivia"
+
 # Start local emulators
 npx -y firebase-tools@latest emulators:start
 ```
@@ -315,7 +354,7 @@ Enable the Phone sign-in provider in Firebase Authentication, and add Auth test 
 
 ## Deleting an account
 
-Settings > Delete Account, on iPhone and Android, calls the `deleteMyAccount` Cloud Function, which deletes the profile, public card, phone lookup, push tokens, profile photo, alert sounds, complimentary Plus unlock, requests to join groups, private and profile birthdays and events (with their copies in chats), and sign-in account, and takes the person out of their groups. Every step can be repeated, so the app offers to try again after a failure. `deletedAccounts/{uid}` stays behind (uid and time only) so a device that is still signed in can't recreate the profile. Signing up again with the same number makes a new account. In 1:1 chats the uid stays and the phone number becomes "Deleted account". Messages and photos already sent, and birthdays and events added to a chat by hand, are kept.
+Settings > Delete Account, on iPhone and Android, calls the `deleteMyAccount` Cloud Function, which deletes the profile, public card, phone lookup, push tokens, profile photo, alert sounds, complimentary Plus unlock, requests to join groups, private and profile birthdays and events (with their copies in chats), and sign-in account, and takes the person out of their groups. It also takes their place, score and answers out of every game, also in chats they had left, which can change who won. Every step can be repeated, so the app offers to try again after a failure. `deletedAccounts/{uid}` stays behind (uid and time only) so a device that is still signed in can't recreate the profile. Signing up again with the same number makes a new account. In 1:1 chats the uid stays and the phone number becomes "Deleted account". Messages and photos already sent, and birthdays and events added to a chat by hand, are kept.
 
 ## Security rules
 
