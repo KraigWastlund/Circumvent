@@ -22,6 +22,7 @@ struct AttachmentButton: View {
     let onError: (String) -> Void
 
     @Environment(\.openURL) private var openURL
+    @Environment(MediaOutbox.self) private var mediaOutbox
     @State private var showLibrary = false
     @State private var pickerItems: [PhotosPickerItem] = []
     @State private var showCameraDenied = false
@@ -36,7 +37,7 @@ struct AttachmentButton: View {
             isStartingGame: isStartingGame,
             isTriviaReady: isTriviaReady,
             isFormatLocked: !PlusStore.shared.hasPlus,
-            onLibrary: { showLibrary = true },
+            onLibrary: openLibrary,
             onCamera: openCamera,
             onGif: { showGifPicker = true },
             onPoll: onPoll,
@@ -55,7 +56,8 @@ struct AttachmentButton: View {
         .photosPicker(
             isPresented: $showLibrary,
             selection: $pickerItems,
-            maxSelectionCount: 10,
+            // Some may already wait in the message box. 0 would mean no limit.
+            maxSelectionCount: max(1, mediaOutbox.roomToStage(in: chatId)),
             matching: .any(of: [.images, .videos])
         )
         .onChange(of: pickerItems) { _, items in
@@ -100,6 +102,14 @@ struct AttachmentButton: View {
         } message: {
             Text("To take photos and videos, allow Yak Yak to use the camera in Settings.")
         }
+    }
+
+    private func openLibrary() {
+        guard mediaOutbox.roomToStage(in: chatId) > 0 else {
+            onError("You can send up to \(MediaLimits.maxPicked) photos and videos at a time.")
+            return
+        }
+        showLibrary = true
     }
 
     /// Asks for the camera first: without access the camera screen is just black.

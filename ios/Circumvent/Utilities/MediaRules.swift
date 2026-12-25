@@ -74,6 +74,8 @@ enum MediaError: LocalizedError, Equatable {
 enum MediaLimits {
     static let imageMaxBytes = 15 * 1024 * 1024
     static let videoMaxBytes = 50 * 1024 * 1024
+    /// Photos and videos that can wait in the message box at a time.
+    static let maxPicked = 10
     /// Longest edge of an uploaded photo.
     static let imageMaxPixel: CGFloat = 2048
     /// Longest edge of a thumbnail / video poster frame.

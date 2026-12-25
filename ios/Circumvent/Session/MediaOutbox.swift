@@ -3,6 +3,19 @@ import Observation
 import PhotosUI
 import SwiftUI
 
+/// A photo or video picked from the library. It waits in the message box until Send is tapped.
+struct StagedMedia: Identifiable {
+    let id = UUID()
+    let chatId: String
+    let kind: MediaKind
+    let item: PhotosPickerItem
+    var thumbnail: UIImage?
+    /// False once there is a thumbnail, or none could be made.
+    var isLoading = true
+    /// Our copy of a video, once it is loaded.
+    var movieURL: URL?
+}
+
 /// Drives photo/video/voice sends: load from the picker (or take a camera capture or recording) → compress → upload to Storage with
 /// progress → write the Firestore message. Failures stay visible with Retry / Discard.
 /// Lives for the app session (in memory), so leaving a thread does not cancel a send.
@@ -10,6 +23,8 @@ import SwiftUI
 @Observable
 final class MediaOutbox {
     private(set) var state = MediaOutboxState()
+    /// Picked, in order, but not sent yet. In memory only.
+    private(set) var staged: [StagedMedia] = []
 
     private enum Payload {
         case image(PreparedImage)
@@ -35,6 +50,8 @@ final class MediaOutbox {
     }
 
     @ObservationIgnored private var jobs: [String: Job] = [:]
+    /// Texts sent with photos that are being written now.
+    @ObservationIgnored private var textsInFlight: Set<String> = []
     @ObservationIgnored private let chats = ChatRepository()
     @ObservationIgnored private let media = MediaRepository()
     @ObservationIgnored private lazy var deliveryWatch = DeliveryWatch { [chats] id, chatId in
@@ -77,13 +94,132 @@ final class MediaOutbox {
         item.supportedContentTypes.contains { $0.conforms(to: .movie) } ? .video : .image
     }
 
-    func send(_ item: PhotosPickerItem, chatId: String, senderId: String, replyToId: String? = nil) {
-        let id = chats.newMessageId(chatId: chatId)
-        guard MediaPaths.isValidObjectId(id) else { return }
-        state.enqueue(PendingMedia(id: id, chatId: chatId, kind: Self.kind(of: item), createdAt: Date()))
-        jobs[id] = Job(chatId: chatId, senderId: senderId, replyToId: replyToId, source: .picker(item), payload: nil)
-        run(id)
+    // MARK: - Message box
+
+    func staged(in chatId: String) -> [StagedMedia] {
+        staged.filter { $0.chatId == chatId }
     }
+
+    /// How many more photos and videos fit in the message box of a chat.
+    func roomToStage(in chatId: String) -> Int {
+        max(0, MediaLimits.maxPicked - staged(in: chatId).count)
+    }
+
+    /// Adds picked photos and videos to the message box of a chat, as many as fit.
+    func stage(_ items: [PhotosPickerItem], chatId: String) {
+        for item in items.prefix(roomToStage(in: chatId)) {
+            let media = StagedMedia(chatId: chatId, kind: Self.kind(of: item), item: item)
+            staged.append(media)
+            Task { await loadThumbnail(of: media) }
+        }
+    }
+
+    func unstage(_ id: UUID) {
+        guard let index = staged.firstIndex(where: { $0.id == id }) else { return }
+        if let url = staged.remove(at: index).movieURL { VideoProcessor.removeTemporaryFile(url) }
+    }
+
+    func unstageAll(chatId: String) {
+        for item in staged(in: chatId) { unstage(item.id) }
+    }
+
+    /// Failures are left for sending to report.
+    private func loadThumbnail(of media: StagedMedia) async {
+        defer { updateStaged(media.id) { $0.isLoading = false } }
+        switch media.kind {
+        case .audio:
+            break
+        case .image:
+            guard let data = try? await media.item.loadTransferable(type: Data.self) else { return }
+            let thumbnail = await Task.detached(priority: .userInitiated) {
+                ImageProcessor.pickedThumbnail(from: data)
+            }.value
+            updateStaged(media.id) { $0.thumbnail = thumbnail }
+        case .video:
+            guard let movie = try? await media.item.loadTransferable(type: PickedMovie.self) else { return }
+            // Kept for sending, so that the video isn't loaded twice.
+            guard updateStaged(media.id, { $0.movieURL = movie.url }) else {
+                // Sent or taken out in the meantime.
+                VideoProcessor.removeTemporaryFile(movie.url)
+                return
+            }
+            let thumbnail = await VideoProcessor.pickedThumbnail(from: movie.url)
+            updateStaged(media.id) { $0.thumbnail = thumbnail }
+        }
+    }
+
+    @discardableResult
+    private func updateStaged(_ id: UUID, _ change: (inout StagedMedia) -> Void) -> Bool {
+        guard let index = staged.firstIndex(where: { $0.id == id }) else { return false }
+        change(&staged[index])
+        return true
+    }
+
+    /// Sends what is in the message box of a chat. The first photo or video is the reply. `text`
+    /// follows as a message of its own once they are sent, so it shows below them.
+    func sendStaged(chatId: String, senderId: String, text: PendingText? = nil, replyToId: String? = nil) {
+        let picked = staged(in: chatId)
+        guard let last = picked.last else { return }
+        staged.removeAll { $0.chatId == chatId }
+        let start = Date()
+        var ids: [String] = []
+        for (index, media) in picked.enumerated() {
+            let id = chats.newMessageId(chatId: chatId)
+            state.enqueue(PendingMedia(
+                // Apart, so that they stay in this order.
+                id: id, chatId: chatId, kind: media.kind, createdAt: start.addingTimeInterval(Double(index) / 1000)
+            ))
+            jobs[id] = Job(
+                chatId: chatId, senderId: senderId, replyToId: index == 0 ? replyToId : nil,
+                source: media.movieURL.map { .camera(.video($0)) } ?? .picker(media.item), payload: nil
+            )
+            ids.append(id)
+        }
+        if let text {
+            let id = chats.newMessageId(chatId: chatId)
+            var item = PendingMedia(
+                id: id, chatId: chatId, kind: last.kind,
+                createdAt: start.addingTimeInterval(Double(picked.count) / 1000)
+            )
+            item.text = text
+            state.enqueue(item, after: Set(ids))
+            jobs[id] = Job(chatId: chatId, senderId: senderId, replyToId: nil, source: nil, payload: nil)
+        }
+        ids.forEach(run)
+    }
+
+    /// Notes that a photo or video is sent or given up, and sends the text that waited for it.
+    private func settle(_ id: String, wasSent: Bool) {
+        if let textId = state.settle(mediaId: id, wasSent: wasSent) { sendText(textId) }
+    }
+
+    private func sendText(_ id: String) {
+        guard var item = state.item(id: id), let text = item.text, let job = jobs[id] else { return }
+        state.setPhase(.sending, for: id)
+        textsInFlight.insert(id)
+        Task {
+            do {
+                try await chats.sendText(
+                    chatId: job.chatId, senderId: job.senderId, text: text.text, effect: text.effect,
+                    mentions: text.mentions, messageId: id
+                )
+                textsInFlight.remove(id)
+                jobs[id] = nil
+                state.markDelivered(id: id)
+                state.remove(id: id)
+            } catch {
+                // Not in flight any more: signed out.
+                guard textsInFlight.remove(id) != nil else { return }
+                // The thread may have shown it for a moment, which took it out of here.
+                item.phase = .failed(ChatAccess.sendErrorText(error, what: "that message"))
+                jobs[id] = job
+                state.remove(id: id)
+                state.enqueue(item)
+            }
+        }
+    }
+
+    // MARK: - Sending
 
     /// Sends a photo or video just taken with the camera. The outbox owns a video's file and
     /// keeps it until it's prepared, so a failed attempt can be retried.
@@ -120,7 +256,11 @@ final class MediaOutbox {
     }
 
     func retry(_ id: String) {
-        guard state.item(id: id)?.isFailed == true, jobs[id] != nil else { return }
+        guard let item = state.item(id: id), item.isFailed, jobs[id] != nil else { return }
+        if item.text != nil {
+            sendText(id)
+            return
+        }
         state.setPhase(jobs[id]?.payload == nil ? .preparing : .uploading(0), for: id)
         run(id)
     }
@@ -130,11 +270,15 @@ final class MediaOutbox {
         if let payload = jobs[id]?.payload { Self.removeFile(of: payload) }
         jobs[id] = nil
         state.remove(id: id)
+        settle(id, wasSent: false)
     }
 
     func discardAll() {
-        for id in jobs.keys { discard(id) }
-        for item in state.items { state.remove(id: item.id) }
+        // First, so that no text goes out because its photos are gone.
+        state.removeAll()
+        textsInFlight = []
+        for id in Array(jobs.keys) { discard(id) }
+        for item in staged { unstage(item.id) }
     }
 
     /// Call with the thread's Firestore message IDs; removes pending bubbles that landed.
@@ -142,6 +286,8 @@ final class MediaOutbox {
         let delivered = Set(messageIds)
         for item in state.items(for: chatId) where delivered.contains(item.id) {
             finish(item.id)
+            // It was sent after all. One that is still being sent is settled when that is done.
+            if item.isFailed { settle(item.id, wasSent: true) }
         }
         state.reconcile(chatId: chatId, deliveredIds: delivered)
     }
@@ -194,8 +340,13 @@ final class MediaOutbox {
             state.markDelivered(id: id)
             finish(id)
             state.remove(id: id)
+            settle(id, wasSent: true)
         } catch {
-            guard jobs[id] != nil else { return }
+            guard jobs[id] != nil else {
+                // Already gone from the thread, so it can't be retried: its text mustn't wait for it.
+                settle(id, wasSent: false)
+                return
+            }
             let message = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
             state.update(id: id) { item in
                 item.phase = .failed(message)
