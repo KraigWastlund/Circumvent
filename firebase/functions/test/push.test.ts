@@ -316,6 +316,17 @@ describe("unreadChatCount", () => {
     ], "alice"), 0);
   });
 
+  it("leaves out chats deleted from the list until their next message", () => {
+    assert.equal(unreadChatCount([
+      {...incoming, hiddenAt: {alice: incoming.lastMessageAt}},
+      {...incoming, hiddenAt: {alice: at(1000)}, markedUnreadAt: {alice: at(999)}},
+    ], "alice"), 0);
+    assert.equal(unreadChatCount([
+      {...incoming, hiddenAt: {alice: at(1)}},
+      {...incoming, hiddenAt: {bob: at(1000)}},
+    ], "alice"), 2);
+  });
+
   it("still counts chats muted by someone else or unmuted again", () => {
     assert.equal(unreadChatCount([
       {...incoming, mutedBy: {bob: true}},

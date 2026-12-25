@@ -502,6 +502,20 @@ final class ChatRepository {
         ])
     }
 
+    /// Takes the chat off this person's list until its next message; nothing is deleted.
+    /// `time` is the chat's `timeToHide`.
+    func hide(chatId: String, uid: String, time: Date?) async throws {
+        try await db.collection("chats").document(chatId).updateData([
+            FieldPath(["hiddenAt", uid]): time.map { Timestamp(date: $0) } ?? FieldValue.serverTimestamp()
+        ])
+    }
+
+    func unhide(chatId: String, uid: String) async throws {
+        try await db.collection("chats").document(chatId).updateData([
+            FieldPath(["hiddenAt", uid]): FieldValue.delete()
+        ])
+    }
+
     func setMuted(chatId: String, uid: String, muted: Bool) async throws {
         try await db.collection("chats").document(chatId).updateData([
             "mutedBy.\(uid)": muted

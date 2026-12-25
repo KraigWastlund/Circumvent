@@ -184,6 +184,7 @@
 		7D7A000000000000000A002D /* GemBlitzTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D7A000000000000000A002E /* GemBlitzTests.swift */; };
 		7D680000000000000000B003 /* MessagePinsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D680000000000000000B004 /* MessagePinsTests.swift */; };
 		7D235000000000000000A003 /* MessageBookmarksTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D235000000000000000A004 /* MessageBookmarksTests.swift */; };
+		7D245000000000000000A003 /* HideChatTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D245000000000000000A004 /* HideChatTests.swift */; };
 		7D710000000000000000B003 /* MessageMentionsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D710000000000000000B004 /* MessageMentionsTests.swift */; };
 		7D2230000000000000000007 /* ChatDisplayNameTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D2230000000000000000006 /* ChatDisplayNameTests.swift */; };
 		7D1F000000000000000000C8 /* GifMessageTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1F000000000000000000C7 /* GifMessageTests.swift */; };
@@ -518,6 +519,7 @@
 		7D7A000000000000000A002E /* GemBlitzTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GemBlitzTests.swift; sourceTree = "<group>"; };
 		7D680000000000000000B004 /* MessagePinsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessagePinsTests.swift; sourceTree = "<group>"; };
 		7D235000000000000000A004 /* MessageBookmarksTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessageBookmarksTests.swift; sourceTree = "<group>"; };
+		7D245000000000000000A004 /* HideChatTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HideChatTests.swift; sourceTree = "<group>"; };
 		7D710000000000000000B004 /* MessageMentionsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessageMentionsTests.swift; sourceTree = "<group>"; };
 		7D2230000000000000000006 /* ChatDisplayNameTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatDisplayNameTests.swift; sourceTree = "<group>"; };
 		7D1F000000000000000000C7 /* GifMessageTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GifMessageTests.swift; sourceTree = "<group>"; };
@@ -742,6 +744,7 @@
 				7D7A000000000000000A002E /* GemBlitzTests.swift */,
 				7D680000000000000000B004 /* MessagePinsTests.swift */,
 				7D235000000000000000A004 /* MessageBookmarksTests.swift */,
+				7D245000000000000000A004 /* HideChatTests.swift */,
 				7D710000000000000000B004 /* MessageMentionsTests.swift */,
 				7D2230000000000000000006 /* ChatDisplayNameTests.swift */,
 				7D1F000000000000000000C7 /* GifMessageTests.swift */,
@@ -1482,6 +1485,7 @@
 				7D7A000000000000000A002D /* GemBlitzTests.swift in Sources */,
 				7D680000000000000000B003 /* MessagePinsTests.swift in Sources */,
 				7D235000000000000000A003 /* MessageBookmarksTests.swift in Sources */,
+				7D245000000000000000A003 /* HideChatTests.swift in Sources */,
 				7D710000000000000000B003 /* MessageMentionsTests.swift in Sources */,
 				7D2230000000000000000007 /* ChatDisplayNameTests.swift in Sources */,
 				7D1F000000000000000000C8 /* GifMessageTests.swift in Sources */,

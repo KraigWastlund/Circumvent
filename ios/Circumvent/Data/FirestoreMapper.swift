@@ -96,6 +96,7 @@ enum FirestoreMapper {
             typingAt: typingAt,
             lastReadAt: dateMap(data["lastReadAt"]),
             markedUnreadAt: dateMap(data["markedUnreadAt"]),
+            hiddenAt: dateMap(data["hiddenAt"]),
             mutedBy: boolMap(data["mutedBy"]),
             memberDisplayNames: stringMap(data["memberDisplayNames"]),
             threadStyle: (data["threadStyle"] as? String).flatMap(ThreadStyle.init(rawValue:)),
