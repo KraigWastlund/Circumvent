@@ -43,6 +43,19 @@ enum ImageProcessor {
         return PreparedImage(full: full, thumbnail: thumbnail)
     }
 
+    /// A small picture of a picked photo, for the message box. Nil when it can't be read;
+    /// sending it says what is wrong.
+    static func pickedThumbnail(from data: Data) -> UIImage? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceShouldCacheImmediately: true,
+            kCGImageSourceThumbnailMaxPixelSize: MediaLimits.thumbnailMaxPixel
+        ]
+        return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary).map { UIImage(cgImage: $0) }
+    }
+
     /// A pasted photo. An animated GIF, as GIF keyboards put on the pasteboard, is sent as it
     /// is so it keeps playing. One over the photo limits goes out as a still photo.
     static func preparePasted(from data: Data) throws -> PreparedImage {
@@ -255,6 +268,14 @@ enum VideoProcessor {
             return try await describe(exported: output, sizeBytes: size)
         }
         throw lastError
+    }
+
+    /// The first frame of a picked video, for the message box.
+    static func pickedThumbnail(from url: URL) async -> UIImage? {
+        let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
+        generator.appliesPreferredTrackTransform = true
+        generator.maximumSize = CGSize(width: MediaLimits.thumbnailMaxPixel, height: MediaLimits.thumbnailMaxPixel)
+        return (try? await generator.image(at: .zero).image).map { UIImage(cgImage: $0) }
     }
 
     /// A quick video message, which `VideoMessageWriter` already made small: the file is sent

@@ -419,6 +419,7 @@ struct ChatThreadView: View {
                     onLeft: {
                         hasLeft = true
                         showInfo = false
+                        mediaOutbox.unstageAll(chatId: chatId)
                     },
                     onSaveFailedAfterClose: { errorMessage = $0 }
                 )
@@ -680,6 +681,12 @@ struct ChatThreadView: View {
                 VideoMessagePreview(recorder: videoRecorder)
             }
 
+            let staged = mediaOutbox.staged(in: chatId)
+            // A recording goes out on its own; these wait for the next Send.
+            if !staged.isEmpty, !isRecording {
+                StagedMediaStrip(items: staged, onRemove: mediaOutbox.unstage)
+            }
+
             let suggestions = isRecording
                 ? []
                 : MessageMentions.suggestions(for: composer.mentionQuery, people: mentionCandidates)
@@ -698,7 +705,7 @@ struct ChatThreadView: View {
                             isPresenting: $isAttaching,
                             hasFormatting: formattedDraft != nil,
                             isStartingGame: isStartingGame,
-                            onPicked: sendPicked,
+                            onPicked: stagePicked,
                             onCaptured: sendCaptured,
                             onGif: sendGif,
                             onPoll: { showPollComposer = true },
@@ -749,7 +756,7 @@ struct ChatThreadView: View {
                 .accessibilityAction(named: "Send with effect", openEffectPicker)
                 .disabled(isRecording
                           ? holdActive || videoHoldActive
-                          : draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                          : staged.isEmpty && draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 .accessibilityLabel(recorder.isActive ? "Send voice message"
                                     : videoRecorder.isActive ? "Send video message" : "Send")
             }
@@ -1860,16 +1867,14 @@ struct ChatThreadView: View {
         player.play(arrival)
     }
 
-    private func sendPicked(_ items: [PhotosPickerItem]) {
-        guard let uid = appSession.auth.userId else { return }
+    /// Into the message box, to add text or take one out before sending.
+    private func stagePicked(_ items: [PhotosPickerItem]) {
+        guard appSession.auth.userId != nil else { return }
         errorMessage = nil
-        // Several photos at once: the first one is the reply.
-        for item in items {
-            mediaOutbox.send(item, chatId: chatId, senderId: uid, replyToId: takeReplyTarget())
-        }
+        mediaOutbox.stage(items, chatId: chatId)
     }
 
-    /// Photos pasted into the message box go out like picked ones.
+    /// Photos pasted into the message box go out right away.
     private func sendPasted(_ photos: [Data?]) {
         guard let uid = appSession.auth.userId else { return }
         errorMessage = photos.contains(nil) ? MediaError.unreadable.localizedDescription : nil
@@ -2103,6 +2108,7 @@ struct ChatThreadView: View {
         viewerTarget = nil
         errorMessage = nil
         cancelRecording()
+        mediaOutbox.unstageAll(chatId: chatId)
     }
 
     private func handleDraftChange(_ value: String) {
@@ -2311,6 +2317,13 @@ struct ChatThreadView: View {
         let text = composer.takeText() ?? draft
         var message = formattedDraft ?? RichText()
         message.sync(to: text)
+        if message.isBlank {
+            // Photos without text. An effect that was picked stays for the text to come.
+            formattedDraft = nil
+            draft = ""
+            sendStaged(text: nil, uid: uid)
+            return
+        }
         let effect = draftEffect
         formattedDraft = nil
         draftEffect = nil
@@ -2364,11 +2377,23 @@ struct ChatThreadView: View {
         sendText(message, effect: effect, plainMentions: plainMentions, uid: uid)
     }
 
+    /// Sends the photos and videos in the message box, if any, and `text` after them.
+    private func sendStaged(text: PendingText?, uid: String) {
+        guard !mediaOutbox.staged(in: chatId).isEmpty else { return }
+        errorMessage = nil
+        mediaOutbox.sendStaged(chatId: chatId, senderId: uid, text: text, replyToId: takeReplyTarget())
+    }
+
     private func sendText(_ message: RichText, effect: MessageEffect?, plainMentions: Set<String>, uid: String) {
         guard !message.isBlank else { return }
         lastTypingPublish = nil
-        let replyToId = takeReplyTarget()
         let mentions = MessageMentions.mentioned(in: message.trimmed().text, people: mentionCandidates, plain: plainMentions)
+        if !mediaOutbox.staged(in: chatId).isEmpty {
+            // If it can't be sent, it stays in the thread with Retry, like the photos.
+            sendStaged(text: PendingText(text: message, effect: effect, mentions: mentions), uid: uid)
+            return
+        }
+        let replyToId = takeReplyTarget()
         let auth = appSession.auth
         Task {
             do {

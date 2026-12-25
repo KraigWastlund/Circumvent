@@ -163,12 +163,15 @@ struct PendingMediaBubble: View {
     /// Otherwise left-aligned, indented by this much (every other style).
     var leadingInset: CGFloat? = nil
     @Environment(\.threadSurface) private var surface
+    @Environment(AppSession.self) private var appSession: AppSession?
 
     var body: some View {
         HStack {
             if leadingInset == nil { Spacer(minLength: 48) }
             VStack(alignment: leadingInset == nil ? .trailing : .leading, spacing: 4) {
-                if item.kind == .audio {
+                if let text = item.text {
+                    pendingText(text)
+                } else if item.kind == .audio {
                     if surface.isOverPhoto {
                         PendingVoiceContent(
                             item: item,
@@ -231,6 +234,42 @@ struct PendingMediaBubble: View {
         .accessibilityElement(children: .contain)
     }
 
+    /// Laid out like the message it becomes.
+    private func pendingText(_ text: PendingText) -> some View {
+        let message = text.text.trimmed()
+        let hasBubble = text.effect != nil || BigEmoji.count(in: message) == nil
+        let colors = textColors
+        return FormattedMessageText(
+            richText: message,
+            background: colors.solid,
+            textColor: colors.text,
+            mentionedNames: Array(text.mentions.values)
+        )
+        .foregroundStyle(colors.text)
+        .padding(.horizontal, hasBubble ? 12 : 4)
+        .padding(.vertical, hasBubble ? 8 : 0)
+        .background(hasBubble ? colors.fill : .clear, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        // Paler text would be hard to read over a background photo.
+        .opacity(surface.isOverPhoto ? 1 : 0.8)
+    }
+
+    private var textColors: (fill: Color, solid: Color, text: Color) {
+        let hex = leadingInset == nil ? appSession?.profile?.avatarColor : nil
+        let textHex = appSession?.profile?.bubbleTextColor
+        if surface.isOverPhoto {
+            guard let glass = ThreadGlass.bubble(hex: hex, textHex: textHex) else {
+                return (ThreadGlass.panel(), Color(.systemBackground), .primary)
+            }
+            return (glass.fill, glass.solid, glass.text)
+        }
+        if let colors = ProfileBubbleColors(hex: hex, textHex: textHex) {
+            return (colors.background, colors.background, colors.foreground)
+        }
+        return leadingInset == nil
+            ? (.accentFill, .accentFill, .onAccentFill)
+            : (.appSurface, .appSurface, .primary)
+    }
+
     @ViewBuilder
     private var preview: some View {
         if let data = item.previewJPEG, let image = UIImage(data: data) {
@@ -251,7 +290,7 @@ struct PendingMediaBubble: View {
                 .symbolRenderingMode(.palette)
                 .foregroundStyle(.white, .red)
                 .accessibilityLabel("Not delivered")
-        case .preparing:
+        case .waiting, .preparing:
             ProgressView()
                 .controlSize(.large)
                 .tint(.white)
@@ -270,6 +309,7 @@ struct PendingMediaBubble: View {
     private var statusText: String {
         let noun = item.kind.noun
         switch item.phase {
+        case .waiting: return "Sends after the \(noun)"
         case .preparing: return "Preparing \(noun)…"
         case .uploading(let value): return "Uploading \(Int((value * 100).rounded()))%"
         case .sending: return "Sending…"

@@ -1,4 +1,6 @@
 import XCTest
+import PhotosUI
+import SwiftUI
 import CoreGraphics
 import ImageIO
 import UniformTypeIdentifiers
@@ -383,6 +385,84 @@ final class M3MediaTests: XCTestCase {
         outbox.setPhase(.sending, for: "nope")
         outbox.remove(id: "nope")
         XCTAssertEqual(outbox.items.count, 1)
+    }
+
+    // MARK: - Photos in the message box
+
+    private func outboxWithText(after mediaIds: [String]) -> MediaOutboxState {
+        var outbox = MediaOutboxState()
+        for (index, id) in mediaIds.enumerated() {
+            outbox.enqueue(PendingMedia(
+                id: id, chatId: "c1", kind: .image, createdAt: Date(timeIntervalSince1970: Double(index))
+            ))
+        }
+        var item = PendingMedia(id: "text", chatId: "c1", kind: .image, createdAt: Date(timeIntervalSince1970: 100))
+        item.text = PendingText(text: RichText("Hello"))
+        outbox.enqueue(item, after: Set(mediaIds))
+        return outbox
+    }
+
+    func testTextGoesOutAfterAllItsPhotos() {
+        var outbox = outboxWithText(after: ["a", "b"])
+        XCTAssertEqual(outbox.items(for: "c1").map(\.id), ["a", "b", "text"])
+        XCTAssertEqual(outbox.item(id: "text")?.phase, .waiting)
+        XCTAssertNil(outbox.settle(mediaId: "other", wasSent: true))
+        XCTAssertNil(outbox.settle(mediaId: "b", wasSent: true))
+        XCTAssertNil(outbox.settle(mediaId: "b", wasSent: true), "each photo counts once")
+        XCTAssertEqual(outbox.item(id: "text")?.phase, .waiting)
+        XCTAssertEqual(outbox.settle(mediaId: "a", wasSent: true), "text")
+        XCTAssertNil(outbox.settle(mediaId: "a", wasSent: true), "it goes out once")
+    }
+
+    func testTextGoesOutWhenOnlySomePhotosAreDiscarded() {
+        var outbox = outboxWithText(after: ["a", "b"])
+        XCTAssertNil(outbox.settle(mediaId: "a", wasSent: true))
+        XCTAssertEqual(outbox.settle(mediaId: "b", wasSent: false), "text")
+    }
+
+    func testTextAsksWhenNoneOfItsPhotosWereSent() {
+        var outbox = outboxWithText(after: ["a"])
+        XCTAssertNil(outbox.settle(mediaId: "a", wasSent: false))
+        XCTAssertEqual(outbox.item(id: "text")?.isFailed, true)
+        XCTAssertEqual(outbox.item(id: "text")?.canRetry, true)
+    }
+
+    func testSigningOutForgetsWaitingText() {
+        var outbox = outboxWithText(after: ["a", "b"])
+        _ = outbox.settle(mediaId: "a", wasSent: true)
+        outbox.removeAll()
+        XCTAssertNil(outbox.settle(mediaId: "b", wasSent: false))
+        XCTAssertTrue(outbox.items.isEmpty)
+    }
+
+    @MainActor
+    func testPickedPhotosWaitInTheirChat() throws {
+        let outbox = MediaOutbox()
+        let items = (0..<8).map { PhotosPickerItem(itemIdentifier: "photo\($0)") }
+        outbox.stage(items, chatId: "c1")
+        outbox.stage([items[0]], chatId: "c2")
+        XCTAssertEqual(outbox.staged(in: "c1").map(\.item), items)
+        XCTAssertEqual(outbox.roomToStage(in: "c1"), 2)
+        XCTAssertTrue(outbox.state.items.isEmpty, "nothing is sent yet")
+
+        outbox.stage(items, chatId: "c1")
+        XCTAssertEqual(outbox.staged(in: "c1").count, MediaLimits.maxPicked)
+        XCTAssertEqual(outbox.roomToStage(in: "c1"), 0)
+
+        outbox.unstage(try XCTUnwrap(outbox.staged(in: "c1").first).id)
+        XCTAssertEqual(outbox.staged(in: "c1").first?.item, items[1])
+        outbox.unstageAll(chatId: "c1")
+        XCTAssertTrue(outbox.staged(in: "c1").isEmpty)
+        XCTAssertEqual(outbox.staged(in: "c2").count, 1)
+        outbox.discardAll()
+        XCTAssertTrue(outbox.staged.isEmpty)
+    }
+
+    func testPickedPhotoThumbnail() throws {
+        let photo = try Self.encodedImage(width: 1200, height: 600, type: .jpeg)
+        let thumbnail = try XCTUnwrap(ImageProcessor.pickedThumbnail(from: photo))
+        XCTAssertEqual(thumbnail.size, CGSize(width: 480, height: 240))
+        XCTAssertNil(ImageProcessor.pickedThumbnail(from: Data([1, 2, 3])))
     }
 
     func testUploadProgressWeighting() {
