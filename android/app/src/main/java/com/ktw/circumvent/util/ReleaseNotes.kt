@@ -20,6 +20,14 @@ object ReleaseNotes {
     /** Every build's notes, newest first. */
     val all: List<ReleaseNote> = listOf(
         ReleaseNote(
+            build = 7,
+            version = "1.1",
+            date = LocalDate.of(2026, 12, 25),
+            notes = """
+                • Latest 1.1 updates and bug fixes.
+            """.trimIndent(),
+        ),
+        ReleaseNote(
             build = 6,
             version = "1.1",
             date = LocalDate.of(2026, 12, 25),
