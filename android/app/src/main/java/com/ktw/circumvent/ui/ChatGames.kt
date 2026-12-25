@@ -8,6 +8,8 @@ import com.ktw.circumvent.data.GameException.Reason
 import com.ktw.circumvent.data.GameRepository
 import com.ktw.circumvent.data.GameSource
 import com.ktw.circumvent.data.GemMoves
+import com.ktw.circumvent.data.HuntDictionary
+import com.ktw.circumvent.data.HuntWords
 import com.ktw.circumvent.data.keepListening
 import com.ktw.circumvent.model.FollowedGame
 import com.ktw.circumvent.model.GameKind
@@ -36,7 +38,12 @@ class ChatGames(
     val scope: CoroutineScope,
     val source: GameSource = GameRepository(),
     private val gemMoves: () -> GemMoves = { GemMoves.shared },
+    private val huntWords: () -> HuntWords = { HuntWords.shared },
+    private val huntDictionary: () -> HuntDictionary = { HuntDictionary.shared },
 ) {
+    /** The latest game of Word Hunt that was opened. Its time runs on after its screen closes. */
+    private var hunt: WordHuntPlay? = null
+
     private val games = mutableMapOf<String, StateFlow<FollowedGame>>()
 
     /** People in the games that showed, whose names are needed. Some may have left the chat. */
@@ -82,6 +89,8 @@ class ChatGames(
         GameKind.WordGuessGame -> WordGuessPlay(gameId, this, today)
         is GameKind.TriviaGame -> TriviaPlay(gameId, kind, this)
         GameKind.GemBlitzGame -> GemBlitzPlay(gameId, this, gemMoves(), today)
+        GameKind.WordHuntGame -> hunt?.takeIf { it.gameId == gameId && it.isRunning }
+            ?: WordHuntPlay(gameId, this, huntWords(), huntDictionary(), today = today).also { hunt = it }
     }
 
     private companion object {

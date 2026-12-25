@@ -22,6 +22,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -170,18 +171,25 @@ private fun BoardPage(
 private val SideWidth = 150.dp
 private val HeaderHeight = 100.dp
 
+/** @param isAnnounced TalkBack says each change. */
 @Composable
-private fun Counter(label: String, value: String, modifier: Modifier) = Column(
+internal fun Counter(
+    label: String,
+    value: String,
+    modifier: Modifier,
+    valueColor: Color = Color.Unspecified,
+    isAnnounced: Boolean = true,
+) = Column(
     modifier
         .background(MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(14.dp))
         .padding(horizontal = 14.dp, vertical = 8.dp)
         .clearAndSetSemantics {
             contentDescription = "$label: $value"
-            liveRegion = LiveRegionMode.Polite
+            if (isAnnounced) liveRegion = LiveRegionMode.Polite
         },
 ) {
     Text(label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-    Text(value, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, maxLines = 1)
+    Text(value, color = valueColor, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, maxLines = 1)
 }
 
 @Composable

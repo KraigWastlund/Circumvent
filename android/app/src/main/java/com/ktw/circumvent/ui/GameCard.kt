@@ -19,6 +19,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.outlined.Abc
 import androidx.compose.material.icons.outlined.Diamond
+import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Quiz
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -104,6 +105,7 @@ internal val GameKind.icon: ImageVector
         GameKind.WordGuessGame -> Icons.Outlined.Abc
         is GameKind.TriviaGame -> Icons.Outlined.Quiz
         GameKind.GemBlitzGame -> Icons.Outlined.Diamond
+        GameKind.WordHuntGame -> Icons.Outlined.GridView
     }
 
 /** Names with "3/6" or "8", best first, with a trophy for the winners, and with [showPatterns] their colors in Word Guess. */
@@ -118,7 +120,10 @@ internal fun PlayerScoreList(scores: List<PlayerScore>, color: Color, showPatter
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     val weight = if (player.isWinner) FontWeight.SemiBold else FontWeight.Normal
                     val style = MaterialTheme.typography.bodyMedium
-                    Text(player.name, style = style, fontWeight = weight, color = color, modifier = Modifier.weight(1f))
+                    Column(Modifier.weight(1f)) {
+                        Text(player.name, style = style, fontWeight = weight, color = color)
+                        player.detail?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = color) }
+                    }
                     if (player.isWinner) {
                         Icon(Icons.Filled.EmojiEvents, contentDescription = null, tint = color, modifier = Modifier.size(16.dp))
                     }

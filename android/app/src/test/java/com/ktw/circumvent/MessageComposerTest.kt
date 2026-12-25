@@ -144,11 +144,13 @@ class MessageComposerTest {
     }
 
     @Test
-    fun gemBlitzComesAfterWordGuess() {
+    fun dailyGamesComeAfterTrivia() {
         var started = 0
-        val menu = ComposerMenu(onWordGuess = {}, onTrivia = {}, isTriviaReady = true, onGemBlitz = { started++ })
+        val menu = ComposerMenu(
+            onWordGuess = {}, onTrivia = {}, isTriviaReady = true, onGemBlitz = {}, onWordHunt = { started++ },
+        )
         val games = menu.itemsBehind(listOf("Game"))
-        assertEquals(listOf("Trivia", "Word Guess", "Gem Blitz"), games.map { it.label })
+        assertEquals(listOf("Trivia", "Word Guess", "Gem Blitz", "Word Hunt"), games.map { it.label })
         games.last().onClick()
         assertEquals(1, started)
     }

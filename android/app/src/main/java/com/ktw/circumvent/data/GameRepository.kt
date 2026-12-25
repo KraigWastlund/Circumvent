@@ -14,6 +14,7 @@ import com.ktw.circumvent.model.StartedGame
 import com.ktw.circumvent.model.TriviaEntry
 import com.ktw.circumvent.model.TriviaStatus
 import com.ktw.circumvent.model.WordGuessState
+import com.ktw.circumvent.model.WordHuntEntry
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
@@ -36,7 +37,7 @@ interface GameSource {
     /** Only for people who are done, or once the game has ended. */
     fun observeResults(chatId: String, gameId: String): Flow<Reading<GameResults?>>
 
-    /** Starts a game, which posts its card. For Word Guess and Gem Blitz it can be the one the chat already has today. */
+    /** Starts a game, which posts its card. For Word Guess, Gem Blitz and Word Hunt it can be the one the chat already has today. */
     suspend fun start(chatId: String, kind: GameKind): StartedGame
 
     /** Takes a place in a game of Word Guess, or gets back to one that was left halfway. */
@@ -62,6 +63,12 @@ interface GameSource {
      * that the same result comes back.
      */
     suspend fun submitMoves(chatId: String, gameId: String, moves: List<GemMove>, score: Int): GemBlitzEntry.Played
+
+    /** Takes a place in a game of Word Hunt, which starts the time, and gets its grid, or the result of someone who has played. */
+    suspend fun joinWordHunt(chatId: String, gameId: String): WordHuntEntry
+
+    /** Sends all words. The server looks them up again and counts its own score. Only the first ones count, as for moves. */
+    suspend fun submitWords(chatId: String, gameId: String, words: List<String>, score: Int): WordHuntEntry.Played
 }
 
 /**
@@ -116,6 +123,12 @@ class GameRepository(
 
     override suspend fun submitMoves(chatId: String, gameId: String, moves: List<GemMove>, score: Int): GemBlitzEntry.Played =
         call("submitGame", GameMapper.movesRequest(chatId, gameId, moves, score)) { GameMapper.gemBlitzEntry(it) as? GemBlitzEntry.Played }
+
+    override suspend fun joinWordHunt(chatId: String, gameId: String): WordHuntEntry =
+        call("joinGame", GameMapper.joinRequest(chatId, gameId), GameMapper::wordHuntEntry)
+
+    override suspend fun submitWords(chatId: String, gameId: String, words: List<String>, score: Int): WordHuntEntry.Played =
+        call("submitGame", GameMapper.wordsRequest(chatId, gameId, words, score)) { GameMapper.wordHuntEntry(it) as? WordHuntEntry.Played }
 
     private suspend fun <T : Any> call(name: String, request: Map<String, Any>, map: (Any?) -> T?): T {
         val reply = try {

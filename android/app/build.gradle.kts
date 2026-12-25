@@ -38,6 +38,9 @@ android {
         }
     }
 
+    // The dictionary of Word Hunt, the same file the functions use.
+    sourceSets.getByName("main").assets.srcDir("../../firebase/functions/words")
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

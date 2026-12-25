@@ -9,6 +9,7 @@ import com.ktw.circumvent.model.GemBlitzEntry
 import com.ktw.circumvent.model.GemBlitzResults
 import com.ktw.circumvent.model.GemMove
 import com.ktw.circumvent.model.GuessPattern
+import com.ktw.circumvent.model.HuntGrid
 import com.ktw.circumvent.model.JudgedGuess
 import com.ktw.circumvent.model.LetterMark
 import com.ktw.circumvent.model.StartedGame
@@ -21,6 +22,9 @@ import com.ktw.circumvent.model.TriviaResults
 import com.ktw.circumvent.model.WordGuess
 import com.ktw.circumvent.model.WordGuessResults
 import com.ktw.circumvent.model.WordGuessState
+import com.ktw.circumvent.model.WordHunt
+import com.ktw.circumvent.model.WordHuntEntry
+import com.ktw.circumvent.model.WordHuntResults
 import java.util.Locale
 
 /**
@@ -44,6 +48,9 @@ object GameMapper {
 
     fun movesRequest(chatId: String, gameId: String, moves: List<GemMove>, score: Int): Map<String, Any> =
         joinRequest(chatId, gameId) + mapOf("moves" to moves.map { it.code }, "score" to score)
+
+    fun wordsRequest(chatId: String, gameId: String, words: List<String>, score: Int): Map<String, Any> =
+        joinRequest(chatId, gameId) + mapOf("words" to words, "score" to score)
 
     fun started(reply: Any?): StartedGame? {
         val fields = reply as? Map<*, *>
@@ -104,10 +111,36 @@ object GameMapper {
         )
     }
 
+    /** From the reply to joining a game of Word Hunt, or sending the words. */
+    fun wordHuntEntry(reply: Any?): WordHuntEntry? {
+        val fields = reply as? Map<*, *> ?: return null
+        val result = fields["result"] as? Map<*, *> ?: return WordHuntEntry.Start(
+            grid = strings(fields["grid"])?.takeIf { it.size == WordHunt.GRID_SIZE * WordHunt.GRID_SIZE }?.let(::HuntGrid)
+                ?: return null,
+            msLeft = (fields["msLeft"] as? Number)?.toLong() ?: return null,
+        )
+        return WordHuntEntry.Played(
+            score = int(result["score"]) ?: return null,
+            words = strings(result["words"]) ?: return null,
+            results = wordHuntResults(result) ?: return null,
+            isFinished = result["finished"] == true,
+        )
+    }
+
+    private fun strings(value: Any?): List<String>? = (value as? List<*>)?.map { it as? String ?: return null }
+
+    private fun wordHuntResults(data: Map<*, *>): WordHuntResults? = WordHuntResults(
+        scores = scores(data) ?: return null,
+        bestWords = (data["bestWords"] as? Map<*, *> ?: return null).entries.associate { (uid, word) ->
+            (uid as? String ?: return null) to (word as? String ?: return null)
+        },
+    )
+
     /** From `results/current` of any kind of game. */
     fun results(data: Map<*, *>): GameResults? = when {
         "patterns" in data -> wordGuessResults(data)
         "questions" in data -> triviaResults(data)
+        "bestWords" in data -> wordHuntResults(data)
         else -> gemBlitzResults(data)
     }
 
@@ -149,7 +182,7 @@ object GameMapper {
         (value as? String)?.takeIf { it.length == WordGuess.WORD_LENGTH }?.uppercase(Locale.ROOT)
 
     fun game(data: Map<String, *>): ChatGame? {
-        if (data["kind"] !in listOf(WordGuess.KIND, Trivia.KIND, GemBlitz.KIND)) return null
+        if (data["kind"] !in listOf(WordGuess.KIND, Trivia.KIND, GemBlitz.KIND, WordHunt.KIND)) return null
         val status = (data["status"] as? String)?.takeIf { it == "open" || it == "finished" } ?: return null
         return ChatGame(
             isFinished = status == "finished",
@@ -164,6 +197,7 @@ object GameMapper {
         return when (game?.get("kind")) {
             WordGuess.KIND -> GameKind.WordGuessGame
             GemBlitz.KIND -> GameKind.GemBlitzGame
+            WordHunt.KIND -> GameKind.WordHuntGame
             Trivia.KIND -> TriviaLevel.fromWire(game["level"])?.let { GameKind.TriviaGame(it) }
             else -> null
         }

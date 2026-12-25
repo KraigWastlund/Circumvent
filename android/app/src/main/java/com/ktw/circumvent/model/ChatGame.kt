@@ -29,6 +29,11 @@ sealed interface GameKind {
         override val wire = GemBlitz.KIND
         override val name = GemBlitz.NAME
     }
+
+    data object WordHuntGame : GameKind {
+        override val wire = WordHunt.KIND
+        override val name = WordHunt.NAME
+    }
 }
 
 /** `chats/{chatId}/games/{gameId}`: who has a place and who is done. */
@@ -56,11 +61,14 @@ data class TriviaResults(val questions: List<AnsweredTriviaQuestion>, val scores
 
 data class GemBlitzResults(val scores: Map<String, Int>) : GameResults
 
+/** @param bestWords The longest word of everyone who found one. */
+data class WordHuntResults(val scores: Map<String, Int>, val bestWords: Map<String, String>) : GameResults
+
 /** What starting a game gave: its id, and how it stands when it isn't a new one. */
 data class StartedGame(val gameId: String, val today: TodaysGame? = null)
 
 /**
- * A chat has one game a day of Word Guess and of Gem Blitz, the same for everyone. This is how
+ * A chat has one game a day each of Word Guess, Gem Blitz and Word Hunt, the same for everyone. This is how
  * today's stands for someone who asked for a new one. The texts are the same as on iPhone.
  */
 enum class TodaysGame(val wire: String) {

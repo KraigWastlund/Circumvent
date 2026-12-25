@@ -7,6 +7,7 @@ import com.ktw.circumvent.model.GameResults
 import com.ktw.circumvent.model.GemBlitzResults
 import com.ktw.circumvent.model.TriviaResults
 import com.ktw.circumvent.model.WordGuessResults
+import com.ktw.circumvent.model.WordHuntResults
 
 /** One person in the scores of a game. */
 sealed interface PlayerScore {
@@ -15,6 +16,9 @@ sealed interface PlayerScore {
 
     /** Beside the name. */
     val points: String
+
+    /** Below the name. */
+    val detail: String? get() = null
     val isWinner: Boolean
 
     /** The whole row for TalkBack. */
@@ -74,6 +78,8 @@ data class GameCardState(
                     TriviaTexts.scores(game.playedIds, results.scores, name).let { it to TriviaTexts.result(it) }
                 is GemBlitzResults ->
                     GemBlitzTexts.scores(game.playedIds, results.scores, name).let { it to GemBlitzTexts.result(it) }
+                is WordHuntResults ->
+                    WordHuntTexts.scores(game.playedIds, results, name).let { it to WordHuntTexts.result(it) }
                 null -> emptyList<PlayerScore>() to null
             }
             return GameCardState(status?.takeIf { scores.isNotEmpty() } ?: "This game has ended", scores, SEE_RESULTS)

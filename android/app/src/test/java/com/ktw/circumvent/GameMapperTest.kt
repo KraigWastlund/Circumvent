@@ -9,6 +9,7 @@ import com.ktw.circumvent.model.GameKind
 import com.ktw.circumvent.model.GemBlitzEntry
 import com.ktw.circumvent.model.GemBlitzResults
 import com.ktw.circumvent.model.GemMove
+import com.ktw.circumvent.model.HuntGrid
 import com.ktw.circumvent.model.LetterMark.ABSENT
 import com.ktw.circumvent.model.LetterMark.CORRECT
 import com.ktw.circumvent.model.LetterMark.PRESENT
@@ -19,6 +20,8 @@ import com.ktw.circumvent.model.TriviaEntry
 import com.ktw.circumvent.model.TriviaLevel
 import com.ktw.circumvent.model.TriviaResults
 import com.ktw.circumvent.model.WordGuessState
+import com.ktw.circumvent.model.WordHuntEntry
+import com.ktw.circumvent.model.WordHuntResults
 import com.ktw.circumvent.util.MessageEditing
 import java.io.File
 import org.json.JSONArray
@@ -44,6 +47,8 @@ internal object GameContract {
     fun trivia(vararg path: String) = path.fold(trivia as Any?) { value, key -> (value as Map<*, *>)[key] } as Map<String, Any?>
 
     fun gemBlitz(vararg path: String) = trivia("gemBlitz", *path)
+
+    fun wordHunt(vararg path: String) = trivia("wordHunt", *path)
 
     fun at(vararg path: String): Any? = path.fold(wordGuess as Any?) { value, key -> (value as Map<*, *>)[key] }
 
@@ -136,6 +141,31 @@ class GameMapperTest {
     }
 
     @Test
+    fun wordHuntRequestsAndReplies() {
+        assertEquals(GameContract.wordHunt("startGame", "request"), GameMapper.startRequest("chat1", GameKind.WordHuntGame))
+        for ((reply, today) in listOf("reply" to null, "replyWhenStarted" to TodaysGame.STARTED, "replyWhenPlayed" to TodaysGame.PLAYED)) {
+            assertEquals(StartedGame("game1", today), GameMapper.started(GameContract.wordHunt("startGame", reply)))
+        }
+        val words = listOf("star", "quilt", "tequila", "nit")
+        assertEquals(GameContract.wordHunt("submitGame", "request"), GameMapper.wordsRequest("chat1", "game1", words, 3100))
+        assertEquals(
+            WordHuntEntry.Start(HuntGrid("s t a r e l i n d qu o g e a r t".split(" ")), 90_000),
+            GameMapper.wordHuntEntry(GameContract.wordHunt("joinGame", "replyBeforePlaying")),
+        )
+        assertEquals(
+            WordHuntEntry.Played(3100, words, WordHuntResults(mapOf("ann" to 3100), mapOf("ann" to "tequila")), isFinished = false),
+            GameMapper.wordHuntEntry(GameContract.wordHunt("submitGame", "reply")),
+        )
+        val played = GameMapper.wordHuntEntry(GameContract.wordHunt("joinGame", "replyAfterPlaying")) as WordHuntEntry.Played
+        assertTrue(played.isFinished)
+        assertEquals(played.results, GameMapper.results(GameContract.wordHunt("results")))
+        assertEquals(WordHuntResults(emptyMap(), emptyMap()), GameMapper.results(GameContract.wordHunt("newResults")))
+        assertNull(GameMapper.wordHuntEntry(null))
+        assertNull(GameMapper.wordHuntEntry(mapOf("grid" to listOf("a", "b"), "msLeft" to 90_000)))
+        assertTrue(GameMapper.game(GameContract.wordHunt("finishedGame"))!!.isFinished)
+    }
+
+    @Test
     fun gemBlitzRequestsAndReplies() {
         assertEquals(GameContract.gemBlitz("startGame", "request"), GameMapper.startRequest("chat1", GameKind.GemBlitzGame))
         for ((reply, today) in listOf("reply" to null, "replyWhenStarted" to TodaysGame.STARTED, "replyWhenPlayed" to TodaysGame.PLAYED)) {
@@ -195,6 +225,9 @@ class GameMapperTest {
         val gems = message(GameContract.gemBlitz("card"))
         assertEquals(GameKind.GemBlitzGame, gems.game)
         assertEquals(GameContract.trivia("gemBlitz")["chatPreview"], MessageHelpers.previewText(gems))
+        val hunt = message(GameContract.wordHunt("card"))
+        assertEquals(GameKind.WordHuntGame, hunt.game)
+        assertEquals(GameContract.trivia("wordHunt")["chatPreview"], MessageHelpers.previewText(hunt))
         // A level from a later version: the card shows its text.
         val unknown = message(GameContract.trivia("card") + ("game" to mapOf("id" to "game1", "kind" to "trivia", "level" to "expert")))
         assertNull(unknown.game)

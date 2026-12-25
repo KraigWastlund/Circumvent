@@ -22,6 +22,7 @@ import androidx.compose.material.icons.outlined.AddCircleOutline
 import androidx.compose.material.icons.outlined.Checklist
 import androidx.compose.material.icons.outlined.Diamond
 import androidx.compose.material.icons.outlined.GifBox
+import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.Quiz
@@ -66,6 +67,7 @@ import com.ktw.circumvent.model.GemBlitz
 import com.ktw.circumvent.model.Trivia
 import com.ktw.circumvent.model.TriviaLevel
 import com.ktw.circumvent.model.WordGuess
+import com.ktw.circumvent.model.WordHunt
 import kotlin.math.floor
 import kotlinx.coroutines.flow.drop
 
@@ -95,6 +97,7 @@ class ComposerMenu(
     /** Enough questions are loaded (`GameRepository.observeTriviaReady`). Without them there is no Trivia row. */
     private val isTriviaReady: Boolean = false,
     private val onGemBlitz: (() -> Unit)? = null,
+    private val onWordHunt: (() -> Unit)? = null,
 ) {
     /** Marks the + button when the draft has more than the message box shows. */
     val badge: String? get() = effect?.symbol ?: "Aa".takeIf { hasFormatting }
@@ -115,6 +118,7 @@ class ComposerMenu(
             },
             onWordGuess?.let { ComposerMenuItem(WordGuess.NAME, Icons.Outlined.Abc, onClick = it) },
             onGemBlitz?.let { ComposerMenuItem(GemBlitz.NAME, Icons.Outlined.Diamond, onClick = it) },
+            onWordHunt?.let { ComposerMenuItem(WordHunt.NAME, Icons.Outlined.GridView, onClick = it) },
         )
 
     val items: List<ComposerMenuItem>

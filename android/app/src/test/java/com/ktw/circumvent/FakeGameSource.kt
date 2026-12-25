@@ -10,6 +10,7 @@ import com.ktw.circumvent.model.GemMove
 import com.ktw.circumvent.model.StartedGame
 import com.ktw.circumvent.model.TriviaEntry
 import com.ktw.circumvent.model.WordGuessState
+import com.ktw.circumvent.model.WordHuntEntry
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 
@@ -25,5 +26,8 @@ internal open class FakeGameSource : GameSource {
     override suspend fun submit(chatId: String, gameId: String, answers: List<Int>): TriviaEntry.Played = error("Not used")
     override suspend fun joinGemBlitz(chatId: String, gameId: String): GemBlitzEntry = error("Not used")
     override suspend fun submitMoves(chatId: String, gameId: String, moves: List<GemMove>, score: Int): GemBlitzEntry.Played =
+        error("Not used")
+    override suspend fun joinWordHunt(chatId: String, gameId: String): WordHuntEntry = error("Not used")
+    override suspend fun submitWords(chatId: String, gameId: String, words: List<String>, score: Int): WordHuntEntry.Played =
         error("Not used")
 }
