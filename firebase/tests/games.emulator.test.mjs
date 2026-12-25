@@ -604,6 +604,73 @@ describe("Word Hunt", () => {
   });
 });
 
+describe("Links", () => {
+  const links = contract.links;
+  const startLinks = async (uid = "ann") => (await call("startGame", uid, {kind: "links"})).gameId;
+  const tryWords = (uid, gameId, words, turn) => call("guessLinks", uid, {gameId, words, turn});
+  /** Joins and finds every group, after a mistake with one word of each. */
+  const playLinks = async (uid, gameId) => {
+    await join(uid, gameId);
+    const {groups} = await read(secrets(gameId));
+    const tries = [groups.map(({words}) => words[0]), ...groups.map(({words}) => words)];
+    let reply;
+    for (const [turn, words] of tries.entries()) {
+      reply = await tryWords(uid, gameId, words, turn);
+    }
+    return reply;
+  };
+
+  it("runs from the card to the result, in the agreed shapes", async () => {
+    await setMembers(["ann", "ben"]);
+    const gameId = await startLinks();
+    const {createdAt: sentAt, ...cardFields} = await read(card(gameId));
+    assert.deepEqual(cardFields, {senderId: "ann", type: "text", text: links.card.text, game: {id: gameId, kind: "links"}});
+    assert.equal((await read(chat)).lastMessageText, links.chatPreview);
+    assert.deepEqual(shape(await read(results(gameId))), shape(links.newResults));
+    assert.deepEqual(shape(await read(secrets(gameId))), shape(links.newSecrets));
+    await functions.onMessageCreated.run({params: {chatId: "family", messageId: gameId}, data: await card(gameId).get()});
+    assert.equal(sent.pop().notification.body, `Ann: ${links.startedNotification}`);
+
+    const joined = await join("ann", gameId);
+    assert.deepEqual(shape(joined), shape(links.joinGame.replyBeforeGuessing));
+    assert.deepEqual((await join("ben", gameId)).board.words, joined.board.words);
+    const {startedAt} = await read(secrets(gameId));
+    const ann = await playLinks("ann", gameId);
+    assert.deepEqual((await read(secrets(gameId))).startedAt, startedAt);
+    assert.deepEqual(shape(ann), shape(links.guessLinks.lastReply));
+    assert.deepEqual(ann.result.patterns.ann, ["0123", "0000", "1111", "2222", "3333"]);
+    assert.deepEqual(shape(await read(game(gameId))), shape(links.openGame));
+    await playLinks("ben", gameId);
+    assert.deepEqual(shape(await read(game(gameId))), shape(links.finishedGame));
+    assert.deepEqual(shape(await read(results(gameId))), shape(links.results));
+    assert.deepEqual(sent.map(({token}) => token), ["token-ann"]);
+    assert.match(sent[0].notification.body, /at Links with all 4 groups$|won Links with all 4 groups$/);
+  });
+
+  it("counts a try once when it is sent twice together", RACE, async () => {
+    const gameId = await startLinks();
+    const {words} = (await join("ann", gameId)).board;
+    await Promise.all([1, 2].map(() => tryWords("ann", gameId, words.slice(0, 4), 0)));
+    assert.equal((await join("ann", gameId)).board.guesses.length, 1);
+  });
+
+  it("gives a chat one game when two people start it together", RACE, async () => {
+    const replies = await Promise.all(["ann", "ben"].map((uid) => call("startGame", uid, {kind: "links"})));
+    assert.deepEqual(replies.map(({already}) => already ?? "new").sort(), ["new", "started"]);
+    assert.equal((await read(db.doc("linksHistory/family"))).latest.gameId, replies[0].gameId);
+  });
+
+  it("forgets everything of someone who deletes their account", async () => {
+    const gameId = await startLinks();
+    await playLinks("ann", gameId);
+    await playLinks("ben", gameId);
+    await deleteAccount("ben");
+    const after = await Promise.all([game, results, secrets].map((ref) => read(ref(gameId))));
+    assert.doesNotMatch(JSON.stringify(after), /"ben"/);
+    assert.equal(after[2].guesses.ann.length, 5);
+  });
+});
+
 describe("the job that ends games", () => {
   it("ends only what is due, once", async () => {
     const [due, later] = [await start(), await start()];

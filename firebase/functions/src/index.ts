@@ -33,6 +33,7 @@ import {
   GAME_KIND,
   GAME_TEXTS,
   gameSecretsId,
+  handleGuessLinks,
   handleGuessWord,
   handleJoinGame,
   handleStartGame,
@@ -44,6 +45,7 @@ import {
   type GameTransaction,
 } from "./games";
 import {GEM_BLITZ_KIND} from "./gemBlitz";
+import {LINKS_KIND} from "./links";
 import {WORD_HUNT_KIND} from "./wordHunt";
 import {
   handleAddGroupMemberByUid,
@@ -1101,6 +1103,10 @@ function gameDeps(card: CardSettings = {starterName: "", encrypt: false}) {
           const {grid} = game;
           tx.create(resultsRef(chatId, gameId), {grid, scores: {}, bestWords: {}});
           tx.create(secretsRef(chatId, gameId), {chatId, gameId, grid, startedAt: {}, words: {}});
+        } else if (game.kind === LINKS_KIND) {
+          const {groups, words} = game;
+          tx.create(resultsRef(chatId, gameId), {groups, patterns: {}, seconds: {}});
+          tx.create(secretsRef(chatId, gameId), {chatId, gameId, groups, words, startedAt: {}, guesses: {}});
         } else {
           const {word} = game;
           tx.create(resultsRef(chatId, gameId), {word, patterns: {}});
@@ -1139,7 +1145,7 @@ function gameDeps(card: CardSettings = {starterName: "", encrypt: false}) {
         tx.update(gameRef(chatId, gameId), {playedIds: FieldValue.arrayUnion(uid)});
         tx.update(resultsRef(chatId, gameId), new FieldPath("scores", uid), score);
       },
-      saveHuntStart: (chatId, gameId, uid, startedAt) => {
+      saveStart: (chatId, gameId, uid, startedAt) => {
         tx.update(secretsRef(chatId, gameId), new FieldPath("startedAt", uid), startedAt);
       },
       saveHunt: (chatId, gameId, uid, {words, score, bestWord}) => {
@@ -1149,6 +1155,13 @@ function gameDeps(card: CardSettings = {starterName: "", encrypt: false}) {
           tx.update(resultsRef(chatId, gameId), new FieldPath("bestWords", uid), bestWord);
         }
         tx.update(secretsRef(chatId, gameId), new FieldPath("words", uid), words);
+      },
+      saveLinksGuesses: (chatId, gameId, uid, guesses) => {
+        tx.update(secretsRef(chatId, gameId), new FieldPath("guesses", uid), guesses);
+      },
+      saveLinks: (chatId, gameId, uid, patterns, seconds) => {
+        tx.update(gameRef(chatId, gameId), {playedIds: FieldValue.arrayUnion(uid)});
+        tx.update(resultsRef(chatId, gameId), new FieldPath("patterns", uid), patterns, new FieldPath("seconds", uid), seconds);
       },
       finishGame: (chatId, gameId) => {
         tx.update(gameRef(chatId, gameId), {status: "finished", finishBy: FieldValue.delete()});
@@ -1176,7 +1189,7 @@ async function announceResult({kind, chatId, gameId, title, recipients, winners,
   }
 }
 
-/** Starts a game of Trivia, or today's Word Guess, Gem Blitz or Word Hunt, in a chat the caller is in. onMessageCreated tells the others. See games.ts. */
+/** Starts a game of Trivia, or today's Word Guess, Gem Blitz, Word Hunt or Links, in a chat the caller is in. onMessageCreated tells the others. See games.ts. */
 export const startGame = onCall({secrets: [messageKey]}, async (request) => {
   const [starterName, encrypt] = await Promise.all([displayNameFor(request.auth?.uid ?? "", undefined), isEncryptionOn()]);
   const response = await handleStartGame(request, gameDeps({starterName, encrypt}));
@@ -1184,7 +1197,7 @@ export const startGame = onCall({secrets: [messageKey]}, async (request) => {
   return response;
 });
 
-/** Gives the caller a place and the questions without the answers, their board of Word Guess, the seed of Gem Blitz or the grid of Word Hunt. */
+/** Gives the caller a place and the questions without the answers, their board of Word Guess or Links, the seed of Gem Blitz or the grid of Word Hunt. */
 export const joinGame = onCall(async (request) => {
   const response = await handleJoinGame(request, gameDeps());
   logger.info("joinGame", {
@@ -1217,6 +1230,16 @@ export const guessWord = onCall(async (request) => {
   const response = await handleGuessWord(request, {...gameDeps(), announce: announceResult});
   // Never the guess or the marks: they give the word away.
   logger.info("guessWord", {
+    chatId: request.data.chatId, gameId: request.data.gameId, hasPlayed: "result" in response,
+  });
+  return response;
+});
+
+/** Judges one try at a group of a game of Links. */
+export const guessLinks = onCall(async (request) => {
+  const response = await handleGuessLinks(request, {...gameDeps(), announce: announceResult});
+  // Never the words: they give the groups away.
+  logger.info("guessLinks", {
     chatId: request.data.chatId, gameId: request.data.gameId, hasPlayed: "result" in response,
   });
   return response;
