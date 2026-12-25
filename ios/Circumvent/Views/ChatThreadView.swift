@@ -2775,7 +2775,7 @@ private struct GameSheetPresenter: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .sheet(item: opened { $0 != .gemBlitz }) { open in
+            .sheet(item: opened { !$0.coversScreen }) { open in
                 let listenToCard = cardListener(open.id)
                 switch open.mode {
                 case .trivia(let level):
@@ -2795,21 +2795,34 @@ private struct GameSheetPresenter: ViewModifier {
                         name: name,
                         listenToCard: listenToCard
                     )
-                case .gemBlitz:
+                case .gemBlitz, .wordHunt:
                     EmptyView()
                 }
             }
-            .fullScreenCover(item: opened { $0 == .gemBlitz }) { open in
-                GemBlitzCover(
-                    play: GemBlitzPlay(
-                        chatId: chatId, gameId: open.id, server: gameRepository,
-                        saved: GemMoveStore(uid: feed.uid, gameId: open.id), today: open.today
-                    ),
-                    followed: follower.games[open.id],
-                    uid: feed.uid,
-                    name: name,
-                    listenToCard: cardListener(open.id)
-                )
+            .fullScreenCover(item: opened(\.coversScreen)) { open in
+                if open.mode == .wordHunt {
+                    WordHuntCover(
+                        play: .open(
+                            chatId: chatId, gameId: open.id, server: gameRepository,
+                            saved: HuntWordStore(uid: feed.uid, gameId: open.id), today: open.today
+                        ),
+                        followed: follower.games[open.id],
+                        uid: feed.uid,
+                        name: name,
+                        listenToCard: cardListener(open.id)
+                    )
+                } else {
+                    GemBlitzCover(
+                        play: GemBlitzPlay(
+                            chatId: chatId, gameId: open.id, server: gameRepository,
+                            saved: GemMoveStore(uid: feed.uid, gameId: open.id), today: open.today
+                        ),
+                        followed: follower.games[open.id],
+                        uid: feed.uid,
+                        name: name,
+                        listenToCard: cardListener(open.id)
+                    )
+                }
             }
             .onChange(of: openGame) { _, open in
                 follower.setOpen(open?.id, feed: feed)

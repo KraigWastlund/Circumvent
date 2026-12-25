@@ -67,9 +67,15 @@ struct PlayerScoreList: View {
         VStack(alignment: .leading, spacing: 6) {
             ForEach(scores) { player in
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(player.name)
-                        .fontWeight(player.isWinner ? .semibold : .regular)
-                        .fixedSize(horizontal: false, vertical: true)
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(player.name)
+                            .fontWeight(player.isWinner ? .semibold : .regular)
+                        if let detail = player.detail {
+                            Text(detail)
+                                .font(.footnote)
+                        }
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 8)
                     if player.isWinner {
                         Image(systemName: "trophy.fill")
