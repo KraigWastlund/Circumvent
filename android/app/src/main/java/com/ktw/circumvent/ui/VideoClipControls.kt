@@ -73,9 +73,6 @@ import com.ktw.circumvent.util.MediaLimits
 
 private const val HOLD_HINT = "Hold the video button to record, release to send."
 
-/** Sliding further than this part of the way to Cancel looks like cancelling. */
-private const val CANCEL_INTENT = 0.2f
-
 /** What the video button, its preview and Send do in the open chat. Follows Live Mode, like [VoiceControls]. */
 @Stable
 class VideoClipControls(val recorder: VideoClipRecorder, val isLiveMode: Boolean) : HoldToRecord {
@@ -102,12 +99,10 @@ class VideoClipControls(val recorder: VideoClipRecorder, val isLiveMode: Boolean
     internal var onRecorded: (String) -> Unit = {}
     internal var onError: (String) -> Unit = {}
     private var wasAskedByHolding = true
-    private var isCancelling = false
 
     init {
         recorder.onStarted = { vibrate() }
-        // Otherwise it waits for Send, or for the finger that is on its way to Cancel.
-        recorder.sendsAtLimit = { recorder.isHeld && !isCancelling }
+        recorder.onReady = { vibrate() }
         recorder.onOutcome = { outcome ->
             when (outcome) {
                 is VideoClipRecorder.Outcome.Recorded -> {
@@ -132,7 +127,6 @@ class VideoClipControls(val recorder: VideoClipRecorder, val isLiveMode: Boolean
         if (recorder.phase != Phase.IDLE) return
         hint = null
         slid = 0f
-        isCancelling = false
         when {
             !hasAsked() -> ask(held)
             !recorder.start(held, withSound = hasMicrophone()) ->
@@ -155,18 +149,13 @@ class VideoClipControls(val recorder: VideoClipRecorder, val isLiveMode: Boolean
     override fun slide(distance: Float, cancelDistance: Float) {
         if (!recorder.isHeld) return
         slid = distance.coerceAtLeast(0f)
-        isCancelling = slid > cancelDistance * CANCEL_INTENT
-        if (slid < cancelDistance) {
-            // Back from Cancel, after the maximum length.
-            if (recorder.phase == Phase.READY && !isCancelling) send()
-            return
-        }
+        if (slid < cancelDistance) return
         recorder.cancel()
         vibrate()
         hint = "Recording cancelled"
     }
 
-    /** Does nothing if the video was cancelled, or already sent at the maximum length. */
+    /** Does nothing if the video was cancelled, or reached the maximum length and waits for Send. */
     override fun release() {
         if (recorder.isHeld) send()
     }
@@ -263,9 +252,9 @@ private fun ClipPreview(controls: VideoClipControls, availableHeight: Int, atSta
     val isUpright = LocalConfiguration.current.orientation != Configuration.ORIENTATION_LANDSCAPE
     // Leaves some of the messages in view when the keyboard is up.
     val height = with(LocalDensity.current) { (availableHeight * 0.55f).toDp() }.coerceIn(96.dp, 280.dp)
-    // Another screen came over the chat. At the maximum length this only closes, maybe under a held finger.
+    // Another screen came over the chat. At the maximum length this only closes, and the video stays.
     DisposableEffect(controls) {
-        onDispose { if (recorder.phase != Phase.READY) recorder.interrupt() }
+        onDispose { recorder.interrupt() }
     }
     Box(
         Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
