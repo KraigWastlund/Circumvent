@@ -1,18 +1,40 @@
 package com.ktw.circumvent.data
 
 import com.google.firebase.Timestamp
+import com.google.firebase.firestore.DocumentSnapshot
 import com.ktw.circumvent.model.AvatarPalette
+import com.ktw.circumvent.model.BackgroundArea
 import com.ktw.circumvent.model.Chat
 import com.ktw.circumvent.model.GroupInvite
 import com.ktw.circumvent.model.Message
+import com.ktw.circumvent.model.MessageEffect
 import com.ktw.circumvent.model.MessageType
 import com.ktw.circumvent.model.PhoneLookup
 import com.ktw.circumvent.model.PublicProfile
 import com.ktw.circumvent.model.ReadReceipt
+import com.ktw.circumvent.model.SharedList
+import com.ktw.circumvent.model.SharedListItem
+import com.ktw.circumvent.model.SharedListLink
 import com.ktw.circumvent.model.Tapback
+import com.ktw.circumvent.model.ThreadStyle
 import com.ktw.circumvent.model.UserProfile
+import com.ktw.circumvent.util.ChatBackgroundPaths
+import com.ktw.circumvent.util.DirectoryPerson
+import com.ktw.circumvent.util.GifMessage
+
+/**
+ * The document's fields, with this device's time standing in for server timestamps that aren't
+ * confirmed yet. Plain `data` has null there, which would make the mapper drop the document
+ * while a change is being saved.
+ */
+val DocumentSnapshot.estimatedData: Map<String, Any?>?
+    get() = getData(DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
 
 object FirestoreMapper {
+    /** The `uids` of a `blocks` document. */
+    fun blockedUids(data: Map<String, Any?>): List<String> =
+        (data["uids"] as? List<*>).orEmpty().filterIsInstance<String>().filter(String::isNotEmpty).distinct()
+
     fun epochMs(value: Any?): Long? = when (value) {
         is Timestamp -> value.toDate().time
         is Number -> value.toLong()
@@ -52,13 +74,14 @@ object FirestoreMapper {
             Tapback.fromWire(wire)?.let { uid to it }
         }.toMap()
 
-    fun chat(id: String, data: Map<String, *>): Chat? {
+    fun chat(id: String, data: Map<String, *>, keys: ChatKeys = ChatKeys.shared): Chat? {
         val memberIds = (data["memberIds"] as? List<*>)?.mapNotNull { it as? String } ?: return null
         val createdBy = data["createdBy"] as? String ?: return null
         val createdAt = epochMs(data["createdAt"]) ?: return null
         val updatedAt = epochMs(data["updatedAt"]) ?: return null
         val typingAt = epochMap(data["typingAt"] ?: data["typing"])
         val title = data["title"] as? String
+        val backgroundPath = ChatBackgroundPaths.validated(data["backgroundPath"], id)
         return Chat(
             id = id,
             memberIds = memberIds,
@@ -68,13 +91,16 @@ object FirestoreMapper {
             createdBy = createdBy,
             createdAtEpochMs = createdAt,
             updatedAtEpochMs = updatedAt,
-            lastMessageText = data["lastMessageText"] as? String,
+            lastMessageText = (data["lastMessageText"] as? String)?.let { keys.open(it, id) ?: "New message" },
             lastMessageSenderId = data["lastMessageSenderId"] as? String,
             lastMessageAtEpochMs = epochMs(data["lastMessageAt"]),
             typingUserIds = typingAt.keys.sorted(),
             typingAtEpochMs = typingAt,
             lastReadAtEpochMs = epochMap(data["lastReadAt"]),
             mutedBy = boolMap(data["mutedBy"]),
+            threadStyle = ThreadStyle.fromWire(data["threadStyle"] as? String),
+            backgroundPath = backgroundPath,
+            backgroundArea = BackgroundArea.fromWire(data["backgroundArea"], backgroundPath),
         )
     }
 
@@ -90,10 +116,41 @@ object FirestoreMapper {
         )
     }
 
-    fun message(id: String, chatId: String, data: Map<String, *>): Message? {
+    /**
+     * Whether a message was written on this device and the server doesn't have it yet.
+     * [rawData] must be read without estimated timestamps: `createdAt` is then null until the
+     * server sets it. Unlike `hasPendingWrites`, this stays false for a delivered message that
+     * only has a reaction waiting to be saved.
+     */
+    fun isAwaitingServer(rawData: Map<String, *>): Boolean =
+        rawData.containsKey("createdAt") && rawData["createdAt"] == null
+
+    /** Text that can't be decrypted (yet) becomes null, which shows as "New message". */
+    fun message(
+        id: String,
+        chatId: String,
+        data: Map<String, *>,
+        isSending: Boolean = false,
+        keys: ChatKeys = ChatKeys.shared,
+    ): Message? {
         val senderId = data["senderId"] as? String ?: return null
-        val type = MessageType.fromWire(data["type"] as? String ?: return null) ?: return null
+        val wireType = data["type"] as? String ?: return null
         val createdAt = epochMs(data["createdAt"]) ?: return null
+        if (data["deleted"] == true) {
+            // Nothing of the content, even if some was left behind. All kinds look the same once
+            // deleted, so also those this app doesn't show yet, such as voice messages.
+            return Message(
+                id = id,
+                chatId = chatId,
+                senderId = senderId,
+                type = MessageType.fromWire(wireType) ?: MessageType.TEXT,
+                createdAtEpochMs = createdAt,
+                isDeleted = true,
+                deletedAtEpochMs = epochMs(data["deletedAt"]),
+                deletedBy = data["deletedBy"] as? String,
+            )
+        }
+        val type = MessageType.fromWire(wireType) ?: return null
         val tapbacks = tapbackMap(data["reactions"] ?: data["tapbacks"])
         val readReceipts = epochMap(data["readBy"]).map { ReadReceipt(it.key, it.value) }
             .sortedBy { it.userId }
@@ -102,11 +159,51 @@ object FirestoreMapper {
             chatId = chatId,
             senderId = senderId,
             type = type,
-            text = data["text"] as? String,
+            text = (data["text"] as? String)?.let { keys.open(it, chatId) },
+            formatting = (data["formatting"] as? String).takeIf { type == MessageType.TEXT },
+            effect = MessageEffect.fromWire(data["celebration"])
+                .takeIf { type == MessageType.TEXT && "gif" !in data && "poll" !in data },
+            isGifOrPoll = "gif" in data || "poll" in data,
+            // The time itself is null until the server confirms the edit.
+            isEdited = "editedAt" in data,
             mediaPath = data["mediaPath"] as? String,
+            thumbnailPath = data["thumbnailPath"] as? String,
+            width = (data["width"] as? Number)?.toInt(),
+            height = (data["height"] as? Number)?.toInt(),
+            durationSeconds = (data["durationSeconds"] as? Number)?.toDouble(),
+            sizeBytes = (data["sizeBytes"] as? Number)?.toLong(),
+            contentType = data["contentType"] as? String,
+            waveform = data["waveform"] as? String,
+            gif = if (type == MessageType.TEXT && data["deleted"] != true) GifMessage.decode(data[GifMessage.FIELD]) else null,
+            list = if (type == MessageType.LIST_CHANGE) sharedListLink(data) else null,
             createdAtEpochMs = createdAt,
             tapbacks = tapbacks,
             readReceipts = readReceipts,
+            isSending = isSending,
+        )
+    }
+
+    /** From a line about a list. Null when it doesn't name one, as when that was deleted. */
+    private fun sharedListLink(data: Map<String, *>): SharedListLink? =
+        (data["listId"] as? String)?.takeIf { it.isNotEmpty() }
+            ?.let { SharedListLink(it, data["listTitle"] as? String ?: "List") }
+
+    fun sharedList(id: String, data: Map<String, *>): SharedList? {
+        val title = data["title"] as? String ?: return null
+        val createdAt = epochMs(data["createdAt"]) ?: return null
+        return SharedList(id, title, createdAt)
+    }
+
+    fun sharedListItem(id: String, data: Map<String, *>): SharedListItem? {
+        val text = data["text"] as? String ?: return null
+        val createdAt = epochMs(data["createdAt"]) ?: return null
+        return SharedListItem(
+            id = id,
+            text = text,
+            createdAtEpochMs = createdAt,
+            isDone = data["done"] as? Boolean ?: false,
+            doneBy = data["doneBy"] as? String,
+            doneAtEpochMs = epochMs(data["doneAt"]),
         )
     }
 
@@ -122,9 +219,18 @@ object FirestoreMapper {
             avatarColor = data["avatarColor"] as? String ?: AvatarPalette.colors.first(),
             photoURL = data["photoURL"] as? String,
             fcmTokens = stringMap(data["fcmTokens"]),
+            reactionCounts = reactionCounts(data["reactionCounts"]),
             createdAtEpochMs = createdAt,
             updatedAtEpochMs = updatedAt,
         )
+    }
+
+    private fun reactionCounts(value: Any?): Map<Tapback, Int> = buildMap {
+        (value as? Map<*, *>)?.forEach { (key, count) ->
+            val tapback = (key as? String)?.let(Tapback::fromWire) ?: return@forEach
+            val times = (count as? Number)?.toInt() ?: return@forEach
+            if (times > 0) put(tapback, times)
+        }
     }
 
     fun publicProfile(id: String, data: Map<String, *>): PublicProfile? {
@@ -133,9 +239,22 @@ object FirestoreMapper {
             uid = data["uid"] as? String ?: id,
             displayName = displayName,
             avatarColor = data["avatarColor"] as? String ?: AvatarPalette.colors.first(),
+            photoURL = data["photoURL"] as? String,
             updatedAtEpochMs = epochMs(data["updatedAt"]) ?: 0L,
         )
     }
+
+    /** The people in a `searchUsersByName` response. */
+    fun directoryPeople(response: Any?): List<DirectoryPerson> =
+        ((response as? Map<*, *>)?.get("results") as? List<*>).orEmpty().mapNotNull { item ->
+            val person = item as? Map<*, *> ?: return@mapNotNull null
+            DirectoryPerson(
+                uid = person["uid"] as? String ?: return@mapNotNull null,
+                displayName = person["displayName"] as? String ?: return@mapNotNull null,
+                avatarColor = person["avatarColor"] as? String ?: AvatarPalette.colors.first(),
+                photoURL = person["photoURL"] as? String,
+            )
+        }
 
     fun phoneLookup(e164: String, data: Map<String, *>): PhoneLookup? {
         val uid = data["uid"] as? String ?: return null

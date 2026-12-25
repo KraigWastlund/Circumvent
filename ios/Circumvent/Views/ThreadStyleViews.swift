@@ -409,6 +409,8 @@ struct StyledMessageRow: View {
     var canVote = true
     var onVote: (Int) -> Void = { _ in }
     var onShowVotes: () -> Void = {}
+    /// Set when the message is a game's card.
+    var gameCard: GameCardInfo? = nil
     var onLongPress: () -> Void = {}
     var onInspect: (TapbackAggregate) -> Void = { _ in }
     var onOpenMedia: () -> Void = {}
@@ -527,6 +529,12 @@ struct StyledMessageRow: View {
                 surface.isOverPhoto ? voiceBackground.opacity(0.4) : voiceBackground,
                 in: RoundedRectangle(cornerRadius: 14, style: .continuous)
             )
+        } else if let gameCard {
+            GameCardContent(info: gameCard, onLongPress: onLongPress)
+                .background(
+                    surface.isOverPhoto ? voiceBackground.opacity(0.4) : voiceBackground,
+                    in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+                )
         } else {
             MediaBubbleContent(message: message, onOpen: onOpenMedia, onLongPress: onLongPress)
         }
@@ -541,9 +549,10 @@ struct StyledMessageRow: View {
         }
     }
 
-    /// Rows whose content is not plain text: tombstones, photos/videos, GIFs, polls, voice messages.
+    /// Rows whose content is not plain text: tombstones, photos/videos, GIFs, polls, games, voice messages.
     private var hasNonTextContent: Bool {
         message.isDeleted || message.isMedia || message.isVoice || message.isGif || pollResults != nil
+            || gameCard != nil
     }
 
     /// Over a background image, the profile color for this message's panel.
@@ -784,7 +793,7 @@ struct StyledMessageRow: View {
     private var stickyWidth: CGFloat {
         if message.isDeleted { return 210 * stickyTextScale }
         if message.isVoice { return 240 }
-        if pollResults != nil { return 280 }
+        if pollResults != nil || gameCard != nil { return 280 }
         if message.isMedia || message.isGif {
             // A very narrow photo still leaves room for the sender's name.
             let width = message.gif?.width ?? message.width
@@ -892,7 +901,7 @@ struct StyledMessageRow: View {
         .environment(\.colorScheme, .light)
 
         if hasNonTextContent {
-            // Photos, polls and voice messages handle their own touches.
+            // Photos, polls, games and voice messages handle their own touches.
             paperNote
         } else {
             paperNote

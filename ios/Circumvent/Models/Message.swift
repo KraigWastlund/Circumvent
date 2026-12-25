@@ -26,6 +26,8 @@ struct Message: Identifiable, Codable, Equatable, Hashable, Sendable {
     var poll: Poll?
     /// uid -> index of the poll choice they picked.
     var pollVotes: [String: Int]
+    /// Game cards are text messages that carry this.
+    var game: GameCard?
     /// ID of the message in this chat that this one replies to; see `MessageReply`.
     var replyToId: String?
     /// Members mentioned with "@Name": uid -> the name as written in `text`; see `MessageMentions`.
@@ -65,6 +67,7 @@ struct Message: Identifiable, Codable, Equatable, Hashable, Sendable {
         gif: GifAttachment? = nil,
         poll: Poll? = nil,
         pollVotes: [String: Int] = [:],
+        game: GameCard? = nil,
         replyToId: String? = nil,
         mentions: [String: String] = [:],
         list: SharedListLink? = nil,
@@ -95,6 +98,7 @@ struct Message: Identifiable, Codable, Equatable, Hashable, Sendable {
         self.gif = gif
         self.poll = poll
         self.pollVotes = pollVotes
+        self.game = game
         self.replyToId = replyToId
         self.mentions = mentions
         self.list = list
@@ -132,6 +136,14 @@ struct Message: Identifiable, Codable, Equatable, Hashable, Sendable {
 
     /// Live poll. A deleted one is a tombstone.
     var isPoll: Bool { !isDeleted && poll != nil }
+
+    /// The game of a live card this app version can show.
+    var trivia: (gameId: String, level: TriviaLevel)? {
+        guard !isDeleted, case .trivia(let gameId, let level) = game else { return nil }
+        return (gameId, level)
+    }
+
+    var gameId: String? { trivia?.gameId }
 
     /// Storage path of the JPEG to show in the bubble: the thumbnail when present,
     /// else the full photo. Videos without a poster frame return nil (never decode MP4 as an image).

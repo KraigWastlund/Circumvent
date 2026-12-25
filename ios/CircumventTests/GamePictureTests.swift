@@ -1,0 +1,273 @@
+import SwiftUI
+import XCTest
+@testable import Circumvent
+
+/// Draws the game card and screens with placeholder content, and keeps the pictures with the
+/// test results, so they can be looked at without playing a game.
+@MainActor
+final class GamePictureTests: XCTestCase {
+    private enum Look: String, CaseIterable {
+        case light, dark, largeText
+
+        var style: UIUserInterfaceStyle { self == .dark ? .dark : .light }
+        var textSize: UIContentSizeCategory { self == .largeText ? .accessibilityExtraLarge : .large }
+    }
+
+    private var device: String { UIDevice.current.userInterfaceIdiom == .pad ? "iPad" : "iPhone" }
+    private var window: UIWindow?
+
+    override func setUp() async throws {
+        UIView.setAnimationsEnabled(false)
+    }
+
+    override func tearDown() async throws {
+        window?.isHidden = true
+        window = nil
+        UIView.setAnimationsEnabled(true)
+    }
+
+    // MARK: Card
+
+    func testCard() async throws {
+        for look in Look.allCases {
+            try await keep(
+                ThreadPreview { rows(style: .bubbles) }, name: "card", look: look
+            )
+        }
+        // The rest of the finished card, which doesn't fit on a phone.
+        try await keep(ThreadPreview { rows(style: .bubbles) }, name: "card-end", look: .largeText, scrolledTo: 1)
+    }
+
+    func testCardOfEveryLevel() async throws {
+        for look in Look.allCases {
+            for (part, levels) in [("easy-medium", [TriviaLevel.easy, .medium]), ("hard-mixed", [.hard, .mixed])] {
+                try await keep(ThreadPreview {
+                    ForEach(levels, id: \.self) { level in
+                        self.row(.bubbles, id: level.rawValue, isOutgoing: false, card: self.card(TriviaGame(), level: level))
+                    }
+                }, name: "card-\(part)", look: look)
+            }
+        }
+    }
+
+    func testCardWithAWholeChatOf16() async throws {
+        let players = (1...16).map { "Player \($0)" }
+        let game = TriviaGame(isFinished: true, playerIds: players, playedIds: players)
+        for (name, scores) in [
+            ("card-16", Dictionary(uniqueKeysWithValues: players.enumerated().map { ($1, max(0, 10 - $0)) })),
+            ("card-16-tied", Dictionary(uniqueKeysWithValues: players.map { ($0, 7) })),
+        ] {
+            let followed = FollowedGame(game: game, results: TriviaResults(questions: [], scores: scores))
+            let info = GameCardInfo(level: .mixed, state: GameCardState(followed, uid: "Player 1") { $0 }, onOpen: {})
+            try await keep(ThreadPreview { row(.bubbles, id: "a", isOutgoing: true, card: info) }, name: name, look: .light)
+        }
+    }
+
+    func testCardInEveryThreadStyle() async throws {
+        for look in [Look.light, .dark] {
+            for style in ThreadStyle.allCases {
+                try await keep(ThreadPreview { rows(style: style) }, name: "card-\(style.rawValue)", look: look)
+            }
+        }
+    }
+
+    // MARK: Screens
+
+    func testReady() async throws {
+        for look in Look.allCases {
+            let play = GamePlay(chatId: "c", gameId: "g", server: PictureServer())
+            try await keepSheet(play, TriviaGame(playerIds: ["ben"], playedIds: ["ben"]), name: "ready", look: look)
+        }
+    }
+
+    func testQuestion() async throws {
+        for look in Look.allCases {
+            let play = GamePlay(chatId: "c", gameId: "g", server: PictureServer())
+            play.play()
+            await wait { play.session.phase == .answering }
+            for pick in [0, 1] {
+                play.choose(pick)
+                play.next()
+            }
+            play.choose(1)
+            try await keepSheet(play, TriviaGame(playerIds: ["ann"]), name: "question", look: look)
+        }
+    }
+
+    func testResults() async throws {
+        for look in Look.allCases {
+            for (part, offset) in [("results", 0.0), ("results-answers", 1.0)] {
+                let server = PictureServer()
+                let play = GamePlay(chatId: "c", gameId: "g", server: server)
+                play.play()
+                await wait { play.session.phase == .answering }
+                for pick in FakeGameServer.result.picks {
+                    play.choose(pick)
+                    play.next()
+                }
+                await wait { play.session.phase == .results }
+                try await keepSheet(play, Self.finished, name: part, look: look, scrolledTo: offset)
+            }
+        }
+    }
+
+    // MARK: - Placeholder content
+
+    private static let names = ["ann": "Ann", "ben": "Ben", "cat": "Catherine Placeholder-Longname"]
+    private static let finished = TriviaGame(
+        isFinished: true, playerIds: ["ann", "ben", "cat"], playedIds: ["ann", "ben", "cat"]
+    )
+    private static let scores = ["ann": 8, "ben": 6, "cat": 8]
+
+    private final class PictureServer: GamePlaying {
+        static let questions = FakeGameServer.answered.map {
+            AnsweredTriviaQuestion(
+                text: "\($0.text), which is long enough to need more than one line on a phone",
+                choices: ["Choice A", "Choice B", "Choice C, which is longer than the other choices are", "Choice D"],
+                answer: $0.answer
+            )
+        }
+
+        func join(chatId: String, gameId: String) async throws -> GameEntry {
+            .questions(Self.questions.map { TriviaQuestion(text: $0.text, choices: $0.choices) })
+        }
+
+        func submit(chatId: String, gameId: String, answers: [Int]) async throws -> TriviaResult {
+            TriviaResult(
+                score: 8, picks: answers, questions: Self.questions, scores: GamePictureTests.scores, finished: true
+            )
+        }
+    }
+
+    private func card(_ game: TriviaGame, level: TriviaLevel = .mixed, scores: [String: Int]? = nil) -> GameCardInfo {
+        let followed = FollowedGame(game: game, results: scores.map { TriviaResults(questions: [], scores: $0) })
+        return GameCardInfo(level: level, state: GameCardState(followed, uid: "ann") { Self.names[$0] }, onOpen: {})
+    }
+
+    @ViewBuilder
+    private func rows(style: ThreadStyle) -> some View {
+        row(style, id: "a", isOutgoing: false, card: card(TriviaGame(playerIds: ["ben"], playedIds: ["ben"])))
+        row(style, id: "b", isOutgoing: true, card: card(Self.finished, scores: Self.scores))
+    }
+
+    @ViewBuilder
+    private func row(_ style: ThreadStyle, id: String, isOutgoing: Bool, card: GameCardInfo) -> some View {
+        let message = Message(
+            id: id, chatId: "c", senderId: isOutgoing ? "ann" : "ben", type: .text,
+            text: "Ann started Trivia. Update Yak Yak to play.", game: .trivia(gameId: id, level: card.level), createdAt: Date()
+        )
+        let name = isOutgoing ? "Ann" : "Ben"
+        let avatar = MessageSenderAvatar(name: name, colorHex: AvatarPalette.colors[isOutgoing ? 0 : 3], photoURL: nil)
+        if style == .bubbles {
+            MessageBubbleView(
+                message: message, isOutgoing: isOutgoing, senderName: name, showSenderName: !isOutgoing,
+                senderAvatar: isOutgoing ? nil : avatar, gameCard: card
+            )
+        } else {
+            StyledMessageRow(style: style, message: message, senderName: name, senderAvatar: avatar, gameCard: card)
+        }
+    }
+
+    private struct ThreadPreview<Rows: View>: View {
+        @ViewBuilder let rows: Rows
+
+        var body: some View {
+            NavigationStack {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 12) { rows }
+                        .padding(12)
+                }
+                .appScreenBackground()
+                .navigationTitle("Placeholder chat")
+                .navigationBarTitleDisplayMode(.inline)
+            }
+        }
+    }
+
+    // MARK: - Drawing
+
+    private struct SheetPreview: View {
+        let play: GamePlay
+        let game: TriviaGame
+
+        var body: some View {
+            Color.appBackground
+                .ignoresSafeArea()
+                .sheet(isPresented: .constant(true)) {
+                    GameSheet(
+                        play: play,
+                        level: .mixed,
+                        followed: FollowedGame(game: game),
+                        uid: "ann",
+                        name: { GamePictureTests.names[$0] },
+                        listenToCard: { _ in {} }
+                    )
+                }
+        }
+    }
+
+    private func keepSheet(
+        _ play: GamePlay, _ game: TriviaGame, name: String, look: Look, scrolledTo part: Double = 0
+    ) async throws {
+        try await keep(SheetPreview(play: play, game: game), name: name, look: look, isSheet: true, scrolledTo: part)
+    }
+
+    /// Shows the view in a real window, because scroll views and bars aren't drawn without one.
+    private func keep(
+        _ view: some View, name: String, look: Look, isSheet: Bool = false, scrolledTo part: Double = 0
+    ) async throws {
+        window?.isHidden = true
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        self.window = window
+        window.overrideUserInterfaceStyle = look.style
+        window.traitOverrides.preferredContentSizeCategory = look.textSize
+        let root = UIHostingController(rootView: view)
+        window.rootViewController = root
+        window.makeKeyAndVisible()
+        if isSheet {
+            await wait { root.presentedViewController?.viewIfLoaded?.window != nil }
+            XCTAssertEqual(root.presentedViewController?.traitCollection.preferredContentSizeCategory, look.textSize)
+        }
+        try await Task.sleep(for: .milliseconds(700))
+        if part > 0 {
+            let scrollView = try XCTUnwrap(Self.scrollView(in: root.presentedViewController?.view ?? root.view))
+            let end = scrollView.contentSize.height + scrollView.adjustedContentInset.bottom - scrollView.bounds.height
+            scrollView.contentOffset.y = max(end * part, -scrollView.adjustedContentInset.top)
+            try await Task.sleep(for: .milliseconds(300))
+        }
+
+        let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
+            XCTAssertTrue(window.drawHierarchy(in: window.bounds, afterScreenUpdates: true))
+        }
+        XCTAssertEqual(image.size, scene.screen.bounds.size)
+        XCTAssertGreaterThan(try colors(in: image), 8, "\(name) \(look.rawValue) is almost one flat color")
+        let attachment = XCTAttachment(image: image)
+        attachment.name = "\(name)-\(look.rawValue)-\(device)"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
+    private static func scrollView(in view: UIView) -> UIScrollView? {
+        if let scrollView = view as? UIScrollView { return scrollView }
+        return view.subviews.lazy.compactMap { scrollView(in: $0) }.first
+    }
+
+    /// How many different colors a small copy of the picture has.
+    private func colors(in image: UIImage) throws -> Int {
+        let side = 100
+        var pixels = [UInt32](repeating: 0, count: side * side)
+        let context = try XCTUnwrap(CGContext(
+            data: &pixels, width: side, height: side, bitsPerComponent: 8, bytesPerRow: side * 4,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ))
+        context.interpolationQuality = .high
+        context.draw(try XCTUnwrap(image.cgImage), in: CGRect(x: 0, y: 0, width: side, height: side))
+        return Set(pixels).count
+    }
+
+    private func wait(until condition: () -> Bool) async {
+        for _ in 0..<100 where !condition() { try? await Task.sleep(for: .milliseconds(50)) }
+        XCTAssertTrue(condition())
+    }
+}

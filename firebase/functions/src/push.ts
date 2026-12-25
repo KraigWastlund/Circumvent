@@ -13,6 +13,8 @@ export interface ChatMessagePayload {
   gif?: unknown;
   /** Polls are text messages that carry this map; their text lists every choice. */
   poll?: unknown;
+  /** Game cards are text messages that carry this map; their text is for older app versions. */
+  game?: unknown;
   /** Mentioned members: uid -> the name as written after an @ in the text. */
   mentions?: unknown;
 }
@@ -45,7 +47,7 @@ export interface PushMessage {
   };
   android: {
     priority: "high";
-    notification: {channelId: string; sound: string};
+    notification: {channelId: string; sound: string; tag: string};
   };
   apns: {
     payload: {
@@ -189,6 +191,10 @@ export function notificationBody(message: ChatMessagePayload): string {
   }
   if (type === "text" && message.gif !== null && typeof message.gif === "object") {
     return "Sent a GIF";
+  }
+  if (type === "text" && message.game !== null && typeof message.game === "object") {
+    const {level} = message.game as {level: string};
+    return `Started a game of ${level.charAt(0).toUpperCase()}${level.slice(1)} Trivia`;
   }
   const question = type === "text" ? pollQuestion(message.poll) : null;
   if (question !== null) {
@@ -338,6 +344,19 @@ export function unreadChatCount(chats: Array<Record<string, unknown>>, uid: stri
   }).length;
 }
 
+/** Android channel for mentions in muted chats: they alert, but add no dot to the icon. */
+const MUTED_CHANNEL = "messages_muted";
+
+/**
+ * Names an Android notification after its chat, so the app can clear it once the chat is
+ * read. Leave `sentAtMs` out for join requests, which only opening the chat clears. Event
+ * reminders get no tag, because the chat doesn't show them. `id` keeps notifications from
+ * replacing each other. Keep the same as ChatNotificationTag in the Android app.
+ */
+export function chatNotificationTag(chatId: string, sentAtMs: number | undefined, id: string): string {
+  return `chat/${chatId}/${sentAtMs ?? "-"}/${id}`;
+}
+
 /** One message per device, because the badge differs from person to person. */
 export function buildPushMessages(input: {
   devices: DeviceToken[];
@@ -351,12 +370,18 @@ export function buildPushMessages(input: {
   messageId: string;
   /** The iOS app plays this person's sound while it is open. */
   senderId: string;
+  /** When the message was saved, on the server's clock like lastReadAt. */
+  sentAtMs?: number;
+  /** The chat's mutedBy map. */
+  mutedBy?: unknown;
   type?: unknown;
   /** Only for one-to-one chats. */
   directSender?: SenderPicture;
 }): PushMessage[] {
   const type = isMessageType(input.type) ? input.type : "text";
   const direct = input.directSender;
+  const muted = mutedUids(input.mutedBy);
+  const tag = chatNotificationTag(input.chatId, input.sentAtMs, input.messageId);
   return input.devices.map(({uid, token}) => {
     const badge = input.badges.get(uid);
     return {
@@ -375,7 +400,7 @@ export function buildPushMessages(input: {
       },
       android: {
         priority: "high",
-        notification: {channelId: "messages", sound: "default"},
+        notification: {channelId: muted.has(uid) ? MUTED_CHANNEL : "messages", sound: "default", tag},
       },
       apns: {
         payload: {
