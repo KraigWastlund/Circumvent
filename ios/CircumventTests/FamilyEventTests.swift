@@ -158,12 +158,14 @@ final class FamilyEventTests: XCTestCase {
         XCTAssertEqual(bobs.map(\.id), ["e1", "profile_alice_p1"])
         XCTAssertEqual(bobs.last?.sharedWith, ["c1", "c2"])
         XCTAssertEqual(bobs.last?.isOwnProfileEntry, false)
+        XCTAssertEqual(bobs.map(\.isEditable), [true, false])
 
         // Alice sees the original, which she can change, in place of the copies.
         let original = profileEntry(sharedWith: ["c1", "c2"])
         let all = [original, manual, copy(in: "c1"), copy(in: "c2")]
         XCTAssertEqual(FamilyEvent.shown(all, inChat: nil, uid: "alice").map(\.id), ["p1", "e1"])
         XCTAssertTrue(original.isOwnProfileEntry)
+        XCTAssertTrue(original.isEditable)
     }
 
     func testAChatShowsOnlyWhatIsSharedWithIt() {
