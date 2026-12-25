@@ -23,6 +23,7 @@ import com.ktw.circumvent.model.MessageEffect
 import com.ktw.circumvent.model.MessageType
 import com.ktw.circumvent.model.PhoneLookup
 import com.ktw.circumvent.model.ThreadStyle
+import com.ktw.circumvent.util.MessageMentions
 import com.ktw.circumvent.util.ChatBackgroundPaths
 import com.ktw.circumvent.util.ChatIdentity
 import com.ktw.circumvent.util.DirectoryPerson
@@ -267,13 +268,22 @@ class ChatRepository(
         isEncrypted = false,
     )
 
-    suspend fun sendText(chatId: String, senderId: String, text: FormattedText, effect: MessageEffect? = null) {
+    /** @param mentions uid -> name for the members mentioned in [text]; see `MessageMentions`. */
+    suspend fun sendText(
+        chatId: String,
+        senderId: String,
+        text: FormattedText,
+        effect: MessageEffect? = null,
+        mentions: Map<String, String> = emptyMap(),
+        id: String = newMessageId(chatId),
+    ) {
         val trimmed = text.trimmed()
         val extra = buildMap {
             trimmed.toWire()?.let { put("formatting", it) }
             effect?.let { put("celebration", it.wireValue) }
+            if (mentions.isNotEmpty()) put(MessageMentions.FIELD, mentions)
         }
-        sendText(chatId, senderId, trimmed.text, extra)
+        sendText(chatId, senderId, trimmed.text, extra, id = id)
     }
 
     private suspend fun sendText(
@@ -282,10 +292,10 @@ class ChatRepository(
         text: String,
         extra: Map<String, Any>,
         isEncrypted: Boolean = true,
+        id: String = newMessageId(chatId),
     ) {
         val trimmed = text.trim()
         if (trimmed.isEmpty()) return
-        val id = newMessageId(chatId)
         commitWithKey(chatId, needsKey = isEncrypted) {
             textBatch(chatId, id, senderId, trimmed, extra) { if (isEncrypted) keys.textToStore(it, chatId) else it }
                 .commitMessage(id)
@@ -382,6 +392,13 @@ class ChatRepository(
     suspend fun setMuted(chatId: String, uid: String, muted: Boolean) {
         db.collection("chats").document(chatId).update(
             mapOf("mutedBy.$uid" to muted),
+        ).await()
+    }
+
+    /** What [uid] is called in this chat; null goes back to the name on their profile. */
+    suspend fun setDisplayName(chatId: String, uid: String, name: String?) {
+        db.collection("chats").document(chatId).update(
+            mapOf("memberDisplayNames.$uid" to (name ?: FieldValue.delete())),
         ).await()
     }
 

@@ -58,6 +58,7 @@ import com.ktw.circumvent.model.Message
 import com.ktw.circumvent.model.MessageHelpers
 import com.ktw.circumvent.model.ThreadStyle
 import com.ktw.circumvent.ui.theme.LightColors
+import com.ktw.circumvent.util.BigEmoji
 import com.ktw.circumvent.util.ImageSizing
 import com.ktw.circumvent.util.MessageEditing
 import com.ktw.circumvent.util.RgbColor
@@ -145,11 +146,12 @@ internal fun StyledMessageRow(
     onOpenMedia: () -> Unit,
     onInspect: (TapbackAggregate) -> Unit,
     effect: RowEffect? = null,
+    game: GameCardInfo? = null,
 ) {
     val row = StyledRow(
         message, sender, startsRun, statusText, currentUid, tombstone,
         menuTarget = Modifier.messageMenuTarget(menuOpen, onMenuTarget).effectMotion(effect),
-        onLongPress, onOpenMedia, onInspect, effect,
+        onLongPress, onOpenMedia, onInspect, effect, game,
     )
     // Over a photo all of these are see-through, so what's in them needs no backing of its own.
     CompositionLocalProvider(LocalThreadSurface provides LocalThreadSurface.current.inside) {
@@ -175,6 +177,7 @@ private class StyledRow(
     val onOpenMedia: () -> Unit,
     val onInspect: (TapbackAggregate) -> Unit,
     val effect: RowEffect?,
+    val game: GameCardInfo?,
 ) {
     val isHidden = effect?.isHidden == true
     val isDeleted get() = tombstone != null
@@ -222,7 +225,7 @@ private fun NonTextContent(row: StyledRow, voiceColors: BubbleColors, compact: B
     if (tombstone != null) {
         DeletedMessageBubble(tombstone.text, tombstone.timeText)
     } else {
-        MessageAttachment(row.message, row.currentUid, voiceColors, row.onOpenMedia, row.onLongPress, compact)
+        MessageAttachment(row.message, row.currentUid, voiceColors, row.onOpenMedia, row.onLongPress, compact, row.game)
     }
 }
 
@@ -386,7 +389,7 @@ private fun CompactRow(row: StyledRow) {
     }
 }
 
-/** Name and message on one line. Lists and aligned lines go below the name. */
+/** Name and message on one line. Lists, aligned lines and big emoji go below the name. */
 @Composable
 private fun CompactText(row: StyledRow, nameColor: Color) {
     val background = textBackground(row, MaterialTheme.colorScheme.background.toRgb())
@@ -394,7 +397,7 @@ private fun CompactText(row: StyledRow, nameColor: Color) {
     val modifier = Modifier.fillMaxWidth().messageLongPress(body.hasLinks, row.onLongPress, row.effect)
     val ink = Modifier.invisibleInk(row.effect, LocalContentColor.current)
     // The name stays readable above invisible ink.
-    if (body.words.hasPlainLines && row.effect?.isInk != true) {
+    if (body.words.hasPlainLines && body.bigEmojiSize == null && row.effect?.isInk != true) {
         val prefix = remember(row.sender.name, nameColor) {
             buildAnnotatedString {
                 withStyle(SpanStyle(color = nameColor, fontWeight = FontWeight.SemiBold)) { append(row.sender.name) }
@@ -505,13 +508,19 @@ private fun NoteRow(row: StyledRow) {
 internal fun stickyNoteWidth(message: Message, fontScale: Float): Float = when {
     message.isDeleted -> 210 * fontScale
     message.isVoice -> 240f
+    message.game != null -> 280f
     message.hasAttachment -> {
         val width = message.gif?.width ?: message.width
         val height = message.gif?.height ?: message.height
         // A very narrow photo still leaves room for the sender's name.
         max(160f, ImageSizing.bubbleSize(width, height).width + StickyPadding.value * 2)
     }
-    else -> with(MessageHelpers.formattedText(message)) { StickyNote.textWidth(text, hasLargeText) } * fontScale
+    else -> {
+        val words = MessageHelpers.formattedText(message)
+        // Big emoji need more room than other short messages.
+        val emojiWidth = if ((BigEmoji.count(words) ?: 0) > 1) 230 else 0
+        max(StickyNote.textWidth(words.text, words.hasLargeText), emojiWidth) * fontScale
+    }
 }
 
 @Composable
