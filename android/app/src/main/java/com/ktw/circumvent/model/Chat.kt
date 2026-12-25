@@ -16,6 +16,8 @@ data class Chat(
     val typingAtEpochMs: Map<String, Long> = emptyMap(),
     val lastReadAtEpochMs: Map<String, Long> = emptyMap(),
     val mutedBy: Map<String, Boolean> = emptyMap(),
+    /** The Display Name each person set for just this chat. People who left stay in it. See `ThreadNames`. */
+    val memberDisplayNames: Map<String, String> = emptyMap(),
     /** The style everyone in the chat sees; null when nobody picked one this version knows. */
     val threadStyle: ThreadStyle? = null,
     /** Storage path of the background photo everyone in the chat sees. */

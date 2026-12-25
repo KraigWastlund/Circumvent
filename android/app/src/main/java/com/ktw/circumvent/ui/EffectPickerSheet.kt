@@ -127,6 +127,7 @@ private fun previewMessage(text: FormattedText, effect: MessageEffect?): Message
 private fun EffectPreview(effects: MessageEffects, message: Message, colors: BubbleColors, modifier: Modifier) {
     val effect = RowEffect.of(effects, message)
     val body = rememberMessageText(message, colors.text, colors.solid.toRgb(), isHidden = effect?.isHidden == true)
+    val hasBubble = body.hasBubble(hasEffect = effect != null)
     Box(
         modifier
             .fillMaxWidth()
@@ -142,10 +143,10 @@ private fun EffectPreview(effects: MessageEffects, message: Message, colors: Bub
                     .effectMotion(effect, side = 1f)
                     .widthIn(max = 280.dp)
                     .heightIn(max = 110.dp)
-                    .background(colors.fill, RoundedCornerShape(18.dp))
+                    .bubbleFill(hasBubble, colors)
                     .clip(RoundedCornerShape(18.dp))
                     .messageLongPress(body.hasLinks, onLongPress = {}, effect)
-                    .padding(horizontal = 12.dp, vertical = 8.dp)
+                    .bubblePadding(hasBubble)
                     .invisibleInk(effect, colors.text),
             )
         }
