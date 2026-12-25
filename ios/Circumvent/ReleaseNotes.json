@@ -1,5 +1,11 @@
 [
   {
+    "build": 75,
+    "version": "1.1",
+    "date": "2026-12-25",
+    "notes": "New: delete a chat from your list. Swipe the chat to the left in the chat list, or press and hold it, and tap Delete. It only goes away for you: nobody else notices, and no messages are lost. The chat comes back with all its messages when someone sends a new one, or when you start a chat with the same people again."
+  },
+  {
     "build": 74,
     "version": "1.1",
     "date": "2026-12-25",
