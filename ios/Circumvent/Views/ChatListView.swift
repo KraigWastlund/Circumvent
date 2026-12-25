@@ -5,6 +5,10 @@ struct ChatListView: View {
     @State private var showNewChat = false
     @State private var showSettings = false
     @State private var showEvents = false
+    @State private var showBookmarks = false
+    /// Bookmark picked in the list; opened once the list has closed.
+    @State private var pickedBookmark: MessageBookmark?
+    @State private var unreadError: String?
     /// Open chat on iPhone.
     @State private var path: [String] = []
     @State private var closedChatNotice: String?
@@ -43,6 +47,20 @@ struct ChatListView: View {
         }
         .sheet(isPresented: $showEvents) {
             EventsSheet()
+        }
+        .sheet(isPresented: $showBookmarks, onDismiss: openPickedBookmark) {
+            BookmarksView { bookmark in
+                pickedBookmark = bookmark
+                showBookmarks = false
+            }
+        }
+        .alert("Chat not updated", isPresented: Binding(
+            get: { unreadError != nil },
+            set: { if !$0 { unreadError = nil } }
+        )) {
+            Button("OK", role: .cancel) { unreadError = nil }
+        } message: {
+            Text(unreadError ?? "")
         }
         .sheet(item: Binding(
             get: { appSession.openedJoinLink },
@@ -116,8 +134,35 @@ struct ChatListView: View {
 
     /// Opens the chat at the message. The search stays, to come back to.
     private func openResult(_ result: MessageSearchResult) {
-        appSession.messageToOpen = MessageLocation(chatId: result.chatId, messageId: result.message.id)
-        open(result.chatId)
+        openMessage(result.message.id, chatId: result.chatId)
+    }
+
+    private func openPickedBookmark() {
+        guard let bookmark = pickedBookmark else { return }
+        pickedBookmark = nil
+        openMessage(bookmark.id, chatId: bookmark.chatId)
+    }
+
+    private func openMessage(_ messageId: String, chatId: String) {
+        appSession.messageToOpen = MessageLocation(chatId: chatId, messageId: messageId)
+        open(chatId)
+    }
+
+    /// Mark as Unread, or Mark as Read for an unread chat.
+    private func unreadButton(for chat: Chat) -> some View {
+        let isUnread = ReadReceiptLogic.isUnread(chat: chat, currentUid: appSession.auth.userId ?? "")
+        return Button(
+            isUnread ? "Mark as Read" : "Mark as Unread",
+            systemImage: isUnread ? "message" : "message.badge"
+        ) {
+            Task {
+                do {
+                    try await appSession.setUnread(!isUnread, chatId: chat.id)
+                } catch {
+                    unreadError = "Couldn't mark the chat as \(isUnread ? "read" : "unread"). Please try again."
+                }
+            }
+        }
     }
 
     /// Rows of a plain list are black in dark mode, whatever is behind the list. nil keeps the
@@ -208,6 +253,15 @@ struct ChatListView: View {
             NavigationLink(value: chat.id) {
                 ChatRowView(chat: chat)
             }
+            .swipeActions(edge: .leading) {
+                // A chat without messages has nothing to come back to.
+                if chat.lastMessageAt != nil {
+                    unreadButton(for: chat).tint(.blue)
+                }
+            }
+            .contextMenu {
+                if chat.lastMessageAt != nil { unreadButton(for: chat) }
+            }
         }
     }
 
@@ -261,6 +315,14 @@ struct ChatListView: View {
                     Image(systemName: "gift")
                 }
                 .accessibilityLabel("Birthdays & Events")
+            }
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    showBookmarks = true
+                } label: {
+                    Image(systemName: "bookmark")
+                }
+                .accessibilityLabel("Bookmarks")
             }
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
@@ -345,6 +407,9 @@ struct ChatListView: View {
         showNewChat = false
         showSettings = false
         showEvents = false
+        // The chat asked for now wins over a bookmark picked just before.
+        pickedBookmark = nil
+        showBookmarks = false
         openMemory = nil
         open(chatId)
         _ = appSession.consumePendingChatId()

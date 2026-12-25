@@ -170,6 +170,9 @@ struct TapbackPickerOverlay: View {
     /// Pins the message for everyone, or unpins it when `isPinned`.
     var onTogglePin: (() -> Void)? = nil
     var isPinned = false
+    /// Bookmarks the message for this person only, or removes that when `isBookmarked`.
+    var onToggleBookmark: (() -> Void)? = nil
+    var isBookmarked = false
     /// Only for the current user's own text messages.
     var onEdit: (() -> Void)? = nil
     /// Only for the current user's own messages: shows a destructive Delete under the reactions.
@@ -238,7 +241,7 @@ struct TapbackPickerOverlay: View {
             if canReact {
                 reactions
             }
-            if onReply != nil || onCopy != nil || onSelectText != nil || onTogglePin != nil || onEdit != nil || onDelete != nil || onReport != nil {
+            if onReply != nil || onCopy != nil || onSelectText != nil || onTogglePin != nil || onToggleBookmark != nil || onEdit != nil || onDelete != nil || onReport != nil {
                 actions
             }
         }
@@ -276,6 +279,16 @@ struct TapbackPickerOverlay: View {
                     .accessibilityHint(isPinned
                                        ? "Removes this message from the top of the chat for everyone"
                                        : "Keeps this message at the top of the chat for everyone")
+            }
+            if let onToggleBookmark {
+                actionButton(
+                    isBookmarked ? "Remove Bookmark" : "Bookmark",
+                    systemImage: isBookmarked ? "bookmark.slash" : "bookmark",
+                    action: onToggleBookmark
+                )
+                .accessibilityHint(isBookmarked
+                                   ? "Takes this message out of your bookmarks"
+                                   : "Saves this message to come back to. Only you can see it")
             }
             if let onEdit {
                 actionButton("Edit", systemImage: "pencil", action: onEdit)

@@ -95,6 +95,7 @@ enum FirestoreMapper {
             typingUserIds: Array(typingAt.keys).sorted(),
             typingAt: typingAt,
             lastReadAt: dateMap(data["lastReadAt"]),
+            markedUnreadAt: dateMap(data["markedUnreadAt"]),
             mutedBy: boolMap(data["mutedBy"]),
             memberDisplayNames: stringMap(data["memberDisplayNames"]),
             threadStyle: (data["threadStyle"] as? String).flatMap(ThreadStyle.init(rawValue:)),
@@ -193,6 +194,13 @@ enum FirestoreMapper {
             readReceipts: readReceipts,
             isSending: isSending
         )
+    }
+
+    /// - Parameter id: The bookmarked message's ID, which is also the bookmark's.
+    static func bookmark(id: String, data: [String: Any]) -> MessageBookmark? {
+        guard let chatId = data["chatId"] as? String, !chatId.isEmpty,
+              let createdAt = date(from: data["createdAt"]) else { return nil }
+        return MessageBookmark(id: id, chatId: chatId, createdAt: createdAt)
     }
 
     /// - Parameter id: The pinned message's ID, which is also the pin's.

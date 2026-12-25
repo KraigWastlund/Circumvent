@@ -892,6 +892,8 @@ struct ChatThreadView: View {
                 }
                 : nil,
             isPinned: isPinned(reactionTarget.id),
+            onToggleBookmark: bookmarkAction(for: reactionTarget),
+            isBookmarked: appSession.isBookmarked(reactionTarget.id),
             onEdit: blockedUid == nil && MessageEditing.canEdit(reactionTarget, currentUid: appSession.auth.userId)
                 ? {
                     self.reactionTarget = nil
@@ -1586,6 +1588,23 @@ struct ChatThreadView: View {
                 try await repository.setPinned(pinned, chatId: chatId, messageId: messageId, uid: uid)
             } catch {
                 errorMessage = "Couldn't \(pinned ? "pin" : "unpin") that message."
+            }
+        }
+    }
+
+    /// nil for messages that can't be bookmarked. Works in a blocked chat too: nobody else sees it.
+    private func bookmarkAction(for message: Message) -> (() -> Void)? {
+        guard !accessLost, MessageBookmarks.canBookmark(message) else { return nil }
+        return {
+            reactionTarget = nil
+            let bookmarked = !appSession.isBookmarked(message.id)
+            errorMessage = nil
+            Task {
+                do {
+                    try await appSession.setBookmarked(bookmarked, messageId: message.id, chatId: chatId)
+                } catch {
+                    errorMessage = bookmarked ? "Couldn't bookmark that message." : "Couldn't remove that bookmark."
+                }
             }
         }
     }

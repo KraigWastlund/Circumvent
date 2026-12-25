@@ -22,6 +22,15 @@ rules_version = '2';
 //   - createdAt: timestamp (required, immutable)
 //   - updatedAt: timestamp (required)
 //
+// Subcollection: users/{uid}/bookmarks
+// Document ID: ID of the bookmarked message
+// Fields:
+//   - chatId: string (required, the message's chat)
+//   - createdAt: timestamp (required, server time)
+//   Messages the person wants to come back to. Only they can see them. Nothing of the message is
+//   copied here, so a deleted message leaves nothing behind, and someone who left the chat can't
+//   read it here either.
+//
 // Collection: publicProfiles
 // Document ID: Firebase Auth uid
 // Fields:
@@ -76,6 +85,10 @@ rules_version = '2';
 //   - typingAt: map of uid -> timestamp (optional, max 16 keys)
 //   - lastReadAt: map of uid -> timestamp (optional, max 16 keys)
 //   - mutedBy: map of uid -> bool (optional, max 16 keys)
+//   - markedUnreadAt: map of uid -> timestamp (optional): when each person last chose Mark as
+//       Unread. The chat is unread for them while this is later than their lastReadAt, so
+//       reading the chat ends it and other people's read receipts don't change. Everyone may
+//       set or remove only their own, on its own (updatedAt untouched), never on create.
 //   - memberDisplayNames: map of uid -> string (optional, 1-40 chars): the name each person chose
 //       for themselves in this chat, shown before their profile's. Everyone may set, change or
 //       remove only their own, on its own (updatedAt untouched), never on create. Entries of
@@ -292,7 +305,7 @@ rules_version = '2';
 //   Both are written only by the setUserBlocked Cloud Function, in one transaction.
 //   While either person in a 1:1 chat has blocked the other, nobody can send, edit or react
 //   there, or change the chat's preview, style, background, pins or shared lists. Muting, read
-//   markers and deleting your own messages (with their pins) keep working. Someone you blocked can't invite you to a
+//   markers, marking the chat unread, bookmarks and deleting your own messages (with their pins) keep working. Someone you blocked can't invite you to a
 //   group (the invite functions check that). Groups you already share are not affected.
 //
 // Collection: alertSounds
@@ -544,7 +557,7 @@ service cloud.firestore {
           'createdBy', 'createdAt', 'updatedAt',
           'lastMessageText', 'lastMessageSenderId', 'lastMessageAt',
           'typingAt', 'lastReadAt', 'mutedBy', 'threadStyle', 'backgroundPath', 'backgroundArea',
-          'memberDisplayNames'
+          'memberDisplayNames', 'markedUnreadAt'
         ])
         && data.keys().hasAll([
           'memberIds', 'isGroup', 'createdBy', 'createdAt', 'updatedAt'
@@ -635,13 +648,16 @@ service cloud.firestore {
         && ownPresenceFieldsValid();
     }
 
-    // Touches the chat's shared style, background or the names people chose for this chat, or
-    // rewrites them with the same values. isThreadStyleUpdate, isBackgroundUpdate and
-    // isOwnDisplayNameUpdate then make sure that nothing else changes.
+    // Touches the chat's shared style, background, the names people chose for this chat or who
+    // marked it unread, or rewrites them with the same values. isThreadStyleUpdate,
+    // isBackgroundUpdate, isOwnDisplayNameUpdate and isMarkedUnreadUpdate then make sure that
+    // nothing else changes.
     function isLookUpdate() {
       let affected = request.resource.data.diff(resource.data).affectedKeys();
       return affected.size() == 0
-        || affected.hasAny(['threadStyle', 'backgroundPath', 'backgroundArea', 'memberDisplayNames']);
+        || affected.hasAny([
+          'threadStyle', 'backgroundPath', 'backgroundArea', 'memberDisplayNames', 'markedUnreadAt'
+        ]);
     }
 
     // Any member may set the chat's shared style, and nothing else in the same write.
@@ -692,6 +708,17 @@ service cloud.firestore {
         && names is map
         && names.diff(mapField(resource.data, 'memberDisplayNames')).affectedKeys().hasOnly([uid])
         && (!(uid in names) || isValidDisplayName(names[uid]));
+    }
+
+    // Marking the chat unread for yourself, and nothing else in the same write. Like threadStyle,
+    // this is the only write that can touch the field.
+    function isMarkedUnreadUpdate() {
+      let uid = request.auth.uid;
+      let marks = mapField(request.resource.data, 'markedUnreadAt');
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(['markedUnreadAt'])
+        && marks is map
+        && marks.diff(mapField(resource.data, 'markedUnreadAt')).affectedKeys().hasOnly([uid])
+        && (!(uid in marks) || marks[uid] == request.time);
     }
 
     // Entries can be removed from the legacy memberPhones, never added or changed.
@@ -1025,6 +1052,16 @@ service cloud.firestore {
         && !isDeletedMessage(message);
     }
 
+    // Someone can only bookmark a message they can read, and that exists.
+    function isValidBookmark(data, messageId) {
+      return data.keys().hasOnly(['chatId', 'createdAt'])
+        && data.chatId is string
+        && data.chatId.matches('^[A-Za-z0-9_-]{1,300}$')
+        && data.createdAt == request.time
+        && isChatMember(data.chatId)
+        && isPinnableMessage(messageDoc(data.chatId, messageId).data);
+    }
+
     function isValidPin(data) {
       return data.keys().hasOnly(['pinnedBy', 'pinnedAt'])
         && data.pinnedBy == request.auth.uid
@@ -1127,6 +1164,14 @@ service cloud.firestore {
         allow create: if isOwner(uid) && isNewEvent() && !isDeletedAccount(uid);
         allow update: if isOwner(uid) && isEventEdit();
       }
+
+      match /bookmarks/{messageId} {
+        allow read, delete: if isOwner(uid);
+        // Update too: the same message can be bookmarked on two devices at once.
+        allow create, update: if isOwner(uid)
+          && isValidBookmark(request.resource.data, messageId)
+          && !isDeletedAccount(uid);
+      }
     }
 
     match /publicProfiles/{uid} {
@@ -1181,6 +1226,7 @@ service cloud.firestore {
         && !('backgroundPath' in request.resource.data)
         && !('backgroundArea' in request.resource.data)
         && !('memberDisplayNames' in request.resource.data)
+        && !('markedUnreadAt' in request.resource.data)
         && request.auth.uid in request.resource.data.memberIds
         && request.resource.data.createdBy == request.auth.uid
         && request.resource.data.createdAt == request.time
@@ -1190,7 +1236,8 @@ service cloud.firestore {
         && request.auth.uid in resource.data.memberIds
         && (isLookUpdate()
           // Nothing else changes, so the rest of the chat isn't checked again.
-          ? (isThreadStyleUpdate() || isBackgroundUpdate(chatId) || isOwnDisplayNameUpdate()) && isOpenChat(resource.data)
+          ? ((isThreadStyleUpdate() || isBackgroundUpdate(chatId) || isOwnDisplayNameUpdate()) && isOpenChat(resource.data))
+            || isMarkedUnreadUpdate()
           : isValidChat(request.resource.data, chatId, 0)
             && ((request.resource.data.updatedAt == request.time
                 && ((isChatMetadataUpdate() && (isOpenChat(resource.data) || isDeletedPreviewUpdate()))

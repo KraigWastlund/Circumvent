@@ -25,6 +25,8 @@ struct Chat: Identifiable, Codable, Equatable, Hashable, Sendable {
     var typingUserIds: [String]
     var typingAt: [String: Date]
     var lastReadAt: [String: Date]
+    /// When each person last chose Mark as Unread. See `ReadReceiptLogic.isMarkedUnread`.
+    var markedUnreadAt: [String: Date]
     var mutedBy: [String: Bool]
     /// Names people chose for this chat only, by uid. See `ChatDisplayName`.
     var memberDisplayNames: [String: String]
@@ -50,6 +52,7 @@ struct Chat: Identifiable, Codable, Equatable, Hashable, Sendable {
         typingUserIds: [String] = [],
         typingAt: [String: Date] = [:],
         lastReadAt: [String: Date] = [:],
+        markedUnreadAt: [String: Date] = [:],
         mutedBy: [String: Bool] = [:],
         memberDisplayNames: [String: String] = [:],
         threadStyle: ThreadStyle? = nil,
@@ -70,6 +73,7 @@ struct Chat: Identifiable, Codable, Equatable, Hashable, Sendable {
         self.typingUserIds = typingUserIds
         self.typingAt = typingAt
         self.lastReadAt = lastReadAt
+        self.markedUnreadAt = markedUnreadAt
         self.mutedBy = mutedBy
         self.memberDisplayNames = memberDisplayNames
         self.threadStyle = threadStyle
