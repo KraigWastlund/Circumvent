@@ -54,6 +54,7 @@ extension MessageReply {
 
     private static func symbol(for message: Message) -> String? {
         if message.isPoll { return "chart.bar.xaxis" }
+        if message.gameId != nil { return GameCard.symbol }
         switch message.type {
         case .image: return "photo"
         case .video: return "video"

@@ -182,6 +182,7 @@ enum FirestoreMapper {
             gif: type == .text ? GifMessage.decode(data[GifMessage.field]) : nil,
             poll: poll,
             pollVotes: PollMessage.decodeVotes(data[PollMessage.votesField], for: poll),
+            game: type == .text ? GameCard.decode(data[GameCard.field]) : nil,
             replyToId: MessageReply.decode(data[MessageReply.field]),
             mentions: type == .text ? MessageMentions.decode(data[MessageMentions.field]) : [:],
             list: type == .listChange ? SharedListLink(message: data) : nil,

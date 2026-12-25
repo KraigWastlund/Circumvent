@@ -26,6 +26,15 @@ final class PrivacyManifestTests: XCTestCase {
         }
     }
 
+    func testGameScoresAreDeclared() throws {
+        let collected = try XCTUnwrap(manifest()["NSPrivacyCollectedDataTypes"] as? [[String: Any]])
+        let games = try XCTUnwrap(collected.first {
+            $0["NSPrivacyCollectedDataType"] as? String == "NSPrivacyCollectedDataTypeGameplayContent"
+        })
+        XCTAssertEqual(games["NSPrivacyCollectedDataTypeLinked"] as? Bool, true)
+        XCTAssertEqual(games["NSPrivacyCollectedDataTypeTracking"] as? Bool, false)
+    }
+
     /// iOS can label notifications with any of these, so none may keep an old app name.
     func testEveryAppNameIsYakYak() {
         for key in ["CFBundleDisplayName", "CFBundleName", "CFBundleExecutable"] {
