@@ -20,6 +20,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -131,9 +132,10 @@ internal fun WordHuntGrid(board: WordHuntContent.Board, trace: HuntTrace, size: 
     val view = LocalView.current
     val enter by rememberUpdatedState(onEnter)
     val number = board.attempt?.number
+    // Not again when the game is opened again or the phone turned.
+    val shown = remember { number }
     LaunchedEffect(number) {
-        // Not for a word from before the phone was turned: that has no path any more, but it is only a buzz.
-        board.attempt?.let { view.performHapticFeedback(it.verdict.feel) }
+        if (number != shown) board.attempt?.let { view.performHapticFeedback(it.verdict.feel) }
     }
     val path = trace.path
     val colors = huntColors(board.judge(board.grid.spell(path)))

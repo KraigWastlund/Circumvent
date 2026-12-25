@@ -149,7 +149,10 @@ private fun BoardPage(board: WordHuntContent.Board, onEnter: (List<Int>) -> Unit
         }
     } else {
         val width = min(maxWidth, MaxBoard)
-        val side = min(width, maxHeight - OthersHeight * fontScale)
+        val room = maxHeight - AboveBoard * fontScale
+        // On a small phone with large text, the letters matter more than the list of words.
+        val hasWords = room - WordsHeight * fontScale >= SmallBoard
+        val side = min(width, if (hasWords) room - WordsHeight * fontScale else room)
         Column(
             Modifier.width(width).fillMaxHeight(),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -158,7 +161,7 @@ private fun BoardPage(board: WordHuntContent.Board, onEnter: (List<Int>) -> Unit
             Counters(board)
             WordLine(board, trace)
             WordHuntGrid(board, trace, side, onEnter)
-            FoundWords(board)
+            if (hasWords) FoundWords(board)
         }
     }
 }
@@ -166,8 +169,13 @@ private fun BoardPage(board: WordHuntContent.Board, onEnter: (List<Int>) -> Unit
 private val SideWidth = 230.dp
 private val MaxBoard = 480.dp
 
-/** Above and below the board. */
-private val OthersHeight = 210.dp
+private val SmallBoard = 260.dp
+
+/** The numbers and the word, with regular text. */
+private val AboveBoard = 130.dp
+
+/** A few lines of found words. */
+private val WordsHeight = 70.dp
 private const val HURRY_SECONDS = 10
 
 @Composable
@@ -193,7 +201,7 @@ private fun WordLine(board: WordHuntContent.Board, trace: HuntTrace) = Box(
     val word = board.grid.spell(trace.path)
     val verdict = if (word.isEmpty()) board.attempt?.verdict else board.judge(word)
     val text = when {
-        word.isEmpty() -> board.attempt?.let(WordHuntTexts::attempt) ?: "Swipe over letters to make a word"
+        word.isEmpty() -> board.attempt?.let(WordHuntTexts::attempt) ?: "Swipe to make a word"
         verdict == HuntVerdict.FOUND -> WordHuntTexts.worth(word)
         else -> WordHuntTexts.capitals(word)
     }

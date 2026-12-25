@@ -138,7 +138,7 @@ class WordHuntPlayTest {
         play.enter(listOf(0, 1))
         assertEquals(HuntVerdict.TOO_SHORT, play.session.attempt?.verdict)
         play.enter(listOf(0, 1, 5))
-        assertEquals("STL — not in the word list", WordHuntTexts.attempt(play.session.attempt!!))
+        assertEquals("STL — not a word", WordHuntTexts.attempt(play.session.attempt!!))
         val tries = play.session.attempt!!.number
         play.enter(listOf(0))
         assertEquals(tries, play.session.attempt!!.number)

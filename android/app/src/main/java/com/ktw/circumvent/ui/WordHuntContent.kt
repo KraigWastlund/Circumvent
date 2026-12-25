@@ -38,7 +38,7 @@ object WordHuntTexts {
         HuntVerdict.FOUND -> worth(attempt.word)
         HuntVerdict.REPEATED -> "${capitals(attempt.word)} — already found"
         HuntVerdict.TOO_SHORT -> "${capitals(attempt.word)} — too short"
-        HuntVerdict.NOT_A_WORD -> "${capitals(attempt.word)} — not in the word list"
+        HuntVerdict.NOT_A_WORD -> "${capitals(attempt.word)} — not a word"
     }
 
     /** "TEQUILA  +1,800". */
