@@ -510,6 +510,7 @@ struct ChatThreadView: View {
                 draft: advanced.text,
                 effect: advanced.effect,
                 mentionCandidates: mentionCandidates,
+                plainMentions: composer.plainMentions,
                 onChange: advancedDraftChanged,
                 onSend: sendAdvanced,
                 onClose: advancedComposerClosed
@@ -705,7 +706,10 @@ struct ChatThreadView: View {
                             onFormat: openAdvancedComposer,
                             onError: { errorMessage = $0 }
                         )
-                        ComposerTextField(text: $draft, controller: composer, onPastePhotos: sendPasted)
+                        ComposerTextField(
+                            text: $draft, controller: composer, mentionPeople: mentionCandidates,
+                            onPastePhotos: sendPasted
+                        )
                             .onChange(of: draft) { _, value in
                                 handleDraftChange(value)
                             }
@@ -759,6 +763,7 @@ struct ChatThreadView: View {
             restoreFailedReplies()
         }
         .onChange(of: replyTargetId) { _, _ in saveDraft() }
+        .onChange(of: composer.madePlainCount) { _, _ in saveDraft() }
         .sheet(item: $effectPickerDraft) { picked in
             MessageEffectPicker(
                 text: picked.text, effect: picked.effect, bubbleColorHex: appSession.profile?.avatarColor,
@@ -1097,16 +1102,15 @@ struct ChatThreadView: View {
         })
     }
 
-    /// The other people in this chat whose name is known, by name.
+    /// The other people in this group whose name is known, by name.
     private var mentionCandidates: [MentionCandidate] {
-        (currentChat?.memberIds ?? [])
+        guard let currentChat, currentChat.isGroup else { return [] }
+        return currentChat.memberIds
             .filter { $0 != appSession.auth.userId }
             .compactMap { uid in
                 guard let profile = appSession.profile(for: uid) else { return nil }
                 let name = MessageMentions.trimmed(displayName(for: uid) ?? "")
-                return name.isEmpty ? nil : MentionCandidate(
-                    uid: uid, name: name, colorHex: profile.avatarColor, photoURL: profile.photoURL
-                )
+                return name.isEmpty ? nil : MentionCandidate(profile: profile, shownName: name)
             }
             .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
@@ -2125,6 +2129,7 @@ struct ChatThreadView: View {
         hasRestoredDraft = true
         guard draft.isEmpty, let saved = MessageDraftStore().load(chatId: chatId, uid: uid) else { return }
         restoredText = saved.text
+        composer.plainMentions.keys = saved.plainMentions ?? []
         keepDraft(saved.richText)
         draftEffect = saved.effect
         replyTargetId = saved.replyToId
@@ -2142,7 +2147,8 @@ struct ChatThreadView: View {
                 text ?? formattedDraft ?? RichText(draft),
                 effect: draftEffect,
                 replyToId: replyTargetId,
-                restoredReplyIds: restoredReplyIds
+                restoredReplyIds: restoredReplyIds,
+                plainMentions: composer.plainMentions.keys
             ),
             chatId: chatId, uid: uid
         )
@@ -2299,6 +2305,8 @@ struct ChatThreadView: View {
 
     private func send() {
         guard let uid = appSession.auth.userId else { return }
+        // Taking the text forgets these.
+        let plainMentions = composer.plainMentions.keys
         // Ending dictation can still add its last words, so the box itself has the final text.
         let text = composer.takeText() ?? draft
         var message = formattedDraft ?? RichText()
@@ -2307,7 +2315,7 @@ struct ChatThreadView: View {
         formattedDraft = nil
         draftEffect = nil
         draft = ""
-        sendText(message, effect: effect, uid: uid)
+        sendText(message, effect: effect, plainMentions: plainMentions, uid: uid)
     }
 
     /// Opens the advanced composer with what is in the message box, or the paywall.
@@ -2345,20 +2353,22 @@ struct ChatThreadView: View {
             return
         }
         effects.hold()
+        let plainMentions = composer.plainMentions.keys
         _ = composer.takeText()
+        composer.plainMentions.keys = []
         formattedDraft = nil
         draftEffect = nil
         draft = ""
         // The message box may have been empty all along, so its text doesn't change.
         saveDraft(RichText())
-        sendText(message, effect: effect, uid: uid)
+        sendText(message, effect: effect, plainMentions: plainMentions, uid: uid)
     }
 
-    private func sendText(_ message: RichText, effect: MessageEffect?, uid: String) {
+    private func sendText(_ message: RichText, effect: MessageEffect?, plainMentions: Set<String>, uid: String) {
         guard !message.isBlank else { return }
         lastTypingPublish = nil
         let replyToId = takeReplyTarget()
-        let mentions = MessageMentions.mentioned(in: message.trimmed().text, people: mentionCandidates)
+        let mentions = MessageMentions.mentioned(in: message.trimmed().text, people: mentionCandidates, plain: plainMentions)
         let auth = appSession.auth
         Task {
             do {
@@ -2372,8 +2382,12 @@ struct ChatThreadView: View {
                 // For when this chat was left in the meantime. Never over something typed since.
                 let store = MessageDraftStore()
                 if auth.userId == uid, store.load(chatId: chatId, uid: uid) == nil {
-                    store.save(MessageDraft(message, effect: effect, replyToId: replyToId), chatId: chatId, uid: uid)
+                    store.save(
+                        MessageDraft(message, effect: effect, replyToId: replyToId, plainMentions: plainMentions),
+                        chatId: chatId, uid: uid
+                    )
                 }
+                composer.plainMentions.keys = plainMentions
                 keepDraft(message)
                 draftEffect = effect
                 restoreReplyTarget(replyToId)

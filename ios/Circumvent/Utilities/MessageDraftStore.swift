@@ -9,15 +9,20 @@ struct MessageDraft: Codable, Equatable {
     var replyToId: String?
     /// Notification replies that weren't sent and are part of the text, so they aren't added again.
     var restoredReplyIds: Set<String> = []
+    /// Names that aren't mentions, by `MessageMentions.Match.key`; nil when there are none. Drafts
+    /// saved by older versions don't have it.
+    var plainMentions: Set<String>?
 
     init(
-        _ richText: RichText, effect: MessageEffect? = nil, replyToId: String? = nil, restoredReplyIds: Set<String> = []
+        _ richText: RichText, effect: MessageEffect? = nil, replyToId: String? = nil,
+        restoredReplyIds: Set<String> = [], plainMentions: Set<String> = []
     ) {
         text = richText.text
         formatting = MessageFormatting(richText)
         self.effect = effect
         self.replyToId = replyToId
         self.restoredReplyIds = restoredReplyIds
+        self.plainMentions = plainMentions.isEmpty ? nil : plainMentions
     }
 
     var richText: RichText { RichText(text: text, formatting: formatting) }

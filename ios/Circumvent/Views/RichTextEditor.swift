@@ -18,11 +18,12 @@ final class RichTextEditorController: NSObject, UITextViewDelegate, NSTextStorag
     /// Formatting of the selection, or of what is typed next.
     private(set) var currentStyle = RichTextStyle.plain
     private(set) var currentParagraph = RichTextParagraph.plain
-    /// The "@…" the cursor is in.
+    /// The name being typed at the cursor.
     private(set) var mentionQuery: MessageMentions.Query?
 
     /// Made on first use: SwiftUI creates and throws away controllers when it re-creates views.
     @ObservationIgnored private(set) lazy var textView = makeTextView()
+    @ObservationIgnored private let mentions: MentionHighlighter
     @ObservationIgnored private var typingStyle = RichTextStyle.plain
     @ObservationIgnored private var lastSelection: NSRange?
     /// The last undoable color change, so dragging through the color picker is one undo step.
@@ -31,9 +32,14 @@ final class RichTextEditorController: NSObject, UITextViewDelegate, NSTextStorag
     private static let attributesKey = NSAttributedString.Key("RichTextAttributes")
     static let listIndent: CGFloat = 30
 
-    init(_ richText: RichText) {
+    /// - Parameter mentionPeople: Who can be mentioned. Nobody when editing a sent message, whose
+    ///   mentions can't change.
+    init(_ richText: RichText, mentionPeople: [MentionCandidate] = [], plainMentions: PlainMentions? = nil) {
         self.richText = richText
+        mentions = MentionHighlighter(plain: plainMentions ?? PlainMentions())
         super.init()
+        mentions.people = mentionPeople
+        mentions.onMadePlain = { [weak self] in self?.refresh() }
     }
 
     // MARK: Formatting
@@ -102,9 +108,10 @@ final class RichTextEditorController: NSObject, UITextViewDelegate, NSTextStorag
         }
     }
 
-    /// Replaces the mention being typed with the whole name.
+    /// Replaces the name being typed with a mention.
     func insertMention(_ name: String) {
-        guard textView.replaceMention(with: name) else { return }
+        guard textView.replaceMention(with: name, query: currentMentionQuery) else { return }
+        mentions.picked(name)
         textDidChange()
     }
 
@@ -121,6 +128,7 @@ final class RichTextEditorController: NSObject, UITextViewDelegate, NSTextStorag
         // Return on an empty list item ends the list, like in Notes.
         if text == "\n", range.length == 0, endList(at: range.location, onlyIfEmpty: true) { return false }
         applyTypingAttributes()
+        mentions.willChange(range, to: text)
         return true
     }
 
@@ -182,6 +190,7 @@ final class RichTextEditorController: NSObject, UITextViewDelegate, NSTextStorag
     private func textDidChange() {
         syncText()
         applyAttributes()
+        mentions.textChanged()
         refresh()
     }
 
@@ -202,10 +211,17 @@ final class RichTextEditorController: NSObject, UITextViewDelegate, NSTextStorag
         }
         if style != currentStyle { currentStyle = style }
         if paragraph != currentParagraph { currentParagraph = paragraph }
-        let query = MessageMentions.query(in: richText.text, selection: selection)
+        let query = currentMentionQuery
         if query != mentionQuery { mentionQuery = query }
         applyTypingAttributes()
         textView.showMarkers(for: richText)
+    }
+
+    private var currentMentionQuery: MessageMentions.Query? {
+        MessageMentions.query(
+            in: textView.text ?? "", selection: textView.selectedRange,
+            people: mentions.people, plain: mentions.plain.keys
+        )
     }
 
     // MARK: Attributes
@@ -318,6 +334,8 @@ final class RichTextEditorController: NSObject, UITextViewDelegate, NSTextStorag
         typingStyle = richText.typingStyle(at: richText.length) ?? .plain
         view.delegate = self
         view.textStorage.delegate = self
+        view.onLayout = { [weak self] in self?.mentions.layout() }
+        mentions.attach(to: view)
         // After this getter returned the view.
         DispatchQueue.main.async { [weak self] in self?.textDidChange() }
         return view
@@ -332,6 +350,8 @@ extension RichTextStyle.Highlight {
 /// list item remove its bullet.
 final class RichTextView: UITextView {
     fileprivate var onDeleteAtLineStart: ((Int) -> Bool)?
+    /// Scrolled or resized.
+    fileprivate var onLayout: (() -> Void)?
     private let markers = ListMarkersView()
     private var wantsFocus = true
 
@@ -362,6 +382,7 @@ final class RichTextView: UITextView {
         // Runs while scrolling too: covers just what is visible.
         if markers.frame != bounds { markers.frame = bounds }
         markers.setNeedsDisplay()
+        onLayout?()
     }
 
     override func deleteBackward() {
@@ -422,7 +443,7 @@ private final class ListMarkersView: UIView {
 /// opens the paywall. Formatting the text already has is kept.
 struct RichTextEditor: View {
     let controller: RichTextEditorController
-    /// Suggested while an @ is being typed.
+    /// Suggested while their name is being typed.
     var mentionCandidates: [MentionCandidate] = []
     @State private var showPaywall = false
 

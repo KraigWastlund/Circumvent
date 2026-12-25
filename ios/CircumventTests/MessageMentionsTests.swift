@@ -49,11 +49,35 @@ final class MessageMentionsTests: XCTestCase {
         XCTAssertEqual(MessageMentions.suggestions(for: nil, people: people), [])
     }
 
+    func testSuggestsNamesTypedWithoutAnAt() {
+        let brenda = MentionCandidate(uid: "brenda", name: "Mom", otherNames: ["Brenda Lee"], firstName: "Brenda")
+        let people = [annSmith, brenda]
+        func typed(_ text: String, plain: Set<String> = []) -> MessageMentions.Query? {
+            MessageMentions.query(
+                in: text, selection: NSRange(location: text.utf16.count, length: 0), people: people, plain: plain
+            )
+        }
+        func names(_ text: String) -> [String] {
+            MessageMentions.suggestions(for: typed(text), people: people).map(\.uid)
+        }
+        XCTAssertEqual(typed("Hi bre"), .init(range: NSRange(location: 3, length: 3), text: "bre", hasAt: false))
+        XCTAssertEqual(names("Hi bre"), ["brenda"])
+        XCTAssertEqual(names("ask Ann Sm"), ["smith"])
+        XCTAssertEqual(names("@Mom and ann"), ["smith"])
+        XCTAssertEqual(names("@bre"), ["brenda"])
+        XCTAssertEqual(names("@lee"), ["brenda"])
+        // Too short, later words, inside words and addresses, and names that are complete.
+        for text in ["Hi br", "smi", "abre", "x.com/bre", "#bre", "Hi bre ", "Brenda", "Mom", "Brenda Lee"] {
+            XCTAssertEqual(names(text), [], text)
+        }
+        XCTAssertNil(typed("Ann", plain: ["ann"]))
+    }
+
     // MARK: Finding
 
     func testFindsNamesAfterAnAt() {
         XCTAssertEqual(found("😂 @Ann, @ann smith's and @Annie", ["Ann", "Ann Smith"]), ["@Ann", "@ann smith"])
-        XCTAssertEqual(found("Ann me@Ann @ Ann @", ["Ann", ""]), [])
+        XCTAssertEqual(found("me@Ann @ Annie", ["Ann", ""]), [])
         XCTAssertEqual(found("see https://example.com/@Ann", ["Ann"]), [])
         XCTAssertEqual(found("@Ann@Ann", ["Ann"]), ["@Ann"])
     }
@@ -65,7 +89,56 @@ final class MessageMentionsTests: XCTestCase {
             ["ann": "ann", "twin": "ann", "smith": "Ann Smith"]
         )
         XCTAssertEqual(MessageMentions.mentioned(in: "@Ann Smith", people: [ann, annSmith]), ["smith": "Ann Smith"])
-        XCTAssertEqual(MessageMentions.mentioned(in: "Hi Ann", people: [ann]), [:])
+        XCTAssertEqual(MessageMentions.mentioned(in: "Hi Anna", people: [ann]), [:])
+    }
+
+    func testFindsNamesWithoutAnAt() {
+        XCTAssertEqual(found("ann's dog, (Ann) and ANN.", ["Ann"]), ["ann", "Ann", "ANN"])
+        XCTAssertEqual(found("Ann Smith and Ann", ["Ann", "Ann Smith"]), ["Ann Smith", "Ann"])
+        XCTAssertEqual(found("Ann-Marie Mary-Ann #ann ann@example.com https://example.com/ann annie", ["Ann"]), [])
+        XCTAssertEqual(found("A cat", ["A"]), [])
+        XCTAssertEqual(found("Will you ask @Will?", ["Will"]), ["@Will"])
+    }
+
+    func testMentionsByEveryNameSomeoneHas() {
+        let profile = PublicProfile(
+            uid: "b", displayName: "Brenda Lee", chatDisplayName: "The Boss", avatarColor: "#2E6150", updatedAt: Date()
+        )
+        let boss = MentionCandidate(profile: profile, shownName: "Mom")
+        XCTAssertEqual(boss.allNames, ["Mom", "The Boss", "Brenda Lee", "Brenda"])
+        for name in ["mom", "The Boss", "brenda lee", "Brenda"] {
+            XCTAssertEqual(MessageMentions.mentioned(in: "Hi \(name)!", people: [boss]), ["b": name])
+            XCTAssertEqual(MessageMentions.mentioned(in: "Hi @\(name)!", people: [boss]), ["b": name])
+        }
+        XCTAssertEqual(MessageMentions.mentioned(in: "the lee", people: [boss]), [:])
+    }
+
+    func testFirstNameOfSeveralPeopleMentionsNobody() {
+        let smith = MentionCandidate(uid: "smith", name: "Ann Smith", firstName: "Ann")
+        let lee = MentionCandidate(uid: "lee", name: "Ann Lee", firstName: "Ann")
+        XCTAssertEqual(MessageMentions.mentioned(in: "Hi Ann", people: [smith]), ["smith": "Ann"])
+        XCTAssertEqual(MessageMentions.mentioned(in: "Hi Ann", people: [smith, lee]), [:])
+        XCTAssertEqual(MessageMentions.mentioned(in: "Hi Ann Lee", people: [smith, lee]), ["lee": "Ann Lee"])
+        // Someone who is just called Ann.
+        XCTAssertEqual(MessageMentions.mentioned(in: "Hi Ann", people: [smith, lee, ann]), ["ann": "Ann"])
+    }
+
+    func testNamesKeptAsPlainText() {
+        func mentioned(_ text: String, _ plain: Set<String>) -> [String: String] {
+            MessageMentions.mentioned(in: text, people: [ann], plain: plain)
+        }
+        XCTAssertEqual(mentioned("Ann", ["ann"]), [:])
+        XCTAssertEqual(mentioned("Ann, @Ann", ["ann"]), ["ann": "Ann"])
+        XCTAssertEqual(mentioned("Ann, @Ann", ["ann", "@ann"]), [:])
+
+        func kept(_ text: String, cursor: Int? = nil) -> Set<String> {
+            MessageMentions.stillPlain(["ann"], in: text, cursor: cursor ?? text.utf16.count)
+        }
+        XCTAssertEqual(kept("Hi Ann there"), ["ann"])
+        XCTAssertEqual(kept("Hi A"), ["ann"])
+        XCTAssertEqual(kept("Hi "), [])
+        XCTAssertEqual(kept("Hi A", cursor: 1), [])
+        XCTAssertEqual(kept(""), [])
     }
 
     func testMapperReadsMentionsAndSkipsWhatIsNotAName() {
@@ -125,6 +198,58 @@ final class MessageMentionsTests: XCTestCase {
         XCTAssertEqual(box.takeText(), "Hi @Ann Smith !")
         drainMainQueue()
         XCTAssertNil(query)
+    }
+
+    @MainActor
+    func testPickingANameTypedWithoutAnAt() {
+        let box = ComposerInputView()
+        box.mentionPeople = [annSmith]
+        var query: MessageMentions.Query?
+        box.onMentionQueryChange = { query = $0 }
+        box.textView.insertText("Hi ann")
+        drainMainQueue()
+        XCTAssertEqual(query?.text, "ann")
+        box.insertMention("Ann Smith")
+        drainMainQueue()
+        XCTAssertEqual(box.textView.text, "Hi @Ann Smith ")
+        XCTAssertNil(query.flatMap { MessageMentions.suggestions(for: $0, people: [annSmith]).first })
+    }
+
+    @MainActor
+    func testANameTypedOutIsHighlightedUntilItIsMadePlain() throws {
+        let plain = PlainMentions()
+        let highlighter = MentionHighlighter(plain: plain)
+        let view = UITextView()
+        highlighter.attach(to: view)
+        highlighter.people = [ann]
+        func type(_ text: String) {
+            view.text = text
+            view.selectedRange = NSRange(location: text.utf16.count, length: 0)
+            highlighter.textChanged()
+        }
+        type("Hi Ann")
+        XCTAssertEqual(highlighter.matches.map(\.range), [3..<6])
+
+        // Backspace, and the letter typed again.
+        highlighter.willChange(NSRange(location: 5, length: 1), to: "")
+        type("Hi An")
+        type("Hi Ann")
+        XCTAssertEqual(highlighter.matches, [])
+        // All of it deleted: starts over.
+        type("Hi ")
+        type("Hi Ann")
+        XCTAssertEqual(highlighter.matches.count, 1)
+
+        var calls = 0
+        highlighter.onMadePlain = { calls += 1 }
+        highlighter.makePlain(try XCTUnwrap(highlighter.matches.first))
+        XCTAssertEqual(calls, 1)
+        XCTAssertEqual(highlighter.matches, [])
+        XCTAssertEqual(MessageMentions.mentioned(in: "Hi Ann", people: [ann], plain: plain.keys), [:])
+        type("Hi Ann and @Ann")
+        XCTAssertEqual(highlighter.matches.map(\.range), [11..<15])
+        type("")
+        XCTAssertEqual(plain.keys, [])
     }
 
     /// Right after sending a dictated message, a picked name must not be taken for late dictation.

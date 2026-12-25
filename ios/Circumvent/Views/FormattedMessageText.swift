@@ -94,8 +94,7 @@ enum MessageTextFont {
 }
 
 /// A message's text with its formatting, tappable links and mentions. Plain messages without
-/// links or mentions look
-/// exactly like a plain `Text`.
+/// links or mentions look exactly like a plain `Text`.
 struct FormattedMessageText: View {
     let richText: RichText
     var font: MessageTextFont = .body
@@ -105,7 +104,7 @@ struct FormattedMessageText: View {
     let background: Color
     /// The surrounding text color. Links need it spelled out, or they get the app's tint.
     var textColor: Color = .primary
-    /// Names that stand out where they follow an @.
+    /// Names that stand out; see `MessageMentions.ranges`.
     var mentionedNames: [String] = []
 
     @Environment(\.self) private var environment

@@ -154,7 +154,7 @@ rules_version = '2';
 //   - votes: map of uid -> int (polls only, never on create): the index in poll.options each
 //       person picked. Members can set, change or remove only their own entry.
 //   - mentions: map of uid -> string (optional, text only, set on create and never changed;
-//       1-16 entries): the members mentioned, with the name as written after an @ in the text.
+//       1-16 entries): the members mentioned, with the name as written in the text, with or without an @.
 //       onMessageCreated notifies them even if they muted the chat; apps highlight the names.
 //       Membership isn't checked: someone may leave while a message waits to be sent, and the
 //       function only notifies members.

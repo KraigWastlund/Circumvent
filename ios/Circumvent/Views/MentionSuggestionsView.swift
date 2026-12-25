@@ -1,27 +1,21 @@
 import SwiftUI
 
-/// People to mention, above the message box while an @ is being typed.
+/// People to mention, in a row above the message box while a name is being typed.
 struct MentionSuggestionsView: View {
     let people: [MentionCandidate]
     let onPick: (MentionCandidate) -> Void
 
-    @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Environment(\.threadSurface) private var surface
     @ScaledMetric(relativeTo: .body) private var rowHeight: CGFloat = 44
 
-    /// The half row shows that there is more to scroll to.
-    private var visibleRows: CGFloat {
-        min(CGFloat(people.count), verticalSizeClass == .compact ? 1.5 : 3.5)
-    }
-
     var body: some View {
-        ScrollView {
-            LazyVStack(spacing: 0) {
+        ScrollView(.horizontal) {
+            LazyHStack(spacing: 8) {
                 ForEach(people) { person in
                     Button {
                         onPick(person)
                     } label: {
-                        HStack(spacing: 10) {
+                        HStack(spacing: 6) {
                             AvatarView(
                                 name: person.name,
                                 colorHex: person.colorHex,
@@ -31,9 +25,8 @@ struct MentionSuggestionsView: View {
                             .accessibilityHidden(true)
                             Text(verbatim: person.name)
                                 .lineLimit(1)
-                            Spacer(minLength: 0)
                         }
-                        .padding(.horizontal, 16)
+                        .padding(.horizontal, 8)
                         .frame(height: rowHeight)
                         .contentShape(Rectangle())
                     }
@@ -41,9 +34,11 @@ struct MentionSuggestionsView: View {
                     .accessibilityLabel("Mention \(person.name)")
                 }
             }
+            .padding(.horizontal, 8)
         }
-        .scrollBounceBehavior(.basedOnSize)
-        .frame(height: rowHeight * visibleRows)
+        .scrollIndicators(.hidden)
+        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+        .frame(height: rowHeight)
         .background {
             if surface == .photo { ThreadPanelBackground(cornerRadius: 0) }
         }
