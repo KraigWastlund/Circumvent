@@ -495,6 +495,13 @@ final class ChatRepository {
         ])
     }
 
+    /// Leaves `lastReadAt` alone, so nobody's "Read" goes away. The next `markRead` ends it.
+    func markUnread(chatId: String, uid: String) async throws {
+        try await db.collection("chats").document(chatId).updateData([
+            FieldPath(["markedUnreadAt", uid]): FieldValue.serverTimestamp()
+        ])
+    }
+
     func setMuted(chatId: String, uid: String, muted: Bool) async throws {
         try await db.collection("chats").document(chatId).updateData([
             "mutedBy.\(uid)": muted

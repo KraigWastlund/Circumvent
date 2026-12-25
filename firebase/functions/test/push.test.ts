@@ -301,6 +301,21 @@ describe("unreadChatCount", () => {
     ], "alice"), 0);
   });
 
+  it("counts chats marked unread since they were last read, also with an own last message", () => {
+    const own = {...incoming, lastMessageSenderId: "alice"};
+    const read = {...incoming, lastReadAt: {alice: at(60)}};
+    assert.equal(unreadChatCount([
+      {...read, markedUnreadAt: {alice: at(60, 1)}},
+      {...own, markedUnreadAt: {alice: at(61)}},
+    ], "alice"), 2);
+    assert.equal(unreadChatCount([
+      {...read, markedUnreadAt: {alice: at(59)}},
+      {...read, markedUnreadAt: {bob: at(61)}},
+      {...read, markedUnreadAt: {alice: at(61)}, mutedBy: {alice: true}},
+      {markedUnreadAt: {alice: at(61)}},
+    ], "alice"), 0);
+  });
+
   it("still counts chats muted by someone else or unmuted again", () => {
     assert.equal(unreadChatCount([
       {...incoming, mutedBy: {bob: true}},

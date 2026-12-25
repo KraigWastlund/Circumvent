@@ -10,9 +10,17 @@ enum DeliveryStatus: Equatable {
 enum ReadReceiptLogic {
     static func isUnread(chat: Chat, currentUid: String) -> Bool {
         guard let lastMessageAt = chat.lastMessageAt else { return false }
+        if isMarkedUnread(chat: chat, currentUid: currentUid) { return true }
         if chat.lastMessageSenderId == currentUid { return false }
         guard let readAt = chat.lastReadAt[currentUid] else { return true }
         return lastMessageAt > readAt
+    }
+
+    /// They chose Mark as Unread after they last read the chat, so reading it ends this.
+    private static func isMarkedUnread(chat: Chat, currentUid: String) -> Bool {
+        guard let markedAt = chat.markedUnreadAt[currentUid] else { return false }
+        guard let readAt = chat.lastReadAt[currentUid] else { return true }
+        return markedAt > readAt
     }
 
     /// The app icon badge: unread chats, leaving out muted ones. Keep in step with

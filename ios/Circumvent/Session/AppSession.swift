@@ -50,6 +50,8 @@ final class AppSession {
     private(set) var accountDeletion: AccountDeletion = .idle
     /// People the signed-in user blocked, oldest first.
     private(set) var blockedUids: [String] = []
+    /// Messages the signed-in user bookmarked, newest bookmark first. Only they can see them.
+    private(set) var bookmarks: [MessageBookmark] = []
     /// A chat the user can no longer read. The chat list closes it if it's open.
     var closedChat: ClosedChat?
 
@@ -61,6 +63,8 @@ final class AppSession {
 
     private let moderation = ModerationRepository()
     private var blocksListener: ListenerRegistration?
+    private let bookmarkRepository = BookmarkRepository()
+    private var bookmarksListener: ListenerRegistration?
     private var profileListener: ListenerRegistration?
     private var chatsListener: ListenerRegistration?
     private var invitesListener: ListenerRegistration?
@@ -114,6 +118,7 @@ final class AppSession {
         messageToOpen = nil
         accountDeletion = .idle
         blockedUids = []
+        bookmarks = []
         closedChat = nil
 
         if auth.userId != nil { ChatKeys.shared.refresh(force: true) }
@@ -159,6 +164,29 @@ final class AppSession {
             self.blockedUids = uids
             // Names for Settings > Blocked People, also without a shared chat.
             Task { await self.ensurePublicProfileListeners(for: Set(uids)) }
+        }
+        bookmarksListener = bookmarkRepository.listenToBookmarks(uid: uid) { [weak self] bookmarks in
+            self?.bookmarks = bookmarks
+        }
+    }
+
+    func isBookmarked(_ messageId: String) -> Bool {
+        bookmarks.contains { $0.id == messageId }
+    }
+
+    /// The bookmarks listener shows the result.
+    func setBookmarked(_ bookmarked: Bool, messageId: String, chatId: String) async throws {
+        guard let uid = auth.userId else { return }
+        try await bookmarkRepository.setBookmarked(bookmarked, messageId: messageId, chatId: chatId, uid: uid)
+    }
+
+    /// Mark as Unread or Mark as Read in the chat list. The chat list listener shows the result.
+    func setUnread(_ unread: Bool, chatId: String) async throws {
+        guard let uid = auth.userId else { return }
+        if unread {
+            try await chats.markUnread(chatId: chatId, uid: uid)
+        } else {
+            try await chats.markRead(chatId: chatId, uid: uid)
         }
     }
 
@@ -600,6 +628,8 @@ final class AppSession {
         chatsListener?.remove()
         blocksListener?.remove()
         blocksListener = nil
+        bookmarksListener?.remove()
+        bookmarksListener = nil
         invitesListener?.remove()
         invitesListener = nil
         profileListener = nil
