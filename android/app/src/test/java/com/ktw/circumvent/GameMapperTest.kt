@@ -21,6 +21,8 @@ import com.ktw.circumvent.model.Slide
 import com.ktw.circumvent.model.SprintEntry
 import com.ktw.circumvent.model.SprintResults
 import com.ktw.circumvent.model.StartedGame
+import com.ktw.circumvent.model.SudokuEntry
+import com.ktw.circumvent.model.SudokuMini
 import com.ktw.circumvent.model.TodaysGame
 import com.ktw.circumvent.model.TriviaEntry
 import com.ktw.circumvent.model.TriviaLevel
@@ -34,6 +36,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -59,6 +62,8 @@ internal object GameContract {
     fun links(vararg path: String) = trivia("links", *path)
 
     fun sprint(vararg path: String) = trivia("sprint2048", *path)
+
+    fun sudoku(vararg path: String) = trivia("sudokuMini", *path)
 
     fun at(vararg path: String): Any? = path.fold(wordGuess as Any?) { value, key -> (value as Map<*, *>)[key] }
 
@@ -199,6 +204,31 @@ class GameMapperTest {
     }
 
     @Test
+    fun sudokuRequestsAndReplies() {
+        assertEquals(GameContract.sudoku("startGame", "request"), GameMapper.startRequest("chat1", GameKind.SudokuGame))
+        for ((reply, today) in listOf("reply" to null, "replyWhenStarted" to TodaysGame.STARTED, "replyWhenPlayed" to TodaysGame.PLAYED)) {
+            assertEquals(StartedGame("game1", today), GameMapper.started(GameContract.sudoku("startGame", reply)))
+        }
+        val start = GameMapper.sudokuEntry(GameContract.sudoku("joinGame", "replyBeforePlaying")) as SudokuEntry.Start
+        assertEquals(0, start.seconds)
+        // The app finds the server's solution by itself.
+        val solution = SudokuMini.solve(start.puzzle)!!
+        assertEquals(GameContract.sudoku("submitGame", "request"), GameMapper.sudokuRequest("chat1", "game1", solution, 1, 1))
+        val sent = GameMapper.sudokuEntry(GameContract.sudoku("submitGame", "reply")) as SudokuEntry.Played
+        assertEquals(solution, sent.results.solution)
+        assertEquals(mapOf("ann" to 115), sent.results.seconds)
+        assertFalse(sent.isFinished)
+        val played = GameMapper.sudokuEntry(GameContract.sudoku("joinGame", "replyAfterPlaying")) as SudokuEntry.Played
+        assertTrue(played.isFinished)
+        assertEquals(played.results, GameMapper.results(GameContract.sudoku("results")))
+        assertNotNull(GameMapper.results(GameContract.sudoku("newResults")))
+        assertNull(GameMapper.sudokuEntry(null))
+        assertNull(GameMapper.sudokuEntry(mapOf("puzzle" to "123", "seconds" to 1)))
+        assertNull(GameMapper.sudokuEntry(mapOf("puzzle" to "7".repeat(36), "seconds" to 1)))
+        assertTrue(GameMapper.game(GameContract.sudoku("finishedGame"))!!.isFinished)
+    }
+
+    @Test
     fun linksRequestsAndReplies() {
         assertEquals(GameContract.links("startGame", "request"), GameMapper.startRequest("chat1", GameKind.LinksGame))
         for ((reply, today) in listOf("reply" to null, "replyWhenStarted" to TodaysGame.STARTED, "replyWhenPlayed" to TodaysGame.PLAYED)) {
@@ -298,6 +328,9 @@ class GameMapperTest {
         val sprint = message(GameContract.sprint("card"))
         assertEquals(GameKind.SprintGame, sprint.game)
         assertEquals(GameContract.trivia("sprint2048")["chatPreview"], MessageHelpers.previewText(sprint))
+        val sudoku = message(GameContract.sudoku("card"))
+        assertEquals(GameKind.SudokuGame, sudoku.game)
+        assertEquals(GameContract.trivia("sudokuMini")["chatPreview"], MessageHelpers.previewText(sudoku))
         // A level from a later version: the card shows its text.
         val unknown = message(GameContract.trivia("card") + ("game" to mapOf("id" to "game1", "kind" to "trivia", "level" to "expert")))
         assertNull(unknown.game)

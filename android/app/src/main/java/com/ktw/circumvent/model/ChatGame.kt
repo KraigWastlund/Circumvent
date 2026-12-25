@@ -44,6 +44,11 @@ sealed interface GameKind {
         override val wire = Sprint2048.KIND
         override val name = Sprint2048.NAME
     }
+
+    data object SudokuGame : GameKind {
+        override val wire = SudokuMini.KIND
+        override val name = SudokuMini.NAME
+    }
 }
 
 /** `chats/{chatId}/games/{gameId}`: who has a place and who is done. */

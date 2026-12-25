@@ -24,6 +24,9 @@ import com.ktw.circumvent.model.Sprint2048
 import com.ktw.circumvent.model.SprintEntry
 import com.ktw.circumvent.model.SprintResults
 import com.ktw.circumvent.model.StartedGame
+import com.ktw.circumvent.model.SudokuEntry
+import com.ktw.circumvent.model.SudokuMini
+import com.ktw.circumvent.model.SudokuResults
 import com.ktw.circumvent.model.TodaysGame
 import com.ktw.circumvent.model.Trivia
 import com.ktw.circumvent.model.TriviaEntry
@@ -68,6 +71,9 @@ object GameMapper {
 
     fun sprintRequest(chatId: String, gameId: String, moves: List<Slide>, score: Int): Map<String, Any> =
         joinRequest(chatId, gameId) + mapOf("moves" to moves.map { it.ordinal }, "score" to score)
+
+    fun sudokuRequest(chatId: String, gameId: String, board: List<Int>, mistakes: Int, hints: Int): Map<String, Any> =
+        joinRequest(chatId, gameId) + mapOf("board" to board.joinToString(""), "mistakes" to mistakes, "hints" to hints)
 
     fun started(reply: Any?): StartedGame? {
         val fields = reply as? Map<*, *>
@@ -215,6 +221,24 @@ object GameMapper {
     private fun sprintResults(data: Map<*, *>): SprintResults? =
         SprintResults(scores = scores(data) ?: return null, topTiles = numbers(data["topTiles"]) ?: return null)
 
+    /** From the reply to joining a game of Sudoku Mini, or sending the full board. */
+    fun sudokuEntry(reply: Any?): SudokuEntry? {
+        val fields = reply as? Map<*, *> ?: return null
+        val result = fields["result"] as? Map<*, *> ?: return SudokuEntry.Start(
+            puzzle = SudokuMini.digits(fields["puzzle"] as? String) ?: return null,
+            seconds = int(fields["seconds"]) ?: return null,
+        )
+        return SudokuEntry.Played(results = sudokuResults(result) ?: return null, isFinished = result["finished"] == true)
+    }
+
+    private fun sudokuResults(data: Map<*, *>): SudokuResults? = SudokuResults(
+        solution = SudokuMini.digits(data["solution"] as? String) ?: return null,
+        puzzle = SudokuMini.digits(data["puzzle"] as? String) ?: return null,
+        seconds = numbers(data["seconds"]) ?: return null,
+        mistakes = numbers(data["mistakes"]) ?: return null,
+        hints = numbers(data["hints"]) ?: return null,
+    )
+
     /** From `results/current` of any kind of game. */
     fun results(data: Map<*, *>): GameResults? = when {
         // Before Word Guess, which has patterns as well.
@@ -223,6 +247,7 @@ object GameMapper {
         "questions" in data -> triviaResults(data)
         "bestWords" in data -> wordHuntResults(data)
         "topTiles" in data -> sprintResults(data)
+        "solution" in data -> sudokuResults(data)
         else -> gemBlitzResults(data)
     }
 
@@ -267,7 +292,10 @@ object GameMapper {
         (value as? String)?.takeIf { it.length == WordGuess.WORD_LENGTH }?.uppercase(Locale.ROOT)
 
     fun game(data: Map<String, *>): ChatGame? {
-        if (data["kind"] !in listOf(WordGuess.KIND, Trivia.KIND, GemBlitz.KIND, WordHunt.KIND, Links.KIND, Sprint2048.KIND)) return null
+        val kinds = listOf(
+            WordGuess.KIND, Trivia.KIND, GemBlitz.KIND, WordHunt.KIND, Links.KIND, Sprint2048.KIND, SudokuMini.KIND,
+        )
+        if (data["kind"] !in kinds) return null
         val status = (data["status"] as? String)?.takeIf { it == "open" || it == "finished" } ?: return null
         return ChatGame(
             isFinished = status == "finished",
@@ -285,6 +313,7 @@ object GameMapper {
             WordHunt.KIND -> GameKind.WordHuntGame
             Links.KIND -> GameKind.LinksGame
             Sprint2048.KIND -> GameKind.SprintGame
+            SudokuMini.KIND -> GameKind.SudokuGame
             Trivia.KIND -> TriviaLevel.fromWire(game["level"])?.let { GameKind.TriviaGame(it) }
             else -> null
         }

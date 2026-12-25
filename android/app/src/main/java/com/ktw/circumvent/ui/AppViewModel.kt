@@ -18,6 +18,7 @@ import com.ktw.circumvent.data.PublicProfileListeners
 import com.ktw.circumvent.data.Reading
 import com.ktw.circumvent.data.ServerErrors
 import com.ktw.circumvent.data.SprintMoves
+import com.ktw.circumvent.data.SudokuBoards
 import com.ktw.circumvent.data.UserRepository
 import com.ktw.circumvent.data.keepAsking
 import com.ktw.circumvent.data.keepListening
@@ -557,6 +558,7 @@ class AppViewModel(
         GemMoves.shared.keepOnly(uid)
         HuntWords.shared.keepOnly(uid)
         SprintMoves.shared.keepOnly(uid)
+        SudokuBoards.shared.keepOnly(uid)
         _state.value = SessionState(uid = uid, phoneNumber = phone, profileLoaded = uid == null)
         if (uid.isNullOrBlank()) {
             ChatKeys.shared.forget()

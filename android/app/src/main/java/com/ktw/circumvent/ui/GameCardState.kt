@@ -7,6 +7,7 @@ import com.ktw.circumvent.model.GameResults
 import com.ktw.circumvent.model.GemBlitzResults
 import com.ktw.circumvent.model.LinksResults
 import com.ktw.circumvent.model.SprintResults
+import com.ktw.circumvent.model.SudokuResults
 import com.ktw.circumvent.model.TriviaResults
 import com.ktw.circumvent.model.WordGuessResults
 import com.ktw.circumvent.model.WordHuntResults
@@ -86,6 +87,8 @@ data class GameCardState(
                     LinksTexts.scores(game.playedIds, results, name).let { it to LinksTexts.result(it) }
                 is SprintResults ->
                     SprintTexts.scores(game.playedIds, results, name).let { it to SprintTexts.result(it) }
+                is SudokuResults ->
+                    SudokuTexts.scores(game.playedIds, results, name).let { it to SudokuTexts.result(it) }
                 null -> emptyList<PlayerScore>() to null
             }
             return GameCardState(status?.takeIf { scores.isNotEmpty() } ?: "This game has ended", scores, SEE_RESULTS)

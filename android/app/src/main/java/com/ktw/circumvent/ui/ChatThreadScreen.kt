@@ -347,6 +347,7 @@ fun ChatThreadScreen(
             is WordHuntPlay -> WordHuntScreen(play, uid, nameOf, isCardDeleted, onClose = viewModel::closeGame)
             is LinksPlay -> LinksScreen(play, uid, nameOf, isCardDeleted, onClose = viewModel::closeGame)
             is Sprint2048Play -> Sprint2048Screen(play, uid, nameOf, isCardDeleted, onClose = viewModel::closeGame)
+            is SudokuPlay -> SudokuScreen(play, uid, nameOf, isCardDeleted, onClose = viewModel::closeGame)
         }
         return
     }
@@ -789,6 +790,9 @@ fun ChatThreadScreen(
                             },
                             onSprint = {
                                 viewModel.startGame(GameKind.SprintGame) { canOpenGame }
+                            },
+                            onSudoku = {
+                                viewModel.startGame(GameKind.SudokuGame) { canOpenGame }
                             },
                             onLists = {
                                 stopRecording()

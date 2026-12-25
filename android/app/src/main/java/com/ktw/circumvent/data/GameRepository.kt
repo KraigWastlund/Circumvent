@@ -14,6 +14,7 @@ import com.ktw.circumvent.model.LinksState
 import com.ktw.circumvent.model.Slide
 import com.ktw.circumvent.model.SprintEntry
 import com.ktw.circumvent.model.StartedGame
+import com.ktw.circumvent.model.SudokuEntry
 import com.ktw.circumvent.model.TriviaEntry
 import com.ktw.circumvent.model.TriviaStatus
 import com.ktw.circumvent.model.WordGuessState
@@ -84,6 +85,12 @@ interface GameSource {
 
     /** Sends all moves, as [submitMoves] does. */
     suspend fun submitSprint(chatId: String, gameId: String, moves: List<Slide>, score: Int): SprintEntry.Played
+
+    /** Takes a place in a game of Sudoku Mini, which starts the time, and gets its puzzle, or the result of someone who has played. */
+    suspend fun joinSudoku(chatId: String, gameId: String): SudokuEntry
+
+    /** Sends the full board, which stops the time. The server checks it. Only the first one counts, as for moves. */
+    suspend fun submitSudoku(chatId: String, gameId: String, board: List<Int>, mistakes: Int, hints: Int): SudokuEntry.Played
 }
 
 /**
@@ -156,6 +163,14 @@ class GameRepository(
 
     override suspend fun submitSprint(chatId: String, gameId: String, moves: List<Slide>, score: Int): SprintEntry.Played =
         call("submitGame", GameMapper.sprintRequest(chatId, gameId, moves, score)) { GameMapper.sprintEntry(it) as? SprintEntry.Played }
+
+    override suspend fun joinSudoku(chatId: String, gameId: String): SudokuEntry =
+        call("joinGame", GameMapper.joinRequest(chatId, gameId), GameMapper::sudokuEntry)
+
+    override suspend fun submitSudoku(chatId: String, gameId: String, board: List<Int>, mistakes: Int, hints: Int): SudokuEntry.Played =
+        call("submitGame", GameMapper.sudokuRequest(chatId, gameId, board, mistakes, hints)) {
+            GameMapper.sudokuEntry(it) as? SudokuEntry.Played
+        }
 
     private suspend fun <T : Any> call(name: String, request: Map<String, Any>, map: (Any?) -> T?): T {
         val reply = try {
