@@ -701,7 +701,7 @@ struct ChatThreadView: View {
                             onCaptured: sendCaptured,
                             onGif: sendGif,
                             onPoll: { showPollComposer = true },
-                            onTrivia: startGame,
+                            onGame: startGame,
                             onFormat: openAdvancedComposer,
                             onError: { errorMessage = $0 }
                         )
@@ -981,13 +981,13 @@ struct ChatThreadView: View {
         let pollResults = message.isPoll
             ? PollMessage.results(for: message, currentUid: appSession.auth.userId ?? "")
             : nil
-        let gameCard = message.trivia.map { gameId, level in
+        let gameCard = message.liveGame.map { gameId, mode in
             GameCardInfo(
-                level: level,
-                state: GameCardState(gameFollower.games[gameId], uid: appSession.auth.userId ?? "") {
+                mode: mode,
+                state: GameCardState(gameFollower.games[gameId], mode: mode, uid: appSession.auth.userId ?? "") {
                     appSession.profile(for: $0)?.displayName
                 },
-                onOpen: { if !accessLost { openGame = OpenGame(id: gameId, level: level) } }
+                onOpen: { if !accessLost { openGame = OpenGame(id: gameId, mode: mode) } }
             )
         }
         let canVote = !accessLost && blockedUid == nil
@@ -1941,17 +1941,17 @@ struct ChatThreadView: View {
         if let gameId = message.gameId { gameFollower.cardAppeared(gameId, feed: gameFeed) }
     }
 
-    private func startGame(level: TriviaLevel) {
+    private func startGame(mode: GameMode) {
         guard !isStartingGame, appSession.auth.userId != nil else { return }
         isStartingGame = true
         errorMessage = nil
         Task {
             defer { isStartingGame = false }
             do {
-                let gameId = try await gameRepository.start(chatId: chatId, level: level)
+                let gameId = try await gameRepository.start(chatId: chatId, mode: mode)
                 // The card is in the thread for whoever is busy with something else by now.
                 guard ActiveChatTracker.shared.viewingChatId == chatId, !accessLost, !isAnythingOpen, !isRecording else { return }
-                openGame = OpenGame(id: gameId, level: level)
+                openGame = OpenGame(id: gameId, mode: mode)
             } catch {
                 errorMessage = error.localizedDescription
             }
@@ -2681,7 +2681,7 @@ private struct SendIcon: View {
 /// The game shown in the thread's game sheet.
 private struct OpenGame: Identifiable, Equatable {
     let id: String
-    let level: TriviaLevel
+    let mode: GameMode
 }
 
 /// The thread's game sheet, which keeps its game up to date while it is open.
@@ -2697,17 +2697,29 @@ private struct GameSheetPresenter: ViewModifier {
     func body(content: Content) -> some View {
         content
             .sheet(item: $openGame) { open in
-                GameSheet(
-                    play: GamePlay(chatId: chatId, gameId: open.id, server: gameRepository),
-                    level: open.level,
-                    followed: follower.games[open.id],
-                    uid: feed.uid,
-                    name: name,
-                    listenToCard: { [repository, chatId] onChange in
-                        let listener = repository.listenToMessage(chatId: chatId, messageId: open.id, onChange: onChange)
-                        return { listener.remove() }
-                    }
-                )
+                let listenToCard = { [repository, chatId] (onChange: @escaping (Message?) -> Void) -> () -> Void in
+                    let listener = repository.listenToMessage(chatId: chatId, messageId: open.id, onChange: onChange)
+                    return { listener.remove() }
+                }
+                switch open.mode {
+                case .trivia(let level):
+                    GameSheet(
+                        play: GamePlay(chatId: chatId, gameId: open.id, server: gameRepository),
+                        level: level,
+                        followed: follower.games[open.id],
+                        uid: feed.uid,
+                        name: name,
+                        listenToCard: listenToCard
+                    )
+                case .wordGuess:
+                    WordGuessSheet(
+                        play: WordGuessPlay(chatId: chatId, gameId: open.id, server: gameRepository),
+                        followed: follower.games[open.id],
+                        uid: feed.uid,
+                        name: name,
+                        listenToCard: listenToCard
+                    )
+                }
             }
             .onChange(of: openGame) { _, open in
                 follower.setOpen(open?.id, feed: feed)

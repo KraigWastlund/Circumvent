@@ -5,7 +5,7 @@ enum MessageHelpers {
         if message.isDeleted { return MessageDeletion.deletedLabel }
         if message.isGif { return GifMessage.fallbackText }
         if let poll = message.poll { return PollMessage.previewText(for: poll) }
-        if message.gameId != nil { return GameCard.previewText }
+        if let game = message.liveGame { return game.mode.previewText }
         switch message.type {
         case .text:
             let trimmed = message.text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""

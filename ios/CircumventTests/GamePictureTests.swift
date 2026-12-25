@@ -57,8 +57,8 @@ final class GamePictureTests: XCTestCase {
             ("card-16", Dictionary(uniqueKeysWithValues: players.enumerated().map { ($1, max(0, 10 - $0)) })),
             ("card-16-tied", Dictionary(uniqueKeysWithValues: players.map { ($0, 7) })),
         ] {
-            let followed = FollowedGame(game: game, results: TriviaResults(questions: [], scores: scores))
-            let info = GameCardInfo(level: .mixed, state: GameCardState(followed, uid: "Player 1") { $0 }, onOpen: {})
+            let followed = FollowedGame(game: game, results: .trivia(TriviaResults(questions: [], scores: scores)))
+            let info = GameCardInfo(mode: .trivia(.mixed), state: GameCardState(followed, uid: "Player 1") { $0 }, onOpen: {})
             try await keep(ThreadPreview { row(.bubbles, id: "a", isOutgoing: true, card: info) }, name: name, look: .light)
         }
     }
@@ -111,6 +111,52 @@ final class GamePictureTests: XCTestCase {
         }
     }
 
+    // MARK: Word Guess
+
+    private static let wordResult = WordResult(
+        word: "apple", guesses: ["crane", "paper", "apple"], marks: ["aapac", "ppcpa", "ccccc"],
+        patterns: [
+            "ann": ["aapac", "ppcpa", "ccccc"], "ben": Array(repeating: "aapac", count: 6), "cat": ["ppcpa", "ccccc"],
+        ],
+        finished: true
+    )
+
+    func testWordGuessCard() async throws {
+        let results = GameResults.wordGuess(WordGuessResults(word: "apple", patterns: Self.wordResult.patterns))
+        for look in Look.allCases {
+            try await keep(ThreadPreview {
+                ForEach([TriviaGame(playerIds: ["ann"]), Self.finished], id: \.isFinished) { game in
+                    let followed = FollowedGame(game: game, results: game.isFinished ? results : nil)
+                    let state = GameCardState(followed, mode: .wordGuess, uid: "ann") { Self.names[$0] }
+                    self.row(.bubbles, id: "\(game.isFinished)", isOutgoing: game.isFinished,
+                             card: GameCardInfo(mode: .wordGuess, state: state, onOpen: {}))
+                }
+            }, name: "word-card", look: look)
+        }
+    }
+
+    func testWordGuessScreens() async throws {
+        let guessing = WordGuessContent.guessing(.init(
+            board: WordBoard(guesses: ["crane", "paper"], marks: ["aapac", "ppcpa"]), typed: "app",
+            message: "Not enough letters"
+        ))
+        let ready = WordGuessContent.ready(.init(played: WordGuessText.played(1), canPlay: true))
+        var session = WordGuessSession()
+        session.entered(.result(Self.wordResult))
+        let results = WordGuessContent(
+            session: session, followed: FollowedGame(game: Self.finished), uid: "ann", name: { Self.names[$0] }
+        )
+        for look in Look.allCases {
+            for (name, content) in [("word-ready", ready), ("word-guessing", guessing), ("word-results", results)] {
+                try await keep(NavigationStack {
+                    WordGuessScreen(content: content)
+                        .navigationTitle(WordGuess.title)
+                        .navigationBarTitleDisplayMode(.inline)
+                }, name: name, look: look)
+            }
+        }
+    }
+
     // MARK: - Placeholder content
 
     private static let names = ["ann": "Ann", "ben": "Ben", "cat": "Catherine Placeholder-Longname"]
@@ -140,8 +186,8 @@ final class GamePictureTests: XCTestCase {
     }
 
     private func card(_ game: TriviaGame, level: TriviaLevel = .mixed, scores: [String: Int]? = nil) -> GameCardInfo {
-        let followed = FollowedGame(game: game, results: scores.map { TriviaResults(questions: [], scores: $0) })
-        return GameCardInfo(level: level, state: GameCardState(followed, uid: "ann") { Self.names[$0] }, onOpen: {})
+        let followed = FollowedGame(game: game, results: scores.map { .trivia(TriviaResults(questions: [], scores: $0)) })
+        return GameCardInfo(mode: .trivia(level), state: GameCardState(followed, uid: "ann") { Self.names[$0] }, onOpen: {})
     }
 
     @ViewBuilder
@@ -154,7 +200,7 @@ final class GamePictureTests: XCTestCase {
     private func row(_ style: ThreadStyle, id: String, isOutgoing: Bool, card: GameCardInfo) -> some View {
         let message = Message(
             id: id, chatId: "c", senderId: isOutgoing ? "ann" : "ben", type: .text,
-            text: "Ann started Trivia. Update Yak Yak to play.", game: .trivia(gameId: id, level: card.level), createdAt: Date()
+            text: "Ann started Trivia. Update Yak Yak to play.", game: Self.message(card.mode, id: id), createdAt: Date()
         )
         let name = isOutgoing ? "Ann" : "Ben"
         let avatar = MessageSenderAvatar(name: name, colorHex: AvatarPalette.colors[isOutgoing ? 0 : 3], photoURL: nil)
@@ -165,6 +211,13 @@ final class GamePictureTests: XCTestCase {
             )
         } else {
             StyledMessageRow(style: style, message: message, senderName: name, senderAvatar: avatar, gameCard: card)
+        }
+    }
+
+    private static func message(_ mode: GameMode, id: String) -> GameCard {
+        switch mode {
+        case .trivia(let level): return .trivia(gameId: id, level: level)
+        case .wordGuess: return .wordGuess(gameId: id)
         }
     }
 

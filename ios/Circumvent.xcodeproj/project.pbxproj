@@ -39,6 +39,7 @@
 		7D1E00000000000000690001 /* SharedList.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1E00000000000000690002 /* SharedList.swift */; };
 		7D7A000000000000000A0003 /* GameSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D7A000000000000000A0004 /* GameSession.swift */; };
 		7D7A000000000000000A0001 /* ChatGame.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D7A000000000000000A0002 /* ChatGame.swift */; };
+		7D7A000000000000000A0021 /* WordGuess.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D7A000000000000000A0022 /* WordGuess.swift */; };
 		7C1A00000000000000000067 /* MessageHelpers.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A00000000000000000108 /* MessageHelpers.swift */; };
 		7D1E00000000000000300003 /* RichText.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1E00000000000000300002 /* RichText.swift */; };
 		7D1E00000000000001870002 /* MessageEffect.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1E00000000000001870001 /* MessageEffect.swift */; };
@@ -173,6 +174,7 @@
 		7D670000000000000000B003 /* PollMessageTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D670000000000000000B004 /* PollMessageTests.swift */; };
 		7D7A000000000000000A000B /* GamePictureTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D7A000000000000000A000C /* GamePictureTests.swift */; };
 		7D7A000000000000000A0009 /* ChatGameTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D7A000000000000000A000A /* ChatGameTests.swift */; };
+		7D7A000000000000000A0025 /* WordGuessTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D7A000000000000000A0026 /* WordGuessTests.swift */; };
 		7D680000000000000000B003 /* MessagePinsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D680000000000000000B004 /* MessagePinsTests.swift */; };
 		7D710000000000000000B003 /* MessageMentionsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D710000000000000000B004 /* MessageMentionsTests.swift */; };
 		7D1F000000000000000000C8 /* GifMessageTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1F000000000000000000C7 /* GifMessageTests.swift */; };
@@ -225,6 +227,7 @@
 		7D1F000000000000000000C4 /* GifViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1F000000000000000000C3 /* GifViews.swift */; };
 		7D670000000000000000B005 /* PollViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D670000000000000000B006 /* PollViews.swift */; };
 		7D7A000000000000000A0007 /* GameViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D7A000000000000000A0008 /* GameViews.swift */; };
+		7D7A000000000000000A0023 /* WordGuessViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D7A000000000000000A0024 /* WordGuessViews.swift */; };
 		7D1E00000000000000300009 /* FormattedMessageText.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1E00000000000000300008 /* FormattedMessageText.swift */; };
 		7D1E00000000000000300007 /* AdvancedComposerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1E00000000000000300006 /* AdvancedComposerView.swift */; };
 		7D1E0000000000000187000A /* MessageEffectPicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1E00000000000001870009 /* MessageEffectPicker.swift */; };
@@ -360,6 +363,7 @@
 		7D1E00000000000000690002 /* SharedList.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SharedList.swift; sourceTree = "<group>"; };
 		7D7A000000000000000A0004 /* GameSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameSession.swift; sourceTree = "<group>"; };
 		7D7A000000000000000A0002 /* ChatGame.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatGame.swift; sourceTree = "<group>"; };
+		7D7A000000000000000A0022 /* WordGuess.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WordGuess.swift; sourceTree = "<group>"; };
 		7C1A00000000000000000108 /* MessageHelpers.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessageHelpers.swift; sourceTree = "<group>"; };
 		7D1E00000000000000300002 /* RichText.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RichText.swift; sourceTree = "<group>"; };
 		7D1E00000000000001870001 /* MessageEffect.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessageEffect.swift; sourceTree = "<group>"; };
@@ -490,6 +494,7 @@
 		7D670000000000000000B004 /* PollMessageTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PollMessageTests.swift; sourceTree = "<group>"; };
 		7D7A000000000000000A000C /* GamePictureTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GamePictureTests.swift; sourceTree = "<group>"; };
 		7D7A000000000000000A000A /* ChatGameTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatGameTests.swift; sourceTree = "<group>"; };
+		7D7A000000000000000A0026 /* WordGuessTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WordGuessTests.swift; sourceTree = "<group>"; };
 		7D680000000000000000B004 /* MessagePinsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessagePinsTests.swift; sourceTree = "<group>"; };
 		7D710000000000000000B004 /* MessageMentionsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessageMentionsTests.swift; sourceTree = "<group>"; };
 		7D1F000000000000000000C7 /* GifMessageTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GifMessageTests.swift; sourceTree = "<group>"; };
@@ -542,6 +547,7 @@
 		7D1F000000000000000000C3 /* GifViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GifViews.swift; sourceTree = "<group>"; };
 		7D670000000000000000B006 /* PollViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PollViews.swift; sourceTree = "<group>"; };
 		7D7A000000000000000A0008 /* GameViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameViews.swift; sourceTree = "<group>"; };
+		7D7A000000000000000A0024 /* WordGuessViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WordGuessViews.swift; sourceTree = "<group>"; };
 		7D1E00000000000000300008 /* FormattedMessageText.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FormattedMessageText.swift; sourceTree = "<group>"; };
 		7D1E00000000000000300006 /* AdvancedComposerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AdvancedComposerView.swift; sourceTree = "<group>"; };
 		7D1E00000000000001870009 /* MessageEffectPicker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessageEffectPicker.swift; sourceTree = "<group>"; };
@@ -705,6 +711,7 @@
 				7D670000000000000000B004 /* PollMessageTests.swift */,
 				7D7A000000000000000A000C /* GamePictureTests.swift */,
 				7D7A000000000000000A000A /* ChatGameTests.swift */,
+				7D7A000000000000000A0026 /* WordGuessTests.swift */,
 				7D680000000000000000B004 /* MessagePinsTests.swift */,
 				7D710000000000000000B004 /* MessageMentionsTests.swift */,
 				7D1F000000000000000000C7 /* GifMessageTests.swift */,
@@ -742,6 +749,7 @@
 				7D1E00000000000000690002 /* SharedList.swift */,
 				7D7A000000000000000A0004 /* GameSession.swift */,
 				7D7A000000000000000A0002 /* ChatGame.swift */,
+				7D7A000000000000000A0022 /* WordGuess.swift */,
 				7C1A00000000000000000108 /* MessageHelpers.swift */,
 				7D1E00000000000000300002 /* RichText.swift */,
 				7D1E00000000000001870001 /* MessageEffect.swift */,
@@ -803,6 +811,7 @@
 				7D1F000000000000000000C3 /* GifViews.swift */,
 				7D670000000000000000B006 /* PollViews.swift */,
 				7D7A000000000000000A0008 /* GameViews.swift */,
+				7D7A000000000000000A0024 /* WordGuessViews.swift */,
 				7D1E00000000000000300008 /* FormattedMessageText.swift */,
 				7D1E00000000000000300006 /* AdvancedComposerView.swift */,
 				7D1E00000000000001870009 /* MessageEffectPicker.swift */,
@@ -1217,6 +1226,7 @@
 				7D1E00000000000000690001 /* SharedList.swift in Sources */,
 				7D7A000000000000000A0003 /* GameSession.swift in Sources */,
 				7D7A000000000000000A0001 /* ChatGame.swift in Sources */,
+				7D7A000000000000000A0021 /* WordGuess.swift in Sources */,
 				7C1A00000000000000000067 /* MessageHelpers.swift in Sources */,
 				7D1E00000000000000300003 /* RichText.swift in Sources */,
 				7D1E00000000000001870002 /* MessageEffect.swift in Sources */,
@@ -1357,6 +1367,7 @@
 				7D1F000000000000000000C4 /* GifViews.swift in Sources */,
 				7D670000000000000000B005 /* PollViews.swift in Sources */,
 				7D7A000000000000000A0007 /* GameViews.swift in Sources */,
+				7D7A000000000000000A0023 /* WordGuessViews.swift in Sources */,
 				7D1E00000000000000300009 /* FormattedMessageText.swift in Sources */,
 				7D1E00000000000000300007 /* AdvancedComposerView.swift in Sources */,
 				7D1E0000000000000187000A /* MessageEffectPicker.swift in Sources */,
@@ -1417,6 +1428,7 @@
 				7D670000000000000000B003 /* PollMessageTests.swift in Sources */,
 				7D7A000000000000000A000B /* GamePictureTests.swift in Sources */,
 				7D7A000000000000000A0009 /* ChatGameTests.swift in Sources */,
+				7D7A000000000000000A0025 /* WordGuessTests.swift in Sources */,
 				7D680000000000000000B003 /* MessagePinsTests.swift in Sources */,
 				7D710000000000000000B003 /* MessageMentionsTests.swift in Sources */,
 				7D1F000000000000000000C8 /* GifMessageTests.swift in Sources */,

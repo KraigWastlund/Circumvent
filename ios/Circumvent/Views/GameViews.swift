@@ -2,7 +2,7 @@ import SwiftUI
 
 /// What a game card in the thread shows and does.
 struct GameCardInfo {
-    var level: TriviaLevel
+    var mode: GameMode
     var state: GameCardState
     var onOpen: () -> Void
 }
@@ -18,7 +18,7 @@ struct GameCardContent: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             VStack(alignment: .leading, spacing: 4) {
-                Label(info.level.title, systemImage: GameCard.symbol)
+                Label(info.mode.title, systemImage: info.mode.symbol)
                     .font(.headline)
                 Text(state.status)
                     .font(.subheadline)
@@ -75,13 +75,13 @@ struct PlayerScoreList: View {
                         Image(systemName: "trophy.fill")
                             .imageScale(.small)
                     }
-                    Text("\(player.score)")
+                    Text(player.text)
                         .fontWeight(player.isWinner ? .semibold : .regular)
                         .monospacedDigit()
                 }
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(
-                    "\(player.name), \(TriviaText.points(player.score))\(player.isWinner ? ", winner" : "")"
+                    "\(player.name), \(player.spoken)\(player.isWinner ? ", winner" : "")"
                 )
             }
         }
@@ -191,7 +191,7 @@ struct GameScreen: View {
             case .results(let results):
                 GameResultsView(results: results)
             case .message(let message):
-                ContentUnavailableView(message, systemImage: GameCard.symbol)
+                ContentUnavailableView(message, systemImage: GameMode.trivia(.mixed).symbol)
             }
         }
         .appScreenBackground()
@@ -199,7 +199,7 @@ struct GameScreen: View {
 }
 
 /// Scrolls when the text is large, with the button always in reach.
-private struct GamePage<Content: View, Footer: View>: View {
+struct GamePage<Content: View, Footer: View>: View {
     @ViewBuilder let content: Content
     @ViewBuilder let footer: Footer
 
@@ -223,7 +223,7 @@ private struct GamePage<Content: View, Footer: View>: View {
     }
 }
 
-private struct GameButton: View {
+struct GameButton: View {
     let title: String
     let action: () -> Void
 
@@ -407,7 +407,7 @@ private struct GameResultsView: View {
     }
 }
 
-private struct GameResultPanel: ViewModifier {
+struct GameResultPanel: ViewModifier {
     func body(content: Content) -> some View {
         content
             .frame(maxWidth: .infinity, alignment: .leading)

@@ -4,11 +4,25 @@ import FirebaseFunctions
 
 /// Games go through Cloud Functions, so nobody can see an answer before playing or change a
 /// score. The app only reads what the rules allow.
-final class GameRepository: GamePlaying {
+final class GameRepository: GamePlaying, WordGuessPlaying {
     struct StartRequest: Encodable, Sendable {
         let chatId: String
         let kind: String
-        let level: TriviaLevel
+        /// Only for Trivia.
+        var level: TriviaLevel?
+
+        init(chatId: String, kind: String, level: TriviaLevel? = nil) {
+            self.chatId = chatId
+            self.kind = kind
+            self.level = level
+        }
+
+        init(chatId: String, mode: GameMode) {
+            switch mode {
+            case .trivia(let level): self.init(chatId: chatId, kind: GameCard.triviaKind, level: level)
+            case .wordGuess: self.init(chatId: chatId, kind: GameCard.wordGuessKind)
+            }
+        }
     }
 
     struct GameRequest: Encodable, Sendable {
@@ -22,6 +36,13 @@ final class GameRepository: GamePlaying {
         let answers: [Int]
     }
 
+    struct GuessRequest: Encodable, Sendable {
+        let chatId: String
+        let gameId: String
+        let guess: String
+        let turn: Int
+    }
+
     struct StartReply: Decodable, Sendable {
         let gameId: String
     }
@@ -30,11 +51,9 @@ final class GameRepository: GamePlaying {
         let result: TriviaResult
     }
 
-    /// Starts a game of Trivia, which posts its card, and returns its id.
-    func start(chatId: String, level: TriviaLevel) async throws -> String {
-        let reply: StartReply = try await call(
-            "startGame", StartRequest(chatId: chatId, kind: GameCard.triviaKind, level: level)
-        )
+    /// Starts a game, which posts its card, and returns its id.
+    func start(chatId: String, mode: GameMode) async throws -> String {
+        let reply: StartReply = try await call("startGame", StartRequest(chatId: chatId, mode: mode))
         return reply.gameId
     }
 
@@ -47,6 +66,14 @@ final class GameRepository: GamePlaying {
             "submitGame", SubmitRequest(chatId: chatId, gameId: gameId, answers: answers)
         )
         return reply.result
+    }
+
+    func joinWordGuess(chatId: String, gameId: String) async throws -> WordGuessEntry {
+        try await call("joinGame", GameRequest(chatId: chatId, gameId: gameId))
+    }
+
+    func guess(chatId: String, gameId: String, word: String, turn: Int) async throws -> WordGuessEntry {
+        try await call("guessWord", GuessRequest(chatId: chatId, gameId: gameId, guess: word, turn: turn))
     }
 
     private func call<Request: Encodable & Sendable, Reply: Decodable & Sendable>(
@@ -71,10 +98,10 @@ final class GameRepository: GamePlaying {
         listen(to: gameRef(chatId: chatId, gameId: gameId), map: TriviaGame.init(data:), onChange: onChange)
     }
 
-    func listenToResults(chatId: String, gameId: String, onChange: @escaping (TriviaResults?) -> Void) -> () -> Void {
+    func listenToResults(chatId: String, gameId: String, onChange: @escaping (GameResults?) -> Void) -> () -> Void {
         listen(
             to: gameRef(chatId: chatId, gameId: gameId).collection("results").document("current"),
-            map: TriviaResults.init(data:), onChange: onChange
+            map: GameResults.init(data:), onChange: onChange
         )
     }
 

@@ -172,7 +172,7 @@ final class ChatGameTests: XCTestCase {
             "easy": "Easy Trivia", "medium": "Medium Trivia", "hard": "Hard Trivia", "mixed": "Mixed Trivia",
         ] {
             let message = try card(["id": "game1", "kind": "trivia", "level": level])
-            XCTAssertEqual(message.trivia?.level.title, title)
+            XCTAssertEqual(message.liveGame?.mode.title, title)
             XCTAssertEqual(MessageHelpers.previewText(for: message), "Trivia")
         }
         XCTAssertNil(try card(nil).game)
@@ -206,7 +206,7 @@ final class ChatGameTests: XCTestCase {
 
         let quote = MessageReply.quote(of: message, senderName: "Ann", senderColorHex: nil)
         XCTAssertEqual(quote.text, "Trivia")
-        XCTAssertEqual(quote.symbol, GameCard.symbol)
+        XCTAssertEqual(quote.symbol, GameMode.trivia(.easy).symbol)
     }
 
     func testDeletedCardHasNoGame() throws {
@@ -223,7 +223,7 @@ final class ChatGameTests: XCTestCase {
     private func state(
         _ game: TriviaGame?, scores: [String: Int]? = nil, unavailable: Bool = false, uid: String = "ann"
     ) -> GameCardState {
-        let results = scores.map { TriviaResults(questions: [], scores: $0) }
+        let results = scores.map { GameResults.trivia(TriviaResults(questions: [], scores: $0)) }
         return GameCardState(
             FollowedGame(game: game, results: results, isUnavailable: unavailable), uid: uid, name: { self.names[$0] }
         )
@@ -288,7 +288,7 @@ final class ChatGameTests: XCTestCase {
     /// Counts the listeners that are open, and lets a test send values.
     private final class Source {
         var games: [String: (TriviaGame?) -> Void] = [:]
-        var results: [String: (TriviaResults?) -> Void] = [:]
+        var results: [String: (GameResults?) -> Void] = [:]
         var started: [String] = []
         var people: Set<String> = []
 
@@ -343,8 +343,8 @@ final class ChatGameTests: XCTestCase {
         source.games["played"]?(TriviaGame(playerIds: ["ann", "ben"], playedIds: ["ben", "ann"]))
         source.games["finished"]?(TriviaGame(isFinished: true, playerIds: ["ann", "ben"], playedIds: ["ben"]))
         XCTAssertEqual(Set(source.results.keys), ["played", "finished"])
-        source.results["played"]?(TriviaResults(questions: [], scores: ["ben": 3]))
-        XCTAssertEqual(follower.games["played"]?.results?.scores, ["ben": 3])
+        source.results["played"]?(.trivia(TriviaResults(questions: [], scores: ["ben": 3])))
+        XCTAssertEqual(follower.games["played"]?.results?.trivia?.scores, ["ben": 3])
 
         follower.cardDisappeared("played")
         XCTAssertNil(source.results["played"])
@@ -379,7 +379,7 @@ final class ChatGameTests: XCTestCase {
         follower.cardDisappeared("g")
         follower.cardAppeared("g", feed: source.feed)
         source.games["g"]?(finished)
-        source.results["g"]?(TriviaResults(questions: FakeGameServer.answered, scores: ["ben": 4]))
+        source.results["g"]?(.trivia(TriviaResults(questions: FakeGameServer.answered, scores: ["ben": 4])))
         guard case .results = content(play, follower.games["g"]) else { return XCTFail("Not results") }
     }
 
@@ -516,7 +516,7 @@ final class ChatGameTests: XCTestCase {
 
         let followed = FollowedGame(
             game: TriviaGame(isFinished: true, playerIds: ["ben", "ann"], playedIds: ["ben"]),
-            results: TriviaResults(questions: FakeGameServer.answered, scores: ["ben": 4])
+            results: .trivia(TriviaResults(questions: FakeGameServer.answered, scores: ["ben": 4]))
         )
         guard case .results(let results) = content(play, followed) else { return XCTFail("Not results") }
         XCTAssertEqual(results.notice, "This game has ended, so your answers weren't counted.")
@@ -534,7 +534,7 @@ final class ChatGameTests: XCTestCase {
         await waitUntil { play.session.phase == .results }
         let followed = FollowedGame(
             game: TriviaGame(isFinished: true, playerIds: ["ben"], playedIds: ["ben"]),
-            results: TriviaResults(questions: FakeGameServer.answered, scores: ["ben": 4])
+            results: .trivia(TriviaResults(questions: FakeGameServer.answered, scores: ["ben": 4]))
         )
         guard case .results(let results) = content(play, followed) else { return XCTFail("Not results") }
         XCTAssertEqual(results.notice, GameFailure.refused(.ended).message)
@@ -560,7 +560,7 @@ final class ChatGameTests: XCTestCase {
         let play = open(server)
         let followed = FollowedGame(
             game: TriviaGame(isFinished: true, playerIds: ["ann", "ben"], playedIds: ["ann", "ben"]),
-            results: TriviaResults(questions: FakeGameServer.answered, scores: ["ann": 8, "ben": 9])
+            results: .trivia(TriviaResults(questions: FakeGameServer.answered, scores: ["ann": 8, "ben": 9]))
         )
         guard case .results(let before) = content(play, followed) else { return XCTFail("Not results") }
         XCTAssertNil(before.own)
@@ -672,7 +672,7 @@ final class ChatGameTests: XCTestCase {
     private func menu(formatting: Bool = false, starting: Bool = false, trivia: Bool = true) -> AttachmentMenu {
         AttachmentMenu(
             hasFormatting: formatting, isStartingGame: starting, isTriviaReady: trivia, isFormatLocked: false,
-            onLibrary: {}, onCamera: {}, onGif: {}, onPoll: {}, onTrivia: { _ in }, onLists: {}, onFormat: {}
+            onLibrary: {}, onCamera: {}, onGif: {}, onPoll: {}, onGame: { _ in }, onLists: {}, onFormat: {}
         )
     }
 
@@ -701,17 +701,17 @@ final class ChatGameTests: XCTestCase {
     func testMenuOffersTriviaAtEveryLevel() async throws {
         try await open(menu()) { menu in
             let game = try XCTUnwrap(menu.children.first { $0.title == "Game" } as? UIMenu)
-            XCTAssertEqual(game.children.map(\.title), ["Trivia"])
+            XCTAssertEqual(game.children.map(\.title), ["Trivia", "Word Guess"])
             let trivia = try XCTUnwrap(game.children.first as? UIMenu)
             XCTAssertEqual(trivia.children.map(\.title), ["Easy", "Medium", "Hard", "Mixed"])
         }
     }
 
     @MainActor
-    func testMenuHasNoGamesWithoutQuestions() async throws {
+    func testMenuOffersOnlyWordGuessWithoutQuestions() async throws {
         try await open(menu(trivia: false)) { menu in
-            XCTAssertTrue(menu.children.contains { $0.title == "Poll" })
-            XCTAssertFalse(menu.children.contains { $0.title == "Game" })
+            let game = try XCTUnwrap(menu.children.first { $0.title == "Game" } as? UIMenu)
+            XCTAssertEqual(game.children.map(\.title), ["Word Guess"])
         }
     }
 

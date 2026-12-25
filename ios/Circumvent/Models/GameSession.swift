@@ -178,29 +178,29 @@ enum GameScreenContent: Equatable, Sendable {
         session: GameSession, followed: FollowedGame?, name: (String) -> String?
     ) -> GameScreenContent {
         let own = session.own
-        guard let questions = own?.questions ?? followed?.results?.questions,
-              let allScores = followed?.results?.scores ?? own?.scores else {
+        guard let questions = own?.questions ?? followed?.results?.trivia?.questions,
+              let allScores = followed?.results?.trivia?.scores ?? own?.scores else {
             let isRefused = followed?.isUnavailable == true || followed?.areResultsUnavailable == true
             return isRefused ? .message("The results can't be opened right now.") : .loading
         }
         let playedIds = followed?.game?.playedIds ?? []
-        let scores = TriviaText.scores(
+        var scores = TriviaText.scores(
             // Right after sending, the reply can know of someone the game doesn't list here yet.
             playedIds: playedIds + allScores.keys.filter { !playedIds.contains($0) }.sorted(),
             scores: allScores, name: name
         )
         let isFinished = followed?.game?.isFinished == true || own?.finished == true
         let played = TriviaText.played(scores.count)
+        let status = isFinished
+            ? TriviaText.winnerText(scores) ?? TriviaText.nobodyPlayed
+            : "\(played). The winner shows here when the game ends."
+        // Nobody has won yet while others can still play.
+        if !isFinished { for index in scores.indices { scores[index].isWinner = false } }
         return .results(Results(
             notice: session.notice,
             own: own.map { "You got \(TriviaText.points($0.score))" },
-            status: isFinished
-                ? TriviaText.winnerText(scores) ?? TriviaText.nobodyPlayed
-                : "\(played). The winner shows here when the game ends.",
-            // Nobody has won yet while others can still play.
-            scores: isFinished ? scores : scores.map {
-                PlayerScore(id: $0.id, name: $0.name, score: $0.score, isWinner: false)
-            },
+            status: status,
+            scores: scores,
             questions: questions.enumerated().map { index, question in
                 let pick = own.flatMap { $0.picks.indices.contains(index) ? $0.picks[index] : nil }
                 let isRight = pick.map { $0 == question.answer }
