@@ -218,6 +218,7 @@ object FirestoreMapper {
             displayName = displayName,
             avatarColor = data["avatarColor"] as? String ?: AvatarPalette.colors.first(),
             photoURL = data["photoURL"] as? String,
+            bubbleTextColor = data["bubbleTextColor"] as? String,
             fcmTokens = stringMap(data["fcmTokens"]),
             reactionCounts = reactionCounts(data["reactionCounts"]),
             createdAtEpochMs = createdAt,
@@ -240,6 +241,7 @@ object FirestoreMapper {
             displayName = displayName,
             avatarColor = data["avatarColor"] as? String ?: AvatarPalette.colors.first(),
             photoURL = data["photoURL"] as? String,
+            bubbleTextColor = data["bubbleTextColor"] as? String,
             updatedAtEpochMs = epochMs(data["updatedAt"]) ?: 0L,
         )
     }

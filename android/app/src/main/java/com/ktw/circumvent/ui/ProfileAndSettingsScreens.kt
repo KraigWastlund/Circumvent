@@ -96,6 +96,7 @@ fun ProfileSetupScreen(appViewModel: AppViewModel) {
     // Saved, because Android may close the app while the camera is open.
     var name by rememberSaveable { mutableStateOf("") }
     var color by rememberSaveable { mutableStateOf(AvatarPalette.colors.first()) }
+    var textColor by rememberSaveable { mutableStateOf<String?>(null) }
     var photo by rememberSaveable { mutableStateOf<ByteArray?>(null) }
     var photoError by remember { mutableStateOf<String?>(null) }
     val preview = remember(photo) { photo?.let(AvatarImages::decode) }
@@ -128,11 +129,12 @@ fun ProfileSetupScreen(appViewModel: AppViewModel) {
                 .padding(top = 20.dp),
         )
         ProfileColorPicker(name = name.ifBlank { "You" }, selected = color, onSelect = { color = it })
+        FontColorPicker(bubbleHex = color, selected = textColor, onSelect = { textColor = it })
         session.error?.let {
             Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 12.dp))
         }
         Button(
-            onClick = { appViewModel.saveProfile(name, color, photo) },
+            onClick = { appViewModel.saveProfile(name, color, textColor, photo) },
             enabled = name.trim().isNotEmpty() && !session.isSavingProfile,
             modifier = Modifier
                 .fillMaxWidth()
@@ -160,8 +162,11 @@ fun SettingsScreen(
     // Null until touched, so leaving never puts back something changed on another device.
     var editedName by rememberSaveable { mutableStateOf<String?>(null) }
     var editedColor by rememberSaveable { mutableStateOf<String?>(null) }
+    // ProfileEdit.AUTO for a change back to Auto.
+    var editedTextColor by rememberSaveable { mutableStateOf<String?>(null) }
     val name = editedName ?: session.profile?.displayName.orEmpty()
     val color = editedColor ?: session.profile?.avatarColor ?: AvatarPalette.colors.first()
+    val textColor = ProfileEdit(bubbleTextColor = editedTextColor).textColorOver(session.profile?.bubbleTextColor)
     val hasValidName = ProfileEdit(displayName = editedName).hasValidName
     val activity = LocalActivity.current
     val context = LocalContext.current
@@ -173,10 +178,11 @@ fun SettingsScreen(
         onStopOrDispose {
             // Turning the phone isn't leaving: the edits carry over.
             if (activity?.isChangingConfigurations != true) {
-                val edit = ProfileEdit(editedName, editedColor)
+                val edit = ProfileEdit(editedName, editedColor, editedTextColor)
                 onSaveChanges(edit)
                 if (edit.hasValidName) editedName = null
                 editedColor = null
+                editedTextColor = null
             }
         }
     }
@@ -228,6 +234,11 @@ fun SettingsScreen(
                         .padding(top = 16.dp),
                 )
                 ProfileColorPicker(name = name.ifBlank { "You" }, selected = color, onSelect = { editedColor = it })
+                FontColorPicker(
+                    bubbleHex = color,
+                    selected = textColor,
+                    onSelect = { editedTextColor = it ?: ProfileEdit.AUTO },
+                )
                 session.profile?.phoneNumber?.let {
                     Text(
                         "Phone ${PhoneNumberNormalizer.prettyE164(it)}",

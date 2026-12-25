@@ -474,7 +474,8 @@ fun ChatThreadScreen(
                             PendingMediaBubble(
                                 item,
                                 voiceColors = if (style == ThreadStyle.BUBBLES) {
-                                    threadBubbleColors(session.profileFor(item.senderId)?.avatarColor, outgoing = true)
+                                    val sender = session.profileFor(item.senderId)
+                                    threadBubbleColors(sender?.avatarColor, sender?.bubbleTextColor, outgoing = true)
                                 } else {
                                     plainVoiceColors()
                                 },
@@ -587,6 +588,7 @@ fun ChatThreadScreen(
                                     senderName = profile?.displayName ?: "Family",
                                     showSender = state.chat?.isGroup == true && !outgoing,
                                     senderColorHex = profile?.avatarColor,
+                                    senderTextColorHex = profile?.bubbleTextColor,
                                     senderPhotoURL = profile?.photoURL,
                                     statusText = statusText,
                                     currentUid = session.uid.orEmpty(),
@@ -797,10 +799,11 @@ fun ChatThreadScreen(
     }
 
     if (isChoosingEffect) {
+        val me = session.profileFor(session.uid)
         EffectPickerSheet(
             text = viewModel.draft.formatted,
             start = viewModel.draft.effect,
-            colors = threadBubbleColors(session.uid?.let(session::profileFor)?.avatarColor, outgoing = true),
+            colors = threadBubbleColors(me?.avatarColor, me?.bubbleTextColor, outgoing = true),
             onSend = {
                 isChoosingEffect = false
                 viewModel.send(it)
@@ -898,6 +901,8 @@ private fun MessageBubble(
     showSender: Boolean,
     /** Null until the sender's profile has loaded. */
     senderColorHex: String?,
+    /** Null for Auto. */
+    senderTextColorHex: String?,
     senderPhotoURL: String?,
     statusText: String?,
     currentUid: String,
@@ -939,7 +944,7 @@ private fun MessageBubble(
                     modifier = Modifier.photoChip(),
                 )
             }
-            val colors = threadBubbleColors(senderColorHex, outgoing)
+            val colors = threadBubbleColors(senderColorHex, senderTextColorHex, outgoing)
             if (message.hasAttachment) {
                 Box(Modifier.messageMenuTarget(menuOpen, onMenuTarget)) {
                     MessageAttachment(message, currentUid, colors, onOpenMedia, onLongPress)

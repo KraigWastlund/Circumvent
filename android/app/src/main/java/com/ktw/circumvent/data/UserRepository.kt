@@ -96,6 +96,8 @@ class UserRepository(
         phoneNumber: String,
         displayName: String,
         avatarColor: String,
+        /** Null for Auto. */
+        bubbleTextColor: String?,
         existing: UserProfile?,
         initialPhotoURL: String? = null,
     ) {
@@ -109,12 +111,19 @@ class UserRepository(
         val now = FieldValue.serverTimestamp()
 
         if (existing == null) {
-            batch.set(userRef, ProfileFields.newUser(uid, phoneNumber, trimmed, avatarColor, now, initialPhotoURL))
+            batch.set(
+                userRef,
+                ProfileFields.newUser(uid, phoneNumber, trimmed, avatarColor, now, initialPhotoURL, bubbleTextColor),
+            )
         } else {
-            batch.update(userRef, ProfileFields.userUpdate(trimmed, avatarColor, now))
+            val textColor = bubbleTextColor ?: FieldValue.delete()
+            batch.update(userRef, ProfileFields.userUpdate(trimmed, avatarColor, textColor, now))
         }
 
-        batch.set(publicRef, ProfileFields.publicCard(uid, trimmed, avatarColor, existing, now, initialPhotoURL))
+        batch.set(
+            publicRef,
+            ProfileFields.publicCard(uid, trimmed, avatarColor, existing, now, initialPhotoURL, bubbleTextColor),
+        )
         batch.set(
             phoneRef,
             mapOf(
