@@ -1,5 +1,11 @@
 [
   {
+    "build": 69,
+    "version": "1.1",
+    "date": "2026-12-25",
+    "notes": "New: Gem Blitz in chats! Tap + > Game > Gem Blitz to start a match-3 puzzle. Everyone in the chat gets the same board and 20 moves, and the highest score wins. Swipe a gem, or tap two gems next to each other, to swap them and line up three or more. Four in a line make a striped gem that clears a row or column, an L or T makes a bomb, and five in a line make a color bomb. Gems that fall into place and match by themselves are worth even more. There is no timer, and you can leave and come back on the same device. Each chat gets one Gem Blitz a day, with a new board after midnight Mountain Time. You see everyone's scores once you finish, and the game ends when everyone has played or after 24 hours. People need this update to play."
+  },
+  {
     "build": 68,
     "version": "1.1",
     "date": "2026-12-25",
