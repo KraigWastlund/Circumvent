@@ -222,12 +222,19 @@ private fun Modifier.photoPanel(row: StyledRow, edge: Dp, corner: Dp): Modifier 
 
 /** Everything but text: what is left of a deleted message, or its photo, video, GIF or voice. */
 @Composable
-private fun NonTextContent(row: StyledRow, voiceColors: BubbleColors, compact: Boolean = false) {
+private fun NonTextContent(
+    row: StyledRow,
+    voiceColors: BubbleColors,
+    compact: Boolean = false,
+    saveButton: SaveButtonPlacement = SaveButtonPlacement.AFTER,
+) {
     val tombstone = row.tombstone
     if (tombstone != null) {
         DeletedMessageBubble(tombstone.text, tombstone.timeText)
     } else {
-        MessageAttachment(row.message, row.currentUid, voiceColors, row.onOpenMedia, row.onLongPress, compact, row.game)
+        WithSaveButton(row.message, saveButton) {
+            MessageAttachment(row.message, row.currentUid, voiceColors, row.onOpenMedia, row.onLongPress, compact, row.game)
+        }
     }
 }
 
@@ -607,7 +614,8 @@ private fun StickyPaper(row: StyledRow, paper: RgbColor, accent: BubbleColors) {
                 )
             } else {
                 val voiceFill = ThreadStyleColors.voiceFill(paper, LightColors.background.toRgb())
-                NonTextContent(row, BubbleColors(voiceFill.toColor(), Color.Black))
+                // The paper is only as wide as the photo, the same as on the iPhone.
+                NonTextContent(row, BubbleColors(voiceFill.toColor(), Color.Black), saveButton = SaveButtonPlacement.ON_TOP)
             }
             StickyFooter(row)
         }

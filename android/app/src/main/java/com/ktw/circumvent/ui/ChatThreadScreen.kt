@@ -1079,8 +1079,10 @@ private fun MessageBubble(
             }
             val colors = threadBubbleColors(senderColorHex, senderTextColorHex, outgoing)
             if (message.hasAttachment) {
-                Box(Modifier.messageMenuTarget(menuOpen, onMenuTarget)) {
-                    MessageAttachment(message, currentUid, colors, onOpenMedia, onLongPress, game = game)
+                WithSaveButton(message, if (outgoing) SaveButtonPlacement.BEFORE else SaveButtonPlacement.AFTER) {
+                    Box(Modifier.messageMenuTarget(menuOpen, onMenuTarget)) {
+                        MessageAttachment(message, currentUid, colors, onOpenMedia, onLongPress, game = game)
+                    }
                 }
             } else {
                 val body = rememberMessageText(message, colors.text, background = colors.solid.toRgb(), isHidden = effect?.isHidden == true)
