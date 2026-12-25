@@ -35,12 +35,12 @@ object ChatIdentity {
         if (!chat.isGroup) {
             val otherId = otherMemberId(chat, currentUid)
             if (otherId != null) {
-                val name = profiles[otherId]?.displayName?.trim().orEmpty()
+                val name = profiles[otherId]?.shownIn(chat)?.displayName?.trim().orEmpty()
                 if (name.isNotEmpty()) return name
             }
         }
         // Untitled group (e.g. created before default titles were saved).
-        val names = chat.memberIds.filter { it != currentUid }.map { profiles[it]?.displayName }
+        val names = chat.memberIds.filter { it != currentUid }.map { profiles[it]?.shownIn(chat)?.displayName }
         if (names.any { !it.isNullOrBlank() }) return defaultGroupTitle(names)
         return chat.displayTitle
     }
@@ -98,7 +98,7 @@ object ChatIdentity {
     /** Member names for a default title: the creator first, then everyone else in member order. */
     fun memberNamesForDefaultTitle(chat: Chat, profiles: Map<String, PublicProfile>): List<String?> {
         val (creator, others) = chat.memberIds.partition { it == chat.createdBy }
-        return (creator + others).map { profiles[it]?.displayName }
+        return (creator + others).map { profiles[it]?.shownIn(chat)?.displayName }
     }
 
     fun sortedChats(chats: List<Chat>): List<Chat> =
