@@ -99,15 +99,17 @@ private fun PendingTextBubble(item: PendingMedia, text: PendingText, colors: Bub
             createdAtEpochMs = 0,
         )
     }
+    val body = rememberMessageText(message, colors.text, background = colors.solid.toRgb(), isHidden = false)
+    val hasBubble = body.hasBubble(hasEffect = false)
     FormattedMessageText(
-        rememberMessageText(message, colors.text, background = colors.solid.toRgb(), isHidden = false),
+        body,
         color = colors.text,
         modifier = Modifier
             // Paler text would be hard to read over a background photo.
             .alpha(if (LocalThreadSurface.current.isOverPhoto) 1f else 0.8f)
             .widthIn(max = 280.dp)
-            .background(colors.fill, RoundedCornerShape(18.dp))
-            .padding(horizontal = 12.dp, vertical = 8.dp),
+            .bubbleFill(hasBubble, colors)
+            .bubblePadding(hasBubble),
     )
 }
 

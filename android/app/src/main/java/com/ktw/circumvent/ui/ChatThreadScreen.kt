@@ -4,7 +4,6 @@ import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -1025,6 +1024,7 @@ private fun MessageBubble(
                 }
             } else {
                 val body = rememberMessageText(message, colors.text, background = colors.solid.toRgb(), isHidden = effect?.isHidden == true)
+                val hasBubble = body.hasBubble(hasEffect = effect != null)
                 WithEffectMarker(
                     effect,
                     onLongPress,
@@ -1039,9 +1039,9 @@ private fun MessageBubble(
                         body,
                         color = colors.text,
                         modifier = bubble
-                            .background(colors.fill, RoundedCornerShape(18.dp))
+                            .bubbleFill(hasBubble, colors)
                             .messageLongPress(body.hasLinks, onLongPress, effect)
-                            .padding(horizontal = 12.dp, vertical = 8.dp)
+                            .bubblePadding(hasBubble)
                             .invisibleInk(effect, colors.text),
                     )
                 }
