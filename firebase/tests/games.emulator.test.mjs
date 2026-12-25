@@ -15,6 +15,7 @@ const functionsRequire = createRequire(new URL("../functions/package.json", impo
 const functions = functionsRequire("./lib/index.js");
 const {deleteIdentity, leaveChats, leaveGames} = functionsRequire("./lib/accountDeletion.js");
 const {allowedMoves, GemGame} = functionsRequire("./lib/gemBlitz.js");
+const {SprintGame} = functionsRequire("./lib/sprint2048.js");
 const {wordsIn} = functionsRequire("./lib/wordHunt.js");
 const {chatKey, isSealed, unseal} = functionsRequire("./lib/messageCrypto.js");
 const {FieldValue, getFirestore, Timestamp} = functionsRequire("firebase-admin/firestore");
@@ -668,6 +669,66 @@ describe("Links", () => {
     const after = await Promise.all([game, results, secrets].map((ref) => read(ref(gameId))));
     assert.doesNotMatch(JSON.stringify(after), /"ben"/);
     assert.equal(after[2].guesses.ann.length, 5);
+  });
+});
+
+describe("2048 Sprint", () => {
+  const sprint = contract.sprint2048;
+  const startSprint = async (uid = "ann") => (await call("startGame", uid, {kind: "sprint2048"})).gameId;
+  /** Joins and makes this many moves. */
+  const playSprint = async (uid, gameId, count = 30) => {
+    const {seed} = await join(uid, gameId);
+    const played = new SprintGame(seed);
+    const moves = Array.from({length: count}, () => [2, 3, 1, 0].find((move) => played.play(move)));
+    return {played, moves, reply: await call("submitGame", uid, {gameId, moves, score: 50_000})};
+  };
+
+  it("runs from the card to the result, in the agreed shapes", async () => {
+    await setMembers(["ann", "ben"]);
+    const gameId = await startSprint();
+    const {createdAt: sentAt, ...cardFields} = await read(card(gameId));
+    assert.deepEqual(cardFields, {senderId: "ann", type: "text", text: sprint.card.text, game: {id: gameId, kind: "sprint2048"}});
+    assert.equal((await read(chat)).lastMessageText, sprint.chatPreview);
+    assert.deepEqual(shape(await read(results(gameId))), shape(sprint.newResults));
+    assert.deepEqual(shape(await read(secrets(gameId))), shape(sprint.newSecrets));
+    await functions.onMessageCreated.run({params: {chatId: "family", messageId: gameId}, data: await card(gameId).get()});
+    assert.equal(sent.pop().notification.body, `Ann: ${sprint.startedNotification}`);
+
+    const joined = await join("ann", gameId);
+    assert.deepEqual(shape(joined), shape(sprint.joinGame.replyBeforePlaying));
+    assert.deepEqual(shape(await read(secrets(gameId))), shape(sprint.secrets));
+    const {startedAt} = await read(secrets(gameId));
+    assert.equal((await join("ben", gameId)).seed, joined.seed);
+    const ann = await playSprint("ann", gameId);
+    assert.equal((await read(secrets(gameId))).startedAt.ann, startedAt.ann);
+    assert.deepEqual(shape(ann.reply), shape(sprint.submitGame.reply));
+    // Not the score that was sent.
+    assert.equal(ann.reply.result.score, ann.played.score);
+    assert.deepEqual(shape(await read(game(gameId))), shape(sprint.openGame));
+    const ben = await playSprint("ben", gameId, 0);
+    assert.deepEqual(shape(await read(game(gameId))), shape(sprint.finishedGame));
+    const {scores, topTiles} = await read(results(gameId));
+    assert.deepEqual(scores, {ann: ann.played.score, ben: 0});
+    assert.deepEqual(topTiles, {ann: ann.played.topTile, ben: ben.played.topTile});
+    assert.deepEqual(shape(await join("ann", gameId)), shape(sprint.joinGame.replyAfterPlaying));
+    assert.deepEqual(sent.map(({token}) => token), ["token-ann"]);
+    assert.match(sent[0].notification.body, /won 2048 Sprint with [\d,]+ points$/);
+  });
+
+  it("gives a chat one game when two people start it together", RACE, async () => {
+    const replies = await Promise.all(["ann", "ben"].map((uid) => call("startGame", uid, {kind: "sprint2048"})));
+    assert.deepEqual(replies.map(({already}) => already ?? "new").sort(), ["new", "started"]);
+    assert.equal((await read(db.doc("sprint2048History/family"))).latest.gameId, replies[0].gameId);
+  });
+
+  it("forgets everything of someone who deletes their account", async () => {
+    const gameId = await startSprint();
+    const {played} = await playSprint("ann", gameId);
+    await playSprint("ben", gameId);
+    await deleteAccount("ben");
+    const after = await Promise.all([game, results, secrets].map((ref) => read(ref(gameId))));
+    assert.doesNotMatch(JSON.stringify(after), /"ben"/);
+    assert.equal(after[1].scores.ann, played.score);
   });
 });
 

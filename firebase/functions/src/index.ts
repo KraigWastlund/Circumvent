@@ -46,6 +46,7 @@ import {
 } from "./games";
 import {GEM_BLITZ_KIND} from "./gemBlitz";
 import {LINKS_KIND} from "./links";
+import {SPRINT_KIND} from "./sprint2048";
 import {WORD_HUNT_KIND} from "./wordHunt";
 import {
   handleAddGroupMemberByUid,
@@ -1107,6 +1108,10 @@ function gameDeps(card: CardSettings = {starterName: "", encrypt: false}) {
           const {groups, words} = game;
           tx.create(resultsRef(chatId, gameId), {groups, patterns: {}, seconds: {}});
           tx.create(secretsRef(chatId, gameId), {chatId, gameId, groups, words, startedAt: {}, guesses: {}});
+        } else if (game.kind === SPRINT_KIND) {
+          const {seed} = game;
+          tx.create(resultsRef(chatId, gameId), {seed, scores: {}, topTiles: {}});
+          tx.create(secretsRef(chatId, gameId), {chatId, gameId, seed, startedAt: {}});
         } else {
           const {word} = game;
           tx.create(resultsRef(chatId, gameId), {word, patterns: {}});
@@ -1163,6 +1168,10 @@ function gameDeps(card: CardSettings = {starterName: "", encrypt: false}) {
         tx.update(gameRef(chatId, gameId), {playedIds: FieldValue.arrayUnion(uid)});
         tx.update(resultsRef(chatId, gameId), new FieldPath("patterns", uid), patterns, new FieldPath("seconds", uid), seconds);
       },
+      saveSprint: (chatId, gameId, uid, {score, topTile}) => {
+        tx.update(gameRef(chatId, gameId), {playedIds: FieldValue.arrayUnion(uid)});
+        tx.update(resultsRef(chatId, gameId), new FieldPath("scores", uid), score, new FieldPath("topTiles", uid), topTile);
+      },
       finishGame: (chatId, gameId) => {
         tx.update(gameRef(chatId, gameId), {status: "finished", finishBy: FieldValue.delete()});
       },
@@ -1189,7 +1198,7 @@ async function announceResult({kind, chatId, gameId, title, recipients, winners,
   }
 }
 
-/** Starts a game of Trivia, or today's Word Guess, Gem Blitz, Word Hunt or Links, in a chat the caller is in. onMessageCreated tells the others. See games.ts. */
+/** Starts a game of Trivia, or today's Word Guess, Gem Blitz, Word Hunt, Links or 2048 Sprint, in a chat the caller is in. onMessageCreated tells the others. See games.ts. */
 export const startGame = onCall({secrets: [messageKey]}, async (request) => {
   const [starterName, encrypt] = await Promise.all([displayNameFor(request.auth?.uid ?? "", undefined), isEncryptionOn()]);
   const response = await handleStartGame(request, gameDeps({starterName, encrypt}));
@@ -1197,7 +1206,7 @@ export const startGame = onCall({secrets: [messageKey]}, async (request) => {
   return response;
 });
 
-/** Gives the caller a place and the questions without the answers, their board of Word Guess or Links, the seed of Gem Blitz or the grid of Word Hunt. */
+/** Gives the caller a place and the questions without the answers, their board of Word Guess or Links, the seed of Gem Blitz or 2048 Sprint, or the grid of Word Hunt. */
 export const joinGame = onCall(async (request) => {
   const response = await handleJoinGame(request, gameDeps());
   logger.info("joinGame", {
