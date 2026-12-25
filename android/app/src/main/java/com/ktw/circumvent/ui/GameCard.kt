@@ -18,6 +18,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.outlined.Abc
+import androidx.compose.material.icons.outlined.Quiz
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -26,22 +27,23 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import com.ktw.circumvent.model.WordGuess
+import com.ktw.circumvent.model.GameKind
 
 /** What a game's card in the thread shows and does. */
-class GameCardInfo(val state: GameCardState, val onOpen: () -> Unit)
+class GameCardInfo(val kind: GameKind, val state: GameCardState, val onOpen: () -> Unit)
 
 /** A game inside a message: how it's going, and a button to play or see the results. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-internal fun GameCard(info: GameCardInfo?, colors: BubbleColors, onLongPress: () -> Unit) {
-    val state = info?.state ?: GameCardState("Loading…")
+internal fun GameCard(info: GameCardInfo, colors: BubbleColors, onLongPress: () -> Unit) {
+    val state = info.state
     val shape = RoundedCornerShape(18.dp)
     Column(
         Modifier
@@ -52,7 +54,7 @@ internal fun GameCard(info: GameCardInfo?, colors: BubbleColors, onLongPress: ()
             .combinedClickable(
                 onLongClickLabel = "Message options",
                 onLongClick = onLongPress,
-                onClick = { if (state.action != null) info?.onOpen?.invoke() },
+                onClick = { if (state.action != null) info.onOpen() },
             )
             .animateContentSize()
             .padding(12.dp),
@@ -60,9 +62,9 @@ internal fun GameCard(info: GameCardInfo?, colors: BubbleColors, onLongPress: ()
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Outlined.Abc, contentDescription = null, tint = colors.text)
+                Icon(info.kind.icon, contentDescription = null, tint = colors.text)
                 Text(
-                    WordGuess.NAME,
+                    info.kind.title,
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
                     color = colors.text,
@@ -79,7 +81,7 @@ internal fun GameCard(info: GameCardInfo?, colors: BubbleColors, onLongPress: ()
                     .clip(CircleShape)
                     .background(colors.text.copy(alpha = 0.18f))
                     // The long press too: the button would otherwise swallow it.
-                    .combinedClickable(role = Role.Button, onLongClick = onLongPress, onClick = { info?.onOpen?.invoke() })
+                    .combinedClickable(role = Role.Button, onLongClick = onLongPress, onClick = { info.onOpen() })
                     .padding(horizontal = 12.dp, vertical = 6.dp),
                 contentAlignment = Alignment.Center,
             ) {
@@ -95,7 +97,14 @@ internal fun GameCard(info: GameCardInfo?, colors: BubbleColors, onLongPress: ()
     }
 }
 
-/** Names with "3/6", best first, with a trophy for the winners, and [showPatterns] their colors. */
+/** Also in the + menu. */
+internal val GameKind.icon: ImageVector
+    get() = when (this) {
+        GameKind.WordGuessGame -> Icons.Outlined.Abc
+        is GameKind.TriviaGame -> Icons.Outlined.Quiz
+    }
+
+/** Names with "3/6" or "8", best first, with a trophy for the winners, and with [showPatterns] their colors in Word Guess. */
 @Composable
 internal fun PlayerScoreList(scores: List<PlayerScore>, color: Color, showPatterns: Boolean = false) =
     Column(verticalArrangement = Arrangement.spacedBy(if (showPatterns) 14.dp else 6.dp)) {
@@ -113,7 +122,7 @@ internal fun PlayerScoreList(scores: List<PlayerScore>, color: Color, showPatter
                     }
                     Text(player.points, style = style, fontWeight = weight, color = color)
                 }
-                if (showPatterns) PatternTiles(player.pattern)
+                if (showPatterns && player is WordGuessScore) PatternTiles(player.pattern)
             }
         }
     }

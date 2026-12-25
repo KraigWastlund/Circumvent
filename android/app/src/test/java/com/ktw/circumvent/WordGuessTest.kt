@@ -2,6 +2,7 @@ package com.ktw.circumvent
 
 import com.ktw.circumvent.model.ChatGame
 import com.ktw.circumvent.model.FollowedGame
+import com.ktw.circumvent.model.GameKind
 import com.ktw.circumvent.model.GuessPattern
 import com.ktw.circumvent.model.JudgedGuess
 import com.ktw.circumvent.model.LetterMark
@@ -79,7 +80,7 @@ class WordGuessTest {
     @Test
     fun cardInEveryState() {
         fun card(game: ChatGame?, patterns: Map<String, GuessPattern>? = null) =
-            GameCardState.of(FollowedGame(game, patterns?.let { WordGuessResults("APPLE", it) }), "ann", names::get)
+            GameCardState.of(GameKind.WordGuessGame, FollowedGame(game, patterns?.let { WordGuessResults("APPLE", it) }), "ann", names::get)
         assertEquals(GameCardState("Loading…"), card(null))
         assertEquals(GameCardState("Nobody has played yet", action = "Play"), card(ChatGame()))
         assertEquals(

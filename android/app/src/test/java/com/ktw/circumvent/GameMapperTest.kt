@@ -10,6 +10,9 @@ import com.ktw.circumvent.model.LetterMark.ABSENT
 import com.ktw.circumvent.model.LetterMark.CORRECT
 import com.ktw.circumvent.model.LetterMark.PRESENT
 import com.ktw.circumvent.model.MessageHelpers
+import com.ktw.circumvent.model.TriviaEntry
+import com.ktw.circumvent.model.TriviaLevel
+import com.ktw.circumvent.model.TriviaResults
 import com.ktw.circumvent.model.WordGuessState
 import com.ktw.circumvent.util.MessageEditing
 import java.io.File
@@ -28,7 +31,12 @@ internal object GameContract {
     private val all = JSONObject(file.readText())
     val wordGuess = plain(all.getJSONObject("wordGuess")) as Map<*, *>
     val refusals = plain(all.getJSONObject("refusals")) as Map<*, *>
-    val triviaCard = plain(all.getJSONObject("card")) as Map<*, *>
+
+    /** Everything about Trivia is at the top of the file. */
+    private val trivia = plain(all) as Map<*, *>
+
+    @Suppress("UNCHECKED_CAST")
+    fun trivia(vararg path: String) = path.fold(trivia as Any?) { value, key -> (value as Map<*, *>)[key] } as Map<String, Any?>
 
     fun at(vararg path: String): Any? = path.fold(wordGuess as Any?) { value, key -> (value as Map<*, *>)[key] }
 
@@ -45,7 +53,7 @@ internal object GameContract {
 class GameMapperTest {
     @Test
     fun requestsAreWhatTheServerExpects() {
-        assertEquals(GameContract.at("startGame", "request"), GameMapper.startRequest("chat1", GameKind.WORD_GUESS))
+        assertEquals(GameContract.at("startGame", "request"), GameMapper.startRequest("chat1", GameKind.WordGuessGame))
         assertEquals(GameContract.at("joinGame", "request"), GameMapper.joinRequest("chat1", "game1"))
         assertEquals(GameContract.at("guessWord", "request"), GameMapper.guessRequest("chat1", "game1", "PAPER", 0))
         assertEquals("game1", GameMapper.startedId(GameContract.at("startGame", "reply")))
@@ -81,10 +89,46 @@ class GameMapperTest {
     }
 
     @Test
+    fun triviaRequestsAndReplies() {
+        assertEquals(GameContract.trivia("startGame", "request"), GameMapper.startRequest("chat1", GameKind.TriviaGame(TriviaLevel.EASY)))
+        val picks = listOf(0, 1, 2, 3, 0, 1, 2, 3, 1, 2)
+        assertEquals(GameContract.trivia("submitGame", "request"), GameMapper.submitRequest("chat1", "game1", picks))
+
+        val questions = GameMapper.triviaEntry(GameContract.trivia("joinGame", "replyBeforePlaying")) as TriviaEntry.Questions
+        assertEquals(10, questions.questions.size)
+        assertEquals(4, questions.questions.first().choices.size)
+
+        val sent = GameMapper.triviaEntry(GameContract.trivia("submitGame", "reply")) as TriviaEntry.Played
+        assertEquals(8, sent.score)
+        assertEquals(picks, sent.picks)
+        assertFalse(sent.isFinished)
+        val played = GameMapper.triviaEntry(GameContract.trivia("joinGame", "replyAfterPlaying")) as TriviaEntry.Played
+        assertTrue(played.isFinished)
+        assertEquals(mapOf("ann" to 8, "ben" to 6), played.results.scores)
+        assertEquals(played.results, GameMapper.results(GameContract.trivia("results")))
+        // Firestore gives whole numbers as Long.
+        assertEquals(mapOf("ann" to 8), (GameMapper.results(mapOf("questions" to emptyList<Any>(), "scores" to mapOf("ann" to 8L))) as TriviaResults).scores)
+    }
+
+    @Test
+    fun brokenTriviaIsRefused() {
+        fun results(answer: Any?) = GameMapper.results(
+            mapOf("questions" to listOf(mapOf("text" to "?", "choices" to listOf("A", "B"), "answer" to answer)), "scores" to emptyMap<String, Int>()),
+        )
+        assertTrue(results(1) is TriviaResults)
+        assertNull(results(2))
+        assertNull(results(null))
+        assertNull(GameMapper.triviaEntry(null))
+        assertNull(GameMapper.triviaEntry(mapOf("questions" to emptyList<Any>())))
+        assertNull(GameMapper.triviaEntry(GameContract.map("joinGame", "replyBeforeGuessing")))
+    }
+
+    @Test
     fun gameDocuments() {
         assertEquals(ChatGame(false, listOf("ann", "ben"), listOf("ann")), GameMapper.game(GameContract.map("openGame")))
         assertTrue(GameMapper.game(GameContract.map("finishedGame"))!!.isFinished)
-        assertNull(GameMapper.game(GameContract.map("openGame") + ("kind" to "trivia")))
+        assertEquals(ChatGame(false, listOf("ann", "ben"), listOf("ann")), GameMapper.game(GameContract.trivia("openGame")))
+        assertNull(GameMapper.game(GameContract.map("openGame") + ("kind" to "chess")))
     }
 
     @Test
@@ -93,13 +137,16 @@ class GameMapperTest {
             "game1", "chat1", card.entries.associate { it.key as String to it.value } + ("createdAt" to 1L),
         )!!
         val card = message(GameContract.map("card"))
-        assertEquals(GameKind.WORD_GUESS, card.game)
+        assertEquals(GameKind.WordGuessGame, card.game)
         assertEquals(GameContract.at("chatPreview"), MessageHelpers.previewText(card))
-        // Trivia can't be played here, so its card keeps showing its text.
-        val trivia = message(GameContract.triviaCard)
-        assertNull(trivia.game)
-        assertEquals("Ann started Trivia. Update Yak Yak to play.", MessageHelpers.previewText(trivia))
-        for (message in listOf(card, trivia)) {
+        val trivia = message(GameContract.trivia("card"))
+        assertEquals(GameKind.TriviaGame(TriviaLevel.EASY), trivia.game)
+        assertEquals("Trivia", MessageHelpers.previewText(trivia))
+        // A level from a later version: the card shows its text.
+        val unknown = message(GameContract.trivia("card") + ("game" to mapOf("id" to "game1", "kind" to "trivia", "level" to "expert")))
+        assertNull(unknown.game)
+        assertEquals("Ann started Trivia. Update Yak Yak to play.", MessageHelpers.previewText(unknown))
+        for (message in listOf(card, trivia, unknown)) {
             assertNull(MessageHelpers.copyableText(message))
             assertFalse(MessageEditing.canEdit(message, "ann"))
         }

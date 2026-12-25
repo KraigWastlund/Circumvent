@@ -1,15 +1,28 @@
 package com.ktw.circumvent.model
 
 /**
- * The game that a message is the card of. The game has the message's id. Null for a kind this app
- * can't play, such as Trivia: such a message shows its text.
+ * The game that a message is the card of. The game has the message's id. A message with a kind or
+ * level this app doesn't know has none, and shows its text.
  */
-enum class GameKind(val wire: String) {
-    WORD_GUESS(WordGuess.KIND),
-    ;
+sealed interface GameKind {
+    /** `kind` in the card, the game and the request to start one. */
+    val wire: String
 
-    companion object {
-        fun fromWire(value: Any?): GameKind? = entries.firstOrNull { it.wire == value }
+    /** For the chat list. */
+    val name: String
+
+    /** For the card and the game's screens. */
+    val title: String get() = name
+
+    data object WordGuessGame : GameKind {
+        override val wire = WordGuess.KIND
+        override val name = WordGuess.NAME
+    }
+
+    data class TriviaGame(val level: TriviaLevel) : GameKind {
+        override val wire = Trivia.KIND
+        override val name = Trivia.NAME
+        override val title = "${level.label} ${Trivia.NAME}"
     }
 }
 
@@ -29,8 +42,12 @@ data class ChatGame(
     }
 }
 
-/** `results/current` of a game of Word Guess, once this person may read it. */
-data class WordGuessResults(val word: String, val patterns: Map<String, GuessPattern>)
+/** `results/current` of a game, once this person may read it. */
+sealed interface GameResults
+
+data class WordGuessResults(val word: String, val patterns: Map<String, GuessPattern>) : GameResults
+
+data class TriviaResults(val questions: List<AnsweredTriviaQuestion>, val scores: Map<String, Int>) : GameResults
 
 /** How a game stands for this person, as the server says after joining and after every guess. */
 sealed interface WordGuessState {
@@ -51,7 +68,7 @@ data class FollowedGame(
     /** Null while it loads. */
     val game: ChatGame? = null,
     /** Null until this person may read them. */
-    val results: WordGuessResults? = null,
+    val results: GameResults? = null,
     /** The game can't be read. It is retried. */
     val isUnavailable: Boolean = false,
     /** The game can be read, but its results can't. */
@@ -63,6 +80,6 @@ data class FollowedGame(
     fun isPlaying(uid: String): Boolean =
         game != null && !game.isFinished && uid in game.playerIds && uid !in game.playedIds
 
-    /** Not before: the server refuses, so nobody sees the word early. */
+    /** Not before: the server refuses, so nobody sees an answer early. */
     fun canReadResults(uid: String): Boolean = game?.isFinished == true || hasPlayed(uid)
 }

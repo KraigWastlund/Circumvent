@@ -9,6 +9,7 @@ import com.ktw.circumvent.data.GameRepository
 import com.ktw.circumvent.data.GameSource
 import com.ktw.circumvent.data.keepListening
 import com.ktw.circumvent.model.FollowedGame
+import com.ktw.circumvent.model.GameKind
 import com.ktw.circumvent.model.JudgedGuess
 import com.ktw.circumvent.model.WordGuess
 import com.ktw.circumvent.model.WordGuessState
@@ -69,7 +70,15 @@ class ChatGames(
         known.collect { send(it) }
     }
 
-    fun open(gameId: String) = WordGuessPlay(gameId, this)
+    /** Enough questions are loaded to offer Trivia in the + menu. */
+    val isTriviaReady: StateFlow<Boolean> by lazy {
+        source.observeTriviaReady().stateIn(scope, SharingStarted.WhileSubscribed(STOP_LISTENING_MS), false)
+    }
+
+    fun open(gameId: String, kind: GameKind): OpenGame = when (kind) {
+        GameKind.WordGuessGame -> WordGuessPlay(gameId, this)
+        is GameKind.TriviaGame -> TriviaPlay(gameId, kind, this)
+    }
 
     private companion object {
         /** Longer than turning the phone or scrolling past takes. */
@@ -77,7 +86,14 @@ class ChatGames(
     }
 }
 
-/** One person's way through a game, from Play to the results. */
+/** The game on the screen. */
+sealed interface OpenGame {
+    val gameId: String
+
+    fun stop()
+}
+
+/** One person's way through a game of Word Guess, from Play to the results. */
 data class WordGuessSession(
     val phase: Phase = Phase.READY,
     val guesses: List<JudgedGuess> = emptyList(),
@@ -154,7 +170,7 @@ data class WordGuessSession(
 }
 
 /** Runs a [WordGuessSession] against the server while the game's screen is open. */
-class WordGuessPlay(val gameId: String, private val games: ChatGames) {
+class WordGuessPlay(override val gameId: String, private val games: ChatGames) : OpenGame {
     val followed: StateFlow<FollowedGame> = games.follow(gameId)
     var session by mutableStateOf(WordGuessSession())
         private set
@@ -207,7 +223,7 @@ class WordGuessPlay(val gameId: String, private val games: ChatGames) {
         }
     }
 
-    fun stop() = job.cancel()
+    override fun stop() = job.cancel()
 
     private companion object {
         /** To see the finished board. */

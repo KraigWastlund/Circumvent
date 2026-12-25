@@ -8,9 +8,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -18,22 +16,15 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -87,7 +78,6 @@ internal fun WordGuessScreen(
 }
 
 /** Every state of the game's screen, from plain values. */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun WordGuessPage(
     content: WordGuessContent,
@@ -98,49 +88,19 @@ internal fun WordGuessPage(
     onBackspace: () -> Unit = {},
 ) {
     val context = LocalContext.current
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text(WordGuess.NAME) },
-                navigationIcon = {
-                    IconButton(onClick = onClose) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                    }
-                },
-            )
-        },
-    ) { padding ->
-        Box(
-            Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding),
-            contentAlignment = Alignment.Center,
-        ) {
-            when (content) {
-                WordGuessContent.Loading -> LoadingMessage("Loading…")
-                is WordGuessContent.Message -> CenteredMessage(content.text, "")
-                is WordGuessContent.Ready -> ReadyPage(content, onPlay)
-                is WordGuessContent.Board -> BoardPage(content, onLetter, onEnter, onBackspace)
-                is WordGuessContent.Results -> ResultsPage(content, onShare = { context.shareText(it) })
-            }
+    GameScaffold(WordGuess.NAME, onClose) {
+        when (content) {
+            WordGuessContent.Loading -> LoadingMessage("Loading…")
+            is WordGuessContent.Message -> CenteredMessage(content.text, "")
+            is WordGuessContent.Ready -> ReadyPage(content, onPlay)
+            is WordGuessContent.Board -> BoardPage(content, onLetter, onEnter, onBackspace)
+            is WordGuessContent.Results -> ResultsPage(content, onShare = { context.shareText(it) })
         }
     }
 }
 
-private val PageWidth = 600.dp
-
 @Composable
-private fun ScrollingPage(content: @Composable ColumnScope.() -> Unit) = Box(
-    Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
-    contentAlignment = Alignment.TopCenter,
-) {
-    Column(
-        Modifier.widthIn(max = PageWidth).fillMaxWidth().padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-        content = content,
-    )
-}
-
-@Composable
-private fun ReadyPage(ready: WordGuessContent.Ready, onPlay: () -> Unit) = ScrollingPage {
+private fun ReadyPage(ready: WordGuessContent.Ready, onPlay: () -> Unit) = GamePage {
     Text(ready.played, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.semantics { heading() })
     if (ready.canPlay) {
         Text(
@@ -212,7 +172,7 @@ private fun BoardPage(
         Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
             grid(Modifier.weight(1f).fillMaxWidth())
             StatusLine(board)
-            keys(Modifier.widthIn(max = PageWidth).fillMaxWidth())
+            keys(Modifier.widthIn(max = GamePageWidth).fillMaxWidth())
         }
     }
 }
@@ -245,7 +205,7 @@ private fun StatusLine(board: WordGuessContent.Board) = Box(
 }
 
 @Composable
-private fun ResultsPage(results: WordGuessContent.Results, onShare: (String) -> Unit) = ScrollingPage {
+private fun ResultsPage(results: WordGuessContent.Results, onShare: (String) -> Unit) = GamePage {
     results.notice?.let { Text(it) }
     results.own?.let {
         Text(it, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.semantics { heading() })

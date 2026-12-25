@@ -132,7 +132,7 @@ class ChatThreadViewModel(
     val games by lazy { ChatGames(chatId, currentUid, viewModelScope) }
 
     /** The game on the screen, while that is open. */
-    var openGame by mutableStateOf<WordGuessPlay?>(null)
+    var openGame by mutableStateOf<OpenGame?>(null)
         private set
     private var isStartingGame = false
     private var lastTypingPublishAt: Long? = null
@@ -499,7 +499,7 @@ class ChatThreadViewModel(
         viewModelScope.launch {
             try {
                 val gameId = games.source.start(chatId, kind)
-                if (isOnScreen && canOpen()) openGame(gameId)
+                if (isOnScreen && canOpen()) openGame(gameId, kind)
             } catch (error: GameException) {
                 _state.update { it.copy(error = error.message) }
             }
@@ -507,8 +507,8 @@ class ChatThreadViewModel(
         }
     }
 
-    fun openGame(gameId: String) {
-        if (openGame == null) openGame = games.open(gameId)
+    fun openGame(gameId: String, kind: GameKind) {
+        if (openGame == null) openGame = games.open(gameId, kind)
     }
 
     fun closeGame() {

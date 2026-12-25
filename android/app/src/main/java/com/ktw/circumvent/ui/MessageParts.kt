@@ -75,7 +75,7 @@ internal fun MessageAttachment(
     when {
         media != null -> MediaBubble(message, media, onOpen = onOpenMedia, onLongPress = onLongPress)
         message.gif != null -> GifBubble(message.gif, onLongPress = onLongPress)
-        message.game != null -> GameCard(game, voiceColors, onLongPress)
+        message.game != null -> game?.let { GameCard(it, voiceColors, onLongPress) }
         message.isVoice -> VoiceMessageBubble(message, currentUid, voiceColors, onLongPress, compactVoice)
     }
 }

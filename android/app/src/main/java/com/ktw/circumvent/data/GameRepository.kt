@@ -7,25 +7,36 @@ import com.google.firebase.functions.FirebaseFunctions
 import com.google.firebase.functions.FirebaseFunctionsException
 import com.ktw.circumvent.model.ChatGame
 import com.ktw.circumvent.model.GameKind
-import com.ktw.circumvent.model.WordGuessResults
+import com.ktw.circumvent.model.GameResults
+import com.ktw.circumvent.model.TriviaEntry
+import com.ktw.circumvent.model.TriviaStatus
 import com.ktw.circumvent.model.WordGuessState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.tasks.await
 
 /** Where games come from. Everything but listening throws a [GameException]. */
 interface GameSource {
+    /**
+     * Whether Trivia can be played, now and after every change, so it appears without an app
+     * update once questions are loaded.
+     */
+    fun observeTriviaReady(): Flow<Boolean>
+
     fun observeGame(chatId: String, gameId: String): Flow<Reading<ChatGame?>>
 
     /** Only for people who are done, or once the game has ended. */
-    fun observeResults(chatId: String, gameId: String): Flow<Reading<WordGuessResults?>>
+    fun observeResults(chatId: String, gameId: String): Flow<Reading<GameResults?>>
 
     /** Starts a game, which posts its card, and returns its id. */
     suspend fun start(chatId: String, kind: GameKind): String
 
-    /** Takes a place, or gets back to a game that was left halfway. */
+    /** Takes a place in a game of Word Guess, or gets back to one that was left halfway. */
     suspend fun join(chatId: String, gameId: String): WordGuessState
 
     /**
@@ -33,10 +44,16 @@ interface GameSource {
      * isn't right, so a guess whose reply was lost can be sent again.
      */
     suspend fun guess(chatId: String, gameId: String, word: String, turn: Int): WordGuessState
+
+    /** Takes a place in a game of Trivia and gets its questions, or the result of someone who has played. */
+    suspend fun joinTrivia(chatId: String, gameId: String): TriviaEntry
+
+    /** Sends the picks for all questions. Only the first ones count: after that the same result comes back. */
+    suspend fun submit(chatId: String, gameId: String, answers: List<Int>): TriviaEntry.Played
 }
 
 /**
- * Games go through Cloud Functions, so nobody can see the word before playing or change a result.
+ * Games go through Cloud Functions, so nobody can see an answer before playing or change a result.
  * The app only reads what the rules allow.
  */
 class GameRepository(
@@ -46,10 +63,13 @@ class GameRepository(
     private fun game(chatId: String, gameId: String): DocumentReference =
         db.collection("chats").document(chatId).collection("games").document(gameId)
 
+    override fun observeTriviaReady(): Flow<Boolean> =
+        triviaReady(observe(db.collection("gameStatus").document("trivia"), FirestoreMapper::triviaStatus))
+
     override fun observeGame(chatId: String, gameId: String): Flow<Reading<ChatGame?>> =
         observe(game(chatId, gameId), GameMapper::game)
 
-    override fun observeResults(chatId: String, gameId: String): Flow<Reading<WordGuessResults?>> =
+    override fun observeResults(chatId: String, gameId: String): Flow<Reading<GameResults?>> =
         observe(game(chatId, gameId).collection("results").document("current"), GameMapper::results)
 
     private fun <T : Any> observe(ref: DocumentReference, map: (Map<String, *>) -> T?): Flow<Reading<T?>> = callbackFlow {
@@ -73,6 +93,12 @@ class GameRepository(
     override suspend fun guess(chatId: String, gameId: String, word: String, turn: Int): WordGuessState =
         call("guessWord", GameMapper.guessRequest(chatId, gameId, word, turn), GameMapper::state)
 
+    override suspend fun joinTrivia(chatId: String, gameId: String): TriviaEntry =
+        call("joinGame", GameMapper.joinRequest(chatId, gameId), GameMapper::triviaEntry)
+
+    override suspend fun submit(chatId: String, gameId: String, answers: List<Int>): TriviaEntry.Played =
+        call("submitGame", GameMapper.submitRequest(chatId, gameId, answers)) { GameMapper.triviaEntry(it) as? TriviaEntry.Played }
+
     private suspend fun <T : Any> call(name: String, request: Map<String, Any>, map: (Any?) -> T?): T {
         val reply = try {
             functions.getHttpsCallable(name).call(request).await().getData()
@@ -85,7 +111,11 @@ class GameRepository(
     }
 }
 
-/** Why starting, joining or guessing didn't work, with the text to show. */
+/** False until the status is known, and when the server says there is none. */
+internal fun triviaReady(status: Flow<Reading<TriviaStatus?>>): Flow<Boolean> =
+    status.keepListening().map { it?.isReady == true }.onStart { emit(false) }.distinctUntilChanged()
+
+/** Why starting, joining or playing didn't work, with the text to show. */
 class GameException(val reason: Reason?, message: String) : Exception(message) {
     /** Codes the server sends in the error's details. */
     enum class Reason(val wire: String, val text: String) {

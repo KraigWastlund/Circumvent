@@ -1,5 +1,6 @@
 package com.ktw.circumvent
 
+import com.ktw.circumvent.model.TriviaLevel
 import com.ktw.circumvent.ui.ComposerDraft
 import com.ktw.circumvent.ui.ComposerMenu
 import com.ktw.circumvent.ui.composerMaxLines
@@ -123,6 +124,23 @@ class MessageComposerTest {
         game.onClick()
         assertEquals(1, started)
         assertEquals(listOf("Lists"), ComposerMenu(onLists = {}).items.map { it.label })
+    }
+
+    @Test
+    fun triviaIsThereOnlyWhileQuestionsAreLoaded() {
+        val started = mutableListOf<TriviaLevel>()
+        fun menu(isReady: Boolean) = ComposerMenu(onWordGuess = {}, onLists = {}, onTrivia = { started += it }, isTriviaReady = isReady)
+        val menu = menu(isReady = true)
+        assertEquals(listOf("Game", "Lists"), menu.itemsBehind(emptyList()).map { it.label })
+        assertEquals(listOf("Trivia", "Word Guess"), menu.itemsBehind(listOf("Game")).map { it.label })
+        val levels = menu.itemsBehind(listOf("Game", "Trivia"))
+        assertEquals(listOf("Easy", "Medium", "Hard", "Mixed"), levels.map { it.label })
+        levels.forEach { it.onClick() }
+        assertEquals(TriviaLevel.entries.toList(), started)
+        assertEquals(listOf("Word Guess"), menu(isReady = false).itemsBehind(listOf("Game")).map { it.label })
+        // Taken away while its levels show.
+        assertEquals(listOf("Game", "Lists"), menu(isReady = false).itemsBehind(listOf("Game", "Trivia")).map { it.label })
+        assertTrue(ComposerMenu(isTriviaReady = true).items.isEmpty())
     }
 
     @Test

@@ -2,10 +2,10 @@ package com.ktw.circumvent
 
 import com.ktw.circumvent.data.GameException
 import com.ktw.circumvent.data.GameException.Reason
-import com.ktw.circumvent.data.GameSource
 import com.ktw.circumvent.data.Reading
 import com.ktw.circumvent.model.ChatGame
 import com.ktw.circumvent.model.GameKind
+import com.ktw.circumvent.model.GameResults
 import com.ktw.circumvent.model.JudgedGuess
 import com.ktw.circumvent.model.WordGuessResults
 import com.ktw.circumvent.model.WordGuessState
@@ -29,7 +29,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** A server with one game, played by "ann". */
-private class FakeGames : GameSource {
+private class FakeGames : FakeGameSource() {
     val game = MutableStateFlow(ChatGame(playerIds = listOf("ben"), playedIds = listOf("ben")))
     var board = emptyList<JudgedGuess>()
     var joins = 0
@@ -43,7 +43,7 @@ private class FakeGames : GameSource {
     override fun observeGame(chatId: String, gameId: String): Flow<Reading<ChatGame?>> =
         game.map { Reading.Value(it, fromCache = false) }
 
-    override fun observeResults(chatId: String, gameId: String): Flow<Reading<WordGuessResults?>> = flow {
+    override fun observeResults(chatId: String, gameId: String): Flow<Reading<GameResults?>> = flow {
         resultsRead++
         emit(Reading.Value(results(), fromCache = false))
         kotlinx.coroutines.awaitCancellation()
@@ -82,7 +82,7 @@ class WordGuessPlayTest {
     private val server = FakeGames()
 
     private fun TestScope.open(): WordGuessPlay =
-        ChatGames("chat1", "ann", backgroundScope, server).open("game1").also { runCurrent() }
+        ChatGames("chat1", "ann", backgroundScope, server).open("game1", GameKind.WordGuessGame).also { runCurrent() } as WordGuessPlay
 
     private fun TestScope.guess(play: WordGuessPlay, word: String) {
         word.forEach(play::type)
@@ -208,7 +208,7 @@ class WordGuessPlayTest {
         assertEquals(Phase.RESULTS, play.session.phase)
         assertTrue(play.session.notice!!.startsWith("This game ended before you were done"))
 
-        val other = ChatGames("chat1", "ann", backgroundScope, server).open("game1")
+        val other = ChatGames("chat1", "ann", backgroundScope, server).open("game1", GameKind.WordGuessGame) as WordGuessPlay
         server.failure = GameException(Reason.DELETED)
         runCurrent()
         assertTrue(other.session.isDeleted)

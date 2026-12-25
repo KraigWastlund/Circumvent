@@ -23,6 +23,7 @@ import androidx.compose.material.icons.outlined.Checklist
 import androidx.compose.material.icons.outlined.GifBox
 import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.PhotoLibrary
+import androidx.compose.material.icons.outlined.Quiz
 import androidx.compose.material.icons.outlined.SportsEsports
 import androidx.compose.material.icons.outlined.TextFormat
 import androidx.compose.material.icons.outlined.Videocam
@@ -59,6 +60,8 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ktw.circumvent.model.MessageEffect
+import com.ktw.circumvent.model.Trivia
+import com.ktw.circumvent.model.TriviaLevel
 import com.ktw.circumvent.model.WordGuess
 import kotlin.math.floor
 import kotlinx.coroutines.flow.drop
@@ -66,7 +69,7 @@ import kotlinx.coroutines.flow.drop
 /** One row of the + menu. With [choices] it shows those instead, and [onClick] does nothing. */
 class ComposerMenuItem(
     val label: String,
-    val icon: ImageVector,
+    val icon: ImageVector? = null,
     val choices: List<ComposerMenuItem> = emptyList(),
     val onClick: () -> Unit = {},
 )
@@ -84,6 +87,10 @@ class ComposerMenu(
     val hasFormatting: Boolean = false,
     /** Goes with the draft; was chosen in the formatting editor. */
     private val effect: MessageEffect? = null,
+    /** Starts a game of Trivia of a level. */
+    private val onTrivia: ((TriviaLevel) -> Unit)? = null,
+    /** Enough questions are loaded (`GameRepository.observeTriviaReady`). Without them there is no Trivia row. */
+    private val isTriviaReady: Boolean = false,
 ) {
     /** Marks the + button when the draft has more than the message box shows. */
     val badge: String? get() = effect?.symbol ?: "Aa".takeIf { hasFormatting }
@@ -95,6 +102,13 @@ class ComposerMenu(
 
     private val games: List<ComposerMenuItem>
         get() = listOfNotNull(
+            onTrivia?.takeIf { isTriviaReady }?.let { start ->
+                ComposerMenuItem(
+                    Trivia.NAME,
+                    Icons.Outlined.Quiz,
+                    TriviaLevel.entries.map { level -> ComposerMenuItem(level.label) { start(level) } },
+                )
+            },
             onWordGuess?.let { ComposerMenuItem(WordGuess.NAME, Icons.Outlined.Abc, onClick = it) },
         )
 
@@ -111,6 +125,10 @@ class ComposerMenu(
                 ComposerMenuItem(if (badge != null) "Edit Formatting" else "Format Text", Icons.Outlined.TextFormat, onClick = it)
             },
         )
+
+    /** The choices behind the [rows] that were tapped, or the whole menu when one of them is gone meanwhile. */
+    fun itemsBehind(rows: List<String>): List<ComposerMenuItem> =
+        rows.fold(items) { shown, label -> shown.firstOrNull { it.label == label }?.choices ?: return items }
 }
 
 internal const val COMPOSER_MAX_LINES = 7
@@ -290,12 +308,12 @@ private fun AttachmentButton(menu: ComposerMenu) {
     val items = menu.items
     if (items.isEmpty()) return
     var isOpen by remember { mutableStateOf(false) }
-    // The choices of the row that was tapped, in place of the whole menu.
-    var openRow by remember { mutableStateOf<String?>(null) }
+    // The rows that were tapped to get to the choices that show, in place of the whole menu.
+    var openRows by remember { mutableStateOf(emptyList<String>()) }
     Box {
         IconButton(
             onClick = {
-                openRow = null
+                openRows = emptyList()
                 isOpen = true
             },
             modifier = Modifier.composerButtonBacking().semantics {
@@ -321,13 +339,13 @@ private fun AttachmentButton(menu: ComposerMenu) {
             )
         }
         DropdownMenu(expanded = isOpen, onDismissRequest = { isOpen = false }) {
-            (items.firstOrNull { it.label == openRow }?.choices ?: items).forEach { item ->
+            menu.itemsBehind(openRows).forEach { item ->
                 DropdownMenuItem(
                     text = { Text(item.label) },
-                    leadingIcon = { Icon(item.icon, contentDescription = null) },
+                    leadingIcon = item.icon?.let { icon -> { Icon(icon, contentDescription = null) } },
                     onClick = {
                         if (item.choices.isNotEmpty()) {
-                            openRow = item.label
+                            openRows = openRows + item.label
                         } else {
                             isOpen = false
                             item.onClick()

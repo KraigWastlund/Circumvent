@@ -17,6 +17,7 @@ import com.ktw.circumvent.model.SharedListItem
 import com.ktw.circumvent.model.SharedListLink
 import com.ktw.circumvent.model.Tapback
 import com.ktw.circumvent.model.ThreadStyle
+import com.ktw.circumvent.model.TriviaStatus
 import com.ktw.circumvent.model.UserProfile
 import com.ktw.circumvent.util.ChatBackgroundPaths
 import com.ktw.circumvent.util.DirectoryPerson
@@ -190,6 +191,11 @@ object FirestoreMapper {
     private fun sharedListLink(data: Map<String, *>): SharedListLink? =
         (data["listId"] as? String)?.takeIf { it.isNotEmpty() }
             ?.let { SharedListLink(it, data["listTitle"] as? String ?: "List") }
+
+    fun triviaStatus(data: Map<String, *>): TriviaStatus {
+        fun count(difficulty: String) = (data[difficulty] as? Number)?.toInt() ?: 0
+        return TriviaStatus(easy = count("easy"), medium = count("medium"), hard = count("hard"))
+    }
 
     fun sharedList(id: String, data: Map<String, *>): SharedList? {
         val title = data["title"] as? String ?: return null

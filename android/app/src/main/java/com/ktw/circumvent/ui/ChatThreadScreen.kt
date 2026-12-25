@@ -308,13 +308,13 @@ fun ChatThreadScreen(
     }
 
     viewModel.openGame?.let { play ->
-        WordGuessScreen(
-            play = play,
-            uid = session.uid.orEmpty(),
-            name = { session.profileIn(state.chat, it)?.displayName },
-            isCardDeleted = state.messages.any { it.id == play.gameId && it.isDeleted },
-            onClose = viewModel::closeGame,
-        )
+        val uid = session.uid.orEmpty()
+        val nameOf = { player: String -> session.profileIn(state.chat, player)?.displayName }
+        val isCardDeleted = state.messages.any { it.id == play.gameId && it.isDeleted }
+        when (play) {
+            is WordGuessPlay -> WordGuessScreen(play, uid, nameOf, isCardDeleted, onClose = viewModel::closeGame)
+            is TriviaPlay -> TriviaScreen(play, uid, nameOf, isCardDeleted, onClose = viewModel::closeGame)
+        }
         return
     }
 
@@ -540,17 +540,18 @@ fun ChatThreadScreen(
                         viewedMessageId = message.id
                     }
                     val effect = RowEffect.of(effects, message)
-                    val game = message.game?.let {
+                    val game = message.game?.let { kind ->
                         val followedGame by viewModel.games.follow(message.id).collectAsStateWithLifecycle()
                         GameCardInfo(
-                            GameCardState.of(followedGame, session.uid.orEmpty()) {
+                            kind,
+                            GameCardState.of(kind, followedGame, session.uid.orEmpty()) {
                                 session.profileIn(state.chat, it)?.displayName
                             },
                             onOpen = {
                                 if (!state.accessLost) {
                                     VoicePlayer.shared.pause()
                                     stopRecording()
-                                    viewModel.openGame(message.id)
+                                    viewModel.openGame(message.id, kind)
                                 }
                             },
                         )
@@ -703,6 +704,7 @@ fun ChatThreadScreen(
                         onUnblock = { onSetBlocked(blockedUid, false) },
                     )
                 } else {
+                    val isTriviaReady by viewModel.games.isTriviaReady.collectAsStateWithLifecycle()
                     voice?.let { VoiceNotices(it) }
                     video?.let { VideoClipPanel(it, threadHeight, previewAtStart = recordPicker != null) }
                     MessageComposer(
@@ -718,8 +720,12 @@ fun ChatThreadScreen(
                             onTakeVideo = camera?.takeVideo,
                             onGif = if (KlipyClient.shared != null) viewModel::openGifs else null,
                             onWordGuess = {
-                                viewModel.startGame(GameKind.WORD_GUESS) { canOpenGame }
+                                viewModel.startGame(GameKind.WordGuessGame) { canOpenGame }
                             },
+                            onTrivia = { level ->
+                                viewModel.startGame(GameKind.TriviaGame(level)) { canOpenGame }
+                            },
+                            isTriviaReady = isTriviaReady,
                             onLists = {
                                 stopRecording()
                                 viewModel.openLists()
