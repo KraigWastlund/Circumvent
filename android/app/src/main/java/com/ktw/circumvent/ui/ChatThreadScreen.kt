@@ -92,6 +92,7 @@ import com.ktw.circumvent.util.MediaLimits
 import com.ktw.circumvent.util.MediaViewerTarget
 import com.ktw.circumvent.util.MessageDeletion
 import com.ktw.circumvent.util.MessageEditing
+import com.ktw.circumvent.util.MessageMentions
 import com.ktw.circumvent.util.MessagePager
 import com.ktw.circumvent.util.ModerationLogic
 import com.ktw.circumvent.util.PendingMedia
@@ -196,6 +197,10 @@ fun ChatThreadScreen(
     // The other person in this one-to-one chat, when the user has blocked them.
     val blockedUid = ModerationLogic.blockedPerson(state.chat, session.uid, session.blockedUids)
     val myName = session.profileIn(state.chat, session.uid)?.displayName
+    val mentionPeople = remember(state.chat, session.publicProfiles, session.uid) {
+        MessageMentions.candidates(state.chat, session.uid, session::profileFor)
+    }
+    LaunchedEffect(mentionPeople) { viewModel.draft.mentionPeople = mentionPeople }
     val zone = ZoneId.systemDefault()
     val dayStarts = remember(state.messages, zone) { ThreadDays.startIds(state.messages, zone) }
     val runStarts = remember(state.messages, zone) { ThreadGrouping.runStartIds(state.messages, zone) }
@@ -386,6 +391,7 @@ fun ChatThreadScreen(
     viewModel.formatEditor?.let { editor ->
         FormatMessageScreen(
             editor,
+            draft = viewModel.draft,
             onTextChanged = viewModel::onDraftChanged,
             onSend = viewModel::sendFormatted,
             onClose = viewModel::closeFormatEditor,
@@ -708,6 +714,9 @@ fun ChatThreadScreen(
                     val isTriviaReady by viewModel.games.isTriviaReady.collectAsStateWithLifecycle()
                     voice?.let { VoiceNotices(it) }
                     video?.let { VideoClipPanel(it, threadHeight, previewAtStart = recordPicker != null) }
+                    if (!recorder.isActive && video?.recorder?.isActive != true) {
+                        DraftMentionStrip(viewModel.draft, Modifier.composerBar())
+                    }
                     MessageComposer(
                         draft = viewModel.draft,
                         // Each feature adds its action here once it works.

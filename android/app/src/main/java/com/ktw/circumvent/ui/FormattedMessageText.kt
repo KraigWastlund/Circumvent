@@ -36,6 +36,7 @@ import com.ktw.circumvent.util.FormattedText
 import com.ktw.circumvent.util.LineFormat
 import com.ktw.circumvent.util.MessageLink
 import com.ktw.circumvent.util.MessageLinks
+import com.ktw.circumvent.util.MessageMentions
 import com.ktw.circumvent.util.RgbColor
 import com.ktw.circumvent.util.TextFormat
 
@@ -71,6 +72,8 @@ internal fun formattedString(
     sizes: MessageTextSizes,
     start: Int = 0,
     end: Int = words.text.length,
+    /** Names of mentioned people, which stand out. */
+    mentions: List<IntRange> = emptyList(),
     onOpen: (String) -> Unit,
 ): AnnotatedString = buildAnnotatedString {
     append(words.text.substring(start, end))
@@ -79,6 +82,15 @@ internal fun formattedString(
         val to = minOf(run.end, end)
         if (from < to && run.format != TextFormat.plain) {
             addStyle(run.format.spanStyle(background, sizes), from - start, to - start)
+        }
+        mentions.forEach { mention ->
+            val mentionFrom = maxOf(from, mention.first)
+            val mentionTo = minOf(to, mention.last + 1)
+            if (mentionFrom < mentionTo) {
+                // A tint of the text's own color: visible on every bubble. A picked highlight stays.
+                val tint = if (run.format.highlight == null) textColor.copy(alpha = 0.15f) else Color.Unspecified
+                addStyle(SpanStyle(fontWeight = FontWeight.Bold, background = tint), mentionFrom - start, mentionTo - start)
+            }
         }
         links.forEach { link ->
             val linkFrom = maxOf(from, link.start)
@@ -141,7 +153,8 @@ internal fun rememberMessageText(
     return remember(message, color, background, sizes, isHidden, context) {
         val words = MessageHelpers.formattedText(message)
         val links = if (isHidden) emptyList() else MessageLinks.find(words.text)
-        fun part(start: Int, end: Int) = formattedString(words, links, color, background, sizes, start, end) {
+        val mentions = MessageMentions.ranges(words.text, message.mentions.values)
+        fun part(start: Int, end: Int) = formattedString(words, links, color, background, sizes, start, end, mentions) {
             openMessageLink(context, it)
         }
         val lines = if (words.hasPlainLines) {

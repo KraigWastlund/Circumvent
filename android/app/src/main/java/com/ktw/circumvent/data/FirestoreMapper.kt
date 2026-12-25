@@ -22,6 +22,7 @@ import com.ktw.circumvent.model.UserProfile
 import com.ktw.circumvent.util.ChatBackgroundPaths
 import com.ktw.circumvent.util.DirectoryPerson
 import com.ktw.circumvent.util.GifMessage
+import com.ktw.circumvent.util.MessageMentions
 import com.ktw.circumvent.util.ThreadNames
 
 /**
@@ -166,6 +167,7 @@ object FirestoreMapper {
             formatting = (data["formatting"] as? String).takeIf { type == MessageType.TEXT },
             effect = MessageEffect.fromWire(data["celebration"])
                 .takeIf { type == MessageType.TEXT && "gif" !in data && "poll" !in data && "game" !in data },
+            mentions = if (type == MessageType.TEXT) MessageMentions.decode(data[MessageMentions.FIELD]) else emptyMap(),
             isStandIn = "gif" in data || "poll" in data || "game" in data,
             // The time itself is null until the server confirms the edit.
             isEdited = "editedAt" in data,

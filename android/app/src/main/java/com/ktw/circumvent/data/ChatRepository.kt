@@ -23,6 +23,7 @@ import com.ktw.circumvent.model.MessageEffect
 import com.ktw.circumvent.model.MessageType
 import com.ktw.circumvent.model.PhoneLookup
 import com.ktw.circumvent.model.ThreadStyle
+import com.ktw.circumvent.util.MessageMentions
 import com.ktw.circumvent.util.ChatBackgroundPaths
 import com.ktw.circumvent.util.ChatIdentity
 import com.ktw.circumvent.util.DirectoryPerson
@@ -267,11 +268,19 @@ class ChatRepository(
         isEncrypted = false,
     )
 
-    suspend fun sendText(chatId: String, senderId: String, text: FormattedText, effect: MessageEffect? = null) {
+    /** @param mentions uid -> name for the members mentioned in [text]; see `MessageMentions`. */
+    suspend fun sendText(
+        chatId: String,
+        senderId: String,
+        text: FormattedText,
+        effect: MessageEffect? = null,
+        mentions: Map<String, String> = emptyMap(),
+    ) {
         val trimmed = text.trimmed()
         val extra = buildMap {
             trimmed.toWire()?.let { put("formatting", it) }
             effect?.let { put("celebration", it.wireValue) }
+            if (mentions.isNotEmpty()) put(MessageMentions.FIELD, mentions)
         }
         sendText(chatId, senderId, trimmed.text, extra)
     }

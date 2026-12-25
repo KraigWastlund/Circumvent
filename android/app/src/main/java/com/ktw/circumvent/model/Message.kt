@@ -10,6 +10,8 @@ data class Message(
     val formatting: String? = null,
     /** Plays with a text message. */
     val effect: MessageEffect? = null,
+    /** Members mentioned in [text]: uid -> the name as written there; see `MessageMentions`. */
+    val mentions: Map<String, String> = emptyMap(),
     /** Has the type of a text message, but its text only stands in for a GIF, poll or game. */
     val isStandIn: Boolean = false,
     val isEdited: Boolean = false,

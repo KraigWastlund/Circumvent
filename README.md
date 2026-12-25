@@ -65,6 +65,7 @@ The submodule is built with `android/kraigkit.gradle.kts` instead of its own bui
 - Chat Info includes Mute/Unmute via `mutedBy.{uid}`. Muted chats show a bell-slash icon and skip push fan-out.
 - After sign-in, iOS and Android register FCM tokens on `users/{uid}.fcmTokens` and remove the device token on Sign Out. Notification taps deep-link to `chatId`.
 - Opening a chat on Android clears its notifications, and messages read on another device clear theirs. The functions name each one with a tag (`chatNotificationTag` in `push.ts`, `ChatNotificationTag.kt`), because Android shows pushes itself while the app is closed. Event reminders have no tag and stay.
+- **Mentions on Android** (`MessageMentions.kt`, `MentionStrip.kt`): in groups, a member's name in a message mentions them, with or without an `@`. The message's `mentions` map (uid -> name as written) is the same as the iPhone's, and the matching rules in `MessageMentions.swift` have to stay the same. While a name is typed, a strip above the message box suggests members; when a name was detected without an `@`, it offers to keep it as plain text.
 - The `onMessageCreated` Cloud Function sends APNs/FCM payloads, excludes the sender and muted members, and prunes invalid tokens.
 
 ## Encrypted messages

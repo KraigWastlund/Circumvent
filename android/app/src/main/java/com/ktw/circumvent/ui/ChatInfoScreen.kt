@@ -246,7 +246,16 @@ fun ChatInfoScreen(
                             .padding(bottom = 16.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text("Mute notifications", modifier = Modifier.weight(1f))
+                        Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                            Text("Mute notifications")
+                            if (chat.isGroup) {
+                                Text(
+                                    "You'll still be notified when someone mentions you.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
                         Switch(
                             checked = chat.isMutedBy(session.uid.orEmpty()),
                             onCheckedChange = onMuteChanged,

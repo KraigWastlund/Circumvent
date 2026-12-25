@@ -56,6 +56,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
@@ -281,10 +282,16 @@ private fun MessageBox(
         ComposerContentListener(resolver, onText = draft::willPaste, onPictures = { currentOnPastePictures(it) })
     }
 
+    val accent = MaterialTheme.colorScheme.primary
+    val mentionHighlight = remember(draft, accent) {
+        draft.mentionHighlight(SpanStyle(color = accent, background = accent.copy(alpha = 0.12f)))
+    }
+
     BasicTextField(
         state = draft.fieldState,
         modifier = modifier.contentReceiver(contentListener),
         inputTransformation = draft.inputFilter,
+        outputTransformation = mentionHighlight,
         textStyle = style,
         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
         lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = maxLines),

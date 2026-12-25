@@ -240,19 +240,27 @@ class ChatThreadViewModel(
     fun send(effect: MessageEffect?) {
         val limit = MessageEditing.limitText(draft.formatted)
         _state.update { it.copy(error = limit) }
-        if (limit == null && draft.text.isNotBlank()) send(draft.take(), effect)
+        if (limit != null || draft.text.isBlank()) return
+        val plainNames = draft.plainNames
+        val mentions = draft.mentionsIn(draft.text)
+        send(draft.take(), effect, mentions, plainNames)
     }
 
-    private fun send(message: FormattedText, effect: MessageEffect?) {
+    private fun send(
+        message: FormattedText,
+        effect: MessageEffect?,
+        mentions: Map<String, String>,
+        plainNames: Set<String>,
+    ) {
         lastTypingPublishAt = null
         // Right away, so that a sent message can't come back as a draft.
         saveDraft()
         viewModelScope.launch {
-            runCatching { chats.sendText(chatId, currentUid, message, effect) }
+            runCatching { chats.sendText(chatId, currentUid, message, effect, mentions) }
                 .onFailure { error ->
                     // The box can be behind the formatting editor, which would replace what is put in it.
                     closeFormatEditor()
-                    draft.putBack(message, effect)
+                    draft.putBack(message, effect, plainNames)
                     _state.update { it.copy(error = ChatAccess.errorText("send that message", error)) }
                 }
         }
@@ -273,10 +281,12 @@ class ChatThreadViewModel(
         val editor = formatEditor ?: return
         val message = editor.text
         if (message.text.isBlank() || MessageEditing.limitText(message) != null) return
+        val plainNames = draft.plainNames
+        val mentions = draft.mentionsIn(message.text)
         formatEditor = null
         draft.set(FormattedText.plain(""))
         _state.update { it.copy(error = null) }
-        send(message, editor.effect)
+        send(message, editor.effect, mentions, plainNames)
     }
 
     fun openGifs() {
