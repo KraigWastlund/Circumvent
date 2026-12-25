@@ -76,26 +76,7 @@ fun ProfileColorPicker(name: String, selected: String, onSelect: (String) -> Uni
                 .horizontalScroll(rememberScrollState())
                 .selectableGroup(),
         ) {
-            AvatarPalette.presets.forEach { preset ->
-                val isSelected = preset.hex.equals(selected, ignoreCase = true)
-                Box(
-                    modifier = Modifier
-                        .size(48.dp)
-                        .clip(CircleShape)
-                        .selectable(selected = isSelected, role = Role.RadioButton) { onSelect(preset.hex) }
-                        .semantics { contentDescription = preset.name },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    if (isSelected) {
-                        Box(
-                            Modifier
-                                .size(38.dp)
-                                .border(2.dp, MaterialTheme.colorScheme.onSurface, CircleShape),
-                        )
-                    }
-                    Swatch(preset.hex)
-                }
-            }
+            PresetSwatches(AvatarPalette.presets, selected, onSelect)
         }
     }
 
@@ -110,6 +91,31 @@ fun ProfileColorPicker(name: String, selected: String, onSelect: (String) -> Uni
                 onSelect(it)
             },
         )
+    }
+}
+
+/** One round button for each color, in a selectable group. */
+@Composable
+internal fun PresetSwatches(presets: List<AvatarPalette.Preset>, selected: String?, onSelect: (String) -> Unit) {
+    presets.forEach { preset ->
+        val isSelected = preset.hex.equals(selected, ignoreCase = true)
+        Box(
+            modifier = Modifier
+                .size(48.dp)
+                .clip(CircleShape)
+                .selectable(selected = isSelected, role = Role.RadioButton) { onSelect(preset.hex) }
+                .semantics { contentDescription = preset.name },
+            contentAlignment = Alignment.Center,
+        ) {
+            if (isSelected) {
+                Box(
+                    Modifier
+                        .size(38.dp)
+                        .border(2.dp, MaterialTheme.colorScheme.onSurface, CircleShape),
+                )
+            }
+            Swatch(preset.hex)
+        }
     }
 }
 

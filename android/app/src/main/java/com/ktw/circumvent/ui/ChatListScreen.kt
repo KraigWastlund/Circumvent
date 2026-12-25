@@ -1,7 +1,7 @@
 package com.ktw.circumvent.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,18 +19,35 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.NotificationsOff
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material.icons.outlined.Bookmarks
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.MarkChatRead
+import androidx.compose.material.icons.outlined.MarkChatUnread
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxState
+import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -50,6 +67,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.graphics.blue
@@ -64,6 +82,8 @@ import com.ktw.circumvent.util.ChatListRowLogic
 import com.ktw.circumvent.util.ReadReceiptLogic
 import com.ktw.circumvent.util.RelativeTimestamp
 import com.ktw.circumvent.util.RgbColor
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -75,19 +95,41 @@ fun ChatListScreen(
     onNewChat: () -> Unit,
     onSettings: () -> Unit,
     onRefresh: () -> Unit,
+    onBookmarks: () -> Unit,
+    onSetUnread: (chatId: String, unread: Boolean) -> Unit,
+    /** Takes the chat off this person's list until its next message. */
+    onDelete: (chatId: String) -> Unit,
+    onUndoDelete: (chatId: String) -> Unit,
     /** The chat open beside the list, which is highlighted. */
     openChatId: String? = null,
 ) {
     val listState = rememberLazyListState()
     // The list otherwise stays with the row that was first, so a chat moving up to the top, such as
     // the one being written in beside the list, would go out of sight.
-    remember(session.invites.map { it.chatId }, session.chats.map { it.id }) {
+    remember(session.invites.map { it.chatId }, session.listedChats.map { it.id }) {
         Snapshot.withoutReadObservation {
             val isAtTop = listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0
             if (isAtTop) listState.requestScrollToItem(0)
         }
     }
+    val snackbars = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+    val delete = { chatId: String ->
+        onDelete(chatId)
+        // Only the latest one can be undone; an earlier message would hold this one up.
+        snackbars.currentSnackbarData?.dismiss()
+        scope.launch {
+            val result = snackbars.showSnackbar(
+                "Chat deleted. A new message brings it back.",
+                actionLabel = "Undo",
+                duration = SnackbarDuration.Short,
+            )
+            if (result == SnackbarResult.ActionPerformed) onUndoDelete(chatId)
+        }
+        Unit
+    }
     Scaffold(
+        snackbarHost = { SnackbarHost(snackbars) },
         topBar = {
             TopAppBar(
                 title = { Text("Chats") },
@@ -97,6 +139,9 @@ fun ChatListScreen(
                     }
                 },
                 actions = {
+                    IconButton(onClick = onBookmarks) {
+                        Icon(Icons.Outlined.Bookmarks, contentDescription = "Bookmarks")
+                    }
                     IconButton(onClick = onNewChat) {
                         Icon(Icons.Filled.Edit, contentDescription = "New chat")
                     }
@@ -140,14 +185,18 @@ fun ChatListScreen(
                             onAnswer = { accept -> onAnswerInvite(invite, accept) },
                         )
                     }
-                    items(session.chats, key = { it.id }) { chat ->
-                        ChatRow(
-                            chat = chat,
-                            title = titleFor(chat),
-                            session = session,
-                            isOpen = chat.id == openChatId,
-                            onClick = { onOpenChat(chat.id) },
-                        )
+                    items(session.listedChats, key = { it.id }) { chat ->
+                        SwipeToDelete(onDelete = { delete(chat.id) }) {
+                            ChatRow(
+                                chat = chat,
+                                title = titleFor(chat),
+                                session = session,
+                                isOpen = chat.id == openChatId,
+                                onClick = { onOpenChat(chat.id) },
+                                onSetUnread = { unread -> onSetUnread(chat.id, unread) },
+                                onDelete = { delete(chat.id) },
+                            )
+                        }
                     }
                 }
             }
@@ -210,17 +259,79 @@ private const val ROW_AVATAR_SIZE = 54
 /** From here on (the largest text size before Android 14) the time gets its own line. */
 private const val LARGE_FONT_SCALE = 1.3f
 
+/** Part of the row's width a slow swipe has to cover to delete the chat. */
+private const val DELETE_SWIPE_FRACTION = 0.4f
+
+/** How long a swiped row may take to leave the list before it slides back. */
+private const val DELETED_ROW_TIMEOUT_MS = 1_000L
+
+/** Swiping the row toward the start uncovers a red Delete, and all the way deletes. */
 @Composable
-private fun ChatRow(chat: Chat, title: String, session: SessionState, isOpen: Boolean, onClick: () -> Unit) {
+private fun SwipeToDelete(onDelete: () -> Unit, row: @Composable () -> Unit) {
+    // Not rememberSwipeToDismissBoxState: the list would save that for the chat, which would come
+    // back swiped away.
+    val state = remember {
+        SwipeToDismissBoxState(SwipeToDismissBoxValue.Settled) { width -> width * DELETE_SWIPE_FRACTION }
+    }
+    val scope = rememberCoroutineScope()
+    SwipeToDismissBox(
+        state = state,
+        enableDismissFromStartToEnd = false,
+        backgroundContent = {
+            if (state.dismissDirection == SwipeToDismissBoxValue.EndToStart) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(MaterialTheme.colorScheme.error)
+                        .padding(horizontal = 20.dp)
+                        // TalkBack has Delete in the chat's menu.
+                        .clearAndSetSemantics {},
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Icons.Outlined.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.onError)
+                    Text("Delete", color = MaterialTheme.colorScheme.onError)
+                }
+            }
+        },
+        onDismiss = {
+            onDelete()
+            // Ends with the row, unless a message arrived just now and it stays.
+            scope.launch {
+                delay(DELETED_ROW_TIMEOUT_MS)
+                state.reset()
+            }
+        },
+    ) {
+        Box(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background)) { row() }
+    }
+}
+
+@Composable
+private fun ChatRow(
+    chat: Chat,
+    title: String,
+    session: SessionState,
+    isOpen: Boolean,
+    onClick: () -> Unit,
+    onSetUnread: (Boolean) -> Unit,
+    onDelete: () -> Unit,
+) {
     val background = if (isOpen) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.background
     val currentUid = session.uid.orEmpty()
     val unread = ReadReceiptLogic.isUnread(chat, currentUid)
     val muted = chat.isMutedBy(currentUid)
+    var isMenuOpen by remember { mutableStateOf(false) }
+    Box {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .then(if (isOpen) Modifier.background(background).semantics { selected = true } else Modifier)
-            .clickable(onClick = onClick)
+            .combinedClickable(
+                onClick = onClick,
+                onLongClickLabel = "Chat options",
+                onLongClick = { isMenuOpen = true },
+            )
             .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -270,16 +381,45 @@ private fun ChatRow(chat: Chat, title: String, session: SessionState, isOpen: Bo
             }
         }
     }
+    DropdownMenu(expanded = isMenuOpen, onDismissRequest = { isMenuOpen = false }, offset = DpOffset(16.dp, 0.dp)) {
+        // A chat without messages has nothing to be unread.
+        if (chat.lastMessageAtEpochMs != null) {
+            DropdownMenuItem(
+                text = { Text(if (unread) "Mark as Read" else "Mark as Unread") },
+                leadingIcon = {
+                    Icon(
+                        if (unread) Icons.Outlined.MarkChatRead else Icons.Outlined.MarkChatUnread,
+                        contentDescription = null,
+                    )
+                },
+                onClick = {
+                    isMenuOpen = false
+                    onSetUnread(!unread)
+                },
+            )
+        }
+        DropdownMenuItem(
+            text = { Text("Delete", color = MaterialTheme.colorScheme.error) },
+            leadingIcon = {
+                Icon(Icons.Outlined.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error)
+            },
+            onClick = {
+                isMenuOpen = false
+                onDelete()
+            },
+        )
+    }
+    }
 }
 
 @Composable
 private fun RowAvatar(chat: Chat, title: String, session: SessionState, background: Color) {
     if (chat.isGroup) {
         val currentUid = session.uid.orEmpty()
-        val description = ChatListRowLogic.clusterDescription(chat, currentUid) { session.profileFor(it)?.displayName }
+        val description = ChatListRowLogic.clusterDescription(chat, currentUid) { session.profileIn(chat, it)?.displayName }
         GroupAvatar(
             cluster = ChatListRowLogic.cluster(chat, currentUid),
-            profileFor = session::profileFor,
+            profileFor = { session.profileIn(chat, it) },
             size = ROW_AVATAR_SIZE,
             modifier = Modifier.clearAndSetSemantics { contentDescription = description },
             background = background,
@@ -335,7 +475,7 @@ private fun iconBaseline(icon: Measured): Int = icon.measuredHeight * 7 / 8
 @Composable
 private fun preview(chat: Chat, session: SessionState, background: Int): AnnotatedString {
     val text = chat.lastMessageText?.ifBlank { null } ?: return AnnotatedString("No messages yet")
-    val sender = ChatListRowLogic.senderLabel(chat, session.uid.orEmpty()) { session.profileFor(it)?.displayName }
+    val sender = ChatListRowLogic.senderLabel(chat, session.uid.orEmpty()) { session.profileIn(chat, it)?.displayName }
         ?: return AnnotatedString(text)
     val color = session.profileFor(chat.lastMessageSenderId)?.avatarColor
         ?.let(RgbColor::parse)
@@ -350,4 +490,4 @@ private fun preview(chat: Chat, session: SessionState, background: Int): Annotat
 
 /** The other person in a one-to-one chat; null in a group. */
 fun otherMember(chat: Chat, session: SessionState): PublicProfile? =
-    if (chat.isGroup) null else session.profileFor(ChatIdentity.otherMemberId(chat, session.uid.orEmpty()))
+    if (chat.isGroup) null else session.profileIn(chat, ChatIdentity.otherMemberId(chat, session.uid.orEmpty()))
