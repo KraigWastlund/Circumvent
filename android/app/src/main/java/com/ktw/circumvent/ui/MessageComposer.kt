@@ -164,6 +164,8 @@ fun MessageComposer(
     onSend: () -> Unit,
     onPastePictures: (PastedPictures) -> Unit,
     modifier: Modifier = Modifier,
+    /** Picked photos or videos are above the message box, and can be sent without text. */
+    hasMedia: Boolean = false,
     /** Null when voice messages can't be recorded. */
     voice: VoiceControls? = null,
     /** Null without a front camera. */
@@ -178,7 +180,7 @@ fun MessageComposer(
         // Only changes: coming back to a chat with a draft isn't typing.
         snapshotFlow { draft.text }.drop(1).collect { currentOnDraftChanged(it) }
     }
-    val canSend by remember(draft) { derivedStateOf { draft.fieldState.text.isNotBlank() } }
+    val hasText by remember(draft) { derivedStateOf { draft.fieldState.text.isNotBlank() } }
 
     Row(modifier.composerBar().fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.Bottom) {
         val isRecordingVoice = voice?.recorder?.isActive == true
@@ -219,7 +221,7 @@ fun MessageComposer(
             enabled = when {
                 isRecordingVideo -> !video.recorder.isHeld
                 isRecordingVoice -> !voice.recorder.isHeld
-                else -> canSend
+                else -> hasText || hasMedia
             },
             onClick = {
                 when {
@@ -228,7 +230,7 @@ fun MessageComposer(
                     else -> onSend()
                 }
             },
-            onLongClick = onChooseEffect.takeUnless { isRecording },
+            onLongClick = onChooseEffect.takeIf { hasText && !isRecording },
         )
     }
 }

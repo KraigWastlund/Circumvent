@@ -275,6 +275,7 @@ class ChatRepository(
         text: FormattedText,
         effect: MessageEffect? = null,
         mentions: Map<String, String> = emptyMap(),
+        id: String = newMessageId(chatId),
     ) {
         val trimmed = text.trimmed()
         val extra = buildMap {
@@ -282,7 +283,7 @@ class ChatRepository(
             effect?.let { put("celebration", it.wireValue) }
             if (mentions.isNotEmpty()) put(MessageMentions.FIELD, mentions)
         }
-        sendText(chatId, senderId, trimmed.text, extra)
+        sendText(chatId, senderId, trimmed.text, extra, id = id)
     }
 
     private suspend fun sendText(
@@ -291,10 +292,10 @@ class ChatRepository(
         text: String,
         extra: Map<String, Any>,
         isEncrypted: Boolean = true,
+        id: String = newMessageId(chatId),
     ) {
         val trimmed = text.trim()
         if (trimmed.isEmpty()) return
-        val id = newMessageId(chatId)
         commitWithKey(chatId, needsKey = isEncrypted) {
             textBatch(chatId, id, senderId, trimmed, extra) { if (isEncrypted) keys.textToStore(it, chatId) else it }
                 .commitMessage(id)

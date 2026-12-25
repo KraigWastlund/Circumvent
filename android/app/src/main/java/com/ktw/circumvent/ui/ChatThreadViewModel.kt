@@ -15,6 +15,7 @@ import com.ktw.circumvent.data.ChatAccess
 import com.ktw.circumvent.data.ChatRepository
 import com.ktw.circumvent.data.GameException
 import com.ktw.circumvent.data.KlipyClient
+import com.ktw.circumvent.data.MediaOutbox
 import com.ktw.circumvent.data.MessageDrafts
 import com.ktw.circumvent.data.ModerationRepository
 import com.ktw.circumvent.data.ServerErrors
@@ -44,6 +45,7 @@ import com.ktw.circumvent.util.MemberSearch
 import com.ktw.circumvent.util.MemberSearchState
 import com.ktw.circumvent.util.ModerationLogic
 import com.ktw.circumvent.util.NewChatPeople
+import com.ktw.circumvent.util.PendingText
 import com.ktw.circumvent.util.PhoneNumberNormalizer
 import com.ktw.circumvent.util.ReportDraft
 import com.ktw.circumvent.util.ReportReason
@@ -234,13 +236,17 @@ class ChatThreadViewModel(
 
     private fun saveDraft() = savedDraft.save(currentDraft, currentEffect)
 
-    /** Sends what is in the message box, with the effect chosen in the formatting editor, if any. */
+    /** Sends the text and the picked photos in the message box, with the effect chosen in the formatting editor, if any. */
     fun send() = send(draft.effect)
 
     fun send(effect: MessageEffect?) {
         val limit = MessageEditing.limitText(draft.formatted)
         _state.update { it.copy(error = limit) }
-        if (limit != null || draft.text.isBlank()) return
+        if (limit != null) return
+        if (draft.text.isBlank()) {
+            MediaOutbox.shared.sendStaged(chatId, currentUid, text = null)
+            return
+        }
         val plainNames = draft.plainNames
         val mentions = draft.mentionsIn(draft.text)
         send(draft.take(), effect, mentions, plainNames)
@@ -255,6 +261,12 @@ class ChatThreadViewModel(
         lastTypingPublishAt = null
         // Right away, so that a sent message can't come back as a draft.
         saveDraft()
+        if (MediaOutbox.shared.hasStaged(chatId)) {
+            clearTyping()
+            // If it can't be sent, it stays in the chat with Retry, like the photos.
+            MediaOutbox.shared.sendStaged(chatId, currentUid, PendingText(message, effect, mentions))
+            return
+        }
         viewModelScope.launch {
             runCatching { chats.sendText(chatId, currentUid, message, effect, mentions) }
                 .onFailure { error ->
@@ -752,6 +764,7 @@ class ChatThreadViewModel(
             if (_state.value.left) {
                 draft.set(FormattedText.plain(""))
                 saveDraft()
+                MediaOutbox.shared.unstageAll(chatId)
             }
         }
     }

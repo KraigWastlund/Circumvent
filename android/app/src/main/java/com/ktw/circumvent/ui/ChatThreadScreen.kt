@@ -55,6 +55,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
@@ -126,15 +127,17 @@ fun ChatThreadScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val outbox by MediaOutbox.shared.items.collectAsStateWithLifecycle()
     val pendingMedia = remember(outbox, state.messages) { outbox.waitingIn(chatId, state.messages) }
+    val allStaged by MediaOutbox.shared.staged.collectAsStateWithLifecycle()
+    val staged = remember(allStaged, chatId) { allStaged.filter { it.chatId == chatId } }
     val listState = rememberSaveable(chatId, saver = LazyListState.Saver) { LazyListState() }
     val autoScroll = remember(listState) { ChatAutoScrollController(listState, state.messages, pendingMedia) }
     val photoLibrary = rememberLauncherForActivityResult(
         ActivityResultContracts.PickMultipleVisualMedia(MediaLimits.MAX_PICKED),
     ) { uris ->
-        // Phones without the photo picker open Files instead, which has no limit.
-        uris.take(MediaLimits.MAX_PICKED).forEach {
-            MediaOutbox.shared.send(it.toString(), chatId, session.uid.orEmpty())
-        }
+        // Into the message box, to add text or take one out before sending. Some may already be
+        // there, and phones without the photo picker open Files instead, which has no limit.
+        val allFit = MediaOutbox.shared.stage(uris.map { it.toString() }, chatId, session.uid.orEmpty())
+        if (!allFit) onError("You can send up to ${MediaLimits.MAX_PICKED} photos and videos at a time.")
     }
     val camera = rememberChatCamera(
         onTaken = { MediaOutbox.shared.send(it, chatId, session.uid.orEmpty()) },
@@ -164,6 +167,7 @@ fun ChatThreadScreen(
     val draftHasFormatting by remember(viewModel) { derivedStateOf { viewModel.draft.hasFormatting } }
     // What the messages and the message box share, above the keyboard.
     var threadHeight by remember { mutableIntStateOf(0) }
+    val stagedStripHeight = with(LocalDensity.current) { StagedStripHeight.roundToPx() }
     // The effects for the message in the box, after a long press on Send.
     var isChoosingEffect by rememberSaveable { mutableStateOf(false) }
     val effects = viewModel.effects
@@ -508,7 +512,7 @@ fun ChatThreadScreen(
                         SentTimeRow(timeReveal, time = null, spokenTime = null) {
                             PendingMediaBubble(
                                 item,
-                                voiceColors = if (style == ThreadStyle.BUBBLES) {
+                                bubbleColors = if (style == ThreadStyle.BUBBLES) {
                                     val sender = session.profileIn(state.chat, item.senderId)
                                     threadBubbleColors(sender?.avatarColor, sender?.bubbleTextColor, outgoing = true)
                                 } else {
@@ -718,6 +722,7 @@ fun ChatThreadScreen(
                     voice?.let { VoiceNotices(it) }
                     video?.let { VideoClipPanel(it, threadHeight, previewAtStart = recordPicker != null) }
                     if (!recorder.isActive && video?.recorder?.isActive != true) {
+                        StagedMediaStrip(staged, onRemove = MediaOutbox.shared::unstage, Modifier.composerBar())
                         DraftMentionStrip(viewModel.draft, Modifier.composerBar())
                     }
                     MessageComposer(
@@ -753,7 +758,8 @@ fun ChatThreadScreen(
                             hasFormatting = draftHasFormatting,
                             effect = viewModel.draft.effect,
                         ),
-                        availableHeight = { threadHeight },
+                        availableHeight = { if (staged.isEmpty()) threadHeight else threadHeight - stagedStripHeight },
+                        hasMedia = staged.isNotEmpty(),
                         onDraftChanged = viewModel::onDraftChanged,
                         onSend = { viewModel.send() },
                         onChooseEffect = { isChoosingEffect = true },
