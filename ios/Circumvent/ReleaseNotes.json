@@ -1,5 +1,11 @@
 [
   {
+    "build": 72,
+    "version": "1.1",
+    "date": "2026-12-25",
+    "notes": "New: mark a chat as unread. Swipe the chat to the right in the chat list, or press and hold it, and tap Mark as Unread. It stays unread until you open it, and nobody else sees that you did it.\nNew: bookmark a message to come back to it later, like a video or a link. Press and hold the message and tap Bookmark. The bookmark button above the chat list shows all your bookmarks, and tapping one opens the chat at that message. Only you can see your bookmarks."
+  },
+  {
     "build": 71,
     "version": "1.1",
     "date": "2026-12-25",
