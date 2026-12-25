@@ -2686,8 +2686,8 @@ private struct SendIcon: View {
 private struct OpenGame: Identifiable, Equatable {
     let id: String
     let mode: GameMode
-    /// Set when a new Word Guess was asked for and this is the one the chat already has today.
-    var today: TodaysWordGuess?
+    /// Set when a new game was asked for and this is the one the chat already has today.
+    var today: TodaysGame?
 }
 
 /// The thread's game sheet, which keeps its game up to date while it is open.
@@ -2700,13 +2700,25 @@ private struct GameSheetPresenter: ViewModifier {
     let gameRepository: GameRepository
     let name: (String) -> String?
 
+    /// The open game while it is one of these, so each kind of presentation has its own.
+    private func opened(_ includes: @escaping (GameMode) -> Bool) -> Binding<OpenGame?> {
+        Binding(
+            get: { openGame.flatMap { includes($0.mode) ? $0 : nil } },
+            set: { openGame = $0 }
+        )
+    }
+
+    private func cardListener(_ messageId: String) -> (@escaping (Message?) -> Void) -> () -> Void {
+        { [repository, chatId] onChange in
+            let listener = repository.listenToMessage(chatId: chatId, messageId: messageId, onChange: onChange)
+            return { listener.remove() }
+        }
+    }
+
     func body(content: Content) -> some View {
         content
-            .sheet(item: $openGame) { open in
-                let listenToCard = { [repository, chatId] (onChange: @escaping (Message?) -> Void) -> () -> Void in
-                    let listener = repository.listenToMessage(chatId: chatId, messageId: open.id, onChange: onChange)
-                    return { listener.remove() }
-                }
+            .sheet(item: opened { $0 != .gemBlitz }) { open in
+                let listenToCard = cardListener(open.id)
                 switch open.mode {
                 case .trivia(let level):
                     GameSheet(
@@ -2725,7 +2737,21 @@ private struct GameSheetPresenter: ViewModifier {
                         name: name,
                         listenToCard: listenToCard
                     )
+                case .gemBlitz:
+                    EmptyView()
                 }
+            }
+            .fullScreenCover(item: opened { $0 == .gemBlitz }) { open in
+                GemBlitzCover(
+                    play: GemBlitzPlay(
+                        chatId: chatId, gameId: open.id, server: gameRepository,
+                        saved: GemMoveStore(uid: feed.uid, gameId: open.id), today: open.today
+                    ),
+                    followed: follower.games[open.id],
+                    uid: feed.uid,
+                    name: name,
+                    listenToCard: cardListener(open.id)
+                )
             }
             .onChange(of: openGame) { _, open in
                 follower.setOpen(open?.id, feed: feed)

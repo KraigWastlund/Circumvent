@@ -166,7 +166,7 @@ final class WordGuessTests: XCTestCase {
     // MARK: Playing
 
     @MainActor
-    private func open(_ server: FakeWordServer, today: TodaysWordGuess? = nil) -> WordGuessPlay {
+    private func open(_ server: FakeWordServer, today: TodaysGame? = nil) -> WordGuessPlay {
         WordGuessPlay(chatId: "chat1", gameId: "game1", server: server, today: today, revealTime: .milliseconds(50))
     }
 

@@ -701,17 +701,17 @@ final class ChatGameTests: XCTestCase {
     func testMenuOffersTriviaAtEveryLevel() async throws {
         try await open(menu()) { menu in
             let game = try XCTUnwrap(menu.children.first { $0.title == "Game" } as? UIMenu)
-            XCTAssertEqual(game.children.map(\.title), ["Trivia", "Word Guess"])
+            XCTAssertEqual(game.children.map(\.title), ["Trivia", "Word Guess", "Gem Blitz"])
             let trivia = try XCTUnwrap(game.children.first as? UIMenu)
             XCTAssertEqual(trivia.children.map(\.title), ["Easy", "Medium", "Hard", "Mixed"])
         }
     }
 
     @MainActor
-    func testMenuOffersOnlyWordGuessWithoutQuestions() async throws {
+    func testMenuLeavesOutTriviaWithoutQuestions() async throws {
         try await open(menu(trivia: false)) { menu in
             let game = try XCTUnwrap(menu.children.first { $0.title == "Game" } as? UIMenu)
-            XCTAssertEqual(game.children.map(\.title), ["Word Guess"])
+            XCTAssertEqual(game.children.map(\.title), ["Word Guess", "Gem Blitz"])
         }
     }
 

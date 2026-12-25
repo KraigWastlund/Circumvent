@@ -19,22 +19,6 @@ enum WordGuess {
     }
 }
 
-/// A chat has one game of Word Guess a day. This is how today's stands for someone who asked for
-/// a new one. The names are what the server sends.
-enum TodaysWordGuess: String, Sendable {
-    /// They can still play it.
-    case started
-    /// They are done with it, or it has ended.
-    case played
-
-    var message: String {
-        switch self {
-        case .started: return "Today's Word Guess is already in this chat."
-        case .played: return "Today's Word Guess is already played — come back tomorrow."
-        }
-    }
-}
-
 /// What a letter of a guess was judged.
 enum WordMark: Character, Sendable {
     /// Ordered from least to most, for the keyboard.
@@ -215,9 +199,9 @@ struct WordGuessSession: Equatable, Sendable {
     private(set) var refusals = 0
     private(set) var isDeleted = false
     /// Set when this game opened in place of a new one.
-    private(set) var today: TodaysWordGuess?
+    private(set) var today: TodaysGame?
 
-    init(today: TodaysWordGuess? = nil) { self.today = today }
+    init(today: TodaysGame? = nil) { self.today = today }
 
     private var canType: Bool { phase == .guessing && !isSending }
 
@@ -373,7 +357,7 @@ enum WordGuessContent: Equatable, Sendable {
                 self = Self.results(session: session, followed: followed, uid: uid, name: name)
             } else {
                 self = .ready(Ready(
-                    notice: session.today?.message,
+                    notice: session.today?.message(for: WordGuess.title),
                     played: WordGuessText.played(game.playedIds.count),
                     canPlay: game.hasPlace(for: uid),
                     isJoining: session.phase == .joining,
@@ -409,7 +393,7 @@ enum WordGuessContent: Equatable, Sendable {
         let marks = own?.marks ?? patterns[uid]
         return .results(Results(
             // Not after playing it just now.
-            notice: session.notice ?? (session.today == .played ? session.today?.message : nil),
+            notice: session.notice ?? (session.today == .played ? session.today?.message(for: WordGuess.title) : nil),
             own: marks.map {
                 WordMark.isSolved($0) ? "You got it in \(WordGuessText.guesses($0.count))" : "You didn't find the word"
             },
@@ -445,7 +429,7 @@ final class WordGuessPlay {
 
     init(
         chatId: String, gameId: String, server: WordGuessPlaying,
-        today: TodaysWordGuess? = nil, revealTime: Duration = .seconds(2.4)
+        today: TodaysGame? = nil, revealTime: Duration = .seconds(2.4)
     ) {
         session = WordGuessSession(today: today)
         self.chatId = chatId

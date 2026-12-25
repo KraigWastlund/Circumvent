@@ -143,6 +143,7 @@ struct Message: Identifiable, Codable, Equatable, Hashable, Sendable {
         switch game {
         case .trivia(let gameId, let level): return (gameId, .trivia(level))
         case .wordGuess(let gameId): return (gameId, .wordGuess)
+        case .gemBlitz(let gameId): return (gameId, .gemBlitz)
         case .unsupported, nil: return nil
         }
     }

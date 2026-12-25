@@ -218,6 +218,7 @@ final class GamePictureTests: XCTestCase {
         switch mode {
         case .trivia(let level): return .trivia(gameId: id, level: level)
         case .wordGuess: return .wordGuess(gameId: id)
+        case .gemBlitz: return .gemBlitz(gameId: id)
         }
     }
 

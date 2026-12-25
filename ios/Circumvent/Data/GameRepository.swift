@@ -4,7 +4,7 @@ import FirebaseFunctions
 
 /// Games go through Cloud Functions, so nobody can see an answer before playing or change a
 /// score. The app only reads what the rules allow.
-final class GameRepository: GamePlaying, WordGuessPlaying {
+final class GameRepository: GamePlaying, WordGuessPlaying, GemBlitzPlaying {
     struct StartRequest: Encodable, Sendable {
         let chatId: String
         let kind: String
@@ -21,6 +21,7 @@ final class GameRepository: GamePlaying, WordGuessPlaying {
             switch mode {
             case .trivia(let level): self.init(chatId: chatId, kind: GameCard.triviaKind, level: level)
             case .wordGuess: self.init(chatId: chatId, kind: GameCard.wordGuessKind)
+            case .gemBlitz: self.init(chatId: chatId, kind: GameCard.gemBlitzKind)
             }
         }
     }
@@ -43,19 +44,31 @@ final class GameRepository: GamePlaying, WordGuessPlaying {
         let turn: Int
     }
 
+    struct MovesRequest: Encodable, Sendable {
+        let chatId: String
+        let gameId: String
+        let moves: [Int]
+        /// Only for the server's log: it works the score out itself.
+        let score: Int
+    }
+
     struct StartReply: Decodable, Sendable {
         let gameId: String
-        /// Only when the chat had its Word Guess today: `gameId` is that game, not a new one.
+        /// Only when the chat had its one game of that kind today: `gameId` is that game, not a new one.
         var already: String?
 
-        var today: TodaysWordGuess? { already.flatMap(TodaysWordGuess.init) }
+        var today: TodaysGame? { already.flatMap(TodaysGame.init) }
     }
 
     struct SubmitReply: Decodable, Sendable {
         let result: TriviaResult
     }
 
-    /// Starts a game, which posts its card. For Word Guess it can be the one the chat already has today.
+    struct MovesReply: Decodable, Sendable {
+        let result: GemBlitzResult
+    }
+
+    /// Starts a game, which posts its card. For Word Guess and Gem Blitz it can be the one the chat already has today.
     func start(chatId: String, mode: GameMode) async throws -> StartReply {
         try await call("startGame", StartRequest(chatId: chatId, mode: mode))
     }
@@ -77,6 +90,17 @@ final class GameRepository: GamePlaying, WordGuessPlaying {
 
     func guess(chatId: String, gameId: String, word: String, turn: Int) async throws -> WordGuessEntry {
         try await call("guessWord", GuessRequest(chatId: chatId, gameId: gameId, guess: word, turn: turn))
+    }
+
+    func joinGemBlitz(chatId: String, gameId: String) async throws -> GemBlitzEntry {
+        try await call("joinGame", GameRequest(chatId: chatId, gameId: gameId))
+    }
+
+    func submitGemBlitz(chatId: String, gameId: String, moves: [Int], score: Int) async throws -> GemBlitzResult {
+        let reply: MovesReply = try await call(
+            "submitGame", MovesRequest(chatId: chatId, gameId: gameId, moves: moves, score: score)
+        )
+        return reply.result
     }
 
     private func call<Request: Encodable & Sendable, Reply: Decodable & Sendable>(
