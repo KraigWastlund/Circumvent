@@ -38,6 +38,19 @@ final class GamePictureTests: XCTestCase {
         try await keep(ThreadPreview { rows(style: .bubbles) }, name: "card-end", look: .largeText, scrolledTo: 1)
     }
 
+    func testCardWithAWholeChatOf16() async throws {
+        let players = (1...16).map { "Player \($0)" }
+        let game = TriviaGame(isFinished: true, playerIds: players, playedIds: players)
+        for (name, scores) in [
+            ("card-16", Dictionary(uniqueKeysWithValues: players.enumerated().map { ($1, max(0, 10 - $0)) })),
+            ("card-16-tied", Dictionary(uniqueKeysWithValues: players.map { ($0, 7) })),
+        ] {
+            let followed = FollowedGame(game: game, results: TriviaResults(questions: [], scores: scores))
+            let info = GameCardInfo(state: GameCardState(followed, uid: "Player 1") { $0 }, onOpen: {})
+            try await keep(ThreadPreview { row(.bubbles, id: "a", isOutgoing: true, card: info) }, name: name, look: .light)
+        }
+    }
+
     func testCardInEveryThreadStyle() async throws {
         for look in [Look.light, .dark] {
             for style in ThreadStyle.allCases {

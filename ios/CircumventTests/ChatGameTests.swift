@@ -212,7 +212,8 @@ final class ChatGameTests: XCTestCase {
             state(TriviaGame(playerIds: ["ann", "ben"], playedIds: ["ben", "ann"])),
             GameCardState(status: "2 people have played. Waiting for the others.", action: "See Results")
         )
-        let full = TriviaGame(playerIds: (1...8).map { "p\($0)" }, playedIds: ["p1"])
+        let full = TriviaGame(playerIds: (1...16).map { "p\($0)" }, playedIds: ["p1"])
+        XCTAssertEqual(state(TriviaGame(playerIds: Array(full.playerIds.dropLast()))).action, "Play")
         XCTAssertEqual(state(full), GameCardState(status: "1 person has played. This game is full."))
         XCTAssertEqual(state(full, uid: "p2").action, "Play")
         XCTAssertEqual(state(full, uid: "p1").action, "See Results")
@@ -408,7 +409,7 @@ final class ChatGameTests: XCTestCase {
         await waitUntil { play.session.phase == .answering }
         XCTAssertEqual(server.joins, 1)
 
-        let full = FollowedGame(game: TriviaGame(playerIds: (1...8).map { "p\($0)" }))
+        let full = FollowedGame(game: TriviaGame(playerIds: (1...16).map { "p\($0)" }))
         XCTAssertEqual(content(open(server), full), .ready(.init(played: "Nobody has played yet", canPlay: false)))
         XCTAssertEqual(content(open(server), nil), .loading)
         XCTAssertEqual(content(open(server), FollowedGame(isUnavailable: true)), .message("This game can't be opened right now."))

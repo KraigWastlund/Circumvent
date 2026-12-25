@@ -51,6 +51,7 @@ const makeDue = (gameId) => game(gameId).update({finishBy: Timestamp.fromMillis(
 const deleteCard = (gameId) => card(gameId).update({deleted: true, text: FieldValue.delete()});
 const setMembers = (memberIds, extra = {}) => chat.set({memberIds, isGroup: true, title: "Family", ...extra});
 const reasonOf = (promise) => promise.then(() => "done", (error) => error.details?.reason ?? error.code);
+const people = (count) => Array.from({length: count}, (_, index) => `p${index}`);
 const deleteAccount = async (uid) => {
   await deleteIdentity(db, uid);
   await leaveChats(db, uid);
@@ -136,6 +137,22 @@ describe("a game", () => {
     assert.deepEqual(await read(chat), before);
   });
 
+  it("lets a whole chat of 16 play, and ends with the last of them", async () => {
+    await setMembers(people(16));
+    for (const uid of people(16)) {
+      await db.doc(`users/${uid}`).set({fcmTokens: {d: `token-${uid}`}});
+      await db.doc(`publicProfiles/${uid}`).set({displayName: uid.toUpperCase()});
+    }
+    const gameId = await start("p0");
+    for (const uid of people(16)) {
+      assert.equal((await play(uid, gameId)).finished, uid === "p15");
+    }
+    assert.deepEqual((await read(game(gameId))).playedIds, people(16));
+    assert.deepEqual(Object.keys((await read(results(gameId))).scores).sort(), people(16).sort());
+    assert.deepEqual(sent.map(({token}) => token).sort(), people(15).map((uid) => `token-${uid}`).sort());
+    assert.match(sent[0].notification.body, /^P0, P1, .*P14 and P15 tied at Trivia with \d+ out of 10$/);
+  });
+
   it("encrypts the card and the preview from the first write", async () => {
     await db.doc("config/messageEncryption").set({enabled: true});
     const gameId = await start();
@@ -181,17 +198,17 @@ describe("a game", () => {
 });
 
 describe("calls that meet", () => {
-  const eight = Array.from({length: 9}, (_, index) => `p${index}`);
-
   it("gives the last place to one of two people", RACE, async () => {
-    await setMembers(["ann", ...eight]);
-    const gameId = await start();
-    for (const uid of eight.slice(0, 7)) {
+    await setMembers(people(16));
+    const gameId = await start("p0");
+    for (const uid of people(15)) {
       await join(uid, gameId);
     }
-    const outcomes = await Promise.all(["p7", "p8"].map((uid) => reasonOf(join(uid, gameId))));
+    // p0 left and p16 came instead.
+    await setMembers(people(17).slice(1));
+    const outcomes = await Promise.all(["p15", "p16"].map((uid) => reasonOf(join(uid, gameId))));
     assert.deepEqual(outcomes.sort(), ["done", "full"]);
-    assert.equal((await read(game(gameId))).playerIds.length, 8);
+    assert.equal((await read(game(gameId))).playerIds.length, 16);
   });
 
   it("ends once when the last two people send answers together", RACE, async () => {
@@ -344,12 +361,12 @@ describe("deleting an account", () => {
   });
 
   it("frees the place in a full game", async () => {
-    const eight = Array.from({length: 8}, (_, index) => `p${index}`);
-    await setMembers(["ann", ...eight]);
-    const gameId = await start();
-    for (const uid of eight) {
+    await setMembers(people(16));
+    const gameId = await start("p0");
+    for (const uid of people(16)) {
       await join(uid, gameId);
     }
+    await setMembers(["ann", ...people(16).slice(1)]);
     assert.equal(await reasonOf(join("ann", gameId)), "full");
     await deleteAccount("p3");
     assert.equal(await reasonOf(join("ann", gameId)), "done");

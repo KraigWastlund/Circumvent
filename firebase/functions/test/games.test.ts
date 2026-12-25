@@ -252,15 +252,17 @@ describe("startGame", () => {
 });
 
 describe("joinGame", () => {
-  it("gives everyone the same questions without the answers, and the 9th nothing", async () => {
-    const store = await started({members: people(10)});
-    for (const uid of people(8)) {
+  it("gives a whole chat of 16 the same questions without the answers, and a 17th person nothing", async () => {
+    const store = await started({members: people(16)});
+    for (const uid of people(16)) {
       assert.deepEqual(await store.join(uid), contract.joinGame.replyBeforePlaying);
     }
-    await refused(store.join("p8"), "full");
+    // p0 left and p16 came instead.
+    store.state.chat.memberIds = people(17).slice(1);
+    await refused(store.join("p16"), "full");
     // Someone with a place isn't told it's full, and takes no second one.
-    assert.deepEqual(await store.join("p0"), contract.joinGame.replyBeforePlaying);
-    assert.deepEqual(store.state.game?.playerIds, people(8));
+    assert.deepEqual(await store.join("p1"), contract.joinGame.replyBeforePlaying);
+    assert.deepEqual(store.state.game?.playerIds, people(16));
   });
 
   it("gives the first result to someone who has played", async () => {
@@ -351,22 +353,20 @@ describe("ending a game", () => {
     assert.equal(store.state.announced.length, 1);
   });
 
-  it("waits for 8 players in a bigger chat", async () => {
-    const store = await started({members: people(10)});
-    for (const uid of people(7)) {
+  it("waits for everyone in a chat of 16", async () => {
+    const store = await started({members: people(16)});
+    for (const uid of people(15)) {
       assert.equal((await store.play(uid)).result.finished, false);
     }
-    assert.equal((await store.play("p7")).result.finished, true);
+    assert.equal((await store.play("p15")).result.finished, true);
   });
 
   it("follows people who come and go", () => {
-    const all = people(10);
-    // One of the 8 players left without playing: the rest have played, and no place is free.
-    assert.equal(canSomeoneStillPlay(all.slice(1), people(8), people(8).slice(1)), false);
+    // p0 left without playing and p16 came instead: the rest have played, and no place is free.
+    assert.equal(canSomeoneStillPlay(people(17).slice(1), people(16), people(16).slice(1)), false);
     // A chat that shrank to people who have all played, and one that grew by someone who can still join.
     assert.equal(canSomeoneStillPlay(people(7), people(7), people(7)), false);
     assert.equal(canSomeoneStillPlay(people(9), people(6), people(6)), true);
-    assert.equal(canSomeoneStillPlay(people(9), people(8), people(8)), false);
   });
 
   it("stops waiting for a 1:1 partner who deleted their account", async () => {

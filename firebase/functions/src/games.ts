@@ -1,14 +1,14 @@
 /**
- * Pure logic for games in a chat. Trivia is the only one: up to 8 members answer the same 10
- * questions, each in their own time within a day. The app can't write any of it, so nobody can
- * see an answer before playing or change a score. Firestore access is injected, as in
- * groupInvites.ts; index.ts wires it to the Admin SDK.
+ * Pure logic for games in a chat. Trivia is the only one: everyone in the chat can answer the
+ * same 10 questions, each in their own time within a day. The app can't write any of it, so
+ * nobody can see an answer before playing or change a score. Firestore access is injected, as
+ * in groupInvites.ts; index.ts wires it to the Admin SDK.
  *
  * What each document holds, and who can read it, is in firestore.rules. The requests, replies
  * and refusals the app relies on are in firebase/tests/gameContract.json, which tests both sides.
  */
 import {HttpsError} from "firebase-functions/https";
-import {memberIdsOf, parseChatId, trimmed} from "./groupInvites";
+import {MAX_GROUP_MEMBERS, memberIdsOf, parseChatId, trimmed} from "./groupInvites";
 import {
   applyRateLimit,
   isValidDocId,
@@ -25,7 +25,8 @@ type Data = Record<string, unknown>;
 export const GAME_KIND = "trivia";
 /** The chat list preview of a game card, and the title of a result in a 1:1 chat. */
 export const GAME_NAME = "Trivia";
-export const MAX_PLAYERS = 8;
+/** Room for a whole chat. A game only fills up when people leave after joining and others come. */
+export const MAX_PLAYERS = MAX_GROUP_MEMBERS;
 export const QUESTIONS_PER_GAME = 10;
 const CHOICES_PER_QUESTION = 4;
 export const GAME_LENGTH_MS = 24 * 60 * 60 * 1000;

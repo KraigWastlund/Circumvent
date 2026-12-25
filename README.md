@@ -113,8 +113,8 @@ node firebase/scripts/message-encryption.mjs disable --project circumvent-ktw   
 
 ## Games (iOS)
 
-- Game > Trivia in the composer's + menu starts a game and puts its card in the chat. The first 8 people to tap Play answer the same 10 questions, whenever it suits them. After sending answers you see the right ones and everyone's scores so far, and the card shows who won when the game ends.
-- A game ends when nobody is left who can still play, or after 24 hours (the `finishGames` function looks every 5 minutes). Everyone in the chat counts, also people whose app can't show games: with one of them in a chat of up to 8 people, a game always runs the full 24 hours.
+- Game > Trivia in the composer's + menu starts a game and puts its card in the chat. Everyone in the chat (up to 16 people) can tap Play and answer the same 10 questions, whenever it suits them. After sending answers you see the right ones and everyone's scores so far, and the card shows who won when the game ends.
+- A game ends when nobody is left who can still play, or after 24 hours (the `finishGames` function looks every 5 minutes). Everyone in the chat counts, also people whose app can't show games: with one of them in the chat, a game always runs the full 24 hours.
 - The card is a `text` message with a `game` map (`id`, `kind`). Android and older iOS versions show its text, "Ann started Trivia. Update Yak Yak to play." It can be reacted to, replied to, pinned and deleted by whoever started it, not copied or edited. Deleting it closes the game for everyone.
 - Only the functions `startGame`, `joinGame` and `submitGame` write games. `chats/{chatId}/games/{gameId}` says who has a place and who has played. The right answers and scores are in `results/current` under it, which the Firestore rules open to people who have played, and to the whole chat once the game has ended. Everyone's answers are in `gameSecrets`, for the server only.
 - `firebase/tests/gameContract.json` has examples of what the functions and the app exchange. The tests of both use it, so change it together with them.

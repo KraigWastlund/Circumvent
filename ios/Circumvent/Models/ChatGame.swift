@@ -25,7 +25,9 @@ enum GameCard: Codable, Equatable, Hashable, Sendable {
 
 /// `chats/{chatId}/games/{gameId}`: who has a place and who has played.
 struct TriviaGame: Equatable, Sendable {
-    static let maxPlayers = 8
+    /// Room for a whole chat. A game only fills up when people leave after joining and others
+    /// take their place. Keep the same as `MAX_PLAYERS` in `games.ts`.
+    static let maxPlayers = NewChatPeople.maxMembers
     static let questionCount = 10
 
     var isFinished = false
