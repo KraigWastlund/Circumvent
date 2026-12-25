@@ -4,6 +4,7 @@ import com.ktw.circumvent.model.ChatGame
 import com.ktw.circumvent.model.FollowedGame
 import com.ktw.circumvent.model.GameKind
 import com.ktw.circumvent.model.GameResults
+import com.ktw.circumvent.model.GemBlitzResults
 import com.ktw.circumvent.model.TriviaResults
 import com.ktw.circumvent.model.WordGuessResults
 
@@ -59,7 +60,7 @@ data class GameCardState(
                 game.isFinished -> ended(game, followed.results, name)
                 uid in game.playedIds -> GameCardState("$played. Waiting for the others.", action = SEE_RESULTS)
                 // Trivia starts again at the first question.
-                uid in game.playerIds && kind == GameKind.WordGuessGame -> GameCardState(played, action = CONTINUE)
+                uid in game.playerIds && kind !is GameKind.TriviaGame -> GameCardState(played, action = CONTINUE)
                 game.hasPlace(uid) -> GameCardState(played, action = PLAY)
                 else -> GameCardState("$played. This game is full.")
             }
@@ -71,6 +72,8 @@ data class GameCardState(
                     WordGuessTexts.scores(game.playedIds, results.patterns, name).let { it to WordGuessTexts.result(it) }
                 is TriviaResults ->
                     TriviaTexts.scores(game.playedIds, results.scores, name).let { it to TriviaTexts.result(it) }
+                is GemBlitzResults ->
+                    GemBlitzTexts.scores(game.playedIds, results.scores, name).let { it to GemBlitzTexts.result(it) }
                 null -> emptyList<PlayerScore>() to null
             }
             return GameCardState(status?.takeIf { scores.isNotEmpty() } ?: "This game has ended", scores, SEE_RESULTS)

@@ -7,7 +7,7 @@ import com.ktw.circumvent.model.ChatGame
 import com.ktw.circumvent.model.GameKind
 import com.ktw.circumvent.model.GameResults
 import com.ktw.circumvent.model.JudgedGuess
-import com.ktw.circumvent.model.TodaysWordGuess
+import com.ktw.circumvent.model.TodaysGame
 import com.ktw.circumvent.model.WordGuessResults
 import com.ktw.circumvent.model.WordGuessState
 import com.ktw.circumvent.ui.ChatGames
@@ -81,7 +81,7 @@ private class FakeGames : FakeGameSource() {
 class WordGuessPlayTest {
     private val server = FakeGames()
 
-    private fun TestScope.open(today: TodaysWordGuess? = null): WordGuessPlay =
+    private fun TestScope.open(today: TodaysGame? = null): WordGuessPlay =
         ChatGames("chat1", "ann", backgroundScope, server).open("game1", GameKind.WordGuessGame, today)
             .also { runCurrent() } as WordGuessPlay
 
@@ -129,7 +129,7 @@ class WordGuessPlayTest {
 
     @Test
     fun saysThatTodaysGameIsAlreadyThere() = runTest {
-        val play = open(TodaysWordGuess.STARTED)
+        val play = open(TodaysGame.STARTED)
         val ready = content(play) as WordGuessContent.Ready
         assertEquals("Today's Word Guess is already in this chat.", ready.notice)
         assertTrue(ready.canPlay)
@@ -145,7 +145,7 @@ class WordGuessPlayTest {
     fun todaysGameGoesOnWhereItWasLeft() = runTest {
         server.game.value = ChatGame(playerIds = listOf("ann"))
         server.board = listOf(guess("PAPER", "ppcpa"))
-        val play = open(TodaysWordGuess.STARTED)
+        val play = open(TodaysGame.STARTED)
         assertEquals(Phase.GUESSING, play.session.phase)
         assertEquals(server.board, play.session.guesses)
     }
@@ -154,7 +154,7 @@ class WordGuessPlayTest {
     fun saysToComeBackTomorrowOncePlayed() = runTest {
         server.game.value = ChatGame(playerIds = listOf("ann"), playedIds = listOf("ann"))
         server.board = listOf(guess("APPLE", "ccccc"))
-        val results = content(open(TodaysWordGuess.PLAYED)) as WordGuessContent.Results
+        val results = content(open(TodaysGame.PLAYED)) as WordGuessContent.Results
         assertEquals("Today's Word Guess is already played — come back tomorrow.", results.notice)
         assertEquals(server.board, results.guesses)
         // Only when they asked for a new game, not from the card.

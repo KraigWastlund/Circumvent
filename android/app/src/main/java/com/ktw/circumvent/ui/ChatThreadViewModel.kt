@@ -32,7 +32,7 @@ import com.ktw.circumvent.model.PublicProfile
 import com.ktw.circumvent.model.SharedListLink
 import com.ktw.circumvent.model.Tapback
 import com.ktw.circumvent.model.ThreadStyle
-import com.ktw.circumvent.model.TodaysWordGuess
+import com.ktw.circumvent.model.TodaysGame
 import com.ktw.circumvent.util.ChatIdentity
 import com.ktw.circumvent.util.ContactInvites
 import com.ktw.circumvent.util.ContactPick
@@ -494,7 +494,7 @@ class ChatThreadViewModel(
     }
 
     /**
-     * Posts the game's card and opens it, or opens today's Word Guess if the chat has it already.
+     * Posts the game's card and opens it, or opens today's if the chat has its one of the day already.
      * Opens nothing when the person went on to something else ([canOpen]) meanwhile.
      */
     fun startGame(kind: GameKind, canOpen: () -> Boolean) {
@@ -512,8 +512,8 @@ class ChatThreadViewModel(
         }
     }
 
-    /** @param today Set when a new Word Guess was asked for and this is the one the chat already has today. */
-    fun openGame(gameId: String, kind: GameKind, today: TodaysWordGuess? = null) {
+    /** @param today Set when a new game was asked for and this is the one the chat already has today. */
+    fun openGame(gameId: String, kind: GameKind, today: TodaysGame? = null) {
         if (openGame == null) openGame = games.open(gameId, kind, today)
     }
 

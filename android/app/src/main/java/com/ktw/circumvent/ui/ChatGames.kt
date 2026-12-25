@@ -7,11 +7,12 @@ import com.ktw.circumvent.data.GameException
 import com.ktw.circumvent.data.GameException.Reason
 import com.ktw.circumvent.data.GameRepository
 import com.ktw.circumvent.data.GameSource
+import com.ktw.circumvent.data.GemMoves
 import com.ktw.circumvent.data.keepListening
 import com.ktw.circumvent.model.FollowedGame
 import com.ktw.circumvent.model.GameKind
 import com.ktw.circumvent.model.JudgedGuess
-import com.ktw.circumvent.model.TodaysWordGuess
+import com.ktw.circumvent.model.TodaysGame
 import com.ktw.circumvent.model.WordGuess
 import com.ktw.circumvent.model.WordGuessState
 import kotlinx.coroutines.CoroutineScope
@@ -34,6 +35,7 @@ class ChatGames(
     val uid: String,
     val scope: CoroutineScope,
     val source: GameSource = GameRepository(),
+    private val gemMoves: () -> GemMoves = { GemMoves.shared },
 ) {
     private val games = mutableMapOf<String, StateFlow<FollowedGame>>()
 
@@ -76,9 +78,10 @@ class ChatGames(
         source.observeTriviaReady().stateIn(scope, SharingStarted.WhileSubscribed(STOP_LISTENING_MS), false)
     }
 
-    fun open(gameId: String, kind: GameKind, today: TodaysWordGuess? = null): OpenGame = when (kind) {
+    fun open(gameId: String, kind: GameKind, today: TodaysGame? = null): OpenGame = when (kind) {
         GameKind.WordGuessGame -> WordGuessPlay(gameId, this, today)
         is GameKind.TriviaGame -> TriviaPlay(gameId, kind, this)
+        GameKind.GemBlitzGame -> GemBlitzPlay(gameId, this, gemMoves(), today)
     }
 
     private companion object {
@@ -111,7 +114,7 @@ data class WordGuessSession(
     val notice: String? = null,
     val isDeleted: Boolean = false,
     /** Set when this game opened in place of a new one. */
-    val today: TodaysWordGuess? = null,
+    val today: TodaysGame? = null,
 ) {
     /** [REVEALING] shows the last guess on the board before going on to the results. */
     enum class Phase { READY, JOINING, GUESSING, REVEALING, RESULTS }
@@ -176,7 +179,7 @@ data class WordGuessSession(
 class WordGuessPlay(
     override val gameId: String,
     private val games: ChatGames,
-    today: TodaysWordGuess? = null,
+    today: TodaysGame? = null,
 ) : OpenGame {
     private val untouched = WordGuessSession(today = today)
     val followed: StateFlow<FollowedGame> = games.follow(gameId)

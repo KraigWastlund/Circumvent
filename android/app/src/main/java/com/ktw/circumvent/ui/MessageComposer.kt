@@ -20,6 +20,7 @@ import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.outlined.Abc
 import androidx.compose.material.icons.outlined.AddCircleOutline
 import androidx.compose.material.icons.outlined.Checklist
+import androidx.compose.material.icons.outlined.Diamond
 import androidx.compose.material.icons.outlined.GifBox
 import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.PhotoLibrary
@@ -60,6 +61,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ktw.circumvent.model.MessageEffect
+import com.ktw.circumvent.model.GemBlitz
 import com.ktw.circumvent.model.Trivia
 import com.ktw.circumvent.model.TriviaLevel
 import com.ktw.circumvent.model.WordGuess
@@ -91,6 +93,7 @@ class ComposerMenu(
     private val onTrivia: ((TriviaLevel) -> Unit)? = null,
     /** Enough questions are loaded (`GameRepository.observeTriviaReady`). Without them there is no Trivia row. */
     private val isTriviaReady: Boolean = false,
+    private val onGemBlitz: (() -> Unit)? = null,
 ) {
     /** Marks the + button when the draft has more than the message box shows. */
     val badge: String? get() = effect?.symbol ?: "Aa".takeIf { hasFormatting }
@@ -110,6 +113,7 @@ class ComposerMenu(
                 )
             },
             onWordGuess?.let { ComposerMenuItem(WordGuess.NAME, Icons.Outlined.Abc, onClick = it) },
+            onGemBlitz?.let { ComposerMenuItem(GemBlitz.NAME, Icons.Outlined.Diamond, onClick = it) },
         )
 
     val items: List<ComposerMenuItem>

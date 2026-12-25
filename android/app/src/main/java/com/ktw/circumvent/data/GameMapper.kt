@@ -4,11 +4,15 @@ import com.ktw.circumvent.model.AnsweredTriviaQuestion
 import com.ktw.circumvent.model.ChatGame
 import com.ktw.circumvent.model.GameKind
 import com.ktw.circumvent.model.GameResults
+import com.ktw.circumvent.model.GemBlitz
+import com.ktw.circumvent.model.GemBlitzEntry
+import com.ktw.circumvent.model.GemBlitzResults
+import com.ktw.circumvent.model.GemMove
 import com.ktw.circumvent.model.GuessPattern
 import com.ktw.circumvent.model.JudgedGuess
 import com.ktw.circumvent.model.LetterMark
 import com.ktw.circumvent.model.StartedGame
-import com.ktw.circumvent.model.TodaysWordGuess
+import com.ktw.circumvent.model.TodaysGame
 import com.ktw.circumvent.model.Trivia
 import com.ktw.circumvent.model.TriviaEntry
 import com.ktw.circumvent.model.TriviaLevel
@@ -38,11 +42,14 @@ object GameMapper {
     fun submitRequest(chatId: String, gameId: String, answers: List<Int>): Map<String, Any> =
         joinRequest(chatId, gameId) + mapOf("answers" to answers)
 
+    fun movesRequest(chatId: String, gameId: String, moves: List<GemMove>, score: Int): Map<String, Any> =
+        joinRequest(chatId, gameId) + mapOf("moves" to moves.map { it.code }, "score" to score)
+
     fun started(reply: Any?): StartedGame? {
         val fields = reply as? Map<*, *>
         val gameId = (fields?.get("gameId") as? String)?.takeIf { it.isNotEmpty() } ?: return null
         // A word this version doesn't know still opens the game.
-        return StartedGame(gameId, TodaysWordGuess.entries.firstOrNull { it.wire == fields["already"] })
+        return StartedGame(gameId, TodaysGame.entries.firstOrNull { it.wire == fields["already"] })
     }
 
     /** From the reply to joining a game of Word Guess, or guessing. */
@@ -85,12 +92,32 @@ object GameMapper {
         return TriviaQuestion(data["text"] as? String ?: return null, choices)
     }
 
-    /** From `results/current` of either kind of game. */
-    fun results(data: Map<*, *>): GameResults? = wordGuessResults(data) ?: triviaResults(data)
+    /** From the reply to joining a game of Gem Blitz, or sending the moves. */
+    fun gemBlitzEntry(reply: Any?): GemBlitzEntry? {
+        val fields = reply as? Map<*, *> ?: return null
+        val result = fields["result"] as? Map<*, *>
+            ?: return (fields["seed"] as? Number)?.let { GemBlitzEntry.Start(it.toLong()) }
+        return GemBlitzEntry.Played(
+            score = int(result["score"]) ?: return null,
+            results = gemBlitzResults(result) ?: return null,
+            isFinished = result["finished"] == true,
+        )
+    }
+
+    /** From `results/current` of any kind of game. */
+    fun results(data: Map<*, *>): GameResults? = when {
+        "patterns" in data -> wordGuessResults(data)
+        "questions" in data -> triviaResults(data)
+        else -> gemBlitzResults(data)
+    }
+
+    private fun gemBlitzResults(data: Map<*, *>): GemBlitzResults? = scores(data)?.let(::GemBlitzResults)
+
+    private fun scores(data: Map<*, *>): Map<String, Int>? = (data["scores"] as? Map<*, *>)
+        ?.entries?.associate { (uid, score) -> (uid as? String ?: return null) to (int(score) ?: return null) }
 
     private fun triviaResults(data: Map<*, *>): TriviaResults? {
         val questions = data["questions"] as? List<*> ?: return null
-        val scores = data["scores"] as? Map<*, *> ?: return null
         return TriviaResults(
             questions = questions.map {
                 val fields = it as? Map<*, *>
@@ -98,7 +125,7 @@ object GameMapper {
                 val answer = int(fields?.get("answer"))?.takeIf(choices.indices::contains) ?: return null
                 AnsweredTriviaQuestion(text, choices, answer)
             },
-            scores = scores.entries.associate { (uid, score) -> (uid as? String ?: return null) to (int(score) ?: return null) },
+            scores = scores(data) ?: return null,
         )
     }
 
@@ -122,7 +149,7 @@ object GameMapper {
         (value as? String)?.takeIf { it.length == WordGuess.WORD_LENGTH }?.uppercase(Locale.ROOT)
 
     fun game(data: Map<String, *>): ChatGame? {
-        if (data["kind"] != WordGuess.KIND && data["kind"] != Trivia.KIND) return null
+        if (data["kind"] !in listOf(WordGuess.KIND, Trivia.KIND, GemBlitz.KIND)) return null
         val status = (data["status"] as? String)?.takeIf { it == "open" || it == "finished" } ?: return null
         return ChatGame(
             isFinished = status == "finished",
@@ -136,6 +163,7 @@ object GameMapper {
         val game = value as? Map<*, *>
         return when (game?.get("kind")) {
             WordGuess.KIND -> GameKind.WordGuessGame
+            GemBlitz.KIND -> GameKind.GemBlitzGame
             Trivia.KIND -> TriviaLevel.fromWire(game["level"])?.let { GameKind.TriviaGame(it) }
             else -> null
         }

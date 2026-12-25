@@ -6,12 +6,15 @@ import com.ktw.circumvent.data.GameException.Reason
 import com.ktw.circumvent.data.GameMapper
 import com.ktw.circumvent.model.ChatGame
 import com.ktw.circumvent.model.GameKind
+import com.ktw.circumvent.model.GemBlitzEntry
+import com.ktw.circumvent.model.GemBlitzResults
+import com.ktw.circumvent.model.GemMove
 import com.ktw.circumvent.model.LetterMark.ABSENT
 import com.ktw.circumvent.model.LetterMark.CORRECT
 import com.ktw.circumvent.model.LetterMark.PRESENT
 import com.ktw.circumvent.model.MessageHelpers
 import com.ktw.circumvent.model.StartedGame
-import com.ktw.circumvent.model.TodaysWordGuess
+import com.ktw.circumvent.model.TodaysGame
 import com.ktw.circumvent.model.TriviaEntry
 import com.ktw.circumvent.model.TriviaLevel
 import com.ktw.circumvent.model.TriviaResults
@@ -40,6 +43,8 @@ internal object GameContract {
     @Suppress("UNCHECKED_CAST")
     fun trivia(vararg path: String) = path.fold(trivia as Any?) { value, key -> (value as Map<*, *>)[key] } as Map<String, Any?>
 
+    fun gemBlitz(vararg path: String) = trivia("gemBlitz", *path)
+
     fun at(vararg path: String): Any? = path.fold(wordGuess as Any?) { value, key -> (value as Map<*, *>)[key] }
 
     @Suppress("UNCHECKED_CAST")
@@ -64,11 +69,11 @@ class GameMapperTest {
     fun startingSaysWhetherTheChatHadItsGameToday() {
         assertEquals(StartedGame("game1"), GameMapper.started(GameContract.at("startGame", "reply")))
         assertEquals(
-            StartedGame("game1", TodaysWordGuess.STARTED),
+            StartedGame("game1", TodaysGame.STARTED),
             GameMapper.started(GameContract.at("startGame", "replyWhenStarted")),
         )
         assertEquals(
-            StartedGame("game1", TodaysWordGuess.PLAYED),
+            StartedGame("game1", TodaysGame.PLAYED),
             GameMapper.started(GameContract.at("startGame", "replyWhenPlayed")),
         )
         // A word from a later version still opens the game.
@@ -131,6 +136,29 @@ class GameMapperTest {
     }
 
     @Test
+    fun gemBlitzRequestsAndReplies() {
+        assertEquals(GameContract.gemBlitz("startGame", "request"), GameMapper.startRequest("chat1", GameKind.GemBlitzGame))
+        for ((reply, today) in listOf("reply" to null, "replyWhenStarted" to TodaysGame.STARTED, "replyWhenPlayed" to TodaysGame.PLAYED)) {
+            assertEquals(StartedGame("game1", today), GameMapper.started(GameContract.gemBlitz("startGame", reply)))
+        }
+        val request = GameContract.gemBlitz("submitGame", "request")
+        val moves = (request["moves"] as List<*>).map { GemMove.of(it as Int)!! }
+        assertEquals(request, GameMapper.movesRequest("chat1", "game1", moves, 8360))
+
+        assertEquals(GemBlitzEntry.Start(20261225), GameMapper.gemBlitzEntry(GameContract.gemBlitz("joinGame", "replyBeforePlaying")))
+        assertEquals(GemBlitzEntry.Start(4294967295), GameMapper.gemBlitzEntry(mapOf("seed" to 4294967295.0)))
+        val sent = GameMapper.gemBlitzEntry(GameContract.gemBlitz("submitGame", "reply")) as GemBlitzEntry.Played
+        assertEquals(GemBlitzEntry.Played(8360, GemBlitzResults(mapOf("ann" to 8360)), isFinished = false), sent)
+        val played = GameMapper.gemBlitzEntry(GameContract.gemBlitz("joinGame", "replyAfterPlaying")) as GemBlitzEntry.Played
+        assertTrue(played.isFinished)
+        assertEquals(played.results, GameMapper.results(GameContract.gemBlitz("results")))
+        assertEquals(GemBlitzResults(emptyMap()), GameMapper.results(GameContract.gemBlitz("newResults")))
+        assertNull(GameMapper.gemBlitzEntry(null))
+        assertNull(GameMapper.gemBlitzEntry(mapOf("result" to mapOf("score" to 1))))
+        assertNull(GameMapper.results(mapOf("seed" to 1)))
+    }
+
+    @Test
     fun brokenTriviaIsRefused() {
         fun results(answer: Any?) = GameMapper.results(
             mapOf("questions" to listOf(mapOf("text" to "?", "choices" to listOf("A", "B"), "answer" to answer)), "scores" to emptyMap<String, Int>()),
@@ -148,6 +176,8 @@ class GameMapperTest {
         assertEquals(ChatGame(false, listOf("ann", "ben"), listOf("ann")), GameMapper.game(GameContract.map("openGame")))
         assertTrue(GameMapper.game(GameContract.map("finishedGame"))!!.isFinished)
         assertEquals(ChatGame(false, listOf("ann", "ben"), listOf("ann")), GameMapper.game(GameContract.trivia("openGame")))
+        assertEquals(ChatGame(false, listOf("ann", "ben"), listOf("ann")), GameMapper.game(GameContract.gemBlitz("openGame")))
+        assertTrue(GameMapper.game(GameContract.gemBlitz("finishedGame"))!!.isFinished)
         assertNull(GameMapper.game(GameContract.map("openGame") + ("kind" to "chess")))
     }
 
@@ -162,11 +192,14 @@ class GameMapperTest {
         val trivia = message(GameContract.trivia("card"))
         assertEquals(GameKind.TriviaGame(TriviaLevel.EASY), trivia.game)
         assertEquals("Trivia", MessageHelpers.previewText(trivia))
+        val gems = message(GameContract.gemBlitz("card"))
+        assertEquals(GameKind.GemBlitzGame, gems.game)
+        assertEquals(GameContract.trivia("gemBlitz")["chatPreview"], MessageHelpers.previewText(gems))
         // A level from a later version: the card shows its text.
         val unknown = message(GameContract.trivia("card") + ("game" to mapOf("id" to "game1", "kind" to "trivia", "level" to "expert")))
         assertNull(unknown.game)
         assertEquals("Ann started Trivia. Update Yak Yak to play.", MessageHelpers.previewText(unknown))
-        for (message in listOf(card, trivia, unknown)) {
+        for (message in listOf(card, trivia, gems, unknown)) {
             assertNull(MessageHelpers.copyableText(message))
             assertFalse(MessageEditing.canEdit(message, "ann"))
         }

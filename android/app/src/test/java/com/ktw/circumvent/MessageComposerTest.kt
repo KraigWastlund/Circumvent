@@ -144,6 +144,16 @@ class MessageComposerTest {
     }
 
     @Test
+    fun gemBlitzComesAfterWordGuess() {
+        var started = 0
+        val menu = ComposerMenu(onWordGuess = {}, onTrivia = {}, isTriviaReady = true, onGemBlitz = { started++ })
+        val games = menu.itemsBehind(listOf("Game"))
+        assertEquals(listOf("Trivia", "Word Guess", "Gem Blitz"), games.map { it.label })
+        games.last().onClick()
+        assertEquals(1, started)
+    }
+
+    @Test
     fun boxLeavesRoomForMessages() {
         // Heights in dp: a usual phone with the keyboard up, a small one, very large text, landscape.
         assertEquals(7, composerMaxLines(400f, 136f, 24f))

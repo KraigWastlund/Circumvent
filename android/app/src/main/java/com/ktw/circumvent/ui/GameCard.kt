@@ -18,6 +18,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.outlined.Abc
+import androidx.compose.material.icons.outlined.Diamond
 import androidx.compose.material.icons.outlined.Quiz
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -102,6 +103,7 @@ internal val GameKind.icon: ImageVector
     get() = when (this) {
         GameKind.WordGuessGame -> Icons.Outlined.Abc
         is GameKind.TriviaGame -> Icons.Outlined.Quiz
+        GameKind.GemBlitzGame -> Icons.Outlined.Diamond
     }
 
 /** Names with "3/6" or "8", best first, with a trophy for the winners, and with [showPatterns] their colors in Word Guess. */

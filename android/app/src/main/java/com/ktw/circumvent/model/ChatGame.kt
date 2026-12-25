@@ -24,6 +24,11 @@ sealed interface GameKind {
         override val name = Trivia.NAME
         override val title = "${level.label} ${Trivia.NAME}"
     }
+
+    data object GemBlitzGame : GameKind {
+        override val wire = GemBlitz.KIND
+        override val name = GemBlitz.NAME
+    }
 }
 
 /** `chats/{chatId}/games/{gameId}`: who has a place and who is done. */
@@ -49,19 +54,28 @@ data class WordGuessResults(val word: String, val patterns: Map<String, GuessPat
 
 data class TriviaResults(val questions: List<AnsweredTriviaQuestion>, val scores: Map<String, Int>) : GameResults
 
+data class GemBlitzResults(val scores: Map<String, Int>) : GameResults
+
 /** What starting a game gave: its id, and how it stands when it isn't a new one. */
-data class StartedGame(val gameId: String, val today: TodaysWordGuess? = null)
+data class StartedGame(val gameId: String, val today: TodaysGame? = null)
 
 /**
- * A chat has one game of Word Guess a day, with one word for everyone. This is how today's stands
- * for someone who asked for a new one. The texts are the same as on iPhone.
+ * A chat has one game a day of Word Guess and of Gem Blitz, the same for everyone. This is how
+ * today's stands for someone who asked for a new one. The texts are the same as on iPhone.
  */
-enum class TodaysWordGuess(val wire: String, val message: String) {
+enum class TodaysGame(val wire: String) {
     /** They can still play it. */
-    STARTED("started", "Today's Word Guess is already in this chat."),
+    STARTED("started"),
 
     /** They are done with it, or it has ended. */
-    PLAYED("played", "Today's Word Guess is already played — come back tomorrow."),
+    PLAYED("played"),
+    ;
+
+    /** @param name Of the kind of game. */
+    fun message(name: String): String = when (this) {
+        STARTED -> "Today's $name is already in this chat."
+        PLAYED -> "Today's $name is already played — come back tomorrow."
+    }
 }
 
 /** How a game stands for this person, as the server says after joining and after every guess. */

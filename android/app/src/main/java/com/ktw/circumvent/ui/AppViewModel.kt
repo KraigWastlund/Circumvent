@@ -8,6 +8,7 @@ import com.ktw.circumvent.data.AvatarImages
 import com.ktw.circumvent.data.BirthdayRepository
 import com.ktw.circumvent.data.ChatKeys
 import com.ktw.circumvent.data.ChatRepository
+import com.ktw.circumvent.data.GemMoves
 import com.ktw.circumvent.data.MediaOutbox
 import com.ktw.circumvent.data.MessageDrafts
 import com.ktw.circumvent.data.ModerationRepository
@@ -459,6 +460,7 @@ class AppViewModel(
         publicProfileListeners.stop()
         MediaOutbox.shared.keepOnly(uid)
         MessageDrafts.shared.keepOnly(uid)
+        GemMoves.shared.keepOnly(uid)
         _state.value = SessionState(uid = uid, phoneNumber = phone, profileLoaded = uid == null)
         if (uid.isNullOrBlank()) {
             ChatKeys.shared.forget()

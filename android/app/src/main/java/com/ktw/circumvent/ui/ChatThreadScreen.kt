@@ -314,6 +314,7 @@ fun ChatThreadScreen(
         when (play) {
             is WordGuessPlay -> WordGuessScreen(play, uid, nameOf, isCardDeleted, onClose = viewModel::closeGame)
             is TriviaPlay -> TriviaScreen(play, uid, nameOf, isCardDeleted, onClose = viewModel::closeGame)
+            is GemBlitzPlay -> GemBlitzScreen(play, uid, nameOf, isCardDeleted, onClose = viewModel::closeGame)
         }
         return
     }
@@ -726,6 +727,9 @@ fun ChatThreadScreen(
                                 viewModel.startGame(GameKind.TriviaGame(level)) { canOpenGame }
                             },
                             isTriviaReady = isTriviaReady,
+                            onGemBlitz = {
+                                viewModel.startGame(GameKind.GemBlitzGame) { canOpenGame }
+                            },
                             onLists = {
                                 stopRecording()
                                 viewModel.openLists()

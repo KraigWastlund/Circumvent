@@ -8,6 +8,8 @@ import com.google.firebase.functions.FirebaseFunctionsException
 import com.ktw.circumvent.model.ChatGame
 import com.ktw.circumvent.model.GameKind
 import com.ktw.circumvent.model.GameResults
+import com.ktw.circumvent.model.GemBlitzEntry
+import com.ktw.circumvent.model.GemMove
 import com.ktw.circumvent.model.StartedGame
 import com.ktw.circumvent.model.TriviaEntry
 import com.ktw.circumvent.model.TriviaStatus
@@ -34,7 +36,7 @@ interface GameSource {
     /** Only for people who are done, or once the game has ended. */
     fun observeResults(chatId: String, gameId: String): Flow<Reading<GameResults?>>
 
-    /** Starts a game, which posts its card. For Word Guess it can be the one the chat already has today. */
+    /** Starts a game, which posts its card. For Word Guess and Gem Blitz it can be the one the chat already has today. */
     suspend fun start(chatId: String, kind: GameKind): StartedGame
 
     /** Takes a place in a game of Word Guess, or gets back to one that was left halfway. */
@@ -51,6 +53,15 @@ interface GameSource {
 
     /** Sends the picks for all questions. Only the first ones count: after that the same result comes back. */
     suspend fun submit(chatId: String, gameId: String, answers: List<Int>): TriviaEntry.Played
+
+    /** Takes a place in a game of Gem Blitz and gets its board, or the result of someone who has played. */
+    suspend fun joinGemBlitz(chatId: String, gameId: String): GemBlitzEntry
+
+    /**
+     * Sends all moves. The server plays them again, and its score counts, not this one. Only the first ones count: after
+     * that the same result comes back.
+     */
+    suspend fun submitMoves(chatId: String, gameId: String, moves: List<GemMove>, score: Int): GemBlitzEntry.Played
 }
 
 /**
@@ -99,6 +110,12 @@ class GameRepository(
 
     override suspend fun submit(chatId: String, gameId: String, answers: List<Int>): TriviaEntry.Played =
         call("submitGame", GameMapper.submitRequest(chatId, gameId, answers)) { GameMapper.triviaEntry(it) as? TriviaEntry.Played }
+
+    override suspend fun joinGemBlitz(chatId: String, gameId: String): GemBlitzEntry =
+        call("joinGame", GameMapper.joinRequest(chatId, gameId), GameMapper::gemBlitzEntry)
+
+    override suspend fun submitMoves(chatId: String, gameId: String, moves: List<GemMove>, score: Int): GemBlitzEntry.Played =
+        call("submitGame", GameMapper.movesRequest(chatId, gameId, moves, score)) { GameMapper.gemBlitzEntry(it) as? GemBlitzEntry.Played }
 
     private suspend fun <T : Any> call(name: String, request: Map<String, Any>, map: (Any?) -> T?): T {
         val reply = try {

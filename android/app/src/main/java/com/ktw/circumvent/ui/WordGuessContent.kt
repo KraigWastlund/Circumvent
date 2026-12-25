@@ -5,7 +5,7 @@ import com.ktw.circumvent.model.ChatGame
 import com.ktw.circumvent.model.FollowedGame
 import com.ktw.circumvent.model.GuessPattern
 import com.ktw.circumvent.model.JudgedGuess
-import com.ktw.circumvent.model.TodaysWordGuess
+import com.ktw.circumvent.model.TodaysGame
 import com.ktw.circumvent.model.WordGuess
 import com.ktw.circumvent.model.WordGuessResults
 
@@ -102,7 +102,7 @@ sealed interface WordGuessContent {
                         // Getting back to a game needs no Play.
                         followed.isPlaying(uid) && session.phase == WordGuessSession.Phase.JOINING -> Loading
                         else -> Ready(
-                            notice = session.today?.message,
+                            notice = session.today?.message(WordGuess.NAME),
                             played = GameTexts.played(game.playedIds.size),
                             canPlay = game.hasPlace(uid),
                             action = if (followed.isPlaying(uid)) GameCardState.CONTINUE else GameCardState.PLAY,
@@ -134,7 +134,7 @@ sealed interface WordGuessContent {
             val ownPattern = done?.guesses?.map { it.marks }
             return Results(
                 // Not after playing it just now.
-                notice = session.notice ?: session.today?.takeIf { it == TodaysWordGuess.PLAYED }?.message,
+                notice = session.notice ?: session.today?.takeIf { it == TodaysGame.PLAYED }?.message(WordGuess.NAME),
                 own = ownPattern?.let {
                     (if (WordGuess.isSolved(it)) "You found the word: " else "You didn't find the word: ") + WordGuess.points(it)
                 },
