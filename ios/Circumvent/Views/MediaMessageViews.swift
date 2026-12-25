@@ -325,7 +325,6 @@ struct MediaViewer: View {
     /// How far a swipe down has pulled the photo or video away from its resting place.
     @State private var swipeOffset: CGSize = .zero
     @State private var exporter = MediaExporter()
-    @Environment(\.openURL) private var openURL
 
     var body: some View {
         let chromeOpacity = PhotoSwipeDismiss.backgroundOpacity(for: swipeOffset)
@@ -357,25 +356,7 @@ struct MediaViewer: View {
                 .presentationDetents([.medium, .large])
                 .ignoresSafeArea()
         }
-        .alert(
-            exporter.problem?.title ?? "",
-            isPresented: Binding(
-                get: { exporter.problem != nil },
-                set: { if !$0 { exporter.problem = nil } }
-            ),
-            presenting: exporter.problem
-        ) { problem in
-            if problem == .savingNotAllowed {
-                Button("Open Settings") {
-                    if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
-                }
-                Button("Cancel", role: .cancel) {}
-            } else {
-                Button("OK", role: .cancel) {}
-            }
-        } message: { problem in
-            Text(problem.message)
-        }
+        .mediaExportAlert($exporter.problem)
         .sensoryFeedback(.success, trigger: exporter.didSave) { _, saved in saved }
         .task(id: exporter.didSave) {
             guard exporter.didSave else { return }
