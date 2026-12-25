@@ -19,6 +19,22 @@ enum WordGuess {
     }
 }
 
+/// A chat has one game of Word Guess a day. This is how today's stands for someone who asked for
+/// a new one. The names are what the server sends.
+enum TodaysWordGuess: String, Sendable {
+    /// They can still play it.
+    case started
+    /// They are done with it, or it has ended.
+    case played
+
+    var message: String {
+        switch self {
+        case .started: return "Today's Word Guess is already in this chat."
+        case .played: return "Today's Word Guess is already played — come back tomorrow."
+        }
+    }
+}
+
 /// What a letter of a guess was judged.
 enum WordMark: Character, Sendable {
     /// Ordered from least to most, for the keyboard.
@@ -198,6 +214,10 @@ struct WordGuessSession: Equatable, Sendable {
     /// Goes up whenever a guess isn't taken, so the row can shake.
     private(set) var refusals = 0
     private(set) var isDeleted = false
+    /// Set when this game opened in place of a new one.
+    private(set) var today: TodaysWordGuess?
+
+    init(today: TodaysWordGuess? = nil) { self.today = today }
 
     private var canType: Bool { phase == .guessing && !isSending }
 
@@ -295,6 +315,8 @@ struct WordGuessSession: Equatable, Sendable {
 /// What the screen of Word Guess shows, as plain values.
 enum WordGuessContent: Equatable, Sendable {
     struct Ready: Equatable, Sendable {
+        /// Why this game opened instead of a new one.
+        var notice: String?
         var played: String
         var canPlay: Bool
         var isJoining = false
@@ -351,6 +373,7 @@ enum WordGuessContent: Equatable, Sendable {
                 self = Self.results(session: session, followed: followed, uid: uid, name: name)
             } else {
                 self = .ready(Ready(
+                    notice: session.today?.message,
                     played: WordGuessText.played(game.playedIds.count),
                     canPlay: game.hasPlace(for: uid),
                     isJoining: session.phase == .joining,
@@ -385,7 +408,8 @@ enum WordGuessContent: Equatable, Sendable {
         if !isFinished { for index in scores.indices { scores[index].isWinner = false } }
         let marks = own?.marks ?? patterns[uid]
         return .results(Results(
-            notice: session.notice,
+            // Not after playing it just now.
+            notice: session.notice ?? (session.today == .played ? session.today?.message : nil),
             own: marks.map {
                 WordMark.isSolved($0) ? "You got it in \(WordGuessText.guesses($0.count))" : "You didn't find the word"
             },
@@ -412,14 +436,18 @@ protocol WordGuessPlaying: Sendable {
 final class WordGuessPlay {
     let chatId: String
     let gameId: String
-    private(set) var session = WordGuessSession()
+    private(set) var session: WordGuessSession
     @ObservationIgnored private let server: WordGuessPlaying
     /// How long the last guess stays on screen before the results.
     @ObservationIgnored private let revealTime: Duration
     @ObservationIgnored private var cancelCard: (() -> Void)?
     @ObservationIgnored private var isLoadingOwnResult = false
 
-    init(chatId: String, gameId: String, server: WordGuessPlaying, revealTime: Duration = .seconds(2.4)) {
+    init(
+        chatId: String, gameId: String, server: WordGuessPlaying,
+        today: TodaysWordGuess? = nil, revealTime: Duration = .seconds(2.4)
+    ) {
+        session = WordGuessSession(today: today)
         self.chatId = chatId
         self.gameId = gameId
         self.server = server

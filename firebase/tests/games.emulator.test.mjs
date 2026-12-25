@@ -40,6 +40,8 @@ const play = async (uid, gameId, answers) => {
   return (await submit(uid, gameId, answers)).result;
 };
 const startWord = async (uid = "ann") => (await call("startGame", uid, {kind: "wordGuess"})).gameId;
+/** Makes the chat's latest game of Word Guess one of an earlier day. */
+const dayPasses = () => db.doc("wordGuessHistory/family").update({"latest.day": "2026-01-01"});
 const guess = (uid, gameId, word, turn) => call("guessWord", uid, {gameId, guess: word, turn});
 /** Joins and makes these guesses. Returns the last reply. */
 const guessAll = async (uid, gameId, words) => {
@@ -356,7 +358,9 @@ describe("Word Guess", () => {
     assert.equal((await read(chat)).lastMessageText, word.chatPreview);
     assert.deepEqual(shape(await read(results(gameId))), shape(word.newResults));
     const {word: secret} = await read(secrets(gameId));
-    assert.deepEqual((await read(db.doc("wordGuessHistory/family"))).words, [secret]);
+    const {words, latest} = await read(db.doc("wordGuessHistory/family"));
+    assert.deepEqual([words, latest.gameId], [[secret], gameId]);
+    assert.match(latest.day, /^\d{4}-\d\d-\d\d$/);
 
     assert.deepEqual(await join("ann", gameId), word.joinGame.replyBeforeGuessing);
     assert.deepEqual(await join("ben", gameId), word.joinGame.replyBeforeGuessing);
@@ -414,8 +418,37 @@ describe("Word Guess", () => {
     assert.equal(sent.length, 2);
   });
 
+  it("has one game a day, which everyone who asks for another gets", async () => {
+    await setMembers(["ann", "ben"]);
+    const gameId = await startWord();
+    const before = await read(chat);
+    const again = (uid) => call("startGame", uid, {kind: "wordGuess"});
+    assert.deepEqual(await again("ben"), {...word.startGame.replyWhenStarted, gameId});
+    const {word: secret} = await read(secrets(gameId));
+    await guessAll("ann", gameId, [secret]);
+    assert.deepEqual(await again("ann"), {...word.startGame.replyWhenPlayed, gameId});
+    assert.deepEqual(await again("ben"), {...word.startGame.replyWhenStarted, gameId});
+    assert.equal((await chat.collection("messages").get()).size, 1);
+    assert.deepEqual(await read(chat), before);
+    await dayPasses();
+    const next = await again("ann");
+    assert.deepEqual(Object.keys(next), ["gameId"]);
+    assert.notEqual(next.gameId, gameId);
+    assert.notEqual((await read(secrets(next.gameId))).word, secret);
+  });
+
+  it("starts one game when two people start it together", RACE, async () => {
+    const replies = await Promise.all(["ann", "ben"].map((uid) => call("startGame", uid, {kind: "wordGuess"})));
+    assert.equal(replies[0].gameId, replies[1].gameId);
+    assert.deepEqual(replies.map(({already}) => already ?? "new").sort(), ["new", "started"]);
+    assert.equal((await chat.collection("messages").get()).size, 1);
+    assert.equal((await chat.collection("games").get()).size, 1);
+  });
+
   it("ends after a day, with nobody told when nobody was done", async () => {
-    const [unfinished, unsolved] = [await startWord(), await startWord()];
+    const unfinished = await startWord();
+    await dayPasses();
+    const unsolved = await startWord();
     await guessAll("ann", unfinished, missesFor((await read(secrets(unfinished))).word));
     const misses = missesFor((await read(secrets(unsolved))).word);
     await guessAll("ben", unsolved, [...misses, misses[0]]);

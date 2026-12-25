@@ -45,16 +45,19 @@ final class GameRepository: GamePlaying, WordGuessPlaying {
 
     struct StartReply: Decodable, Sendable {
         let gameId: String
+        /// Only when the chat had its Word Guess today: `gameId` is that game, not a new one.
+        var already: String?
+
+        var today: TodaysWordGuess? { already.flatMap(TodaysWordGuess.init) }
     }
 
     struct SubmitReply: Decodable, Sendable {
         let result: TriviaResult
     }
 
-    /// Starts a game, which posts its card, and returns its id.
-    func start(chatId: String, mode: GameMode) async throws -> String {
-        let reply: StartReply = try await call("startGame", StartRequest(chatId: chatId, mode: mode))
-        return reply.gameId
+    /// Starts a game, which posts its card. For Word Guess it can be the one the chat already has today.
+    func start(chatId: String, mode: GameMode) async throws -> StartReply {
+        try await call("startGame", StartRequest(chatId: chatId, mode: mode))
     }
 
     func join(chatId: String, gameId: String) async throws -> GameEntry {

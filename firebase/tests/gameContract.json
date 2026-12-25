@@ -142,7 +142,11 @@
   },
   "wordGuess": {
     "about": "Word Guess, with the secret word apple. Refusals are the ones above. Marks have one character for each letter: c for the correct spot, p for present in another spot, a for absent. guessWord replies like joinGame, always with the whole board; turn is how many guesses the app knew of, and a guess with another turn isn't counted. ben used all six guesses without finding the word.",
-    "startGame": {"request": {"chatId": "chat1", "kind": "wordGuess"}, "reply": {"gameId": "game1"}},
+    "startGame": {"request": {"chatId": "chat1", "kind": "wordGuess"}, "reply": {"gameId": "game1"},
+      "aboutAgain": "A chat has one game a day. Asking for another returns today's, without a new card. already is played when the caller is done or the game has ended.",
+      "replyWhenStarted": {"gameId": "game1", "already": "started"},
+      "replyWhenPlayed": {"gameId": "game1", "already": "played"}
+    },
     "joinGame": {
       "request": {"chatId": "chat1", "gameId": "game1"},
       "replyBeforeGuessing": {"board": {"guesses": [], "marks": []}},

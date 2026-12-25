@@ -46,6 +46,22 @@ final class WordGuessTests: XCTestCase {
         )
     }
 
+    func testDecodesWhetherTheChatHadItsGameToday() throws {
+        func reply(_ name: String) throws -> GameRepository.StartReply {
+            try JSONDecoder().decode(
+                GameRepository.StartReply.self, from: JSONSerialization.data(withJSONObject: example("startGame", name))
+            )
+        }
+        XCTAssertNil(try reply("reply").today)
+        XCTAssertEqual(try reply("replyWhenStarted").today, .started)
+        XCTAssertEqual(try reply("replyWhenPlayed").today, .played)
+        XCTAssertEqual(try reply("replyWhenPlayed").gameId, "game1")
+        let later = try JSONDecoder().decode(
+            GameRepository.StartReply.self, from: Data(#"{"gameId": "game1", "already": "new"}"#.utf8)
+        )
+        XCTAssertNil(later.today, "A word this version doesn't know still opens the game")
+    }
+
     func testDecodesReplies() throws {
         XCTAssertEqual(try entry("joinGame", "replyBeforeGuessing"), .board(WordBoard()))
         XCTAssertEqual(try entry("joinGame", "replyWhileGuessing"), .board(WordBoard(guesses: ["paper"], marks: ["ppcpa"])))
@@ -150,8 +166,8 @@ final class WordGuessTests: XCTestCase {
     // MARK: Playing
 
     @MainActor
-    private func open(_ server: FakeWordServer) -> WordGuessPlay {
-        WordGuessPlay(chatId: "chat1", gameId: "game1", server: server, revealTime: .milliseconds(50))
+    private func open(_ server: FakeWordServer, today: TodaysWordGuess? = nil) -> WordGuessPlay {
+        WordGuessPlay(chatId: "chat1", gameId: "game1", server: server, today: today, revealTime: .milliseconds(50))
     }
 
     @MainActor
@@ -201,6 +217,41 @@ final class WordGuessTests: XCTestCase {
         XCTAssertEqual(results.status, "1 person has finished. The winner shows here when the game ends.")
         XCTAssertEqual(results.scores.map(\.isWinner), [false], "Others can still play")
         XCTAssertEqual(results.shared, "Word Guess 2/6\n🟨🟨🟩🟨⬜\n🟩🟩🟩🟩🟩")
+    }
+
+    @MainActor
+    func testSaysThatTodaysGameIsAlreadyThere() async {
+        let play = open(FakeWordServer(), today: .started)
+        guard case .ready(let ready) = content(play) else { return XCTFail("Not ready") }
+        XCTAssertEqual(ready.notice, "Today's Word Guess is already in this chat.")
+        XCTAssertTrue(ready.canPlay)
+        play.play()
+        await waitUntil { play.session.phase == .guessing }
+        await enter("paper", play)
+        await enter("apple", play)
+        await waitUntil { play.session.phase == .results }
+        guard case .results(let results) = content(play) else { return XCTFail("Not results") }
+        XCTAssertNil(results.notice, "They played it just now")
+    }
+
+    @MainActor
+    func testSaysToComeBackTomorrowOncePlayed() async {
+        let server = FakeWordServer()
+        server.entry = .result(FakeWordServer.result)
+        let followed = FollowedGame(
+            game: TriviaGame(playerIds: ["ann"], playedIds: ["ann"]),
+            results: .wordGuess(WordGuessResults(word: "apple", patterns: ["ann": ["ppcpa", Self.solved]]))
+        )
+        let play = open(server, today: .played)
+        let notice = "Today's Word Guess is already played — come back tomorrow."
+        guard case .results(let before) = content(play, followed) else { return XCTFail("Not results") }
+        XCTAssertEqual(before.notice, notice)
+        play.loadOwnResult()
+        await waitUntil { play.session.own != nil }
+        guard case .results(let after) = content(play, followed) else { return XCTFail("Not results") }
+        XCTAssertEqual(after.notice, notice)
+        guard case .results(let fromCard) = content(open(server), followed) else { return XCTFail("Not results") }
+        XCTAssertNil(fromCard.notice, "Only when they asked for a new game")
     }
 
     @MainActor

@@ -38,6 +38,7 @@ import {
   handleStartGame,
   handleSubmitGame,
   questionLists,
+  type DailyWordGame,
   type GameEnding,
   type GameTransaction,
 } from "./games";
@@ -1042,7 +1043,11 @@ function gameDeps(card: CardSettings = {starterName: "", encrypt: false}) {
         (await tx.getAll(...ids.map((id) => db.collection("triviaQuestions").doc(id)))).map((doc) => doc.data())
       ),
       getHistory: async (chatId) => questionLists((await tx.get(historyRef(chatId))).data()),
-      getWordHistory: async (chatId) => stringList((await tx.get(wordHistoryRef(chatId))).get("words")),
+      getWordHistory: async (chatId) => {
+        const history = await tx.get(wordHistoryRef(chatId));
+        // Not there in a chat that last played before there was one game a day.
+        return {words: stringList(history.get("words")), latest: history.get("latest") as DailyWordGame | undefined};
+      },
       getStartCount: async (uid) => (await tx.get(startCountRef(uid))).data(),
       createGame: (game) => {
         const {chatId, kind, starterUid, finishBy} = game;
@@ -1089,8 +1094,8 @@ function gameDeps(card: CardSettings = {starterName: "", encrypt: false}) {
       setHistory: (chatId, lists) => {
         tx.set(historyRef(chatId), {...lists, updatedAt: FieldValue.serverTimestamp()}, {merge: true});
       },
-      setWordHistory: (chatId, words) => {
-        tx.set(wordHistoryRef(chatId), {words, updatedAt: FieldValue.serverTimestamp()});
+      setWordHistory: (chatId, words, latest) => {
+        tx.set(wordHistoryRef(chatId), {words, latest, updatedAt: FieldValue.serverTimestamp()});
       },
       setStartCount: (uid, state) => {
         tx.set(startCountRef(uid), {...state, updatedAt: FieldValue.serverTimestamp()});
@@ -1136,11 +1141,11 @@ async function announceResult({kind, chatId, gameId, title, recipients, winners,
   }
 }
 
-/** Starts a game of Trivia or Word Guess in a chat the caller is in. onMessageCreated tells the others. See games.ts. */
+/** Starts a game of Trivia, or today's Word Guess, in a chat the caller is in. onMessageCreated tells the others. See games.ts. */
 export const startGame = onCall({secrets: [messageKey]}, async (request) => {
   const [starterName, encrypt] = await Promise.all([displayNameFor(request.auth?.uid ?? "", undefined), isEncryptionOn()]);
   const response = await handleStartGame(request, gameDeps({starterName, encrypt}));
-  logger.info("startGame", {chatId: request.data.chatId, gameId: response.gameId});
+  logger.info("startGame", {chatId: request.data.chatId, ...response});
   return response;
 });
 

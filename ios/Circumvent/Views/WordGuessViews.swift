@@ -95,6 +95,9 @@ private struct WordGuessReadyView: View {
     var body: some View {
         GamePage {
             VStack(alignment: .leading, spacing: 12) {
+                if let notice = ready.notice {
+                    Label(notice, systemImage: "calendar")
+                }
                 Text(ready.played)
                     .font(.title2.bold())
                 if ready.canPlay {
