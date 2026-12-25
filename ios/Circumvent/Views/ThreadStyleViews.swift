@@ -687,17 +687,18 @@ struct StyledMessageRow: View {
         .messageEffect(message, player: effects)
     }
 
-    /// Name and message on one line. Lists, aligned lines and Invisible Ink (which
+    /// Name and message on one line. Lists, aligned lines, big emoji and Invisible Ink (which
     /// leaves the name uncovered) go below the name.
     @ViewBuilder
     private var compactText: some View {
         let richText = richText
         let name = Text(senderName).fontWeight(.semibold).foregroundStyle(nameColor)
-        if message.effect != .invisibleInk, richText.isPlain, MessageLinks.links(in: richText.text).isEmpty,
+        let isOnNameLine = message.effect != .invisibleInk && BigEmoji.count(in: richText) == nil
+        if isOnNameLine, richText.isPlain, MessageLinks.links(in: richText.text).isEmpty,
            MessageMentions.ranges(in: richText.text, names: mentionedNames).isEmpty {
             Text("\(name)  \(Text(verbatim: bodyText))")
                 .font(.footnote)
-        } else if message.effect != .invisibleInk, richText.hasPlainParagraphs {
+        } else if isOnNameLine, richText.hasPlainParagraphs {
             FormattedMessageText(
                 richText: richText, font: .footnote, prefix: Text("\(name)  "), background: textBackground,
                 mentionedNames: mentionedNames
@@ -805,8 +806,9 @@ struct StyledMessageRow: View {
         let textWidth = StickyNote.textWidth(characterCount: bodyText.count * (hasLargeText ? 2 : 1))
         let hasPreview = LinkPreviewRules.url(in: richText.text)
             .map { LinkPreviewStore.shared.entry(for: $0).preview != nil } ?? false
-        // A link's card and a quote need more room than a very short message.
-        return max(textWidth, hasPreview ? 260 : 0, replyQuote == nil ? 0 : 210) * stickyTextScale
+        // A link's card, a quote and big emoji need more room than a very short message.
+        let emojiWidth: CGFloat = (BigEmoji.count(in: richText) ?? 0) > 1 ? 230 : 0
+        return max(textWidth, emojiWidth, hasPreview ? 260 : 0, replyQuote == nil ? 0 : 210) * stickyTextScale
     }
 
     private var stickyPaper: Color {

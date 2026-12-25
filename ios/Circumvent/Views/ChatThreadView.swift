@@ -2904,6 +2904,9 @@ struct MessageBubbleView: View {
                     .messageMenuTarget(id: message.id)
                 } else {
                     let look = look
+                    // Big emoji stand on their own like a picture. Effects need the bubble, for
+                    // their badge and Invisible Ink.
+                    let hasBubble = message.effect != nil || BigEmoji.count(in: richText) == nil
                     FormattedMessageText(
                         richText: richText,
                         background: look.solid,
@@ -2913,12 +2916,17 @@ struct MessageBubbleView: View {
                         .invisibleInk(message, player: effects)
                         // The card would give away what Invisible Ink hides.
                         .linkPreview(for: effects?.isHidden(message) == true ? "" : richText.text)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 8)
+                        .padding(.horizontal, hasBubble ? 12 : 4)
+                        .padding(.vertical, hasBubble ? 8 : 0)
                         .foregroundStyle(look.text)
                         .messageMenuTarget(id: message.id)
-                        .background(look.fill, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                        .overlay { bubbleEdge(look.edge, lineWidth: 1.5) }
+                        .background(
+                            hasBubble ? look.fill : .clear,
+                            in: RoundedRectangle(cornerRadius: 18, style: .continuous)
+                        )
+                        .overlay { bubbleEdge(hasBubble ? look.edge : nil, lineWidth: 1.5) }
+                        // Without a bubble there is nothing around the emoji to touch.
+                        .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
                         .onMessageLongPress(text: richText.text, perform: onLongPress)
                         .messageEffectTap(message, player: effects)
                         .messageEffectBadge(message, player: effects, makesRoom: true, onLongPress: onLongPress)

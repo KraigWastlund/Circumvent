@@ -224,6 +224,40 @@ final class RichTextTests: XCTestCase {
         XCTAssertGreaterThan(compact(large).height, compact(italic).height)
     }
 
+    func testBigEmojiCount() {
+        for (text, count) in [
+            ("😀", 1), ("😀😂", 2), ("🎉 🎂 🎁", 3), ("❤️", 1), ("👍🏽", 1), ("☝🏽", 1), ("👨‍👩‍👧‍👦🏳️‍🌈🇺🇸", 3), ("1️⃣", 1),
+        ] {
+            XCTAssertEqual(BigEmoji.count(in: RichText(text)), count, text)
+        }
+        for text in ["", " ", "😀😀😀😀", "Hi 😀", "😀!", "123", "1", "#", "©", "™", "\u{2764}\u{FE0E}", "😀\n😀"] {
+            XCTAssertNil(BigEmoji.count(in: RichText(text)), text)
+        }
+        var styled = RichText("😀")
+        let all = range(0, styled.length)
+        styled.updateStyle(in: all) { $0.bold = true; $0.size = .large }
+        XCTAssertEqual(BigEmoji.count(in: styled), 1)
+        styled.updateStyle(in: all) { $0.size = .small }
+        XCTAssertNil(BigEmoji.count(in: styled))
+        var listed = RichText("😀")
+        listed.updateParagraphs(in: range(0, 0)) { $0.list = .bullet }
+        XCTAssertNil(BigEmoji.count(in: listed))
+    }
+
+    @MainActor
+    func testBigEmojiLayout() {
+        for font in [MessageTextFont.body, .footnote, .handwriting] {
+            func measured(_ text: String) -> CGSize {
+                size(FormattedMessageText(richText: RichText(text), font: font, background: .white))
+            }
+            XCTAssertGreaterThan(measured("😀").height, measured("😀😀😀").height)
+            XCTAssertGreaterThan(measured("😀😀😀").height, measured("😀😀😀😀").height * 1.5)
+            // On one line inside a Sticky Note.
+            XCTAssertLessThanOrEqual(measured("😀 😀 😀").width, 230 - 24)
+            XCTAssertEqual(measured("😀 😀 😀").height, measured("😀😀😀").height, accuracy: 1)
+        }
+    }
+
     /// A centered message in a bubble uses the row's width, leaving room on the other side.
     @MainActor
     func testCenteredBubbleIsWide() {
