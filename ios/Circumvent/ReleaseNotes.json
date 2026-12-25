@@ -1,5 +1,11 @@
 [
   {
+    "build": 68,
+    "version": "1.1",
+    "date": "2026-12-25",
+    "notes": "Changed: each chat now gets one Word Guess a day, and everyone in the chat plays the same word. If today's Word Guess is already in the chat, tapping + > Game > Word Guess opens it, and nobody can start a second one that day. If you have already played it, you see the results and a reminder to come back tomorrow. A new word is ready each day at midnight Mountain Time."
+  },
+  {
     "build": 67,
     "version": "1.1",
     "date": "2026-12-25",
