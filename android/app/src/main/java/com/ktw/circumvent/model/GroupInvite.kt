@@ -17,3 +17,6 @@ data class GroupInvite(
     val message: String
         get() = "${inviterName ?: "Someone"} invited you to ${title?.let { "“$it”" } ?: "a group"}"
 }
+
+/** Those who haven't joined [chat]. Someone who just joined can be in both lists for a moment. */
+fun List<GroupInvite>.notYetIn(chat: Chat): List<GroupInvite> = filterNot { chat.isMember(it.uid) }

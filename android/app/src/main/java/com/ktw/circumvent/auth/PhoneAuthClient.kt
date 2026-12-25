@@ -28,7 +28,7 @@ class PhoneAuthClient(
         resendToken: PhoneAuthProvider.ForceResendingToken? = null,
     ): CodeSent {
         val e164 = PhoneNumberNormalizer.normalize(rawPhone)
-            ?: error("Enter a valid phone number, including country code if it is outside the US.")
+            ?: throw PhoneAuthInputException.invalidPhone()
 
         return suspendCancellableCoroutine { continuation ->
             val callbacks = object : PhoneAuthProvider.OnVerificationStateChangedCallbacks() {
@@ -72,11 +72,9 @@ class PhoneAuthClient(
     }
 
     suspend fun verify(verificationId: String, code: String) {
+        if (verificationId.isBlank()) throw PhoneAuthInputException.missingVerification()
         val trimmed = code.trim()
-        require(trimmed.length == 6 && trimmed.all { it.isDigit() }) {
-            "Enter the 6-digit code from the text message."
-        }
-        require(verificationId.isNotBlank()) { "Request a new verification code and try again." }
+        if (trimmed.length != 6 || !trimmed.all { it.isDigit() }) throw PhoneAuthInputException.invalidCode()
         val credential = PhoneAuthProvider.getCredential(verificationId, trimmed)
         auth.signInWithCredential(credential).await()
     }
