@@ -129,9 +129,8 @@ object ChatSurprise {
     fun lines(start: Start, memberIds: List<String>): List<Line> {
         if (memberIds.size < 2) return emptyList()
         // By hash, so someone who joins or leaves changes as few names as possible.
-        val sorted = memberIds.sortedWith(
-            compareBy<String> { StickyNote.stableHash("${start.messageId}/person/$it") }.thenBy { it },
-        )
+        val hashes = memberIds.associateWith { StickyNote.stableHash("${start.messageId}/person/$it") }
+        val sorted = memberIds.sortedWith(compareBy<String> { hashes[it] }.thenBy { it })
         val people = listOf(sorted[0], sorted[1], sorted.getOrElse(2) { sorted[0] })
         val ending = ending(start)
         val times = linesPerDay.indices.flatMap { times(it, start) } + ending + (ending + REVEAL_WAIT)

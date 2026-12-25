@@ -31,7 +31,6 @@ final class ChatSurpriseWatch {
 
     deinit { cancel?() }
 
-    /// Starts listening, unless it already is.
     /// - Parameter isTestBuild: Reads nothing unless this is true: not in an App Store install, and
     ///   not while that isn't known yet.
     func start(isTestBuild: Bool?, now: Date = Date(), listen: @escaping MessagePager.Listen) {

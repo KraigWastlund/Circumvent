@@ -212,7 +212,6 @@ enum ChatSurprise {
     /// newer. A line older than every loaded message has no place yet.
     /// - Parameter messages: The loaded part of the chat, oldest first.
     static func places(of lines: [Line], in messages: [Message]) -> [String: [Line]] {
-        guard !lines.isEmpty else { return [:] }
         var places: [String: [Line]] = [:]
         for line in lines {
             guard let message = messages.last(where: { seconds($0.createdAt) <= line.time }) else { continue }
