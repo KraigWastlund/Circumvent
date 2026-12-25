@@ -1,5 +1,11 @@
 [
   {
+    "build": 64,
+    "version": "1.1",
+    "date": "2026-12-25",
+    "notes": "New: pick the font color of your message bubbles. In Settings, Font color is right below your profile color. Choose Auto, one of the suggested colors, or any color you like, and see a preview of your bubble before you save. Everyone in your chats who has this build sees your messages in that color, in chats that use the Bubbles style. Auto is the default and picks black or white, whichever is easier to read on your bubble."
+  },
+  {
     "build": 63,
     "version": "1.1",
     "date": "2026-12-25",
