@@ -887,6 +887,72 @@ describe("M2 typing, read receipts, mute, and reactions", () => {
     }));
   });
 
+  it("lets a member mark a chat unread only for themselves, and changes nothing else with it", async () => {
+    await seedDm();
+    const alice = doc(authed(ALICE, ALICE_PHONE), "chats", chatId);
+    const mark = (uid, value = serverTimestamp()) => ({[`markedUnreadAt.${uid}`]: value});
+    await assertSucceeds(updateDoc(alice, mark(ALICE)));
+    await assertSucceeds(updateDoc(alice, {[`lastReadAt.${ALICE}`]: serverTimestamp()}));
+    await assertSucceeds(updateDoc(doc(authed(BOB, BOB_PHONE), "chats", chatId), mark(BOB)));
+    await assertFails(updateDoc(alice, mark(BOB)));
+    await assertFails(updateDoc(alice, mark(BOB, deleteField())));
+    await assertFails(updateDoc(alice, mark(ALICE, new Date(2000, 1))));
+    await assertFails(updateDoc(alice, mark(ALICE, true)));
+    await assertFails(updateDoc(alice, {markedUnreadAt: "now"}));
+    await assertFails(updateDoc(alice, {...mark(ALICE), updatedAt: serverTimestamp()}));
+    await assertFails(updateDoc(alice, {...mark(ALICE), [`mutedBy.${ALICE}`]: true}));
+    await assertFails(updateDoc(doc(authed(CARA, CARA_PHONE), "chats", chatId), mark(CARA)));
+    await assertSucceeds(updateDoc(alice, mark(ALICE, deleteField())));
+  });
+
+  it("lets a member hide a chat only for themselves, and changes nothing else with it", async () => {
+    await seedDm();
+    const alice = doc(authed(ALICE, ALICE_PHONE), "chats", chatId);
+    const hide = (uid, value = serverTimestamp()) => ({[`hiddenAt.${uid}`]: value});
+    await assertSucceeds(updateDoc(alice, hide(ALICE)));
+    await assertSucceeds(updateDoc(alice, hide(ALICE, new Date(2000, 1))));
+    await assertSucceeds(updateDoc(doc(authed(BOB, BOB_PHONE), "chats", chatId), hide(BOB)));
+    await assertSucceeds(updateDoc(alice, {[`lastReadAt.${ALICE}`]: serverTimestamp()}));
+    await assertFails(updateDoc(alice, hide(BOB)));
+    await assertFails(updateDoc(alice, hide(BOB, deleteField())));
+    await assertFails(updateDoc(alice, hide(ALICE, new Date(Date.now() + 3600_000))));
+    await assertFails(updateDoc(alice, hide(ALICE, true)));
+    await assertFails(updateDoc(alice, {hiddenAt: "now"}));
+    await assertFails(updateDoc(alice, {...hide(ALICE), updatedAt: serverTimestamp()}));
+    await assertFails(updateDoc(alice, {...hide(ALICE), [`markedUnreadAt.${ALICE}`]: serverTimestamp()}));
+    await assertFails(updateDoc(doc(authed(CARA, CARA_PHONE), "chats", chatId), hide(CARA)));
+    await assertSucceeds(updateDoc(alice, hide(ALICE, deleteField())));
+  });
+
+  it("lets people bookmark messages they can read, for themselves only", async () => {
+    await seedDm();
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      await setDoc(doc(context.firestore(), "chats", chatId, "messages", "gone"), {
+        senderId: ALICE, type: "text", createdAt: new Date(), deleted: true, deletedBy: ALICE, deletedAt: new Date(),
+      });
+      await setDoc(doc(context.firestore(), "chats", chatId, "messages", "line"), {
+        senderId: "system", type: "memberAdded", text: "x", createdAt: new Date(),
+      });
+    });
+    const bob = authed(BOB, BOB_PHONE);
+    const cara = authed(CARA, CARA_PHONE);
+    const bookmark = {chatId, createdAt: serverTimestamp()};
+    const at = (db, uid, id = "m1") => doc(db, "users", uid, "bookmarks", id);
+    await assertSucceeds(setDoc(at(bob, BOB), bookmark));
+    await assertSucceeds(setDoc(at(bob, BOB), bookmark));
+    await assertSucceeds(getDocs(collection(bob, "users", BOB, "bookmarks")));
+    await assertFails(getDocs(collection(cara, "users", BOB, "bookmarks")));
+    await assertFails(setDoc(at(cara, BOB), bookmark));
+    await assertFails(deleteDoc(at(cara, BOB)));
+    // Not in the chat, deleted, a line about the chat, or no such message.
+    await assertFails(setDoc(at(cara, CARA), bookmark));
+    for (const id of ["gone", "line", "nothing"]) await assertFails(setDoc(at(bob, BOB, id), bookmark));
+    await assertFails(setDoc(at(bob, BOB), {...bookmark, text: "Hi"}));
+    await assertFails(setDoc(at(bob, BOB), {...bookmark, createdAt: new Date(2000, 1)}));
+    await assertFails(setDoc(at(bob, BOB), {createdAt: serverTimestamp()}));
+    await assertSucceeds(deleteDoc(at(bob, BOB)));
+  });
+
   it("lets a member set, switch, and clear only their own reaction", async () => {
     await seedDm();
     const bob = authed(BOB, BOB_PHONE);
@@ -2650,6 +2716,8 @@ describe("blocking", () => {
     await assertSucceeds(getDoc(dmMessage(bob, "a1")));
     await assertSucceeds(updateDoc(dm(bob), {[`lastReadAt.${BOB}`]: serverTimestamp()}));
     await assertSucceeds(updateDoc(dm(alice), {[`mutedBy.${ALICE}`]: true}));
+    await assertSucceeds(updateDoc(dm(alice), {[`markedUnreadAt.${ALICE}`]: serverTimestamp()}));
+    await assertSucceeds(updateDoc(dm(alice), {[`hiddenAt.${ALICE}`]: serverTimestamp()}));
     const remove = (preview) => {
       const batch = writeBatch(bob);
       batch.update(dmMessage(bob, "b1"), {
@@ -2729,6 +2797,8 @@ describe("blocking", () => {
       lastReadAt: mapOf(ids, new Date()),
       mutedBy: mapOf(ids, false),
       memberDisplayNames: mapOf(ids, "x".repeat(40)),
+      markedUnreadAt: mapOf(ids, new Date()),
+      hiddenAt: mapOf(ids, new Date()),
     };
     await testEnv.withSecurityRulesDisabled(async (context) => {
       await setDoc(doc(context.firestore(), "chats", "full"), full);
@@ -2738,6 +2808,8 @@ describe("blocking", () => {
     const fullChat = doc(alice, "chats", "full");
     await assertSucceeds(send(alice, ALICE, "full"));
     await assertSucceeds(updateDoc(fullChat, {[`mutedBy.${ALICE}`]: true}));
+    await assertSucceeds(updateDoc(fullChat, {[`markedUnreadAt.${ALICE}`]: serverTimestamp()}));
+    await assertSucceeds(updateDoc(fullChat, {[`hiddenAt.${ALICE}`]: serverTimestamp()}));
     await assertSucceeds(updateDoc(fullChat, {threadStyle: "compact"}));
     await assertSucceeds(updateDoc(fullChat, {[`memberDisplayNames.${ALICE}`]: "Ali"}));
     await assertSucceeds(updateDoc(fullChat, {backgroundPath: deleteField(), backgroundArea: deleteField()}));

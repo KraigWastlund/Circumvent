@@ -87,8 +87,8 @@ class VideoClipRecorder(
     /** Really recording now, so not yet while the camera starts. */
     var onStarted: () -> Unit = {}
 
-    /** Whether a video that reached the maximum length goes out right away, instead of being [Phase.READY]. */
-    var sendsAtLimit: () -> Boolean = { false }
+    /** Now [Phase.READY]. */
+    var onReady: () -> Unit = {}
     var onOutcome: (Outcome) -> Unit = {}
 
     private var session: ClipCamera.Session? = null
@@ -156,13 +156,9 @@ class VideoClipRecorder(
         if (isActive) discard()
     }
 
-    /** A finished video stays, but lifting the finger no longer sends it. */
+    /** A finished video stays. */
     fun interrupt() {
-        if (!isActive) return
-        if (phase == Phase.READY) {
-            isHeld = false
-            return
-        }
+        if (!isActive || phase == Phase.READY) return
         discard()
         onOutcome(Outcome.Interrupted)
     }
@@ -201,7 +197,8 @@ class VideoClipRecorder(
             if (phase != Phase.STARTING) return
             lastSignAt = now()
             phase = Phase.RECORDING
-            onStarted()
+            // Not this function itself.
+            this@VideoClipRecorder.onStarted()
         }
 
         override fun onProgress(seconds: Double) {
@@ -214,9 +211,12 @@ class VideoClipRecorder(
             val isUsable = isComplete && (file?.length() ?: 0) > 0
             if (!isUsable) return fail()
             // Send was tapped, or the finger lifted.
-            if (phase == Phase.FINISHING || sendsAtLimit()) return deliver()
+            if (phase == Phase.FINISHING) return deliver()
             watchdog?.cancel()
+            // A finger that is still down no longer sends or cancels it.
+            isHeld = false
             phase = Phase.READY
+            onReady()
         }
 
         override fun onInterrupted() = interrupt()

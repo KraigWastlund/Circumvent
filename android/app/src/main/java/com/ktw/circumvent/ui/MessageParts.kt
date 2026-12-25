@@ -58,9 +58,9 @@ private fun Modifier.tapsBesideLinks(effect: RowEffect): Modifier {
 
 /** Whether [MessageAttachment] shows this message; otherwise it is text. */
 internal val Message.hasAttachment: Boolean
-    get() = gif != null || isVoice || MediaViewerTarget.of(this) != null
+    get() = gif != null || game != null || isVoice || MediaViewerTarget.of(this) != null
 
-/** The photo, video, GIF or voice message. */
+/** The photo, video, GIF, game or voice message. [game] goes with a game's card. */
 @Composable
 internal fun MessageAttachment(
     message: Message,
@@ -69,11 +69,13 @@ internal fun MessageAttachment(
     onOpenMedia: () -> Unit,
     onLongPress: () -> Unit,
     compactVoice: Boolean = false,
+    game: GameCardInfo? = null,
 ) {
     val media = MediaViewerTarget.of(message)
     when {
         media != null -> MediaBubble(message, media, onOpen = onOpenMedia, onLongPress = onLongPress)
         message.gif != null -> GifBubble(message.gif, onLongPress = onLongPress)
+        message.game != null -> game?.let { GameCard(it, voiceColors, onLongPress) }
         message.isVoice -> VoiceMessageBubble(message, currentUid, voiceColors, onLongPress, compactVoice)
     }
 }
