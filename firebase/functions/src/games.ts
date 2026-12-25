@@ -1,8 +1,9 @@
 /**
- * Pure logic for games in a chat. Trivia is the only one: everyone in the chat can answer the
- * same 10 questions, each in their own time within a day. The app can't write any of it, so
- * nobody can see an answer before playing or change a score. Firestore access is injected, as
- * in groupInvites.ts; index.ts wires it to the Admin SDK.
+ * Pure logic for games in a chat. In Trivia everyone in the chat can answer the same 10
+ * questions; in Word Guess they all look for the same word (see wordGuess.ts). Each plays in
+ * their own time within a day. The app can't write any of it, so nobody can see an answer before
+ * playing or change a score. Firestore access is injected, as in groupInvites.ts; index.ts wires
+ * it to the Admin SDK.
  *
  * What each document holds, and who can read it, is in firestore.rules. The requests, replies
  * and refusals the app relies on are in firebase/tests/gameContract.json, which tests both sides.
@@ -19,6 +20,19 @@ import {
 } from "./members";
 import {mutedUids, stringList} from "./push";
 import {memberLabel} from "./systemMessages";
+import {
+  boardOf,
+  isDone,
+  isGuess,
+  isWord,
+  WORD_GUESS_KIND,
+  WORD_GUESS_NAME,
+  wordCardText,
+  wordResultText,
+  wordWinnersOf,
+  type WordBoard,
+} from "./wordGuess";
+import {ANSWERS} from "./wordGuessWords";
 
 type Data = Record<string, unknown>;
 
@@ -42,6 +56,7 @@ export const GAME_LENGTH_MS = 24 * 60 * 60 * 1000;
 export const START_RATE_LIMIT = 10;
 export const START_RATE_WINDOW_MS = 60 * 60 * 1000;
 
+export type GameKind = typeof GAME_KIND | typeof WORD_GUESS_KIND;
 export type Difficulty = typeof DIFFICULTIES[number];
 export type GameLevel = keyof typeof LEVELS;
 /** Question IDs of each difficulty: those in use (config/trivia), or those a chat has had (triviaHistory). */
@@ -64,13 +79,27 @@ export interface GameResult {
   finished: boolean;
 }
 
+/** What someone gets once they have found the word or used every guess. */
+export interface WordResult extends WordBoard {
+  word: string;
+  /** The marks of everyone who is done so far. Nobody's guesses but one's own are in here. */
+  patterns: Record<string, string[]>;
+  finished: boolean;
+}
+
+/** How a game of Word Guess stands for one person. The board is the whole one every time. */
+export type WordState = {board: WordBoard} | {result: WordResult};
+
 /** Who to tell that a game ended, and what the message is worked out from. */
 export interface GameEnding {
+  kind: GameKind;
   chatId: string;
   gameId: string;
   title: string;
   recipients: string[];
+  /** Empty when nobody found the word. */
   winners: string[];
+  /** Right answers of the winners, or how many guesses they needed. */
   score: number;
 }
 
@@ -88,6 +117,7 @@ const REFUSALS = {
   // Doesn't say that someone blocked someone.
   unavailable: "Games aren't available in this chat right now.",
   notJoined: "Tap Play first to take a place in this game.",
+  notAWord: "That's not in the word list.",
 } as const;
 
 export type RefusalReason = keyof typeof REFUSALS;
@@ -223,17 +253,24 @@ export function cardText(starterName: string): string {
   return `${memberLabel(starterName)} started Trivia. Update Yak Yak to play.`;
 }
 
+/** The words of each kind of game. */
+export const GAME_TEXTS: Record<GameKind, {
+  name: string;
+  card(starterName: string): string;
+  result(winnerNames: string[], score: number): string;
+}> = {
+  [GAME_KIND]: {name: GAME_NAME, card: cardText, result: resultText},
+  [WORD_GUESS_KIND]: {name: WORD_GUESS_NAME, card: wordCardText, result: wordResultText},
+};
+
 // ---------------------------------------------------------------
 // Storage
 // ---------------------------------------------------------------
 
-export interface NewGame {
-  chatId: string;
-  level: GameLevel;
-  starterUid: string;
-  questions: Question[];
-  finishBy: Date;
-}
+export type NewGame = {chatId: string; starterUid: string; finishBy: Date} & (
+  {kind: typeof GAME_KIND; level: GameLevel; questions: Question[]}
+  | {kind: typeof WORD_GUESS_KIND; word: string}
+);
 
 /** Like every Firestore transaction: all reads come before the first write. */
 export interface GameTransaction {
@@ -250,19 +287,25 @@ export interface GameTransaction {
   getQuestionIds(): Promise<QuestionLists>;
   getQuestions(ids: string[]): Promise<Array<Data | undefined>>;
   getHistory(chatId: string): Promise<QuestionLists>;
+  /** The secret words a chat has had, oldest first. */
+  getWordHistory(chatId: string): Promise<string[]>;
   getStartCount(uid: string): Promise<Data | undefined>;
   /** Writes the card, the chat list preview, the game, its results and its secrets. Returns its id. */
   createGame(game: NewGame): string;
   /** Leaves the difficulties that aren't given as they were. */
   setHistory(chatId: string, lists: Partial<QuestionLists>): void;
+  setWordHistory(chatId: string, words: string[]): void;
   setStartCount(uid: string, state: RateLimitState): void;
   addPlayer(chatId: string, gameId: string, uid: string): void;
   saveAnswers(chatId: string, gameId: string, uid: string, picks: number[], score: number): void;
+  saveGuesses(chatId: string, gameId: string, uid: string, guesses: string[]): void;
+  /** Counts someone as having played Word Guess. */
+  savePattern(chatId: string, gameId: string, uid: string, marks: string[]): void;
   /** Ends the game, so finishDueGame doesn't find it again. */
   finishGame(chatId: string, gameId: string): void;
 }
 
-/** Document ID of a game's right answers and picks, in gameSecrets. */
+/** Document ID of a game's right answers and picks, or its word and guesses, in gameSecrets. */
 export function gameSecretsId(chatId: string, gameId: string): string {
   return `${chatId}_${gameId}`;
 }
@@ -308,10 +351,38 @@ interface OpenedGame {
   activeIds: string[];
   playerIds: string[];
   playedIds: string[];
+  isFinished: boolean;
+  content: TriviaContent | WordContent;
+}
+
+interface TriviaContent {
+  kind: typeof GAME_KIND;
   questions: Question[];
   picks: Record<string, number[]>;
   scores: Record<string, number>;
-  isFinished: boolean;
+}
+
+interface WordContent {
+  kind: typeof WORD_GUESS_KIND;
+  word: string;
+  guesses: Record<string, string[]>;
+  patterns: Record<string, string[]>;
+}
+
+function contentOf(game: Data, results: Data, secrets: Data): TriviaContent | WordContent {
+  return game.kind === WORD_GUESS_KIND
+    ? {
+      kind: WORD_GUESS_KIND,
+      word: secrets.word as string,
+      guesses: secrets.guesses as Record<string, string[]>,
+      patterns: results.patterns as Record<string, string[]>,
+    }
+    : {
+      kind: GAME_KIND,
+      questions: secrets.questions as Question[],
+      picks: secrets.picks as Record<string, number[]>,
+      scores: results.scores as Record<string, number>,
+    };
 }
 
 /** Everything joining and sending answers need, for a member of the chat whose card is still there. */
@@ -328,24 +399,36 @@ async function openGame(tx: GameTransaction, chatId: string, gameId: string, uid
     activeIds,
     playerIds: stringList(game.playerIds),
     playedIds: stringList(game.playedIds),
-    questions: secrets.questions as Question[],
-    picks: secrets.picks as Record<string, number[]>,
-    scores: results.scores as Record<string, number>,
     isFinished: game.status === "finished",
+    content: contentOf(game, results, secrets),
   };
 }
 
 /** The result of someone who has played; undefined for anyone else. */
-function resultFor(uid: string, game: OpenedGame): GameResult | undefined {
+function resultFor(uid: string, game: OpenedGame, {questions, picks, scores}: TriviaContent): GameResult | undefined {
   return game.playedIds.includes(uid)
-    ? {
-      score: game.scores[uid],
-      picks: game.picks[uid],
-      questions: game.questions,
-      scores: game.scores,
-      finished: game.isFinished,
-    }
+    ? {score: scores[uid], picks: picks[uid], questions, scores, finished: game.isFinished}
     : undefined;
+}
+
+/** The board of someone who is still guessing, or the result of someone who is done. */
+function wordStateFor(uid: string, game: OpenedGame, {word, guesses, patterns}: WordContent): WordState {
+  const board = boardOf(guesses[uid] ?? [], word);
+  return game.playedIds.includes(uid)
+    ? {result: {word, ...board, patterns, finished: game.isFinished}}
+    : {board};
+}
+
+/** The winners of either kind of game, from its results. */
+function outcomeOf(playedIds: string[], content: Pick<TriviaContent, "kind" | "scores"> | Pick<WordContent, "kind" | "patterns">): {
+  winners: string[]; score: number;
+} {
+  if (content.kind === WORD_GUESS_KIND) {
+    const winners = wordWinnersOf(playedIds, content.patterns);
+    return {winners, score: winners.length > 0 ? content.patterns[winners[0]].length : 0};
+  }
+  const winners = winnersOf(playedIds, content.scores);
+  return {winners, score: content.scores[winners[0]]};
 }
 
 /** Undefined when nobody played. */
@@ -354,22 +437,21 @@ function endingOf(
   gameId: string,
   chat: Data,
   playedIds: string[],
-  scores: Record<string, number>,
+  content: Parameters<typeof outcomeOf>[1],
   endedBy?: string,
 ): GameEnding | undefined {
-  const winners = winnersOf(playedIds, scores);
-  if (winners.length === 0) {
+  if (playedIds.length === 0) {
     return undefined;
   }
   const memberIds = memberIdsOf(chat);
   const muted = mutedUids(chat.mutedBy);
   return {
+    kind: content.kind,
     chatId,
     gameId,
-    title: trimmed(chat.title) ?? GAME_NAME,
+    title: trimmed(chat.title) ?? GAME_TEXTS[content.kind].name,
     recipients: playedIds.filter((uid) => uid !== endedBy && memberIds.includes(uid) && !muted.has(uid)),
-    winners,
-    score: scores[winners[0]],
+    ...outcomeOf(playedIds, content),
   };
 }
 
@@ -393,7 +475,7 @@ export async function handleStartGame(request: CallableRequestLike, deps: GameDe
   const body = requestObject(request.data);
   const chatId = parseChatId(body.chatId);
   const {kind, level} = body;
-  if (kind !== GAME_KIND || !isLevel(level)) {
+  if (kind !== WORD_GUESS_KIND && (kind !== GAME_KIND || !isLevel(level))) {
     throw new HttpsError("invalid-argument", "Choose a game to start.");
   }
   return deps.runTransaction(async (tx) => {
@@ -404,24 +486,30 @@ export async function handleStartGame(request: CallableRequestLike, deps: GameDe
     if (activeIds.length < 2) {
       throw refusal("nobodyToPlay");
     }
-    const [count, bank, history] = await Promise.all([
-      tx.getStartCount(uid), tx.getQuestionIds(), tx.getHistory(chatId),
-    ]);
-    const quota = applyRateLimit(count, deps.now().getTime(), START_RATE_LIMIT, START_RATE_WINDOW_MS);
+    const quota = applyRateLimit(await tx.getStartCount(uid), deps.now().getTime(), START_RATE_LIMIT, START_RATE_WINDOW_MS);
     if (!quota.allowed) {
       throw new HttpsError("resource-exhausted", "You've started a lot of games. Try again in an hour.");
     }
-    const picked = pickForLevel(level, bank, history, deps.random);
+    const newGame = {chatId, starterUid: uid, finishBy: new Date(deps.now().getTime() + GAME_LENGTH_MS)};
+    if (kind === WORD_GUESS_KIND) {
+      // Never undefined: there are more than enough words.
+      const {ids: [word], history: words} = pickQuestions([...ANSWERS], await tx.getWordHistory(chatId), 1, deps.random)!;
+      const gameId = tx.createGame({...newGame, kind, word});
+      tx.setWordHistory(chatId, words);
+      tx.setStartCount(uid, quota.next);
+      return {gameId};
+    }
+    const [bank, history] = await Promise.all([tx.getQuestionIds(), tx.getHistory(chatId)]);
+    const picked = pickForLevel(level as GameLevel, bank, history, deps.random);
     const questions = picked && (await tx.getQuestions(picked.ids)).map(parseQuestion);
     if (!picked || !questions?.every((question) => question !== undefined)) {
       throw refusal("notReady");
     }
     const gameId = tx.createGame({
-      chatId,
-      level,
-      starterUid: uid,
+      ...newGame,
+      kind: GAME_KIND,
+      level: level as GameLevel,
       questions: questions.map((question) => withShuffledChoices(question, deps.random)),
-      finishBy: new Date(deps.now().getTime() + GAME_LENGTH_MS),
     });
     tx.setHistory(chatId, picked.history);
     // Here rather than before the transaction, so only games that started count.
@@ -430,17 +518,22 @@ export async function handleStartGame(request: CallableRequestLike, deps: GameDe
   });
 }
 
-/** Takes a place and returns the questions, or the first result to someone who has played. */
+/**
+ * Takes a place and returns the questions, or the first result to someone who has played. In Word
+ * Guess it returns the board so far, so a game goes on where it was left, also on another phone.
+ */
 export async function handleJoinGame(
   request: CallableRequestLike,
   deps: GameDeps,
-): Promise<{questions: Array<Omit<Question, "answer">>} | {result: GameResult}> {
+): Promise<{questions: Array<Omit<Question, "answer">>} | {result: GameResult} | WordState> {
   const {uid, chatId, gameId} = parseGame(request);
   return deps.runTransaction(async (tx) => {
     const game = await openGame(tx, chatId, gameId, uid);
-    const result = resultFor(uid, game);
-    if (result) {
-      return {result};
+    const {content} = game;
+    if (game.playedIds.includes(uid)) {
+      return content.kind === WORD_GUESS_KIND
+        ? wordStateFor(uid, game, content)
+        : {result: resultFor(uid, game, content)!};
     }
     if (await isBlockedChat(tx, game.chat)) {
       throw refusal("unavailable");
@@ -454,8 +547,27 @@ export async function handleJoinGame(
       }
       tx.addPlayer(chatId, gameId, uid);
     }
-    return {questions: game.questions.map(({text, choices}) => ({text, choices}))};
+    return content.kind === WORD_GUESS_KIND
+      ? wordStateFor(uid, game, content)
+      : {questions: content.questions.map(({text, choices}) => ({text, choices}))};
   });
+}
+
+/** Sending answers or a guess needs a place in a game that is still going. */
+async function requireTurn(tx: GameTransaction, game: OpenedGame, uid: string): Promise<void> {
+  if (await isBlockedChat(tx, game.chat)) {
+    throw refusal("unavailable");
+  }
+  if (game.isFinished) {
+    throw refusal("ended");
+  }
+  if (!game.playerIds.includes(uid)) {
+    throw refusal("notJoined");
+  }
+}
+
+function wrongGame(): HttpsError {
+  return new HttpsError("invalid-argument", "That's not how this game is played.");
 }
 
 function parseAnswers(value: unknown): number[] {
@@ -473,32 +585,28 @@ export async function handleSubmitGame(
   const {uid, chatId, gameId, body} = parseGame(request);
   const {result, ending} = await deps.runTransaction(async (tx) => {
     const game = await openGame(tx, chatId, gameId, uid);
-    const earlier = resultFor(uid, game);
+    const {content} = game;
+    if (content.kind !== GAME_KIND) {
+      throw wrongGame();
+    }
+    const earlier = resultFor(uid, game, content);
     if (earlier) {
       // Also when these answers ended the game and the first reply was lost.
       return {result: earlier, ending: undefined};
     }
-    if (await isBlockedChat(tx, game.chat)) {
-      throw refusal("unavailable");
-    }
-    if (game.isFinished) {
-      throw refusal("ended");
-    }
-    if (!game.playerIds.includes(uid)) {
-      throw refusal("notJoined");
-    }
+    await requireTurn(tx, game, uid);
     const picks = parseAnswers(body.answers);
-    const score = scoreOf(game.questions, picks);
+    const score = scoreOf(content.questions, picks);
     const playedIds = [...game.playedIds, uid];
-    const scores = {...game.scores, [uid]: score};
+    const scores = {...content.scores, [uid]: score};
     const finished = !canSomeoneStillPlay(game.activeIds, game.playerIds, playedIds);
     tx.saveAnswers(chatId, gameId, uid, picks, score);
     if (finished) {
       tx.finishGame(chatId, gameId);
     }
     return {
-      result: {score, picks, questions: game.questions, scores, finished},
-      ending: finished ? endingOf(chatId, gameId, game.chat, playedIds, scores, uid) : undefined,
+      result: {score, picks, questions: content.questions, scores, finished},
+      ending: finished ? endingOf(chatId, gameId, game.chat, playedIds, {kind: GAME_KIND, scores}, uid) : undefined,
     };
   });
   // Only the call that ended the game gets here with an ending, so it is announced once.
@@ -506,6 +614,69 @@ export async function handleSubmitGame(
     await deps.announce(ending);
   }
   return {result};
+}
+
+function parseGuess(body: Data): {guess: string; turn: number} {
+  const {guess, turn} = body;
+  if (!isGuess(guess) || !Number.isInteger(turn) || (turn as number) < 0) {
+    throw new HttpsError("invalid-argument", "Enter a word with five letters.");
+  }
+  return {guess, turn: turn as number};
+}
+
+/**
+ * Judges one guess at the word and keeps it. The last guess someone has also ends the game when
+ * there is nobody left to wait for.
+ *
+ * `turn` is how many guesses the app knew of. When that isn't how many there are, this one was
+ * sent twice or another phone was faster: then nothing is counted, and the reply says how the
+ * game stands.
+ */
+export async function handleGuessWord(request: CallableRequestLike, deps: SubmitDeps): Promise<WordState> {
+  const {uid, chatId, gameId, body} = parseGame(request);
+  const {guess, turn} = parseGuess(body);
+  const {state, ending} = await deps.runTransaction<{state: WordState; ending?: GameEnding}>(async (tx) => {
+    const game = await openGame(tx, chatId, gameId, uid);
+    const {content} = game;
+    if (content.kind !== WORD_GUESS_KIND) {
+      throw wrongGame();
+    }
+    if (game.playedIds.includes(uid)) {
+      return {state: wordStateFor(uid, game, content)};
+    }
+    await requireTurn(tx, game, uid);
+    const earlier = content.guesses[uid] ?? [];
+    if (turn !== earlier.length) {
+      return {state: wordStateFor(uid, game, content)};
+    }
+    if (!isWord(guess)) {
+      throw refusal("notAWord");
+    }
+    const guesses = [...earlier, guess];
+    const board = boardOf(guesses, content.word);
+    tx.saveGuesses(chatId, gameId, uid, guesses);
+    if (!isDone(board.marks)) {
+      return {state: {board}};
+    }
+    const playedIds = [...game.playedIds, uid];
+    const patterns = {...content.patterns, [uid]: board.marks};
+    const finished = !canSomeoneStillPlay(game.activeIds, game.playerIds, playedIds);
+    tx.savePattern(chatId, gameId, uid, board.marks);
+    if (finished) {
+      tx.finishGame(chatId, gameId);
+    }
+    return {
+      state: {result: {word: content.word, ...board, patterns, finished}},
+      ending: finished
+        ? endingOf(chatId, gameId, game.chat, playedIds, {kind: WORD_GUESS_KIND, patterns}, uid)
+        : undefined,
+    };
+  });
+  // As in handleSubmitGame, only the call that ended the game has an ending.
+  if (ending) {
+    await deps.announce(ending);
+  }
+  return state;
 }
 
 /**
@@ -525,6 +696,8 @@ export function finishDueGame(chatId: string, gameId: string, deps: GameDeps): P
     tx.finishGame(chatId, gameId);
     return isQuiet
       ? undefined
-      : endingOf(chatId, gameId, chat, stringList(game.playedIds), (results?.scores ?? {}) as Record<string, number>);
+      : endingOf(chatId, gameId, chat, stringList(game.playedIds), game.kind === WORD_GUESS_KIND
+        ? {kind: WORD_GUESS_KIND, patterns: (results?.patterns ?? {}) as Record<string, string[]>}
+        : {kind: GAME_KIND, scores: (results?.scores ?? {}) as Record<string, number>});
   });
 }

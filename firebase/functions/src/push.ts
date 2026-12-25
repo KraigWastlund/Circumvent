@@ -1,4 +1,5 @@
 import {SYSTEM_SOUND} from "./alertSounds";
+import {WORD_GUESS_KIND, WORD_GUESS_NAME} from "./wordGuess";
 
 export type MessageType = "text" | "image" | "video" | "audio";
 
@@ -193,7 +194,10 @@ export function notificationBody(message: ChatMessagePayload): string {
     return "Sent a GIF";
   }
   if (type === "text" && message.game !== null && typeof message.game === "object") {
-    const {level} = message.game as {level: string};
+    const {kind, level} = message.game as {kind: string; level: string};
+    if (kind === WORD_GUESS_KIND) {
+      return `Started a game of ${WORD_GUESS_NAME}`;
+    }
     return `Started a game of ${level.charAt(0).toUpperCase()}${level.slice(1)} Trivia`;
   }
   const question = type === "text" ? pollQuestion(message.poll) : null;

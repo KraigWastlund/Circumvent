@@ -18,6 +18,7 @@ import type {Auth} from "firebase-admin/auth";
 import {FieldPath, FieldValue, type Firestore} from "firebase-admin/firestore";
 import {HttpsError} from "firebase-functions/https";
 import {gameSecretsId} from "./games";
+import {WORD_GUESS_KIND} from "./wordGuess";
 import {requireAuthUid, type CallableRequestLike} from "./members";
 
 /**
@@ -118,7 +119,7 @@ export async function leaveChats(db: Firestore, uid: string): Promise<void> {
 }
 
 /**
- * Removes the person's place, score and answers from every game, including those in chats they
+ * Removes the person's place, score and answers or guesses from every game, including those in chats they
  * left. That frees their place in an open game. The winner isn't stored, so it changes with the
  * scores.
  */
@@ -130,14 +131,15 @@ export async function leaveGames(db: Firestore, uid: string): Promise<void> {
     await db.runTransaction(async (tx) => {
       // Read first, so this takes turns with someone else's answers to the same game.
       const [game, results, secrets] = await tx.getAll(ref, resultsRef, secretsRef);
+      const isWordGuess = game.get("kind") === WORD_GUESS_KIND;
       if (game.exists) {
         tx.update(ref, {playerIds: FieldValue.arrayRemove(uid), playedIds: FieldValue.arrayRemove(uid)});
       }
       if (results.exists) {
-        tx.update(resultsRef, new FieldPath("scores", uid), FieldValue.delete());
+        tx.update(resultsRef, new FieldPath(isWordGuess ? "patterns" : "scores", uid), FieldValue.delete());
       }
       if (secrets.exists) {
-        tx.update(secretsRef, new FieldPath("picks", uid), FieldValue.delete());
+        tx.update(secretsRef, new FieldPath(isWordGuess ? "guesses" : "picks", uid), FieldValue.delete());
       }
     });
   }
