@@ -8,7 +8,7 @@ import com.ktw.circumvent.util.FormattedText
 import org.json.JSONException
 import org.json.JSONObject
 
-/** Where [MessageDrafts] keeps its entries. */
+/** Where [MessageDrafts] and [GemMoves] keep their entries. */
 interface DraftStorage {
     fun keys(): Set<String>
 
@@ -87,8 +87,8 @@ class SavedDraft(
 }
 
 /** Left out of backups: see `backup_rules.xml` and `data_extraction_rules.xml`. */
-private class PreferencesDraftStorage(context: Context) : DraftStorage {
-    private val prefs = context.getSharedPreferences("drafts", Context.MODE_PRIVATE)
+internal class PreferencesDraftStorage(context: Context, name: String = "drafts") : DraftStorage {
+    private val prefs = context.getSharedPreferences(name, Context.MODE_PRIVATE)
 
     override fun keys(): Set<String> = prefs.all.keys.toSet()
 

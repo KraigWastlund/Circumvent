@@ -9,6 +9,7 @@
  * matches that collection, so clients can't touch it.
  */
 import {Timestamp, type Firestore} from "firebase-admin/firestore";
+import type {ChatPayload} from "./push";
 import {eventMessageId, LIST_CHANGE_TYPE, memberLabel, SYSTEM_SENDER_ID} from "./systemMessages";
 
 type Data = Record<string, unknown>;
@@ -120,7 +121,7 @@ export interface ListEvent {
 export async function postListChange(
   db: Firestore,
   event: ListEvent,
-  displayNameFor: (uid: string) => Promise<string>,
+  displayNameFor: (uid: string, chat: ChatPayload | undefined) => Promise<string>,
 ): Promise<"posted" | "combined" | "skipped"> {
   const {chatId, listId, eventId, change} = event;
   const chatRef = db.collection("chats").doc(chatId);
@@ -136,7 +137,7 @@ export async function postListChange(
   const authId = uid(event.authId);
   const actorId = change.actorId
     ?? (authId && Array.isArray(memberIds) && memberIds.includes(authId) ? authId : undefined);
-  const actor = memberLabel(actorId ? await displayNameFor(actorId) : "");
+  const actor = memberLabel(actorId ? await displayNameFor(actorId, chat.data()) : "");
   const atMs = Date.parse(event.time);
 
   return db.runTransaction(async (tx) => {

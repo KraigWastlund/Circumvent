@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -54,6 +55,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
@@ -79,6 +81,7 @@ import com.ktw.circumvent.data.VoicePlayer
 import com.ktw.circumvent.data.VoiceRecorder
 import com.ktw.circumvent.model.AvatarPalette
 import com.ktw.circumvent.model.Chat
+import com.ktw.circumvent.model.GameKind
 import com.ktw.circumvent.model.Message
 import com.ktw.circumvent.model.MessageHelpers
 import com.ktw.circumvent.model.MessageType
@@ -91,6 +94,7 @@ import com.ktw.circumvent.util.MediaLimits
 import com.ktw.circumvent.util.MediaViewerTarget
 import com.ktw.circumvent.util.MessageDeletion
 import com.ktw.circumvent.util.MessageEditing
+import com.ktw.circumvent.util.MessageMentions
 import com.ktw.circumvent.util.MessagePager
 import com.ktw.circumvent.util.ModerationLogic
 import com.ktw.circumvent.util.PendingMedia
@@ -122,16 +126,22 @@ fun ChatThreadScreen(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val outbox by MediaOutbox.shared.items.collectAsStateWithLifecycle()
-    val pendingMedia = remember(outbox, state.messages) { outbox.waitingIn(chatId, state.messages) }
+    val allStaged by MediaOutbox.shared.staged.collectAsStateWithLifecycle()
+    val staged = remember(allStaged, chatId) { allStaged.filter { it.chatId == chatId } }
+    // The list below must use this and not `state.messages`. It can be laid out again during a scroll
+    // before this screen has recomposed; reading the state there gives newer messages than
+    // `pendingMedia` was made for. A photo just sent is then in both, and the same key twice crashes.
+    val messages = state.messages
+    val pendingMedia = remember(outbox, messages) { outbox.waitingIn(chatId, messages) }
     val listState = rememberSaveable(chatId, saver = LazyListState.Saver) { LazyListState() }
     val autoScroll = remember(listState) { ChatAutoScrollController(listState, state.messages, pendingMedia) }
     val photoLibrary = rememberLauncherForActivityResult(
         ActivityResultContracts.PickMultipleVisualMedia(MediaLimits.MAX_PICKED),
     ) { uris ->
-        // Phones without the photo picker open Files instead, which has no limit.
-        uris.take(MediaLimits.MAX_PICKED).forEach {
-            MediaOutbox.shared.send(it.toString(), chatId, session.uid.orEmpty())
-        }
+        // Into the message box, to add text or take one out before sending. Some may already be
+        // there, and phones without the photo picker open Files instead, which has no limit.
+        val allFit = MediaOutbox.shared.stage(uris.map { it.toString() }, chatId, session.uid.orEmpty())
+        if (!allFit) onError("You can send up to ${MediaLimits.MAX_PICKED} photos and videos at a time.")
     }
     val camera = rememberChatCamera(
         onTaken = { MediaOutbox.shared.send(it, chatId, session.uid.orEmpty()) },
@@ -161,6 +171,7 @@ fun ChatThreadScreen(
     val draftHasFormatting by remember(viewModel) { derivedStateOf { viewModel.draft.hasFormatting } }
     // What the messages and the message box share, above the keyboard.
     var threadHeight by remember { mutableIntStateOf(0) }
+    val stagedStripHeight = with(LocalDensity.current) { StagedStripHeight.roundToPx() }
     // The effects for the message in the box, after a long press on Send.
     var isChoosingEffect by rememberSaveable { mutableStateOf(false) }
     val effects = viewModel.effects
@@ -181,18 +192,24 @@ fun ChatThreadScreen(
         state.messages.firstOrNull { it.id == id }?.let(MediaViewerTarget::of)
     }
     val people = remember(state.chat, state.messages) { ChatIdentity.people(state.chat, state.messages) }
-    val names = people.associateWith { uid -> session.profileFor(uid)?.displayName ?: "Family" }
+    val names = people.associateWith { uid -> session.profileIn(state.chat, uid)?.displayName ?: "Family" }
 
     // Group info also names the people who are invited.
     // A shared list names who checked things off, who may have left.
     val checkedOffBy = viewModel.sharedLists?.open?.content?.elements.orEmpty().mapNotNull { it.doneBy }.toSet()
-    val followed = remember(people, state.invites, checkedOffBy) {
-        people + state.invites.map { it.uid } + checkedOffBy
+    // So does a game, whose players may have left as well.
+    val players = viewModel.games.people
+    val followed = remember(people, state.invites, checkedOffBy, players) {
+        people + state.invites.map { it.uid } + checkedOffBy + players
     }
     LaunchedEffect(followed) { onShowPeople(followed) }
     // The other person in this one-to-one chat, when the user has blocked them.
     val blockedUid = ModerationLogic.blockedPerson(state.chat, session.uid, session.blockedUids)
-    val myName = session.uid?.let(session::profileFor)?.displayName
+    val myName = session.profileIn(state.chat, session.uid)?.displayName
+    val mentionPeople = remember(state.chat, session.publicProfiles, session.uid) {
+        MessageMentions.candidates(state.chat, session.uid, session::profileFor)
+    }
+    LaunchedEffect(mentionPeople) { viewModel.draft.mentionPeople = mentionPeople }
     val zone = ZoneId.systemDefault()
     val dayStarts = remember(state.messages, zone) { ThreadDays.startIds(state.messages, zone) }
     val runStarts = remember(state.messages, zone) { ThreadGrouping.runStartIds(state.messages, zone) }
@@ -239,8 +256,17 @@ fun ChatThreadScreen(
         playNew = voice?.isLiveMode == true && !recorder.isActive && video?.recorder?.isActive != true &&
             viewerTarget == null &&
             state.info == null && state.report == null && state.editDrafts.isEmpty() && viewModel.gifPicker == null &&
-            viewModel.formatEditor == null && viewModel.sharedLists == null,
+            viewModel.formatEditor == null && viewModel.sharedLists == null && viewModel.openGame == null,
         isRecording = recorder.phase == VoiceRecorder.Phase.Recording,
+    )
+
+    // Nothing else is open, so a game that was just started may take the screen.
+    val canOpenGame by rememberUpdatedState(
+        !state.accessLost && blockedUid == null && state.info == null && state.report == null &&
+            state.editDrafts.isEmpty() && viewModel.gifPicker == null && viewModel.formatEditor == null &&
+            viewModel.sharedLists == null && viewerTarget == null && reactionTarget == null && deleteTarget == null &&
+            emojiReactionTarget == null && selectableText == null && inspector == null && !isChoosingEffect &&
+            !recorder.isActive && video?.recorder?.isActive != true,
     )
 
     // Not for older messages: only something new at the bottom has to be marked read.
@@ -259,6 +285,7 @@ fun ChatThreadScreen(
             viewModel.closeGifs()
             viewModel.closeFormatEditor()
             viewModel.closeLists()
+            viewModel.closeGame()
             viewModel.cancelPickedBackground()
             recorder.cancel()
             video?.recorder?.cancel()
@@ -290,7 +317,19 @@ fun ChatThreadScreen(
 
     // Over Chat info when opened from there, so Back returns to it.
     viewModel.sharedLists?.let { lists ->
-        SharedListsScreen(lists, session, onClose = viewModel::closeLists)
+        SharedListsScreen(lists, session, state.chat, onClose = viewModel::closeLists)
+        return
+    }
+
+    viewModel.openGame?.let { play ->
+        val uid = session.uid.orEmpty()
+        val nameOf = { player: String -> session.profileIn(state.chat, player)?.displayName }
+        val isCardDeleted = state.messages.any { it.id == play.gameId && it.isDeleted }
+        when (play) {
+            is WordGuessPlay -> WordGuessScreen(play, uid, nameOf, isCardDeleted, onClose = viewModel::closeGame)
+            is TriviaPlay -> TriviaScreen(play, uid, nameOf, isCardDeleted, onClose = viewModel::closeGame)
+            is GemBlitzPlay -> GemBlitzScreen(play, uid, nameOf, isCardDeleted, onClose = viewModel::closeGame)
+        }
         return
     }
 
@@ -330,6 +369,7 @@ fun ChatThreadScreen(
             onLeave = viewModel::leave,
             onOpenLists = { viewModel.openLists() },
             onMuteChanged = viewModel::setMuted,
+            onDisplayNameChanged = viewModel::setDisplayName,
             onThreadStyleChanged = viewModel::setThreadStyle,
             onBackgroundPicked = { uri -> viewModel.pickBackground { PickedBackground.from(appContext, uri) } },
             onBackgroundRemoved = viewModel::removeBackground,
@@ -360,6 +400,7 @@ fun ChatThreadScreen(
     viewModel.formatEditor?.let { editor ->
         FormatMessageScreen(
             editor,
+            draft = viewModel.draft,
             onTextChanged = viewModel::onDraftChanged,
             onSend = viewModel::sendFormatted,
             onClose = viewModel::closeFormatEditor,
@@ -444,6 +485,8 @@ fun ChatThreadScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
+                // The keyboard's height includes the navigation bar, which `padding` already leaves free.
+                .consumeWindowInsets(padding)
                 .imePadding()
                 .onSizeChanged { threadHeight = it.height },
         ) {
@@ -468,13 +511,14 @@ fun ChatThreadScreen(
                 // Same key as the message it becomes, so that takes its place in the list.
                 items(pendingMedia.asReversed(), key = { it.id }, contentType = { "pending" }) { item ->
                     val isFirstAfterSomeoneElse = item.id == pendingMedia.first().id &&
-                        ThreadGrouping.changesSender(state.messages.lastOrNull(), item.senderId)
+                        ThreadGrouping.changesSender(messages.lastOrNull(), item.senderId)
                     Box(Modifier.padding(top = if (isFirstAfterSomeoneElse) style.senderChangeSpacing.dp else 0.dp)) {
                         SentTimeRow(timeReveal, time = null, spokenTime = null) {
                             PendingMediaBubble(
                                 item,
-                                voiceColors = if (style == ThreadStyle.BUBBLES) {
-                                    threadBubbleColors(session.profileFor(item.senderId)?.avatarColor, outgoing = true)
+                                bubbleColors = if (style == ThreadStyle.BUBBLES) {
+                                    val sender = session.profileIn(state.chat, item.senderId)
+                                    threadBubbleColors(sender?.avatarColor, sender?.bubbleTextColor, outgoing = true)
                                 } else {
                                     plainVoiceColors()
                                 },
@@ -485,16 +529,16 @@ fun ChatThreadScreen(
                         }
                     }
                 }
-                items(state.messages.asReversed(), key = { it.id }) { message ->
+                items(messages.asReversed(), key = { it.id }) { message ->
                     val outgoing = message.senderId == session.uid
-                    val profile = session.profileFor(message.senderId)
+                    val profile = session.profileIn(state.chat, message.senderId)
                     val statusText = state.chat?.let { chat ->
-                        ReadReceiptLogic.statusText(message, state.messages, chat, session.uid.orEmpty(), names)
+                        ReadReceiptLogic.statusText(message, messages, chat, session.uid.orEmpty(), names)
                     }
                     val tombstone = if (message.isDeleted) {
                         // Whoever deleted it may have left the group since.
                         val deleter = message.deletedBy ?: message.senderId
-                        val name = if (deleter == session.uid) myName else session.profileFor(deleter)?.displayName
+                        val name = session.profileIn(state.chat, deleter)?.displayName
                         Tombstone(
                             MessageDeletion.tombstoneText(message, listOfNotNull(name).associateBy { deleter }),
                             MessageDeletion.tombstoneTimeText(message, state.nowEpochMs),
@@ -514,6 +558,22 @@ fun ChatThreadScreen(
                         viewedMessageId = message.id
                     }
                     val effect = RowEffect.of(effects, message)
+                    val game = message.game?.let { kind ->
+                        val followedGame by viewModel.games.follow(message.id).collectAsStateWithLifecycle()
+                        GameCardInfo(
+                            kind,
+                            GameCardState.of(kind, followedGame, session.uid.orEmpty()) {
+                                session.profileIn(state.chat, it)?.displayName
+                            },
+                            onOpen = {
+                                if (!state.accessLost) {
+                                    VoicePlayer.shared.pause()
+                                    stopRecording()
+                                    viewModel.openGame(message.id, kind)
+                                }
+                            },
+                        )
+                    }
                     Column(
                         Modifier
                             // A bubble that grows goes over its neighbors.
@@ -568,6 +628,7 @@ fun ChatThreadScreen(
                                     onOpenMedia = onOpenMedia,
                                     onInspect = { inspector = it },
                                     effect = effect,
+                                    game = game,
                                 )
                             } else if (tombstone != null) {
                                 Box(
@@ -587,6 +648,7 @@ fun ChatThreadScreen(
                                     senderName = profile?.displayName ?: "Family",
                                     showSender = state.chat?.isGroup == true && !outgoing,
                                     senderColorHex = profile?.avatarColor,
+                                    senderTextColorHex = profile?.bubbleTextColor,
                                     senderPhotoURL = profile?.photoURL,
                                     statusText = statusText,
                                     currentUid = session.uid.orEmpty(),
@@ -596,6 +658,7 @@ fun ChatThreadScreen(
                                     onOpenMedia = onOpenMedia,
                                     onInspect = { inspector = it },
                                     effect = effect,
+                                    game = game,
                                 )
                             }
                         }
@@ -654,13 +717,18 @@ fun ChatThreadScreen(
                 }
                 if (blockedUid != null) {
                     BlockedChatBar(
-                        name = session.profileFor(blockedUid)?.displayName ?: "this person",
+                        name = session.profileIn(state.chat, blockedUid)?.displayName ?: "this person",
                         isWorking = session.changingBlockUid != null,
                         onUnblock = { onSetBlocked(blockedUid, false) },
                     )
                 } else {
+                    val isTriviaReady by viewModel.games.isTriviaReady.collectAsStateWithLifecycle()
                     voice?.let { VoiceNotices(it) }
                     video?.let { VideoClipPanel(it, threadHeight, previewAtStart = recordPicker != null) }
+                    if (!recorder.isActive && video?.recorder?.isActive != true) {
+                        StagedMediaStrip(staged, onRemove = MediaOutbox.shared::unstage, Modifier.composerBar())
+                        DraftMentionStrip(viewModel.draft, Modifier.composerBar())
+                    }
                     MessageComposer(
                         draft = viewModel.draft,
                         // Each feature adds its action here once it works.
@@ -673,6 +741,16 @@ fun ChatThreadScreen(
                             onTakePhoto = camera?.takePhoto,
                             onTakeVideo = camera?.takeVideo,
                             onGif = if (KlipyClient.shared != null) viewModel::openGifs else null,
+                            onWordGuess = {
+                                viewModel.startGame(GameKind.WordGuessGame) { canOpenGame }
+                            },
+                            onTrivia = { level ->
+                                viewModel.startGame(GameKind.TriviaGame(level)) { canOpenGame }
+                            },
+                            isTriviaReady = isTriviaReady,
+                            onGemBlitz = {
+                                viewModel.startGame(GameKind.GemBlitzGame) { canOpenGame }
+                            },
                             onLists = {
                                 stopRecording()
                                 viewModel.openLists()
@@ -684,7 +762,8 @@ fun ChatThreadScreen(
                             hasFormatting = draftHasFormatting,
                             effect = viewModel.draft.effect,
                         ),
-                        availableHeight = { threadHeight },
+                        availableHeight = { if (staged.isEmpty()) threadHeight else threadHeight - stagedStripHeight },
+                        hasMedia = staged.isNotEmpty(),
                         onDraftChanged = viewModel::onDraftChanged,
                         onSend = { viewModel.send() },
                         onChooseEffect = { isChoosingEffect = true },
@@ -741,7 +820,7 @@ fun ChatThreadScreen(
             onReport = if (ModerationLogic.canReport(message, session.uid)) {
                 {
                     stopRecording()
-                    val name = session.profileFor(message.senderId)?.displayName ?: "this person"
+                    val name = session.profileIn(state.chat, message.senderId)?.displayName ?: "this person"
                     viewModel.startReport(ReportTarget(chatId, message.senderId, name, message.id))
                     reactionTarget = null
                 }
@@ -797,10 +876,11 @@ fun ChatThreadScreen(
     }
 
     if (isChoosingEffect) {
+        val me = session.profileIn(state.chat, session.uid)
         EffectPickerSheet(
             text = viewModel.draft.formatted,
             start = viewModel.draft.effect,
-            colors = threadBubbleColors(session.uid?.let(session::profileFor)?.avatarColor, outgoing = true),
+            colors = threadBubbleColors(me?.avatarColor, me?.bubbleTextColor, outgoing = true),
             onSend = {
                 isChoosingEffect = false
                 viewModel.send(it)
@@ -898,6 +978,8 @@ private fun MessageBubble(
     showSender: Boolean,
     /** Null until the sender's profile has loaded. */
     senderColorHex: String?,
+    /** Null for Auto. */
+    senderTextColorHex: String?,
     senderPhotoURL: String?,
     statusText: String?,
     currentUid: String,
@@ -907,6 +989,7 @@ private fun MessageBubble(
     onOpenMedia: () -> Unit,
     onInspect: (TapbackAggregate) -> Unit,
     effect: RowEffect?,
+    game: GameCardInfo?,
 ) {
     val isOverPhoto = LocalThreadSurface.current.isOverPhoto
     val smallPrint = listOfNotNull(
@@ -939,10 +1022,10 @@ private fun MessageBubble(
                     modifier = Modifier.photoChip(),
                 )
             }
-            val colors = threadBubbleColors(senderColorHex, outgoing)
+            val colors = threadBubbleColors(senderColorHex, senderTextColorHex, outgoing)
             if (message.hasAttachment) {
                 Box(Modifier.messageMenuTarget(menuOpen, onMenuTarget)) {
-                    MessageAttachment(message, currentUid, colors, onOpenMedia, onLongPress)
+                    MessageAttachment(message, currentUid, colors, onOpenMedia, onLongPress, game = game)
                 }
             } else {
                 val body = rememberMessageText(message, colors.text, background = colors.solid.toRgb(), isHidden = effect?.isHidden == true)

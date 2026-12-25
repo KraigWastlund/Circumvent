@@ -1,5 +1,35 @@
 [
   {
+    "build": 69,
+    "version": "1.1",
+    "date": "2026-12-25",
+    "notes": "New: Gem Blitz in chats! Tap + > Game > Gem Blitz to start a match-3 puzzle. Everyone in the chat gets the same board and 20 moves, and the highest score wins. Swipe a gem, or tap two gems next to each other, to swap them and line up three or more. Four in a line make a striped gem that clears a row or column, an L or T makes a bomb, and five in a line make a color bomb. Gems that fall into place and match by themselves are worth even more. There is no timer, and you can leave and come back on the same device. Each chat gets one Gem Blitz a day, with a new board after midnight Mountain Time. You see everyone's scores once you finish, and the game ends when everyone has played or after 24 hours. People need this update to play."
+  },
+  {
+    "build": 68,
+    "version": "1.1",
+    "date": "2026-12-25",
+    "notes": "Changed: each chat now gets one Word Guess a day, and everyone in the chat plays the same word. If today's Word Guess is already in the chat, tapping + > Game > Word Guess opens it, and nobody can start a second one that day. If you have already played it, you see the results and a reminder to come back tomorrow. A new word is ready each day at midnight Mountain Time."
+  },
+  {
+    "build": 67,
+    "version": "1.1",
+    "date": "2026-12-25",
+    "notes": "Changed: in Word Guess, the Enter key is now on the right side of the on-screen keyboard, and the Delete key is on the left, so Enter is easier to reach with your right thumb on iPhone and iPad."
+  },
+  {
+    "build": 66,
+    "version": "1.1",
+    "date": "2026-12-25",
+    "notes": "New: Display Name. In Settings, fill in the optional Display Name and people see it in chats instead of your regular name. To use a different name in just one chat, open the chat's info and tap Display Name. That name is only for that chat, and it goes before the one from Settings. Leave either one blank to go back. Messages, replies, mentions, polls, games and notifications all use it. Search, invites and birthdays still use your regular name. Other people see your Display Name in the app once they have updated Yak Yak."
+  },
+  {
+    "build": 65,
+    "version": "1.1",
+    "date": "2026-12-25",
+    "notes": "New: Word Guess in chats! Tap + > Game > Word Guess in any chat. Everyone in the chat looks for the same secret five-letter word, in up to 6 guesses. After each guess, green means the letter is in the right spot, yellow means it is in the word but in another spot, and gray means it is not in the word. You can leave and come back, and your guesses are kept. Once you have finished, you see the word, how everyone else did, and a colored pattern of your guesses that you can share. The game ends when everyone has finished or after 24 hours, and whoever found the word in the fewest guesses wins. People need the latest Yak Yak to play."
+  },
+  {
     "build": 64,
     "version": "1.1",
     "date": "2026-12-25",

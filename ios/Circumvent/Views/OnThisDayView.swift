@@ -56,7 +56,7 @@ struct OnThisDayRow: View {
     private func accessibilityLabel(for photo: Message) -> String {
         let sender = photo.senderId == appSession.auth.userId
             ? "you"
-            : appSession.profile(for: photo.senderId)?.displayName ?? "a family member"
+            : appSession.name(for: photo.senderId, inChatId: photo.chatId) ?? "a family member"
         return "Photo from \(sender) in \(chatTitle(photo)), \(yearsAgo(photo))"
     }
 }
