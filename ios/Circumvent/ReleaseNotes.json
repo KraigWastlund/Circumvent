@@ -1,5 +1,11 @@
 [
   {
+    "build": 76,
+    "version": "1.1",
+    "date": "2026-12-25",
+    "notes": "New game: Word Hunt. Tap +, then Game, then Word Hunt. Everyone in the chat gets the same 16 letters and 90 seconds to find as many words as they can. Swipe from letter to neighboring letter, also diagonally, or tap the letters one by one and the last one twice. Longer words score a lot more. There is one game a day in each chat, and it stays open for 24 hours or until everyone has played. When it ends, the chat shows who won and the longest word each person found. The time starts when you tap Play and keeps running, even if you close the game."
+  },
+  {
     "build": 75,
     "version": "1.1",
     "date": "2026-12-25",
