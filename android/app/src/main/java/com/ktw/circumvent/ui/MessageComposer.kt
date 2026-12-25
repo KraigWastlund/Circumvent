@@ -22,6 +22,7 @@ import androidx.compose.material.icons.outlined.Checklist
 import androidx.compose.material.icons.outlined.GifBox
 import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.PhotoLibrary
+import androidx.compose.material.icons.outlined.Quiz
 import androidx.compose.material.icons.outlined.TextFormat
 import androidx.compose.material.icons.outlined.Videocam
 import androidx.compose.material3.DropdownMenu
@@ -75,6 +76,10 @@ class ComposerMenu(
     val hasFormatting: Boolean = false,
     /** Goes with the draft; was chosen in the formatting editor. */
     private val effect: MessageEffect? = null,
+    /** Starts a game of Trivia. Null until the app can play it. */
+    private val onTrivia: (() -> Unit)? = null,
+    /** Enough questions are loaded (`GameRepository.observeTriviaReady`). Without them there is no Trivia row. */
+    private val isTriviaReady: Boolean = false,
 ) {
     /** Marks the + button when the draft has more than the message box shows. */
     val badge: String? get() = effect?.symbol ?: "Aa".takeIf { hasFormatting }
@@ -91,6 +96,7 @@ class ComposerMenu(
             onTakePhoto?.let { ComposerMenuItem("Take Photo", Icons.Outlined.PhotoCamera, it) },
             onTakeVideo?.let { ComposerMenuItem("Take Video", Icons.Outlined.Videocam, it) },
             onGif?.let { ComposerMenuItem("GIF", Icons.Outlined.GifBox, it) },
+            onTrivia?.takeIf { isTriviaReady }?.let { ComposerMenuItem("Trivia", Icons.Outlined.Quiz, it) },
             onLists?.let { ComposerMenuItem("Lists", Icons.Outlined.Checklist, it) },
             onFormat?.let {
                 ComposerMenuItem(if (badge != null) "Edit Formatting" else "Format Text", Icons.Outlined.TextFormat, it)

@@ -114,6 +114,16 @@ class MessageComposerTest {
     }
 
     @Test
+    fun menuHasTriviaOnlyWhileQuestionsAreLoaded() {
+        fun labels(isReady: Boolean, onTrivia: (() -> Unit)?) =
+            ComposerMenu(onGif = {}, onLists = {}, onTrivia = onTrivia, isTriviaReady = isReady).items.map { it.label }
+        assertEquals(listOf("GIF", "Trivia", "Lists"), labels(isReady = true) {})
+        assertEquals(listOf("GIF", "Lists"), labels(isReady = false) {})
+        // Questions alone don't show a row that does nothing.
+        assertEquals(listOf("GIF", "Lists"), labels(isReady = true, onTrivia = null))
+    }
+
+    @Test
     fun boxLeavesRoomForMessages() {
         // Heights in dp: a usual phone with the keyboard up, a small one, very large text, landscape.
         assertEquals(7, composerMaxLines(400f, 136f, 24f))
