@@ -7,6 +7,7 @@ import com.ktw.circumvent.data.VoiceRecording
 import com.ktw.circumvent.model.Message
 import com.ktw.circumvent.model.MessageType
 import com.ktw.circumvent.util.ClipFormat
+import com.ktw.circumvent.util.FormattedText
 import com.ktw.circumvent.util.ImageSizing
 import com.ktw.circumvent.util.MediaException
 import com.ktw.circumvent.util.MediaKind
@@ -14,6 +15,7 @@ import com.ktw.circumvent.util.MediaLimits
 import com.ktw.circumvent.util.MediaMessageDraft
 import com.ktw.circumvent.util.PendingMedia
 import com.ktw.circumvent.util.PendingMedia.Phase
+import com.ktw.circumvent.util.PendingText
 import com.ktw.circumvent.util.UploadProgress
 import com.ktw.circumvent.util.VideoQuality
 import com.ktw.circumvent.util.waitingIn
@@ -81,6 +83,13 @@ class MediaSendingTest {
         override suspend fun send(draft: MediaMessageDraft) {
             sending.await()
             sent += draft
+        }
+
+        val texts = mutableListOf<Pair<String, String>>()
+        var textError: Exception? = null
+        override suspend fun sendText(item: PendingMedia, text: PendingText) {
+            textError?.let { throw it }
+            texts += item.id to text.text.text
         }
 
         override fun close(source: String, prepared: PreparedMedia?) {
@@ -329,5 +338,112 @@ class MediaSendingTest {
             listOf(VideoQuality(1280, 720, 5_000_000), VideoQuality(960, 540, 2_500_000)),
             VideoQuality.STEPS,
         )
+    }
+
+    private val hello = PendingText(FormattedText.plain("Hello"))
+
+    @Test
+    fun pickedPhotosWaitForSend() = runTest {
+        val outbox = outbox()
+        assertTrue(outbox.stage(listOf("photo1", "video1", "photo1"), "chat", "me"))
+        assertTrue(outbox.stage(listOf("photo1"), "chat", "me"))
+        outbox.stage(listOf("photo2"), "other", "me")
+        runCurrent()
+        assertEquals(listOf("photo1", "video1", "photo2"), outbox.staged.value.map { it.source })
+        assertTrue(outbox.items.value.isEmpty())
+
+        outbox.unstage(outbox.staged.value.first())
+        assertEquals(listOf("photo1"), steps.closed)
+
+        outbox.sendStaged("chat", "me", text = null)
+        runCurrent()
+        assertEquals(listOf(MediaKind.VIDEO), steps.sent.map { it.kind })
+        assertTrue(steps.texts.isEmpty())
+        assertEquals(listOf("photo2"), outbox.staged.value.map { it.source })
+    }
+
+    @Test
+    fun onlySoManyCanBePicked() = runTest {
+        val outbox = outbox()
+        assertTrue(outbox.stage(List(8) { "photo$it" }, "chat", "me"))
+        assertFalse(outbox.stage(List(5) { "more$it" }, "chat", "me"))
+        assertEquals(MediaLimits.MAX_PICKED, outbox.staged.value.size)
+    }
+
+    @Test
+    fun textGoesOutAfterAllItsPhotos() = runTest {
+        val outbox = outbox()
+        steps.sending = CompletableDeferred()
+        outbox.stage(listOf("photo1", "photo2"), "chat", "me")
+        outbox.sendStaged("chat", "me", hello)
+        runCurrent()
+        assertEquals(listOf(Phase.Sending, Phase.Sending, Phase.Waiting), outbox.phases())
+        assertTrue(steps.texts.isEmpty())
+
+        steps.sending.complete(Unit)
+        runCurrent()
+        assertEquals(2, steps.sent.size)
+        assertEquals(listOf("m3" to "Hello"), steps.texts)
+        assertTrue(outbox.items.value.isEmpty())
+    }
+
+    @Test
+    fun textWaitsForAFailedPhoto() = runTest {
+        val outbox = outbox()
+        steps.uploadError = MediaException("No connection")
+        outbox.stage(listOf("photo1"), "chat", "me")
+        outbox.sendStaged("chat", "me", hello)
+        runCurrent()
+        assertEquals(Phase.Waiting, outbox.phases().last())
+
+        steps.uploadError = null
+        outbox.retry("m1")
+        runCurrent()
+        assertEquals(listOf("m2" to "Hello"), steps.texts)
+    }
+
+    @Test
+    fun textStaysWhenItsOnlyPhotoIsDiscarded() = runTest {
+        val outbox = outbox()
+        steps.uploadError = MediaException("No connection")
+        outbox.stage(listOf("photo1"), "chat", "me")
+        outbox.sendStaged("chat", "me", hello)
+        runCurrent()
+        outbox.discard("m1")
+        runCurrent()
+        assertTrue(steps.texts.isEmpty())
+        assertTrue((outbox.phases().single() as Phase.Failed).canRetry)
+
+        steps.textError = MediaException("No connection")
+        outbox.retry("m2")
+        runCurrent()
+        assertTrue(outbox.phases().single() is Phase.Failed)
+
+        steps.textError = null
+        outbox.retry("m2")
+        runCurrent()
+        assertEquals(listOf("m2" to "Hello"), steps.texts)
+        assertTrue(outbox.items.value.isEmpty())
+    }
+
+    @Test
+    fun signingOutDropsPickedPhotosAndWaitingText() = runTest {
+        val outbox = outbox()
+        steps.uploadError = MediaException("No connection")
+        outbox.stage(listOf("photo1", "photo2"), "chat", "me")
+        outbox.sendStaged("chat", "me", hello)
+        runCurrent()
+        // One is sent, so once the other is gone the text would go out.
+        steps.uploadError = null
+        outbox.retry("m1")
+        runCurrent()
+        assertEquals(1, steps.sent.size)
+        assertEquals(Phase.Waiting, outbox.phases().last())
+        outbox.stage(listOf("photo3"), "chat", "me")
+        outbox.keepOnly(null)
+        runCurrent()
+        assertTrue(steps.texts.isEmpty())
+        assertTrue(outbox.items.value.isEmpty())
+        assertTrue(outbox.staged.value.isEmpty())
     }
 }

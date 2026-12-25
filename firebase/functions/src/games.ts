@@ -1,10 +1,12 @@
 /**
  * Pure logic for games in a chat. In Trivia everyone in the chat can answer the same 10
  * questions; in Word Guess they all look for the same word (see wordGuess.ts); in Gem Blitz they
- * all get the same board (see gemBlitz.ts). Each plays in
- * their own time within a day. The app can't write any of it, so nobody can see an answer before
- * playing or change a score. Firestore access is injected, as in groupInvites.ts; index.ts wires
- * it to the Admin SDK.
+ * all get the same board (see gemBlitz.ts); in Word Hunt the same letters (see wordHunt.ts); in
+ * Links the same words to sort into groups (see links.ts); in 2048 Sprint the same tiles (see
+ * sprint2048.ts); in Sudoku Mini the same Sudoku (see sudokuMini.ts). Each plays in their own time
+ * within a day. The app can't write any of it, so nobody can see an answer before playing or
+ * change a score. Firestore access is injected, as in groupInvites.ts; index.ts wires it to the
+ * Admin SDK.
  *
  * What each document holds, and who can read it, is in firestore.rules. The requests, replies
  * and refusals the app relies on are in firebase/tests/gameContract.json, which tests both sides.
@@ -20,6 +22,25 @@ import {
 } from "./gemBlitz";
 import {MAX_GROUP_MEMBERS, memberIdsOf, parseChatId, trimmed} from "./groupInvites";
 import {
+  groupsFound,
+  isLinksDone,
+  isLinksGuess,
+  LINKS_KIND,
+  LINKS_NAME,
+  linksBoardOf,
+  linksCardText,
+  linksResultText,
+  linksWinnersOf,
+  patternsOf,
+  puzzleFor,
+  secondsSince,
+  wasGuessed,
+  type JudgedGuess,
+  type LinksBoard,
+  type LinksGuess,
+} from "./links";
+import type {LinksGroup} from "./linksPuzzles";
+import {
   applyRateLimit,
   isValidDocId,
   requestObject,
@@ -28,6 +49,26 @@ import {
   type RateLimitState,
 } from "./members";
 import {mutedUids, stringList} from "./push";
+import {
+  SPRINT_KIND,
+  SPRINT_NAME,
+  sprintCardText,
+  sprintMsLeft,
+  sprintOf,
+  sprintResultText,
+  type Sprint,
+} from "./sprint2048";
+import {
+  newSudoku,
+  SUDOKU_KIND,
+  SUDOKU_NAME,
+  sudokuCardText,
+  sudokuResultText,
+  sudokuSolveOf,
+  sudokuWinnersOf,
+  type Sudoku,
+  type SudokuSolve,
+} from "./sudokuMini";
 import {memberLabel} from "./systemMessages";
 import {
   boardOf,
@@ -42,6 +83,16 @@ import {
   type WordBoard,
 } from "./wordGuess";
 import {ANSWERS} from "./wordGuessWords";
+import {
+  huntCardText,
+  huntMsLeft,
+  huntOf,
+  huntResultText,
+  newGrid,
+  WORD_HUNT_KIND,
+  WORD_HUNT_NAME,
+  type Hunt,
+} from "./wordHunt";
 
 type Data = Record<string, unknown>;
 
@@ -62,12 +113,15 @@ const LEVELS = {
 };
 const CHOICES_PER_QUESTION = 4;
 export const GAME_LENGTH_MS = 24 * 60 * 60 * 1000;
-/** A chat gets one game of Word Guess and one of Gem Blitz a day. The day is the same for everyone, wherever they are. */
+/** A chat gets one game each of every kind but Trivia a day. The day is the same for everyone, wherever they are. */
 export const GAME_TIME_ZONE = "America/Denver";
 export const START_RATE_LIMIT = 10;
 export const START_RATE_WINDOW_MS = 60 * 60 * 1000;
 
-export type GameKind = typeof GAME_KIND | typeof WORD_GUESS_KIND | typeof GEM_BLITZ_KIND;
+/** The kinds a chat gets one of a day, whose latest game is all that is kept of them. */
+export type DailyKind = typeof GEM_BLITZ_KIND | typeof WORD_HUNT_KIND | typeof LINKS_KIND | typeof SPRINT_KIND
+  | typeof SUDOKU_KIND;
+export type GameKind = typeof GAME_KIND | typeof WORD_GUESS_KIND | DailyKind;
 export type Difficulty = typeof DIFFICULTIES[number];
 export type GameLevel = keyof typeof LEVELS;
 /** Question IDs of each difficulty: those in use (config/trivia), or those a chat has had (triviaHistory). */
@@ -109,7 +163,59 @@ export interface GemResult {
   finished: boolean;
 }
 
-/** Which game of Word Guess or Gem Blitz a chat has on a day, such as "2026-01-31". */
+/** What someone gets once their time at Word Hunt is up. */
+export interface HuntResult {
+  score: number;
+  /** One's own words that counted, in the order they were found. */
+  words: string[];
+  grid: string[];
+  /** Everyone's so far. */
+  scores: Record<string, number>;
+  /** The longest word of everyone so far who found one. Nobody's other words are in here. */
+  bestWords: Record<string, string>;
+  finished: boolean;
+}
+
+/** What someone gets once they have found every group of Links or made every mistake. */
+export interface LinksResult {
+  /** All four, easiest first. */
+  groups: LinksGroup[];
+  /** One's own. Nobody else's are in here. */
+  guesses: JudgedGuess[];
+  /** The colors of each try of everyone who is done so far. */
+  patterns: Record<string, string[]>;
+  /** How long each of them took. */
+  seconds: Record<string, number>;
+  finished: boolean;
+}
+
+/** What someone gets once no move is left in their 2048 Sprint, or their time is up. */
+export interface SprintResult {
+  score: number;
+  /** Everyone's so far. */
+  scores: Record<string, number>;
+  /** The highest tile of everyone so far. */
+  topTiles: Record<string, number>;
+  finished: boolean;
+}
+
+/** What someone gets once they have solved the Sudoku. */
+export interface SudokuResult extends Sudoku {
+  /** The time of everyone so far, with their penalties. */
+  seconds: Record<string, number>;
+  /** How many wrong digits each of them entered. */
+  mistakes: Record<string, number>;
+  hints: Record<string, number>;
+  finished: boolean;
+}
+
+/** What submitGame can reply with. */
+export type SubmitResult = GameResult | GemResult | HuntResult | SprintResult | SudokuResult;
+
+/** How a game of Links stands for one person. The board is the whole one every time. */
+export type LinksState = {board: LinksBoard} | {result: LinksResult};
+
+/** Which game of a kind but Trivia a chat has on a day, such as "2026-01-31". */
 export interface DailyGame {
   day: string;
   gameId: string;
@@ -129,9 +235,9 @@ export interface GameEnding {
   gameId: string;
   title: string;
   recipients: string[];
-  /** Empty when nobody found the word. */
+  /** Empty when nobody found the word, or a group. */
   winners: string[];
-  /** Right answers or points of the winners, or how many guesses they needed. */
+  /** Right answers, points or groups of the winners, or how many guesses or seconds they needed. */
   score: number;
 }
 
@@ -301,6 +407,10 @@ export const GAME_TEXTS: Record<GameKind, {
   [GAME_KIND]: {name: GAME_NAME, card: cardText, result: resultText},
   [WORD_GUESS_KIND]: {name: WORD_GUESS_NAME, card: wordCardText, result: wordResultText},
   [GEM_BLITZ_KIND]: {name: GEM_BLITZ_NAME, card: gemCardText, result: gemResultText},
+  [WORD_HUNT_KIND]: {name: WORD_HUNT_NAME, card: huntCardText, result: huntResultText},
+  [LINKS_KIND]: {name: LINKS_NAME, card: linksCardText, result: linksResultText},
+  [SPRINT_KIND]: {name: SPRINT_NAME, card: sprintCardText, result: sprintResultText},
+  [SUDOKU_KIND]: {name: SUDOKU_NAME, card: sudokuCardText, result: sudokuResultText},
 };
 
 // ---------------------------------------------------------------
@@ -311,6 +421,10 @@ export type NewGame = {chatId: string; starterUid: string; finishBy: Date} & (
   {kind: typeof GAME_KIND; level: GameLevel; questions: Question[]}
   | {kind: typeof WORD_GUESS_KIND; word: string}
   | {kind: typeof GEM_BLITZ_KIND; seed: number}
+  | {kind: typeof WORD_HUNT_KIND; grid: string[]}
+  | {kind: typeof LINKS_KIND; groups: LinksGroup[]; words: string[]}
+  | {kind: typeof SPRINT_KIND; seed: number}
+  | {kind: typeof SUDOKU_KIND} & Sudoku
 );
 
 /** Like every Firestore transaction: all reads come before the first write. */
@@ -330,15 +444,15 @@ export interface GameTransaction {
   getHistory(chatId: string): Promise<QuestionLists>;
   /** The secret words a chat has had, oldest first, and its latest game. */
   getWordHistory(chatId: string): Promise<{words: string[]; latest?: DailyGame}>;
-  /** The chat's latest game of Gem Blitz. */
-  getLatestGems(chatId: string): Promise<DailyGame | undefined>;
+  /** The chat's latest game of a kind. */
+  getLatest(chatId: string, kind: DailyKind): Promise<DailyGame | undefined>;
   getStartCount(uid: string): Promise<Data | undefined>;
   /** Writes the card, the chat list preview, the game, its results and its secrets. Returns its id. */
   createGame(game: NewGame): string;
   /** Leaves the difficulties that aren't given as they were. */
   setHistory(chatId: string, lists: Partial<QuestionLists>): void;
   setWordHistory(chatId: string, words: string[], latest: DailyGame): void;
-  setLatestGems(chatId: string, latest: DailyGame): void;
+  setLatest(chatId: string, kind: DailyKind, latest: DailyGame): void;
   setStartCount(uid: string, state: RateLimitState): void;
   addPlayer(chatId: string, gameId: string, uid: string): void;
   saveAnswers(chatId: string, gameId: string, uid: string, picks: number[], score: number): void;
@@ -347,11 +461,22 @@ export interface GameTransaction {
   savePattern(chatId: string, gameId: string, uid: string, marks: string[]): void;
   /** Counts someone as having played Gem Blitz. */
   saveScore(chatId: string, gameId: string, uid: string, score: number): void;
+  /** Keeps when someone's time at Word Hunt, Links, 2048 Sprint or Sudoku Mini began, in milliseconds. */
+  saveStart(chatId: string, gameId: string, uid: string, startedAt: number): void;
+  /** Counts someone as having played Word Hunt. */
+  saveHunt(chatId: string, gameId: string, uid: string, hunt: Hunt): void;
+  saveLinksGuesses(chatId: string, gameId: string, uid: string, guesses: LinksGuess[]): void;
+  /** Counts someone as having played Links. */
+  saveLinks(chatId: string, gameId: string, uid: string, patterns: string[], seconds: number): void;
+  /** Counts someone as having played 2048 Sprint. */
+  saveSprint(chatId: string, gameId: string, uid: string, sprint: Sprint): void;
+  /** Counts someone as having played Sudoku Mini. */
+  saveSudoku(chatId: string, gameId: string, uid: string, solve: SudokuSolve): void;
   /** Ends the game, so finishDueGame doesn't find it again. */
   finishGame(chatId: string, gameId: string): void;
 }
 
-/** Document ID of a game's right answers and picks, its word and guesses, or its seed, in gameSecrets. */
+/** Document ID of a game's right answers and picks, its word and guesses, its seed, its grid and words, its groups and tries, or its Sudoku, in gameSecrets. */
 export function gameSecretsId(chatId: string, gameId: string): string {
   return `${chatId}_${gameId}`;
 }
@@ -421,11 +546,92 @@ interface GemContent {
   scores: Record<string, number>;
 }
 
-type GameContent = TriviaContent | WordContent | GemContent;
+interface HuntContent {
+  kind: typeof WORD_HUNT_KIND;
+  grid: string[];
+  /** When each player's time began, in milliseconds. */
+  startedAt: Record<string, number>;
+  words: Record<string, string[]>;
+  scores: Record<string, number>;
+  bestWords: Record<string, string>;
+}
+
+interface LinksContent {
+  kind: typeof LINKS_KIND;
+  groups: LinksGroup[];
+  /** All 16, in the order everyone gets them. */
+  words: string[];
+  /** When each player's time began, in milliseconds. */
+  startedAt: Record<string, number>;
+  guesses: Record<string, LinksGuess[]>;
+  patterns: Record<string, string[]>;
+  seconds: Record<string, number>;
+}
+
+interface SprintContent {
+  kind: typeof SPRINT_KIND;
+  seed: number;
+  /** When each player's time began, in milliseconds. */
+  startedAt: Record<string, number>;
+  scores: Record<string, number>;
+  topTiles: Record<string, number>;
+}
+
+interface SudokuContent extends Sudoku {
+  kind: typeof SUDOKU_KIND;
+  /** When each player's time began, in milliseconds. */
+  startedAt: Record<string, number>;
+  seconds: Record<string, number>;
+  mistakes: Record<string, number>;
+  hints: Record<string, number>;
+}
+
+type GameContent = TriviaContent | WordContent | GemContent | HuntContent | LinksContent | SprintContent | SudokuContent;
 
 function contentOf(game: Data, results: Data, secrets: Data): GameContent {
   if (game.kind === GEM_BLITZ_KIND) {
     return {kind: GEM_BLITZ_KIND, seed: secrets.seed as number, scores: results.scores as Record<string, number>};
+  }
+  if (game.kind === WORD_HUNT_KIND) {
+    return {
+      kind: WORD_HUNT_KIND,
+      grid: secrets.grid as string[],
+      startedAt: secrets.startedAt as Record<string, number>,
+      words: secrets.words as Record<string, string[]>,
+      scores: results.scores as Record<string, number>,
+      bestWords: results.bestWords as Record<string, string>,
+    };
+  }
+  if (game.kind === LINKS_KIND) {
+    return {
+      kind: LINKS_KIND,
+      groups: secrets.groups as LinksGroup[],
+      words: secrets.words as string[],
+      startedAt: secrets.startedAt as Record<string, number>,
+      guesses: secrets.guesses as Record<string, LinksGuess[]>,
+      patterns: results.patterns as Record<string, string[]>,
+      seconds: results.seconds as Record<string, number>,
+    };
+  }
+  if (game.kind === SPRINT_KIND) {
+    return {
+      kind: SPRINT_KIND,
+      seed: secrets.seed as number,
+      startedAt: secrets.startedAt as Record<string, number>,
+      scores: results.scores as Record<string, number>,
+      topTiles: results.topTiles as Record<string, number>,
+    };
+  }
+  if (game.kind === SUDOKU_KIND) {
+    return {
+      kind: SUDOKU_KIND,
+      puzzle: secrets.puzzle as string,
+      solution: secrets.solution as string,
+      startedAt: secrets.startedAt as Record<string, number>,
+      seconds: results.seconds as Record<string, number>,
+      mistakes: results.mistakes as Record<string, number>,
+      hints: results.hints as Record<string, number>,
+    };
   }
   return game.kind === WORD_GUESS_KIND
     ? {
@@ -472,6 +678,24 @@ function gemResultFor(uid: string, game: OpenedGame, {scores}: GemContent): GemR
   return game.playedIds.includes(uid) ? {score: scores[uid], scores, finished: game.isFinished} : undefined;
 }
 
+function huntResultFor(uid: string, game: OpenedGame, content: HuntContent): HuntResult | undefined {
+  const {grid, words, scores, bestWords} = content;
+  return game.playedIds.includes(uid)
+    ? {score: scores[uid], words: words[uid], grid, scores, bestWords, finished: game.isFinished}
+    : undefined;
+}
+
+function sprintResultFor(uid: string, game: OpenedGame, {scores, topTiles}: SprintContent): SprintResult | undefined {
+  return game.playedIds.includes(uid) ? {score: scores[uid], scores, topTiles, finished: game.isFinished} : undefined;
+}
+
+function sudokuResultFor(uid: string, game: OpenedGame, content: SudokuContent): SudokuResult | undefined {
+  const {puzzle, solution, seconds, mistakes, hints} = content;
+  return game.playedIds.includes(uid)
+    ? {puzzle, solution, seconds, mistakes, hints, finished: game.isFinished}
+    : undefined;
+}
+
 /** The board of someone who is still guessing, or the result of someone who is done. */
 function wordStateFor(uid: string, game: OpenedGame, {word, guesses, patterns}: WordContent): WordState {
   const board = boardOf(guesses[uid] ?? [], word);
@@ -480,10 +704,30 @@ function wordStateFor(uid: string, game: OpenedGame, {word, guesses, patterns}: 
     : {board};
 }
 
-/** The winners of any kind of game, from its results. */
-function outcomeOf(playedIds: string[], content: Pick<TriviaContent | GemContent, "kind" | "scores"> | Pick<WordContent, "kind" | "patterns">): {
-  winners: string[]; score: number;
-} {
+/** The board of someone who is still sorting, or the result of someone who is done. */
+function linksStateFor(uid: string, game: OpenedGame, content: LinksContent, now: number): LinksState {
+  const {groups, words, startedAt, guesses, patterns, seconds} = content;
+  const board = linksBoardOf(words, groups, guesses[uid] ?? [], secondsSince(startedAt[uid], now));
+  return game.playedIds.includes(uid)
+    ? {result: {groups, guesses: board.guesses, patterns, seconds, finished: game.isFinished}}
+    : {board};
+}
+
+/** What the winners of any kind of game are worked out from. */
+type Outcome = Pick<TriviaContent | GemContent | HuntContent | SprintContent, "kind" | "scores">
+  | Pick<WordContent, "kind" | "patterns">
+  | Pick<LinksContent, "kind" | "patterns" | "seconds">
+  | Pick<SudokuContent, "kind" | "seconds">;
+
+function outcomeOf(playedIds: string[], content: Outcome): {winners: string[]; score: number} {
+  if (content.kind === LINKS_KIND) {
+    const winners = linksWinnersOf(playedIds, content.patterns, content.seconds);
+    return {winners, score: winners.length > 0 ? groupsFound(content.patterns[winners[0]]) : 0};
+  }
+  if (content.kind === SUDOKU_KIND) {
+    const winners = sudokuWinnersOf(playedIds, content.seconds);
+    return {winners, score: content.seconds[winners[0]]};
+  }
   if (content.kind === WORD_GUESS_KIND) {
     const winners = wordWinnersOf(playedIds, content.patterns);
     return {winners, score: winners.length > 0 ? content.patterns[winners[0]].length : 0};
@@ -498,7 +742,7 @@ function endingOf(
   gameId: string,
   chat: Data,
   playedIds: string[],
-  content: Parameters<typeof outcomeOf>[1],
+  content: Outcome,
   endedBy?: string,
 ): GameEnding | undefined {
   if (playedIds.length === 0) {
@@ -530,7 +774,7 @@ function parseGame(request: CallableRequestLike): {uid: string; chatId: string; 
   return {uid, chatId, gameId: body.gameId, body};
 }
 
-/** The chat's game of Word Guess or Gem Blitz of today, for someone who asks for a new one. Undefined when they can have one. */
+/** The chat's game of a kind of today, for someone who asks for a new one. Undefined when they can have one. */
 async function todaysGame(
   tx: GameTransaction,
   chatId: string,
@@ -559,16 +803,38 @@ async function todaysGame(
   return {gameId, already: isOver ? "played" : "started"};
 }
 
+function isDailyKind(kind: unknown): kind is DailyKind {
+  return kind === GEM_BLITZ_KIND || kind === WORD_HUNT_KIND || kind === LINKS_KIND || kind === SPRINT_KIND
+    || kind === SUDOKU_KIND;
+}
+
+/** What everyone in a chat gets to play with that day. */
+function newContent(kind: DailyKind, chatId: string, day: string, random: () => number) {
+  switch (kind) {
+  case GEM_BLITZ_KIND:
+  case SPRINT_KIND:
+    return {kind, seed: Math.floor(random() * SEED_LIMIT)};
+  case WORD_HUNT_KIND:
+    return {kind, grid: newGrid(random)};
+  case SUDOKU_KIND:
+    return {kind, ...newSudoku(Math.floor(random() * SEED_LIMIT))};
+  case LINKS_KIND: {
+    const groups = puzzleFor(chatId, day);
+    return {kind, groups, words: shuffled(groups.flatMap(({words}) => words), random)};
+  }
+  }
+}
+
 /**
  * Starts a game and posts its card. The starter gets no place until they tap Play. A chat has one
- * game of Word Guess and one of Gem Blitz a day, the same for everyone: asking again returns it.
+ * game each of every kind but Trivia a day, the same for everyone: asking again returns it.
  */
 export async function handleStartGame(request: CallableRequestLike, deps: GameDeps): Promise<StartReply> {
   const uid = requireAuthUid(request);
   const body = requestObject(request.data);
   const chatId = parseChatId(body.chatId);
   const {kind, level} = body;
-  if (kind !== WORD_GUESS_KIND && kind !== GEM_BLITZ_KIND && (kind !== GAME_KIND || !isLevel(level))) {
+  if (kind !== WORD_GUESS_KIND && !isDailyKind(kind) && (kind !== GAME_KIND || !isLevel(level))) {
     throw new HttpsError("invalid-argument", "Choose a game to start.");
   }
   return deps.runTransaction(async (tx) => {
@@ -578,7 +844,7 @@ export async function handleStartGame(request: CallableRequestLike, deps: GameDe
     }
     const day = gameDay(deps.now());
     const had = kind === WORD_GUESS_KIND ? await tx.getWordHistory(chatId) : undefined;
-    const latest = kind === GEM_BLITZ_KIND ? await tx.getLatestGems(chatId) : had?.latest;
+    const latest = isDailyKind(kind) ? await tx.getLatest(chatId, kind) : had?.latest;
     const today = await todaysGame(tx, chatId, uid, GAME_TEXTS[kind].name, latest, day);
     if (today) {
       return today;
@@ -599,9 +865,9 @@ export async function handleStartGame(request: CallableRequestLike, deps: GameDe
       tx.setStartCount(uid, quota.next);
       return {gameId};
     }
-    if (kind === GEM_BLITZ_KIND) {
-      const gameId = tx.createGame({...newGame, kind, seed: Math.floor(deps.random() * SEED_LIMIT)});
-      tx.setLatestGems(chatId, {day, gameId});
+    if (isDailyKind(kind)) {
+      const gameId = tx.createGame({...newGame, ...newContent(kind, chatId, day, deps.random)});
+      tx.setLatest(chatId, kind, {day, gameId});
       tx.setStartCount(uid, quota.next);
       return {gameId};
     }
@@ -627,12 +893,17 @@ export async function handleStartGame(request: CallableRequestLike, deps: GameDe
 /**
  * Takes a place and returns the questions, or the first result to someone who has played. In Word
  * Guess it returns the board so far, so a game goes on where it was left, also on another phone. In
- * Gem Blitz it returns the seed, which the whole game follows from.
+ * Gem Blitz it returns the seed, which the whole game follows from. In Word Hunt it returns the
+ * grid and how much time is left: the 90 seconds begin with the first call and don't stop, so
+ * closing the app gives nobody more time to look. In Links it returns the board so far, and the
+ * first call starts the time as well. In 2048 Sprint it returns the seed and how much of the 3
+ * minutes is left. In Sudoku Mini it returns the puzzle and how long ago the first call was.
  */
 export async function handleJoinGame(
   request: CallableRequestLike,
   deps: GameDeps,
-): Promise<{questions: Array<Omit<Question, "answer">>} | {seed: number} | {result: GameResult | GemResult} | WordState> {
+): Promise<{questions: Array<Omit<Question, "answer">>} | {seed: number} | {grid: string[]; msLeft: number}
+  | {seed: number; msLeft: number} | {puzzle: string; seconds: number} | {result: SubmitResult} | WordState | LinksState> {
   const {uid, chatId, gameId} = parseGame(request);
   return deps.runTransaction(async (tx) => {
     const game = await openGame(tx, chatId, gameId, uid);
@@ -643,6 +914,14 @@ export async function handleJoinGame(
         return wordStateFor(uid, game, content);
       case GEM_BLITZ_KIND:
         return {result: gemResultFor(uid, game, content)!};
+      case WORD_HUNT_KIND:
+        return {result: huntResultFor(uid, game, content)!};
+      case LINKS_KIND:
+        return linksStateFor(uid, game, content, deps.now().getTime());
+      case SPRINT_KIND:
+        return {result: sprintResultFor(uid, game, content)!};
+      case SUDOKU_KIND:
+        return {result: sudokuResultFor(uid, game, content)!};
       default:
         return {result: resultFor(uid, game, content)!};
       }
@@ -664,6 +943,37 @@ export async function handleJoinGame(
       return wordStateFor(uid, game, content);
     case GEM_BLITZ_KIND:
       return {seed: content.seed};
+    case WORD_HUNT_KIND: {
+      const now = deps.now().getTime();
+      const startedAt = content.startedAt[uid];
+      if (startedAt === undefined) {
+        tx.saveStart(chatId, gameId, uid, now);
+      }
+      return {grid: content.grid, msLeft: huntMsLeft(startedAt ?? now, now)};
+    }
+    case LINKS_KIND: {
+      const now = deps.now().getTime();
+      if (content.startedAt[uid] === undefined) {
+        tx.saveStart(chatId, gameId, uid, now);
+      }
+      return linksStateFor(uid, game, content, now);
+    }
+    case SPRINT_KIND: {
+      const now = deps.now().getTime();
+      const startedAt = content.startedAt[uid];
+      if (startedAt === undefined) {
+        tx.saveStart(chatId, gameId, uid, now);
+      }
+      return {seed: content.seed, msLeft: sprintMsLeft(startedAt ?? now, now)};
+    }
+    case SUDOKU_KIND: {
+      const now = deps.now().getTime();
+      const startedAt = content.startedAt[uid];
+      if (startedAt === undefined) {
+        tx.saveStart(chatId, gameId, uid, now);
+      }
+      return {puzzle: content.puzzle, seconds: secondsSince(startedAt, now)};
+    }
     default:
       return {questions: content.questions.map(({text, choices}) => ({text, choices}))};
     }
@@ -703,17 +1013,130 @@ function parseGemScore(seed: number, moves: unknown): number {
   return score;
 }
 
-/** Counts someone's answers or moves once, and ends the game when there is nobody left to wait for. */
+/** Looks the words up again. What the app says the score is doesn't count. */
+function parseHunt(grid: string[], words: unknown): Hunt {
+  const hunt = huntOf(grid, words);
+  if (!hunt) {
+    throw new HttpsError("invalid-argument", "These words don't fit this game.");
+  }
+  return hunt;
+}
+
+async function submitHunt(
+  tx: GameTransaction,
+  game: OpenedGame,
+  content: HuntContent,
+  {uid, chatId, gameId, body}: ReturnType<typeof parseGame>,
+): Promise<{result: HuntResult; ending?: GameEnding}> {
+  const earlier = huntResultFor(uid, game, content);
+  if (earlier) {
+    return {result: earlier};
+  }
+  await requireTurn(tx, game, uid);
+  const hunt = parseHunt(content.grid, body.words);
+  const {words, score, bestWord} = hunt;
+  const playedIds = [...game.playedIds, uid];
+  const scores = {...content.scores, [uid]: score};
+  const bestWords = bestWord ? {...content.bestWords, [uid]: bestWord} : content.bestWords;
+  const finished = !canSomeoneStillPlay(game.activeIds, game.playerIds, playedIds);
+  tx.saveHunt(chatId, gameId, uid, hunt);
+  if (finished) {
+    tx.finishGame(chatId, gameId);
+  }
+  return {
+    result: {score, words, grid: content.grid, scores, bestWords, finished},
+    ending: finished ? endingOf(chatId, gameId, game.chat, playedIds, {kind: WORD_HUNT_KIND, scores}, uid) : undefined,
+  };
+}
+
+async function submitSprint(
+  tx: GameTransaction,
+  game: OpenedGame,
+  content: SprintContent,
+  {uid, chatId, gameId, body}: ReturnType<typeof parseGame>,
+): Promise<{result: SprintResult; ending?: GameEnding}> {
+  const earlier = sprintResultFor(uid, game, content);
+  if (earlier) {
+    return {result: earlier};
+  }
+  await requireTurn(tx, game, uid);
+  // Plays the moves again. What the app says the score is doesn't count.
+  const sprint = sprintOf(content.seed, body.moves);
+  if (!sprint) {
+    throw new HttpsError("invalid-argument", "These moves don't fit this game.");
+  }
+  const {score, topTile} = sprint;
+  const playedIds = [...game.playedIds, uid];
+  const scores = {...content.scores, [uid]: score};
+  const topTiles = {...content.topTiles, [uid]: topTile};
+  const finished = !canSomeoneStillPlay(game.activeIds, game.playerIds, playedIds);
+  tx.saveSprint(chatId, gameId, uid, sprint);
+  if (finished) {
+    tx.finishGame(chatId, gameId);
+  }
+  return {
+    result: {score, scores, topTiles, finished},
+    ending: finished ? endingOf(chatId, gameId, game.chat, playedIds, {kind: SPRINT_KIND, scores}, uid) : undefined,
+  };
+}
+
+async function submitSudoku(
+  tx: GameTransaction,
+  game: OpenedGame,
+  content: SudokuContent,
+  {uid, chatId, gameId, body}: ReturnType<typeof parseGame>,
+  now: number,
+): Promise<{result: SudokuResult; ending?: GameEnding}> {
+  const earlier = sudokuResultFor(uid, game, content);
+  if (earlier) {
+    return {result: earlier};
+  }
+  await requireTurn(tx, game, uid);
+  const solve = sudokuSolveOf(content, body, secondsSince(content.startedAt[uid], now));
+  if (!solve) {
+    throw new HttpsError("invalid-argument", "This board isn't the solution.");
+  }
+  const {puzzle, solution} = content;
+  const playedIds = [...game.playedIds, uid];
+  const seconds = {...content.seconds, [uid]: solve.seconds};
+  const mistakes = {...content.mistakes, [uid]: solve.mistakes};
+  const hints = {...content.hints, [uid]: solve.hints};
+  const finished = !canSomeoneStillPlay(game.activeIds, game.playerIds, playedIds);
+  tx.saveSudoku(chatId, gameId, uid, solve);
+  if (finished) {
+    tx.finishGame(chatId, gameId);
+  }
+  return {
+    result: {puzzle, solution, seconds, mistakes, hints, finished},
+    ending: finished ? endingOf(chatId, gameId, game.chat, playedIds, {kind: SUDOKU_KIND, seconds}, uid) : undefined,
+  };
+}
+
+/**
+ * Counts someone's answers, moves, words or board once, and ends the game when there is nobody left to
+ * wait for. The words of Word Hunt and the moves of 2048 Sprint may come after the time is up:
+ * the app stops taking new ones by itself, and without a connection it can only send them later.
+ * The time for Sudoku Mini runs until the full board gets here.
+ */
 export async function handleSubmitGame(
   request: CallableRequestLike,
   deps: SubmitDeps,
-): Promise<{result: GameResult | GemResult}> {
+): Promise<{result: SubmitResult}> {
   const {uid, chatId, gameId, body} = parseGame(request);
-  const {result, ending} = await deps.runTransaction<{result: GameResult | GemResult; ending?: GameEnding}>(async (tx) => {
+  const {result, ending} = await deps.runTransaction<{result: SubmitResult; ending?: GameEnding}>(async (tx) => {
     const game = await openGame(tx, chatId, gameId, uid);
     const {content} = game;
-    if (content.kind === WORD_GUESS_KIND) {
+    if (content.kind === WORD_GUESS_KIND || content.kind === LINKS_KIND) {
       throw wrongGame();
+    }
+    if (content.kind === WORD_HUNT_KIND) {
+      return submitHunt(tx, game, content, {uid, chatId, gameId, body});
+    }
+    if (content.kind === SPRINT_KIND) {
+      return submitSprint(tx, game, content, {uid, chatId, gameId, body});
+    }
+    if (content.kind === SUDOKU_KIND) {
+      return submitSudoku(tx, game, content, {uid, chatId, gameId, body}, deps.now().getTime());
     }
     const earlier = content.kind === GEM_BLITZ_KIND ? gemResultFor(uid, game, content) : resultFor(uid, game, content);
     if (earlier) {
@@ -820,6 +1243,86 @@ export async function handleGuessWord(request: CallableRequestLike, deps: Submit
 }
 
 /**
+ * Judges one try at a group of Links and keeps it. The last one someone has also ends the game
+ * when there is nobody left to wait for. `turn` is as in handleGuessWord. The same four words
+ * again aren't counted either.
+ */
+export async function handleGuessLinks(request: CallableRequestLike, deps: SubmitDeps): Promise<LinksState> {
+  const {uid, chatId, gameId, body} = parseGame(request);
+  const {words: sent, turn} = body;
+  const {state, ending} = await deps.runTransaction<{state: LinksState; ending?: GameEnding}>(async (tx) => {
+    const game = await openGame(tx, chatId, gameId, uid);
+    const {content} = game;
+    if (content.kind !== LINKS_KIND) {
+      throw wrongGame();
+    }
+    const now = deps.now().getTime();
+    const current = linksStateFor(uid, game, content, now);
+    if ("result" in current) {
+      return {state: current};
+    }
+    await requireTurn(tx, game, uid);
+    const earlier = content.guesses[uid] ?? [];
+    if (turn !== earlier.length) {
+      return {state: current};
+    }
+    if (!isLinksGuess(sent, current.board)) {
+      throw new HttpsError("invalid-argument", "Choose four words first.");
+    }
+    if (wasGuessed(sent, earlier)) {
+      return {state: current};
+    }
+    const guesses = [...earlier, {words: sent}];
+    const {groups} = content;
+    const seconds = secondsSince(content.startedAt[uid], now);
+    const board = linksBoardOf(content.words, groups, guesses, seconds);
+    const own = patternsOf(guesses, groups);
+    tx.saveLinksGuesses(chatId, gameId, uid, guesses);
+    if (!isLinksDone(own)) {
+      return {state: {board}};
+    }
+    const playedIds = [...game.playedIds, uid];
+    const outcome = {
+      kind: LINKS_KIND as typeof LINKS_KIND,
+      patterns: {...content.patterns, [uid]: own},
+      seconds: {...content.seconds, [uid]: seconds},
+    };
+    const finished = !canSomeoneStillPlay(game.activeIds, game.playerIds, playedIds);
+    tx.saveLinks(chatId, gameId, uid, own, seconds);
+    if (finished) {
+      tx.finishGame(chatId, gameId);
+    }
+    return {
+      state: {result: {groups, guesses: board.guesses, patterns: outcome.patterns, seconds: outcome.seconds, finished}},
+      ending: finished ? endingOf(chatId, gameId, game.chat, playedIds, outcome, uid) : undefined,
+    };
+  });
+  // As in handleSubmitGame, only the call that ended the game has an ending.
+  if (ending) {
+    await deps.announce(ending);
+  }
+  return state;
+}
+
+/** What a stored game and its results say about who won. */
+function storedOutcome(kind: unknown, results: Data | undefined): Outcome {
+  const patterns = (results?.patterns ?? {}) as Record<string, string[]>;
+  if (kind === WORD_GUESS_KIND) {
+    return {kind, patterns};
+  }
+  if (kind === LINKS_KIND) {
+    return {kind, patterns, seconds: (results?.seconds ?? {}) as Record<string, number>};
+  }
+  if (kind === SUDOKU_KIND) {
+    return {kind, seconds: (results?.seconds ?? {}) as Record<string, number>};
+  }
+  return {
+    kind: kind === GEM_BLITZ_KIND || kind === WORD_HUNT_KIND || kind === SPRINT_KIND ? kind : GAME_KIND,
+    scores: (results?.scores ?? {}) as Record<string, number>,
+  };
+}
+
+/**
  * Ends a game whose time is up. Returns who to tell; undefined when there is nobody, or when
  * the game had already ended.
  */
@@ -836,11 +1339,6 @@ export function finishDueGame(chatId: string, gameId: string, deps: GameDeps): P
     tx.finishGame(chatId, gameId);
     return isQuiet
       ? undefined
-      : endingOf(chatId, gameId, chat, stringList(game.playedIds), game.kind === WORD_GUESS_KIND
-        ? {kind: WORD_GUESS_KIND, patterns: (results?.patterns ?? {}) as Record<string, string[]>}
-        : {
-          kind: game.kind === GEM_BLITZ_KIND ? GEM_BLITZ_KIND : GAME_KIND,
-          scores: (results?.scores ?? {}) as Record<string, number>,
-        });
+      : endingOf(chatId, gameId, chat, stringList(game.playedIds), storedOutcome(game.kind, results));
   });
 }
