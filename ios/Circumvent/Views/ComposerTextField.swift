@@ -9,6 +9,8 @@ import UniformTypeIdentifiers
 struct ComposerTextField: View {
     @Binding var text: String
     var controller: ComposerController?
+    /// Who can be mentioned.
+    var mentionPeople: [MentionCandidate] = []
     /// Photos pasted into the box, in order. Nil stands for one that couldn't be read.
     var onPastePhotos: (([Data?]) -> Void)?
     @Environment(\.verticalSizeClass) private var verticalSizeClass
@@ -23,6 +25,7 @@ struct ComposerTextField: View {
         ComposerTextInput(
             text: $text,
             controller: controller,
+            mentionPeople: mentionPeople,
             onPastePhotos: onPastePhotos,
             maxLines: Self.maxLines(
                 isShortScreen: verticalSizeClass == .compact,
@@ -56,8 +59,12 @@ struct ComposerTextField: View {
 @Observable
 final class ComposerController {
     @ObservationIgnored fileprivate(set) weak var inputView: ComposerInputView?
-    /// The "@…" the cursor is in.
+    /// The name being typed at the cursor.
     fileprivate(set) var mentionQuery: MessageMentions.Query?
+    /// Names to keep as plain text. Emptied when the text is taken.
+    @ObservationIgnored let plainMentions = PlainMentions()
+    /// Goes up when the user makes a name plain text, which doesn't change the text.
+    fileprivate(set) var madePlainCount = 0
 
     /// Brings up the keyboard.
     func focus() {
@@ -83,12 +90,13 @@ final class ComposerController {
 private struct ComposerTextInput: UIViewRepresentable {
     @Binding var text: String
     let controller: ComposerController?
+    let mentionPeople: [MentionCandidate]
     let onPastePhotos: (([Data?]) -> Void)?
     let maxLines: Int
     let isOverPhoto: Bool
 
     func makeUIView(context: Context) -> ComposerInputView {
-        ComposerInputView()
+        ComposerInputView(plainMentions: controller?.plainMentions)
     }
 
     func updateUIView(_ view: ComposerInputView, context: Context) {
@@ -97,6 +105,8 @@ private struct ComposerTextInput: UIViewRepresentable {
         view.isOverPhoto = isOverPhoto
         view.onPastePhotos = onPastePhotos
         view.onMentionQueryChange = { [weak controller] in controller?.mentionQuery = $0 }
+        view.onMadePlain = { [weak controller] in controller?.madePlainCount += 1 }
+        view.mentionPeople = mentionPeople
         view.showText(text)
     }
 
@@ -119,6 +129,15 @@ final class ComposerInputView: UIView, UITextViewDelegate, NSTextStorageDelegate
         didSet { textView.onPastePhotos = onPastePhotos }
     }
     var onMentionQueryChange: ((MessageMentions.Query?) -> Void)?
+    var onMadePlain: (() -> Void)?
+    var mentionPeople: [MentionCandidate] {
+        get { mentions.people }
+        set {
+            guard newValue != mentions.people else { return }
+            mentions.people = newValue
+            updateMentionQuery()
+        }
+    }
     /// A stronger placeholder where a photo shows through the box.
     var isOverPhoto = false {
         didSet {
@@ -129,6 +148,7 @@ final class ComposerInputView: UIView, UITextViewDelegate, NSTextStorageDelegate
     private(set) var textView = ComposerTextView()
 
     private let placeholder = UILabel()
+    private let mentions: MentionHighlighter
     private let now: () -> Date
     private var echo = DictationEcho()
     /// Text last exchanged with `onTextChange` / `showText`.
@@ -140,9 +160,14 @@ final class ComposerInputView: UIView, UITextViewDelegate, NSTextStorageDelegate
     /// Last given to `onMentionQueryChange`.
     private var mentionQuery: MessageMentions.Query?
 
-    init(now: @escaping () -> Date = Date.init) {
+    init(plainMentions: PlainMentions? = nil, now: @escaping () -> Date = Date.init) {
         self.now = now
+        mentions = MentionHighlighter(plain: plainMentions ?? PlainMentions())
         super.init(frame: .zero)
+        mentions.onMadePlain = { [weak self] in
+            self?.updateMentionQuery()
+            self?.onMadePlain?()
+        }
         placeholder.text = "Yak"
         placeholder.font = .preferredFont(forTextStyle: .body)
         placeholder.adjustsFontForContentSizeCategory = true
@@ -212,7 +237,8 @@ final class ComposerInputView: UIView, UITextViewDelegate, NSTextStorageDelegate
     func insertMention(_ name: String) {
         // Picked on purpose, so never late dictation. First, because replacing reports the change.
         echo.reset()
-        guard textView.replaceMention(with: name) else { return }
+        guard textView.replaceMention(with: name, query: currentMentionQuery) else { return }
+        mentions.picked(name)
         syncFromTextView()
         updateMentionQuery()
     }
@@ -221,11 +247,18 @@ final class ComposerInputView: UIView, UITextViewDelegate, NSTextStorageDelegate
         updateMentionQuery()
     }
 
+    private var currentMentionQuery: MessageMentions.Query? {
+        MessageMentions.query(
+            in: textView.text ?? "", selection: textView.selectedRange,
+            people: mentions.people, plain: mentions.plain.keys
+        )
+    }
+
     /// Later, because this can run while SwiftUI is updating the box.
     private func updateMentionQuery() {
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
-            let query = MessageMentions.query(in: textView.text ?? "", selection: textView.selectedRange)
+            let query = currentMentionQuery
             guard query != mentionQuery else { return }
             mentionQuery = query
             onMentionQueryChange?(query)
@@ -233,6 +266,11 @@ final class ComposerInputView: UIView, UITextViewDelegate, NSTextStorageDelegate
     }
 
     // MARK: Text changes
+
+    func textView(_ changed: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String) -> Bool {
+        if changed === textView { mentions.willChange(range, to: text) }
+        return true
+    }
 
     func textViewDidChange(_ changed: UITextView) {
         guard changed === textView else { return }
@@ -279,6 +317,7 @@ final class ComposerInputView: UIView, UITextViewDelegate, NSTextStorageDelegate
     }
 
     private func report(_ text: String) {
+        mentions.textChanged()
         updateMentionQuery()
         placeholder.isHidden = !(textView.text ?? "").isEmpty
         invalidateIntrinsicContentSize()
@@ -290,6 +329,7 @@ final class ComposerInputView: UIView, UITextViewDelegate, NSTextStorageDelegate
     private func setText(_ text: String) {
         updateMentionQuery()
         textView.text = text
+        mentions.textChanged()
         placeholder.isHidden = !text.isEmpty
         invalidateIntrinsicContentSize()
     }
@@ -304,11 +344,14 @@ final class ComposerInputView: UIView, UITextViewDelegate, NSTextStorageDelegate
         view.accessibilityLabel = placeholder.text
         placeholder.isHidden = false
         addSubview(view)
+        view.onLayout = { [weak self] in self?.mentions.layout() }
+        mentions.attach(to: view)
     }
 
     private func stopObserving(_ view: ComposerTextView) {
         view.delegate = nil
         view.textStorage.delegate = nil
+        view.onLayout = nil
     }
 
     override func layoutSubviews() {
@@ -332,11 +375,11 @@ final class ComposerInputView: UIView, UITextViewDelegate, NSTextStorageDelegate
 }
 
 extension UITextView {
-    /// Replaces the mention the cursor is in with "@name " and puts the cursor after it.
-    /// False when the cursor isn't in one.
-    func replaceMention(with name: String) -> Bool {
+    /// Replaces the name being typed with "@name " and puts the cursor after it. False when
+    /// there is none. `query` is read after text still being composed is confirmed.
+    func replaceMention(with name: String, query: @autoclosure () -> MessageMentions.Query?) -> Bool {
         unmarkText()
-        guard let query = MessageMentions.query(in: text ?? "", selection: selectedRange),
+        guard let query = query(),
               let start = position(from: beginningOfDocument, offset: query.range.location),
               let end = position(from: start, offset: query.range.length),
               let range = textRange(from: start, to: end) else { return false }
@@ -355,6 +398,14 @@ final class ComposerTextView: UITextView {
     /// Takes pasted photos, which a plain text view would ignore.
     var onPastePhotos: (([Data?]) -> Void)?
     var pasteboard = UIPasteboard.general
+
+    /// Scrolled or resized.
+    var onLayout: (() -> Void)?
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        onLayout?()
+    }
 
     var isDictating: Bool { textInputMode?.primaryLanguage == "dictation" }
 
