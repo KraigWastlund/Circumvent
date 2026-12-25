@@ -1,5 +1,11 @@
 [
   {
+    "build": 66,
+    "version": "1.1",
+    "date": "2026-12-25",
+    "notes": "New: Display Name. In Settings, fill in the optional Display Name and people see it in chats instead of your regular name. To use a different name in just one chat, open the chat's info and tap Display Name. That name is only for that chat, and it goes before the one from Settings. Leave either one blank to go back. Messages, replies, mentions, polls, games and notifications all use it. Search, invites and birthdays still use your regular name. Other people see your Display Name in the app once they have updated Yak Yak."
+  },
+  {
     "build": 65,
     "version": "1.1",
     "date": "2026-12-25",
