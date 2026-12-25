@@ -28,6 +28,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.Cake
@@ -469,8 +470,16 @@ internal fun SettingsSwitchRow(
     }
 }
 
+/** With [isEditable], an orange icon and a chevron show that the row's own value can be changed. */
 @Composable
-fun SettingsRow(title: String, icon: ImageVector, subtitle: String? = null, onClick: () -> Unit) {
+fun SettingsRow(
+    title: String,
+    icon: ImageVector,
+    subtitle: String? = null,
+    isEditable: Boolean = false,
+    onClick: () -> Unit,
+) {
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -480,8 +489,11 @@ fun SettingsRow(title: String, icon: ImageVector, subtitle: String? = null, onCl
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-        SettingsRowText(title, subtitle)
+        Icon(icon, contentDescription = null, tint = if (isEditable) MaterialTheme.colorScheme.primary else muted)
+        SettingsRowText(title, subtitle, Modifier.weight(1f))
+        if (isEditable) {
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = muted)
+        }
     }
 }
 
