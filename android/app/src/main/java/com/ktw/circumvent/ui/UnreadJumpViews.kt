@@ -3,7 +3,6 @@ package com.ktw.circumvent.ui
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -44,10 +43,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
-import kotlin.math.abs
 
 /** Watches where the last read message is, and scrolls to it. For a list with `reverseLayout`. */
 internal class UnreadJumpController(
@@ -72,6 +68,7 @@ internal class UnreadJumpController(
     var isLoading by mutableStateOf(false)
         private set
 
+    private val scroller = ThreadScroller(listState)
     private var job: Job? = null
 
     /** Runs while the list is on screen. */
@@ -106,8 +103,8 @@ internal class UnreadJumpController(
     private fun look(state: ThreadState) = Look(
         state.unread,
         state.messages,
-        if (state.unread.isWaiting) rows() else emptyMap(),
-        height,
+        if (state.unread.isWaiting) scroller.rows() else emptyMap(),
+        scroller.height,
         isMoving = listState.isScrollInProgress || autoScroll.isScrollingToBottom,
         isUserManipulating = autoScroll.isUserManipulating,
     )
@@ -121,68 +118,17 @@ internal class UnreadJumpController(
         job = scope.launch {
             isLoading = true
             val isLoaded = try {
-                loadOlder(state, onLoadOlder)
+                scroller.loadOlder(state, onLoadOlder) { it.unread.spot?.isLoaded }
             } finally {
                 isLoading = false
             }
             if (!isLoaded || autoScroll.isUserManipulating) return@launch
-            autoScroll.jump(scope) { land(state, pendingCount) }
-        }
-    }
-
-    /** Loads older pages until the spot is there. False when that gets stuck. */
-    private suspend fun loadOlder(state: () -> ThreadState, onLoadOlder: () -> Unit): Boolean {
-        while (true) {
-            val current = state()
-            val spot = current.unread.spot ?: return false
-            if (spot.isLoaded) return true
-            onLoadOlder()
-            withTimeoutOrNull(LOAD_TIMEOUT_MS) {
-                snapshotFlow(state).first {
-                    it.unread.spot?.isLoaded == true || it.olderPageCount != current.olderPageCount
-                }
-            } ?: return false
-        }
-    }
-
-    /** Puts the first unread message a bit down the screen, so the last read one shows above it. */
-    private suspend fun land(state: () -> ThreadState, pendingCount: () -> Int) {
-        // How tall rows are is only known once they are on screen, so this can take a second look.
-        repeat(MAX_LANDING_STEPS) {
-            val current = state()
-            val id = current.unread.dividerId ?: return
-            val top = rows()[id]?.top
-            if (top == null) {
-                val index = pendingCount() + current.messages.asReversed().indexOfFirst { it.id == id }
-                // Messages that just loaded have to be laid out first.
-                snapshotFlow { listState.layoutInfo.totalItemsCount }.first { it > index }
-                listState.animateScrollToItem(index, -height / 2)
-            } else {
-                val distance = height * LANDING_POSITION - top
-                if (distance in -1f..1f) return
-                // Less at the beginning or end of the chat: that is as close as it gets.
-                if (abs(listState.animateScrollBy(distance)) < abs(distance) - 1) return
-            }
-        }
-    }
-
-    private val height: Int
-        get() = with(listState.layoutInfo) { viewportEndOffset - viewportStartOffset }
-
-    /** Offsets in the list count up from the bottom. */
-    private fun rows(): Map<String, UnreadJump.Row> {
-        val layout = listState.layoutInfo
-        return layout.visibleItemsInfo.associate { item ->
-            val bottom = layout.viewportEndOffset - item.offset
-            item.key.toString() to UnreadJump.Row(top = bottom - item.size, bottom = bottom)
+            autoScroll.jump(scope) { scroller.land(state, pendingCount) { it.unread.dividerId } }
         }
     }
 
     private companion object {
         const val SETTLE_MS = 300L
-        const val LOAD_TIMEOUT_MS = 10_000L
-        const val MAX_LANDING_STEPS = 4
-        const val LANDING_POSITION = 0.25f
     }
 }
 

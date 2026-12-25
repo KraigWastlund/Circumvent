@@ -1,0 +1,36 @@
+package com.ktw.circumvent
+
+import com.ktw.circumvent.data.GameSource
+import com.ktw.circumvent.data.Reading
+import com.ktw.circumvent.model.ChatGame
+import com.ktw.circumvent.model.GameKind
+import com.ktw.circumvent.model.GameResults
+import com.ktw.circumvent.model.GemBlitzEntry
+import com.ktw.circumvent.model.GemMove
+import com.ktw.circumvent.model.LinksState
+import com.ktw.circumvent.model.StartedGame
+import com.ktw.circumvent.model.TriviaEntry
+import com.ktw.circumvent.model.WordGuessState
+import com.ktw.circumvent.model.WordHuntEntry
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
+
+/** A server that does nothing. Each test's own one does what the test needs. */
+internal open class FakeGameSource : GameSource {
+    override fun observeTriviaReady(): Flow<Boolean> = emptyFlow()
+    override fun observeGame(chatId: String, gameId: String): Flow<Reading<ChatGame?>> = emptyFlow()
+    override fun observeResults(chatId: String, gameId: String): Flow<Reading<GameResults?>> = emptyFlow()
+    override suspend fun start(chatId: String, kind: GameKind): StartedGame = error("Not used")
+    override suspend fun join(chatId: String, gameId: String): WordGuessState = error("Not used")
+    override suspend fun guess(chatId: String, gameId: String, word: String, turn: Int): WordGuessState = error("Not used")
+    override suspend fun joinTrivia(chatId: String, gameId: String): TriviaEntry = error("Not used")
+    override suspend fun submit(chatId: String, gameId: String, answers: List<Int>): TriviaEntry.Played = error("Not used")
+    override suspend fun joinGemBlitz(chatId: String, gameId: String): GemBlitzEntry = error("Not used")
+    override suspend fun submitMoves(chatId: String, gameId: String, moves: List<GemMove>, score: Int): GemBlitzEntry.Played =
+        error("Not used")
+    override suspend fun joinWordHunt(chatId: String, gameId: String): WordHuntEntry = error("Not used")
+    override suspend fun submitWords(chatId: String, gameId: String, words: List<String>, score: Int): WordHuntEntry.Played =
+        error("Not used")
+    override suspend fun joinLinks(chatId: String, gameId: String): LinksState = error("Not used")
+    override suspend fun guessLinks(chatId: String, gameId: String, words: List<String>, turn: Int): LinksState = error("Not used")
+}

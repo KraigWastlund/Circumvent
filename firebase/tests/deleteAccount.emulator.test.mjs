@@ -68,6 +68,7 @@ it("deletes the caller everywhere, leaves everyone else alone, and can be repeat
     ...members, isGroup: true, createdBy: me,
     typingAt: {[me]: now}, lastReadAt: {[me]: now, bob: now}, mutedBy: {[me]: true, bob: true},
     markedUnreadAt: {[me]: now, bob: now},
+    hiddenAt: {[me]: now, bob: now},
     memberDisplayNames: {[me]: "Boss"},
   });
   for (const uid of [me, "bob"]) {
@@ -126,6 +127,7 @@ it("deletes the caller everywhere, leaves everyone else alone, and can be repeat
   assert.deepEqual(Object.keys(group.lastReadAt), ["bob"]);
   assert.deepEqual(group.mutedBy, {bob: true});
   assert.deepEqual(Object.keys(group.markedUnreadAt), ["bob"]);
+  assert.deepEqual(Object.keys(group.hiddenAt), ["bob"]);
   assert.equal(group.updatedAt.toMillis(), now.getTime());
   const dm = (await db.doc("chats/dm").get()).data();
   assert.deepEqual(dm.memberIds, [me, "bob"]);
