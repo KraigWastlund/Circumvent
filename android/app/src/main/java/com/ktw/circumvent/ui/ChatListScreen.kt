@@ -1,7 +1,7 @@
 package com.ktw.circumvent.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,7 +19,12 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.NotificationsOff
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material.icons.outlined.Bookmarks
+import androidx.compose.material.icons.outlined.MarkChatRead
+import androidx.compose.material.icons.outlined.MarkChatUnread
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -30,7 +35,10 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -50,6 +58,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.graphics.blue
@@ -75,6 +84,8 @@ fun ChatListScreen(
     onNewChat: () -> Unit,
     onSettings: () -> Unit,
     onRefresh: () -> Unit,
+    onBookmarks: () -> Unit,
+    onSetUnread: (chatId: String, unread: Boolean) -> Unit,
     /** The chat open beside the list, which is highlighted. */
     openChatId: String? = null,
 ) {
@@ -97,6 +108,9 @@ fun ChatListScreen(
                     }
                 },
                 actions = {
+                    IconButton(onClick = onBookmarks) {
+                        Icon(Icons.Outlined.Bookmarks, contentDescription = "Bookmarks")
+                    }
                     IconButton(onClick = onNewChat) {
                         Icon(Icons.Filled.Edit, contentDescription = "New chat")
                     }
@@ -147,6 +161,7 @@ fun ChatListScreen(
                             session = session,
                             isOpen = chat.id == openChatId,
                             onClick = { onOpenChat(chat.id) },
+                            onSetUnread = { unread -> onSetUnread(chat.id, unread) },
                         )
                     }
                 }
@@ -211,16 +226,31 @@ private const val ROW_AVATAR_SIZE = 54
 private const val LARGE_FONT_SCALE = 1.3f
 
 @Composable
-private fun ChatRow(chat: Chat, title: String, session: SessionState, isOpen: Boolean, onClick: () -> Unit) {
+private fun ChatRow(
+    chat: Chat,
+    title: String,
+    session: SessionState,
+    isOpen: Boolean,
+    onClick: () -> Unit,
+    onSetUnread: (Boolean) -> Unit,
+) {
     val background = if (isOpen) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.background
     val currentUid = session.uid.orEmpty()
     val unread = ReadReceiptLogic.isUnread(chat, currentUid)
     val muted = chat.isMutedBy(currentUid)
+    var isMenuOpen by remember { mutableStateOf(false) }
+    // A chat without messages has nothing to be unread.
+    val openMenu = { isMenuOpen = true }.takeIf { chat.lastMessageAtEpochMs != null }
+    Box {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .then(if (isOpen) Modifier.background(background).semantics { selected = true } else Modifier)
-            .clickable(onClick = onClick)
+            .combinedClickable(
+                onClick = onClick,
+                onLongClickLabel = "Chat options".takeIf { openMenu != null },
+                onLongClick = openMenu,
+            )
             .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -269,6 +299,22 @@ private fun ChatRow(chat: Chat, title: String, session: SessionState, isOpen: Bo
                 }
             }
         }
+    }
+    DropdownMenu(expanded = isMenuOpen, onDismissRequest = { isMenuOpen = false }, offset = DpOffset(16.dp, 0.dp)) {
+        DropdownMenuItem(
+            text = { Text(if (unread) "Mark as Read" else "Mark as Unread") },
+            leadingIcon = {
+                Icon(
+                    if (unread) Icons.Outlined.MarkChatRead else Icons.Outlined.MarkChatUnread,
+                    contentDescription = null,
+                )
+            },
+            onClick = {
+                isMenuOpen = false
+                onSetUnread(!unread)
+            },
+        )
+    }
     }
 }
 

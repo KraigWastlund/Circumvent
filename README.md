@@ -60,6 +60,8 @@ The submodule is built with `android/kraigkit.gradle.kts` instead of its own bui
 
 - Typing indicators write `chats/{chatId}.typingAt.{uid}` while composing, clear on send/empty/leave, and expire on readers after about 6 seconds.
 - Read receipts write `lastReadAt.{uid}` when a thread is open. The latest outgoing message shows Delivered/Read, unread chats get a list badge, and the iOS app icon badge shows the number of unread chats, not counting muted ones. The app sets it while open, and `onMessageCreated` sends each person's count with a push.
+- **Mark as Unread** (Android: press and hold a chat in the list) writes `markedUnreadAt.{uid}`. The chat is unread for that person while this is later than their `lastReadAt`, also when they wrote last. `lastReadAt` stays as it was, so nobody's "Read" goes away, and opening the chat on any app version ends it. `unreadChatCount` counts these chats in the badge.
+- **Bookmarks** (Android: press and hold a message > Bookmark; the list opens from the top of the chat list) are private: `users/{uid}/bookmarks/{messageId}` with only `chatId` and `createdAt`. Tapping one opens the chat at that message. They are deleted with the account.
 - Long-press a bubble to tap back with 👍 ❤️ 😂. Reactions live on `messages/{messageId}.reactions.{uid}` and can be toggled or switched.
 - On iOS the same long-press menu has Copy and Select Text for text messages (Select Text opens the message with the iOS selection handles), and Delete on your own messages.
 - Chat Info includes Mute/Unmute via `mutedBy.{uid}`. Muted chats show a bell-slash icon and skip push fan-out.

@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.google.firebase.auth.FirebaseAuth
 import com.ktw.circumvent.data.AvatarImages
 import com.ktw.circumvent.data.BirthdayRepository
+import com.ktw.circumvent.data.BookmarkRepository
 import com.ktw.circumvent.data.ChatKeys
 import com.ktw.circumvent.data.ChatRepository
 import com.ktw.circumvent.data.GemMoves
@@ -19,8 +20,10 @@ import com.ktw.circumvent.data.UserRepository
 import com.ktw.circumvent.data.keepAsking
 import com.ktw.circumvent.data.keepListening
 import com.ktw.circumvent.model.Birthday
+import com.ktw.circumvent.model.Bookmark
 import com.ktw.circumvent.model.Chat
 import com.ktw.circumvent.model.GroupInvite
+import com.ktw.circumvent.model.Message
 import com.ktw.circumvent.model.ProfileEdit
 import com.ktw.circumvent.model.PublicProfile
 import com.ktw.circumvent.model.UserProfile
@@ -76,7 +79,15 @@ data class SessionState(
     /** Shown in a dialog, whatever screen is open. */
     val notice: String? = null,
     val pendingChatId: String? = null,
+    /** Newest first. Null until they have been read. */
+    val bookmarks: List<Bookmark>? = null,
+    /** Why the bookmarks can't be read. They are retried, and [bookmarks] keeps what it had. */
+    val bookmarksError: String? = null,
+    /** The bookmarked message to show in its chat, until the chat has gone to it. */
+    val openingBookmark: Bookmark? = null,
 ) {
+    val bookmarkedIds: Set<String> by lazy { bookmarks.orEmpty().mapTo(HashSet()) { it.messageId } }
+
     val isSignedIn: Boolean get() = !uid.isNullOrBlank()
     val needsProfileSetup: Boolean get() = isSignedIn && profileLoaded && profile == null
 
@@ -124,6 +135,7 @@ class AppViewModel(
     private val chats: ChatRepository = ChatRepository(),
     private val moderation: ModerationRepository = ModerationRepository(),
     private val birthdays: BirthdayRepository = BirthdayRepository(),
+    private val bookmarks: BookmarkRepository = BookmarkRepository(),
 ) : ViewModel() {
     private val _state = MutableStateFlow(
         SessionState(uid = auth.currentUser?.uid, phoneNumber = auth.currentUser?.phoneNumber),
@@ -135,6 +147,7 @@ class AppViewModel(
     private var invitesJob: Job? = null
     private var refreshJob: Job? = null
     private var blocksJob: Job? = null
+    private var bookmarksJob: Job? = null
 
     private val publicProfileListeners = PublicProfileListeners(viewModelScope, users::observePublicProfile) { uid, profile ->
         _state.update { it.copy(publicProfiles = it.publicProfiles + (uid to profile)) }
@@ -362,6 +375,49 @@ class AppViewModel(
         return chatId
     }
 
+    /** The chat list shows the result right away, and a problem pops up on any screen. */
+    fun setUnread(chatId: String, unread: Boolean) {
+        val uid = _state.value.uid ?: return
+        viewModelScope.launch {
+            runCatching { if (unread) chats.markUnread(chatId, uid) else chats.markRead(chatId, uid) }.onFailure {
+                val notice = "Couldn't mark the chat as ${if (unread) "unread" else "read"}. Please try again."
+                updateIfSignedIn(uid) { it.copy(notice = notice) }
+            }
+        }
+    }
+
+    /** The bookmarks listener shows the result right away, and a problem pops up on any screen. */
+    fun addBookmark(message: Message) = changeBookmark("save") { uid -> add(uid, message) }
+
+    fun removeBookmark(messageId: String) = changeBookmark("remove") { uid -> remove(uid, messageId) }
+
+    private fun changeBookmark(what: String, change: suspend BookmarkRepository.(String) -> Unit) {
+        val uid = _state.value.uid ?: return
+        viewModelScope.launch {
+            runCatching { bookmarks.change(uid) }.onFailure {
+                updateIfSignedIn(uid) { it.copy(notice = "Couldn't $what that bookmark. Please try again.") }
+            }
+        }
+    }
+
+    fun retryBookmarks() {
+        val uid = _state.value.uid ?: return
+        _state.update { it.copy(bookmarksError = null) }
+        startBookmarks(uid)
+    }
+
+    fun bookmarkedMessage(bookmark: Bookmark): Flow<Reading<Message?>> =
+        chats.observeMessage(bookmark.chatId, bookmark.messageId)
+
+    /** Call before opening the chat, which then goes to the message. */
+    fun startOpeningBookmark(bookmark: Bookmark) {
+        _state.update { it.copy(openingBookmark = bookmark) }
+    }
+
+    fun finishOpeningBookmark(bookmark: Bookmark) {
+        _state.update { if (it.openingBookmark == bookmark) it.copy(openingBookmark = null) else it }
+    }
+
     /** Joins the group or declines; [onJoined] gets the chat id. */
     fun answerInvite(invite: GroupInvite, accept: Boolean, onJoined: (String) -> Unit) {
         if (_state.value.answeringInvite != null) return
@@ -457,6 +513,7 @@ class AppViewModel(
         invitesJob?.cancel()
         refreshJob?.cancel()
         blocksJob?.cancel()
+        bookmarksJob?.cancel()
         publicProfileListeners.stop()
         MediaOutbox.shared.keepOnly(uid)
         MessageDrafts.shared.keepOnly(uid)
@@ -470,6 +527,16 @@ class AppViewModel(
         ChatKeys.shared.refresh()
         startProfile(uid)
         startBlocks(uid)
+        startBookmarks(uid)
+    }
+
+    private fun startBookmarks(uid: String) {
+        bookmarksJob?.cancel()
+        bookmarksJob = viewModelScope.launch {
+            bookmarks.observe(uid)
+                .keepListening { problem -> _state.update { it.copy(bookmarksError = problem) } }
+                .collect { list -> _state.update { it.copy(bookmarks = list) } }
+        }
     }
 
     private fun startBlocks(uid: String) {
