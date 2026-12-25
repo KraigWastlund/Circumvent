@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -710,14 +711,13 @@ class ChatThreadViewModel(
 }
 
 data class NewChatState(
-    val phoneInput: String = "",
     val groupName: String = "",
     val people: NewChatPeople = NewChatPeople(),
     val error: String? = null,
     val isWorking: Boolean = false,
     val createdChatId: String? = null,
 ) {
-    val canStart: Boolean get() = !isWorking && people.canStart(phoneInput)
+    fun canStart(phoneInput: String): Boolean = !isWorking && people.canStart(phoneInput)
 }
 
 class NewChatViewModel(
@@ -729,9 +729,14 @@ class NewChatViewModel(
     private val _state = MutableStateFlow(NewChatState())
     val state: StateFlow<NewChatState> = _state.asStateFlow()
 
-    fun onPhoneChanged(value: String) {
-        val formatted = if (value.startsWith("+")) value else PhoneNumberNormalizer.formatForDisplay(value)
-        _state.update { it.copy(phoneInput = formatted, error = null) }
+    /** The phone number box, with its cursor. See [PhoneNumberField] for why it isn't in [state]. */
+    var phone by mutableStateOf(TextFieldValue())
+        private set
+
+    fun onPhoneChanged(value: TextFieldValue) {
+        // Moving the cursor comes here too, and shouldn't hide an error.
+        if (value.text != phone.text) _state.update { it.copy(error = null) }
+        phone = value
     }
 
     fun onGroupNameChanged(value: String) {
@@ -773,7 +778,7 @@ class NewChatViewModel(
      * current user's, for the name of a group created without one.
      */
     fun create(displayName: String?) = work {
-        if (_state.value.phoneInput.isNotBlank() && !addTyped()) return@work
+        if (phone.text.isNotEmpty() && !addTyped()) return@work
         val people = _state.value.people
         people.sizeError?.let {
             showError(it)
@@ -796,15 +801,10 @@ class NewChatViewModel(
 
     /** True when the typed person is now in the chat. */
     private suspend fun addTyped(): Boolean {
-        val input = _state.value.phoneInput
+        val input = phone.text
         val added = _state.value.people.addingTyped(input, currentPhone, users::lookupPhone)
-        _state.update {
-            it.copy(
-                people = added.people,
-                error = added.error,
-                phoneInput = if (added.clearsInput && it.phoneInput == input) "" else it.phoneInput,
-            )
-        }
+        _state.update { it.copy(people = added.people, error = added.error) }
+        if (added.clearsInput && phone.text == input) phone = TextFieldValue()
         return added.inChat
     }
 
