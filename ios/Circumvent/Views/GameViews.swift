@@ -2,6 +2,7 @@ import SwiftUI
 
 /// What a game card in the thread shows and does.
 struct GameCardInfo {
+    var level: TriviaLevel
     var state: GameCardState
     var onOpen: () -> Void
 }
@@ -17,7 +18,7 @@ struct GameCardContent: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             VStack(alignment: .leading, spacing: 4) {
-                Label(GameCard.previewText, systemImage: GameCard.symbol)
+                Label(info.level.title, systemImage: GameCard.symbol)
                     .font(.headline)
                 Text(state.status)
                     .font(.subheadline)
@@ -89,6 +90,7 @@ struct PlayerScoreList: View {
 
 /// The game opened from the thread, as a sheet.
 struct GameSheet: View {
+    let level: TriviaLevel
     let followed: FollowedGame?
     let uid: String
     let name: (String) -> String?
@@ -100,11 +102,12 @@ struct GameSheet: View {
     @State private var asksToLeave = false
 
     init(
-        play: GamePlay, followed: FollowedGame?, uid: String,
+        play: GamePlay, level: TriviaLevel, followed: FollowedGame?, uid: String,
         name: @escaping (String) -> String?,
         listenToCard: @escaping (@escaping (Message?) -> Void) -> () -> Void
     ) {
         _play = State(wrappedValue: play)
+        self.level = level
         self.followed = followed
         self.uid = uid
         self.name = name
@@ -120,7 +123,7 @@ struct GameSheet: View {
                 onNext: play.next,
                 onRetry: play.retrySending
             )
-            .navigationTitle(GameCard.previewText)
+            .navigationTitle(level.title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {

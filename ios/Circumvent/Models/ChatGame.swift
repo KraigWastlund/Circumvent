@@ -4,8 +4,8 @@ import Observation
 /// A game's card in the thread: a text message with a `game` map, so app versions from before
 /// games show the text. Only the server writes one; see `firebase/functions/src/games.ts`.
 enum GameCard: Codable, Equatable, Hashable, Sendable {
-    case trivia(gameId: String)
-    /// Broken, or a kind of game this app version doesn't know: shows the message's text.
+    case trivia(gameId: String, level: TriviaLevel)
+    /// Broken, or a kind or level of game this app version doesn't know: shows the message's text.
     case unsupported
 
     static let field = "game"
@@ -16,9 +16,19 @@ enum GameCard: Codable, Equatable, Hashable, Sendable {
     static func decode(_ value: Any?) -> GameCard? {
         guard let value else { return nil }
         guard let map = value as? [String: Any], map["kind"] as? String == triviaKind,
-              let id = map["id"] as? String, MediaPaths.isValidObjectId(id) else { return .unsupported }
-        return .trivia(gameId: id)
+              let id = map["id"] as? String, MediaPaths.isValidObjectId(id),
+              let level = (map["level"] as? String).flatMap(TriviaLevel.init) else { return .unsupported }
+        return .trivia(gameId: id, level: level)
     }
+}
+
+/// How hard a game is, chosen by whoever starts it. Keep the same as `LEVELS` in `games.ts`.
+enum TriviaLevel: String, CaseIterable, Codable, Sendable {
+    case easy, medium, hard, mixed
+
+    var name: String { rawValue.capitalized }
+    /// For the card and the game's screens. Everywhere else it's only `GameCard.previewText`.
+    var title: String { "\(name) Trivia" }
 }
 
 // MARK: - What the server sends

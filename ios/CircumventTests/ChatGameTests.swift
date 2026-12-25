@@ -44,9 +44,12 @@ final class ChatGameTests: XCTestCase {
 
     func testRequestsAreWhatTheFunctionsExpect() throws {
         XCTAssertEqual(
-            try encoded(GameRepository.StartRequest(chatId: "chat1", kind: GameCard.triviaKind)),
+            try encoded(GameRepository.StartRequest(chatId: "chat1", kind: GameCard.triviaKind, level: .easy)),
             try example("startGame", "request") as NSDictionary
         )
+        XCTAssertEqual(try TriviaLevel.allCases.map {
+            try encoded(GameRepository.StartRequest(chatId: "chat1", kind: GameCard.triviaKind, level: $0))["level"] as? String
+        }, ["easy", "medium", "hard", "mixed"])
         XCTAssertEqual(
             try encoded(GameRepository.GameRequest(chatId: "chat1", gameId: "game1")),
             try example("joinGame", "request") as NSDictionary
@@ -150,14 +153,25 @@ final class ChatGameTests: XCTestCase {
     // MARK: The card as a message
 
     func testCardIsReadFromTheMessage() throws {
+        XCTAssertEqual(try card().game, .trivia(gameId: "game1", level: .easy))
         XCTAssertEqual(try card().gameId, "game1")
-        XCTAssertEqual(MessageHelpers.previewText(for: try card()), "Trivia")
+        for (level, title) in [
+            "easy": "Easy Trivia", "medium": "Medium Trivia", "hard": "Hard Trivia", "mixed": "Mixed Trivia",
+        ] {
+            let message = try card(["id": "game1", "kind": "trivia", "level": level])
+            XCTAssertEqual(message.trivia?.level.title, title)
+            XCTAssertEqual(MessageHelpers.previewText(for: message), "Trivia")
+        }
         XCTAssertNil(try card(nil).game)
         XCTAssertNotNil(MessageHelpers.copyableText(for: try card(nil)))
     }
 
     func testBrokenOrUnknownGameShowsItsTextButCantBeCopiedOrEdited() throws {
-        let bad: [Any] = ["game1", ["kind": "trivia"], ["id": "a/b", "kind": "trivia"], ["id": "game1", "kind": "chess"]]
+        let bad: [Any] = [
+            "game1", ["kind": "trivia", "level": "easy"], ["id": "a/b", "kind": "trivia", "level": "easy"],
+            ["id": "game1", "kind": "chess", "level": "easy"],
+            ["id": "game1", "kind": "trivia"], ["id": "game1", "kind": "trivia", "level": "expert"],
+        ]
         for value in bad {
             let message = try card(value)
             XCTAssertNil(message.gameId, "\(value)")
@@ -603,7 +617,10 @@ final class ChatGameTests: XCTestCase {
 
         var body: some View {
             Color.clear.sheet(isPresented: $host.isOpen) {
-                GameSheet(play: play, followed: FollowedGame(game: TriviaGame()), uid: "ann", name: { _ in nil }, listenToCard: listen)
+                GameSheet(
+                    play: play, level: .easy, followed: FollowedGame(game: TriviaGame()), uid: "ann",
+                    name: { _ in nil }, listenToCard: listen
+                )
             }
         }
     }
@@ -642,12 +659,12 @@ final class ChatGameTests: XCTestCase {
     private func menu(formatting: Bool = false, starting: Bool = false) -> AttachmentMenu {
         AttachmentMenu(
             hasFormatting: formatting, isStartingGame: starting, isFormatLocked: false,
-            onLibrary: {}, onCamera: {}, onGif: {}, onPoll: {}, onTrivia: {}, onLists: {}, onFormat: {}
+            onLibrary: {}, onCamera: {}, onGif: {}, onPoll: {}, onTrivia: { _ in }, onLists: {}, onFormat: {}
         )
     }
 
     @MainActor
-    func testMenuOffersTrivia() async throws {
+    func testMenuOffersTriviaAtEveryLevel() async throws {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)
         defer { window.isHidden = true }
@@ -665,6 +682,8 @@ final class ChatGameTests: XCTestCase {
         func game() -> UIMenu? { plus.menu?.children.first { $0.title == "Game" } as? UIMenu }
         await waitUntil { game() != nil }
         XCTAssertEqual(game()?.children.map(\.title), ["Trivia"])
+        let trivia = try XCTUnwrap(game()?.children.first as? UIMenu)
+        XCTAssertEqual(trivia.children.map(\.title), ["Easy", "Medium", "Hard", "Mixed"])
     }
 
     func testMenuRedrawsOnlyForWhatItShows() {

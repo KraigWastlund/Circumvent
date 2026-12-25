@@ -38,6 +38,18 @@ final class GamePictureTests: XCTestCase {
         try await keep(ThreadPreview { rows(style: .bubbles) }, name: "card-end", look: .largeText, scrolledTo: 1)
     }
 
+    func testCardOfEveryLevel() async throws {
+        for look in Look.allCases {
+            for (part, levels) in [("easy-medium", [TriviaLevel.easy, .medium]), ("hard-mixed", [.hard, .mixed])] {
+                try await keep(ThreadPreview {
+                    ForEach(levels, id: \.self) { level in
+                        self.row(.bubbles, id: level.rawValue, isOutgoing: false, card: self.card(TriviaGame(), level: level))
+                    }
+                }, name: "card-\(part)", look: look)
+            }
+        }
+    }
+
     func testCardWithAWholeChatOf16() async throws {
         let players = (1...16).map { "Player \($0)" }
         let game = TriviaGame(isFinished: true, playerIds: players, playedIds: players)
@@ -46,7 +58,7 @@ final class GamePictureTests: XCTestCase {
             ("card-16-tied", Dictionary(uniqueKeysWithValues: players.map { ($0, 7) })),
         ] {
             let followed = FollowedGame(game: game, results: TriviaResults(questions: [], scores: scores))
-            let info = GameCardInfo(state: GameCardState(followed, uid: "Player 1") { $0 }, onOpen: {})
+            let info = GameCardInfo(level: .mixed, state: GameCardState(followed, uid: "Player 1") { $0 }, onOpen: {})
             try await keep(ThreadPreview { row(.bubbles, id: "a", isOutgoing: true, card: info) }, name: name, look: .light)
         }
     }
@@ -127,9 +139,9 @@ final class GamePictureTests: XCTestCase {
         }
     }
 
-    private func card(_ game: TriviaGame, scores: [String: Int]? = nil) -> GameCardInfo {
+    private func card(_ game: TriviaGame, level: TriviaLevel = .mixed, scores: [String: Int]? = nil) -> GameCardInfo {
         let followed = FollowedGame(game: game, results: scores.map { TriviaResults(questions: [], scores: $0) })
-        return GameCardInfo(state: GameCardState(followed, uid: "ann") { Self.names[$0] }, onOpen: {})
+        return GameCardInfo(level: level, state: GameCardState(followed, uid: "ann") { Self.names[$0] }, onOpen: {})
     }
 
     @ViewBuilder
@@ -142,7 +154,7 @@ final class GamePictureTests: XCTestCase {
     private func row(_ style: ThreadStyle, id: String, isOutgoing: Bool, card: GameCardInfo) -> some View {
         let message = Message(
             id: id, chatId: "c", senderId: isOutgoing ? "ann" : "ben", type: .text,
-            text: "Ann started Trivia. Update Yak Yak to play.", game: .trivia(gameId: id), createdAt: Date()
+            text: "Ann started Trivia. Update Yak Yak to play.", game: .trivia(gameId: id, level: card.level), createdAt: Date()
         )
         let name = isOutgoing ? "Ann" : "Ben"
         let avatar = MessageSenderAvatar(name: name, colorHex: AvatarPalette.colors[isOutgoing ? 0 : 3], photoURL: nil)
@@ -184,6 +196,7 @@ final class GamePictureTests: XCTestCase {
                 .sheet(isPresented: .constant(true)) {
                     GameSheet(
                         play: play,
+                        level: .mixed,
                         followed: FollowedGame(game: game),
                         uid: "ann",
                         name: { GamePictureTests.names[$0] },

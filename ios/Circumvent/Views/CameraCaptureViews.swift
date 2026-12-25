@@ -17,7 +17,7 @@ struct AttachmentButton: View {
     let onCaptured: (CameraCapture) -> Void
     let onGif: (GifAttachment) -> Void
     let onPoll: () -> Void
-    let onTrivia: () -> Void
+    let onTrivia: (TriviaLevel) -> Void
     let onFormat: () -> Void
     let onError: (String) -> Void
 
@@ -133,7 +133,7 @@ struct AttachmentMenu: View, Equatable {
     let onCamera: () -> Void
     let onGif: () -> Void
     let onPoll: () -> Void
-    let onTrivia: () -> Void
+    let onTrivia: (TriviaLevel) -> Void
     let onLists: () -> Void
     let onFormat: () -> Void
 
@@ -166,7 +166,11 @@ struct AttachmentMenu: View, Equatable {
                 Label("Poll", systemImage: "chart.bar.xaxis")
             }
             Menu {
-                Button(action: onTrivia) {
+                Menu {
+                    ForEach(TriviaLevel.allCases, id: \.self) { level in
+                        Button(level.name) { onTrivia(level) }
+                    }
+                } label: {
                     Label(GameCard.previewText, systemImage: GameCard.symbol)
                 }
             } label: {

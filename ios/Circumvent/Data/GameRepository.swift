@@ -8,6 +8,7 @@ final class GameRepository: GamePlaying {
     struct StartRequest: Encodable, Sendable {
         let chatId: String
         let kind: String
+        let level: TriviaLevel
     }
 
     struct GameRequest: Encodable, Sendable {
@@ -30,8 +31,10 @@ final class GameRepository: GamePlaying {
     }
 
     /// Starts a game of Trivia, which posts its card, and returns its id.
-    func start(chatId: String) async throws -> String {
-        let reply: StartReply = try await call("startGame", StartRequest(chatId: chatId, kind: GameCard.triviaKind))
+    func start(chatId: String, level: TriviaLevel) async throws -> String {
+        let reply: StartReply = try await call(
+            "startGame", StartRequest(chatId: chatId, kind: GameCard.triviaKind, level: level)
+        )
         return reply.gameId
     }
 

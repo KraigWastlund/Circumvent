@@ -939,12 +939,13 @@ struct ChatThreadView: View {
         let pollResults = message.isPoll
             ? PollMessage.results(for: message, currentUid: appSession.auth.userId ?? "")
             : nil
-        let gameCard = message.gameId.map { gameId in
+        let gameCard = message.trivia.map { gameId, level in
             GameCardInfo(
+                level: level,
                 state: GameCardState(gameFollower.games[gameId], uid: appSession.auth.userId ?? "") {
                     appSession.profile(for: $0)?.displayName
                 },
-                onOpen: { if !accessLost { openGame = OpenGame(id: gameId) } }
+                onOpen: { if !accessLost { openGame = OpenGame(id: gameId, level: level) } }
             )
         }
         let canVote = !accessLost && blockedUid == nil
@@ -1885,17 +1886,17 @@ struct ChatThreadView: View {
         if let gameId = message.gameId { gameFollower.cardAppeared(gameId, feed: gameFeed) }
     }
 
-    private func startGame() {
+    private func startGame(level: TriviaLevel) {
         guard !isStartingGame, appSession.auth.userId != nil else { return }
         isStartingGame = true
         errorMessage = nil
         Task {
             defer { isStartingGame = false }
             do {
-                let gameId = try await gameRepository.start(chatId: chatId)
+                let gameId = try await gameRepository.start(chatId: chatId, level: level)
                 // The card is in the thread for whoever is busy with something else by now.
                 guard ActiveChatTracker.shared.viewingChatId == chatId, !accessLost, !isAnythingOpen, !isRecording else { return }
-                openGame = OpenGame(id: gameId)
+                openGame = OpenGame(id: gameId, level: level)
             } catch {
                 errorMessage = error.localizedDescription
             }
@@ -2625,6 +2626,7 @@ private struct SendIcon: View {
 /// The game shown in the thread's game sheet.
 private struct OpenGame: Identifiable, Equatable {
     let id: String
+    let level: TriviaLevel
 }
 
 /// The thread's game sheet, which keeps its game up to date while it is open.
@@ -2642,6 +2644,7 @@ private struct GameSheetPresenter: ViewModifier {
             .sheet(item: $openGame) { open in
                 GameSheet(
                     play: GamePlay(chatId: chatId, gameId: open.id, server: gameRepository),
+                    level: open.level,
                     followed: follower.games[open.id],
                     uid: feed.uid,
                     name: name,
