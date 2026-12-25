@@ -264,7 +264,10 @@ private suspend fun PointerInputScope.gemGestures(onTap: (Int) -> Unit, onSwipe:
         neighborTowards(row, column, moved, threshold = maxOf(cell * 0.3f, viewConfiguration.touchSlop))?.let { other ->
             onSwipe(row * SIZE + column, other)
             // The rest of this swipe does nothing.
-            while (awaitPointerEvent().changes.onEach { it.consume() }.any { it.pressed }) Unit
+            do {
+                val rest = awaitPointerEvent().changes
+                rest.forEach { it.consume() }
+            } while (rest.any { it.pressed })
             return@awaitEachGesture
         }
     }
@@ -347,6 +350,9 @@ private fun DrawScope.scene(painter: GemPainter, scene: GemScene, progress: Floa
 /** 0, up to 1 halfway, and back. */
 private fun hump(progress: Float) = 4 * progress * (1 - progress)
 
+/** Shows on light and dark squares. */
+private val BlastColor = Color(0xFFFFB300)
+
 /** Light along the row, column or square that a special gem clears. */
 private fun DrawScope.blasts(scene: GemScene.Clear, progress: Float, cell: Float) {
     val alpha = 0.7f * (1f - progress)
@@ -357,11 +363,11 @@ private fun DrawScope.blasts(scene: GemScene.Clear, progress: Float, cell: Float
         when (scene.board[index].action) {
             GemAction.PLAIN -> Unit
             GemAction.CLEARS_ROW ->
-                drawRect(Color.White, Offset(x - reach, y - cell * 0.2f), Size(reach * 2, cell * 0.4f), alpha)
+                drawRect(BlastColor, Offset(x - reach, y - cell * 0.2f), Size(reach * 2, cell * 0.4f), alpha)
             GemAction.CLEARS_COLUMN ->
-                drawRect(Color.White, Offset(x - cell * 0.2f, y - reach), Size(cell * 0.4f, reach * 2), alpha)
-            GemAction.BOMB -> drawCircle(Color.White, cell * 1.6f * progress, Offset(x, y), alpha)
-            GemAction.COLOR_BOMB -> drawCircle(Color.White, size.width * progress, Offset(x, y), alpha * 0.6f)
+                drawRect(BlastColor, Offset(x - cell * 0.2f, y - reach), Size(cell * 0.4f, reach * 2), alpha)
+            GemAction.BOMB -> drawCircle(BlastColor, cell * 1.6f * progress, Offset(x, y), alpha)
+            GemAction.COLOR_BOMB -> drawCircle(BlastColor, size.width * progress, Offset(x, y), alpha * 0.6f)
         }
     }
 }

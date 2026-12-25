@@ -22,6 +22,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -155,7 +156,7 @@ private fun BoardPage(
             }
         }
     } else {
-        val side = min(min(maxWidth, maxHeight - HeaderHeight), GamePageWidth)
+        val side = min(min(maxWidth, maxHeight - HeaderHeight * LocalDensity.current.fontScale.coerceAtLeast(1f)), GamePageWidth)
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(Modifier.width(side), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Counter("Score", GemBlitz.number(animator.score), Modifier.weight(1f))
