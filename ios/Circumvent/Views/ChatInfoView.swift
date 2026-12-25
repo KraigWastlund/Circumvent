@@ -130,7 +130,7 @@ struct ChatInfoView: View {
                     .tint(.accentFill)
                     AlertSoundLink(target: .chat(chat.id))
                 } footer: {
-                    Text("You'll still be notified when someone mentions you with @.")
+                    if chat.isGroup { Text("You'll still be notified when someone mentions you by name.") }
                 }
 
                 ThreadStylePickerSection(selection: Binding(

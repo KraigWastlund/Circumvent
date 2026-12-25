@@ -21,7 +21,7 @@ final class MessageDraftStoreTests: XCTestCase {
         var text = RichText("Dinner at six 🍕\nBring salad ")
         text.updateStyle(in: NSRange(location: 0, length: 6)) { $0.bold = true }
         text.updateParagraphs(in: NSRange(location: 20, length: 0)) { $0.list = .bullet }
-        let draft = MessageDraft(text, replyToId: "original", restoredReplyIds: ["reply"])
+        let draft = MessageDraft(text, replyToId: "original", restoredReplyIds: ["reply"], plainMentions: ["will"])
         store.save(draft, chatId: "chat", uid: "me")
 
         let loaded = store.load(chatId: "chat", uid: "me")

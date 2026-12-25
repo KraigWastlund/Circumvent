@@ -95,7 +95,9 @@ import {
   groupTokensByUid,
   isDirectChat,
   mutedUids,
+  mentionCopy,
   mentionedMutedIds,
+  mentionedUids,
   notificationCopy,
   senderPicture,
   staleTokensFromResponses,
@@ -244,7 +246,7 @@ async function alertSounds(
 /**
  * Production FCM fan-out for new chat messages.
  * Loads chat members and the sender display name, skips the sender and muted
- * recipients (unless the message mentions them), sends to registered device tokens with
+ * recipients (unless the message mentions them, which also gets them their own text), sends to registered device tokens with
  * each person's unread chat count as the badge and their own alert sound, and prunes stale
  * tokens.
  */
@@ -298,6 +300,7 @@ export const onMessageCreated = onDocumentCreated(
     )));
     const senderName = await displayNameFor(senderId, chat);
     const copy = notificationCopy(chat, message, senderName);
+    const mention = mentionCopy(chat, message, senderName);
 
     logger.info("onMessageCreated: prepared FCM notification", {
       chatId,
@@ -323,6 +326,7 @@ export const onMessageCreated = onDocumentCreated(
       sounds,
       title: copy.title,
       body: copy.body,
+      ...(mention ? {mention: {uids: mentionedUids(message), ...mention}} : {}),
       chatId,
       messageId,
       senderId,

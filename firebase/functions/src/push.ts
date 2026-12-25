@@ -17,7 +17,7 @@ export interface ChatMessagePayload {
   poll?: unknown;
   /** Game cards are text messages that carry this map; their text is for older app versions. */
   game?: unknown;
-  /** Mentioned members: uid -> the name as written after an @ in the text. */
+  /** Mentioned members: uid -> the name as written in the text, maybe after an @. */
   mentions?: unknown;
 }
 
@@ -146,9 +146,18 @@ function pollQuestion(poll: unknown): string | null {
   return typeof question === "string" && question.trim().length > 0 ? question.trim() : null;
 }
 
+/** Whether `name` stands in the text after an @ or as whole words. */
+function isWritten(name: string, text: string): boolean {
+  if (text.includes(`@${name}`)) {
+    return true;
+  }
+  const escaped = name.replace(/[\\^$.*+?()[\]{}|/]/g, "\\$&");
+  return new RegExp(`(?<![\\p{L}\\p{N}])${escaped}(?![\\p{L}\\p{N}])`, "u").test(text);
+}
+
 /**
  * People mentioned in the message. The sender's app writes the list, so a person only counts
- * when the text really has the @ and their name: a mention can't be hidden.
+ * when their name really is in the text: a mention can't be hidden.
  */
 export function mentionedUids(message: ChatMessagePayload): Set<string> {
   const mentioned = new Set<string>();
@@ -158,7 +167,7 @@ export function mentionedUids(message: ChatMessagePayload): Set<string> {
     return mentioned;
   }
   for (const [uid, name] of Object.entries(mentions as Record<string, unknown>)) {
-    if (uid.length > 0 && typeof name === "string" && name.trim().length > 0 && text.includes(`@${name}`)) {
+    if (uid.length > 0 && typeof name === "string" && name.trim().length > 0 && isWritten(name, text)) {
       mentioned.add(uid);
     }
   }
@@ -274,6 +283,27 @@ export function notificationCopy(
   };
 }
 
+/**
+ * What people mentioned in a group read instead of `notificationCopy`: "Brenda mentioned you in
+ * Family" and the message. One-to-one chats have no mentions, so undefined.
+ */
+export function mentionCopy(
+  chat: ChatPayload,
+  message: ChatMessagePayload,
+  senderName?: string,
+): {title: string; body: string} | undefined {
+  if (isDirectChat(chat)) {
+    return undefined;
+  }
+  const sender = typeof senderName === "string" ? senderName.trim() : "";
+  const group = typeof chat.title === "string" ? chat.title.trim() : "";
+  const place = group.length > 0 ? ` in ${group}` : "";
+  return {
+    title: sender.length > 0 ? `${sender} mentioned you${place}` : `You were mentioned${place}`,
+    body: notificationBody(message),
+  };
+}
+
 export function stringList(value: unknown): string[] {
   if (!Array.isArray(value)) {
     return [];
@@ -383,6 +413,8 @@ export function buildPushMessages(input: {
   sounds?: Map<string, string>;
   title: string;
   body: string;
+  /** Replaces the title and body for the people the message mentions. */
+  mention?: {uids: Set<string>; title: string; body: string};
   chatId: string;
   messageId: string;
   /** The iOS app plays this person's sound while it is open. */
@@ -401,9 +433,10 @@ export function buildPushMessages(input: {
   const tag = chatNotificationTag(input.chatId, input.sentAtMs, input.messageId);
   return input.devices.map(({uid, token}) => {
     const badge = input.badges.get(uid);
+    const {title, body} = input.mention?.uids.has(uid) ? input.mention : input;
     return {
       token,
-      notification: {title: input.title, body: input.body},
+      notification: {title, body},
       data: {
         chatId: input.chatId,
         messageId: input.messageId,
@@ -422,7 +455,7 @@ export function buildPushMessages(input: {
       apns: {
         payload: {
           aps: {
-            alert: {title: input.title, body: input.body},
+            alert: {title, body},
             sound: input.sounds?.get(uid) ?? SYSTEM_SOUND,
             category: MESSAGE_CATEGORY,
             ...(badge === undefined ? {} : {badge}),
