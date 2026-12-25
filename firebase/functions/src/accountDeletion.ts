@@ -18,6 +18,8 @@ import type {Auth} from "firebase-admin/auth";
 import {FieldPath, FieldValue, type Firestore} from "firebase-admin/firestore";
 import {HttpsError} from "firebase-functions/https";
 import {gameSecretsId} from "./games";
+import {LINKS_KIND} from "./links";
+import {SPRINT_KIND} from "./sprint2048";
 import {WORD_GUESS_KIND} from "./wordGuess";
 import {WORD_HUNT_KIND} from "./wordHunt";
 import {requireAuthUid, type CallableRequestLike} from "./members";
@@ -131,6 +133,14 @@ export async function leaveChats(db: Firestore, uid: string): Promise<void> {
   }
 }
 
+/** For each kind of game but Trivia and Gem Blitz, the maps by person in its results and its secrets. */
+const FIELDS_BY_PERSON: Record<string, [string[], string[]]> = {
+  [WORD_GUESS_KIND]: [["patterns"], ["guesses"]],
+  [WORD_HUNT_KIND]: [["scores", "bestWords"], ["words", "startedAt"]],
+  [LINKS_KIND]: [["patterns", "seconds"], ["guesses", "startedAt"]],
+  [SPRINT_KIND]: [["scores", "topTiles"], ["startedAt"]],
+};
+
 /**
  * Removes the person's place, score and answers, guesses or words from every game, including those in chats they
  * left. That frees their place in an open game. The winner isn't stored, so it changes with the
@@ -145,9 +155,7 @@ export async function leaveGames(db: Firestore, uid: string): Promise<void> {
       // Read first, so this takes turns with someone else's answers to the same game.
       const [game, results, secrets] = await tx.getAll(ref, resultsRef, secretsRef);
       const kind = game.get("kind");
-      const [inResults, inSecrets] = kind === WORD_GUESS_KIND
-        ? [["patterns"], ["guesses"]]
-        : kind === WORD_HUNT_KIND ? [["scores", "bestWords"], ["words", "startedAt"]] : [["scores"], ["picks"]];
+      const [inResults, inSecrets] = FIELDS_BY_PERSON[kind] ?? [["scores"], ["picks"]];
       if (game.exists) {
         tx.update(ref, {playerIds: FieldValue.arrayRemove(uid), playedIds: FieldValue.arrayRemove(uid)});
       }
