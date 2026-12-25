@@ -1,5 +1,11 @@
 [
   {
+    "build": 65,
+    "version": "1.1",
+    "date": "2026-12-25",
+    "notes": "New: Word Guess in chats! Tap + > Game > Word Guess in any chat. Everyone in the chat looks for the same secret five-letter word, in up to 6 guesses. After each guess, green means the letter is in the right spot, yellow means it is in the word but in another spot, and gray means it is not in the word. You can leave and come back, and your guesses are kept. Once you have finished, you see the word, how everyone else did, and a colored pattern of your guesses that you can share. The game ends when everyone has finished or after 24 hours, and whoever found the word in the fewest guesses wins. People need the latest Yak Yak to play."
+  },
+  {
     "build": 64,
     "version": "1.1",
     "date": "2026-12-25",
