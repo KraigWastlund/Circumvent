@@ -4,7 +4,7 @@ import FirebaseFunctions
 
 /// Games go through Cloud Functions, so nobody can see an answer before playing or change a
 /// score. The app only reads what the rules allow.
-final class GameRepository: GamePlaying, WordGuessPlaying, GemBlitzPlaying, WordHuntPlaying {
+final class GameRepository: GamePlaying, WordGuessPlaying, GemBlitzPlaying, WordHuntPlaying, LinksPlaying {
     struct StartRequest: Encodable, Sendable {
         let chatId: String
         let kind: String
@@ -23,6 +23,7 @@ final class GameRepository: GamePlaying, WordGuessPlaying, GemBlitzPlaying, Word
             case .wordGuess: self.init(chatId: chatId, kind: GameCard.wordGuessKind)
             case .gemBlitz: self.init(chatId: chatId, kind: GameCard.gemBlitzKind)
             case .wordHunt: self.init(chatId: chatId, kind: GameCard.wordHuntKind)
+            case .links: self.init(chatId: chatId, kind: GameCard.linksKind)
             }
         }
     }
@@ -60,6 +61,13 @@ final class GameRepository: GamePlaying, WordGuessPlaying, GemBlitzPlaying, Word
         let words: [String]
         /// Only for the server's log: it works the score out itself.
         let score: Int
+    }
+
+    struct LinksRequest: Encodable, Sendable {
+        let chatId: String
+        let gameId: String
+        let words: [String]
+        let turn: Int
     }
 
     struct StartReply: Decodable, Sendable {
@@ -126,6 +134,14 @@ final class GameRepository: GamePlaying, WordGuessPlaying, GemBlitzPlaying, Word
             "submitGame", WordsRequest(chatId: chatId, gameId: gameId, words: words, score: score)
         )
         return reply.result
+    }
+
+    func joinLinks(chatId: String, gameId: String) async throws -> LinksEntry {
+        try await call("joinGame", GameRequest(chatId: chatId, gameId: gameId))
+    }
+
+    func guessLinks(chatId: String, gameId: String, words: [String], turn: Int) async throws -> LinksEntry {
+        try await call("guessLinks", LinksRequest(chatId: chatId, gameId: gameId, words: words, turn: turn))
     }
 
     private func call<Request: Encodable & Sendable, Reply: Decodable & Sendable>(

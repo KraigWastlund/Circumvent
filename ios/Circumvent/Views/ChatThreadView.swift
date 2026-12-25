@@ -2795,6 +2795,14 @@ private struct GameSheetPresenter: ViewModifier {
                         name: name,
                         listenToCard: listenToCard
                     )
+                case .links:
+                    LinksSheet(
+                        play: LinksPlay(chatId: chatId, gameId: open.id, server: gameRepository, today: open.today),
+                        followed: follower.games[open.id],
+                        uid: feed.uid,
+                        name: name,
+                        listenToCard: listenToCard
+                    )
                 case .gemBlitz, .wordHunt:
                     EmptyView()
                 }
