@@ -56,6 +56,18 @@ enum MessageTextFont {
     /// Sticky Note's handwriting.
     case handwriting
 
+    /// Point size of a message of only `count` emoji. Fewer are bigger, and three with spaces
+    /// between them still fit on a Sticky Note.
+    func bigEmojiSize(count: Int) -> CGFloat {
+        switch (self, count) {
+        case (.footnote, 1): return 44
+        case (.footnote, _): return 36
+        case (_, 1): return 64
+        case (_, 2): return 54
+        default: return 46
+        }
+    }
+
     /// - Parameter lightBase: Handwriting is bold already, so in a message with bold parts the
     ///   other words get the light version.
     func font(for style: RichTextStyle, lightBase: Bool) -> Font {
@@ -93,6 +105,42 @@ enum MessageTextFont {
     }
 }
 
+/// Messages of only one to three emoji are shown big, almost like a picture (#234).
+enum BigEmoji {
+    static let maxCount = 3
+
+    /// How many emoji the message has, or nil when it is not shown big: it has other text, more
+    /// emoji, more lines, or formatting that shows on emoji.
+    static func count(in richText: RichText) -> Int? {
+        guard let count = count(in: richText.text), richText.hasPlainParagraphs,
+              richText.styles.allSatisfy({
+                  $0.size != .small && $0.highlight == nil && !$0.underline && !$0.strikethrough
+              })
+        else { return nil }
+        return count
+    }
+
+    static func count(in text: String) -> Int? {
+        var count = 0
+        for character in text where character != " " {
+            guard count < maxCount, isEmoji(character) else { return nil }
+            count += 1
+        }
+        return count == 0 ? nil : count
+    }
+
+    /// Whether the character is drawn as a color emoji. Digits, ©, and the like count as emoji
+    /// in Unicode, but are plain text unless they ask to be drawn as one.
+    static func isEmoji(_ character: Character) -> Bool {
+        let scalars = character.unicodeScalars
+        guard let first = scalars.first, first.properties.isEmoji,
+              !scalars.contains("\u{FE0E}") else { return false }
+        if first.isASCII { return scalars.contains("\u{20E3}") }
+        return first.properties.isEmojiPresentation
+            || scalars.dropFirst().contains { $0 == "\u{FE0F}" || $0.properties.isEmojiModifier }
+    }
+}
+
 /// A message's text with its formatting, tappable links and mentions. Plain messages without
 /// links or mentions look exactly like a plain `Text`.
 struct FormattedMessageText: View {
@@ -109,10 +157,14 @@ struct FormattedMessageText: View {
 
     @Environment(\.self) private var environment
     @ScaledMetric(relativeTo: .body) private var markerWidth: CGFloat = 18
+    @ScaledMetric(relativeTo: .largeTitle) private var bigEmojiScale: CGFloat = 1
 
     var body: some View {
         let mentions = MessageMentions.ranges(in: richText.text, names: mentionedNames)
-        if richText.isPlain, mentions.isEmpty, MessageLinks.links(in: richText.text).isEmpty {
+        if prefix == nil, let count = BigEmoji.count(in: richText) {
+            Text(verbatim: richText.text)
+                .font(.system(size: font.bigEmojiSize(count: count) * bigEmojiScale))
+        } else if richText.isPlain, mentions.isEmpty, MessageLinks.links(in: richText.text).isEmpty {
             Text(verbatim: richText.text)
                 .font(font.font(for: .plain, lightBase: false))
         } else if richText.hasPlainParagraphs {
