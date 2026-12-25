@@ -14,6 +14,8 @@ object ReadReceiptLogic {
     /** Someone else wrote since [currentUid] read the chat, or they marked it unread. The same rule as in push.ts. */
     fun isUnread(chat: Chat, currentUid: String): Boolean {
         val lastMessageAt = chat.lastMessageAtEpochMs ?: return false
+        // Nobody could find it in the list to read it.
+        if (chat.isHiddenFor(currentUid)) return false
         val readAt = chat.lastReadAtEpochMs[currentUid]
         // Also with an own last message. Reading the chat again ends it.
         val markedAt = chat.markedUnreadAtEpochMs[currentUid]

@@ -102,6 +102,7 @@ object FirestoreMapper {
             typingAtEpochMs = typingAt,
             lastReadAtEpochMs = epochMap(data["lastReadAt"]),
             markedUnreadAtEpochMs = epochMap(data["markedUnreadAt"]),
+            hiddenAtEpochMs = epochMap(data["hiddenAt"]),
             mutedBy = boolMap(data["mutedBy"]),
             memberDisplayNames = stringMap(data["memberDisplayNames"]),
             threadStyle = ThreadStyle.fromWire(data["threadStyle"] as? String),

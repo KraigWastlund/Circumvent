@@ -41,6 +41,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
@@ -118,9 +119,12 @@ data class SessionState(
     /** The same, but with the name they go by in [chat]. For everything that shows people in a chat. */
     fun profileIn(chat: Chat?, uid: String?): PublicProfile? = profileFor(uid)?.shownIn(chat)
 
+    /** The chat list: without the chats the user deleted from it. */
+    val listedChats: List<Chat> by lazy { chats.filterNot { it.isHiddenFor(uid.orEmpty()) } }
+
     val chatListStatus: ChatListStatus
         get() = when {
-            chats.isNotEmpty() || invites.isNotEmpty() -> ChatListStatus.LIST
+            listedChats.isNotEmpty() || invites.isNotEmpty() -> ChatListStatus.LIST
             chatsError != null -> ChatListStatus.FAILED
             !chatsLoaded -> ChatListStatus.LOADING
             else -> ChatListStatus.EMPTY
@@ -383,6 +387,37 @@ class AppViewModel(
                 val notice = "Couldn't mark the chat as ${if (unread) "unread" else "read"}. Please try again."
                 updateIfSignedIn(uid) { it.copy(notice = notice) }
             }
+        }
+    }
+
+    /** Deletes the chat from the user's own list until its next message. The list shows the result right away. */
+    fun hideChat(chatId: String) {
+        val uid = _state.value.uid ?: return
+        val chat = _state.value.chats.firstOrNull { it.id == chatId } ?: return
+        viewModelScope.launch {
+            runCatching { chats.hide(chat, uid) }.onFailure {
+                updateIfSignedIn(uid) { it.copy(notice = "Couldn't delete the chat. Please try again.") }
+            }
+        }
+    }
+
+    fun unhideChat(chatId: String) {
+        val uid = _state.value.uid ?: return
+        viewModelScope.launch {
+            runCatching { chats.unhide(chatId, uid) }.onFailure {
+                updateIfSignedIn(uid) { it.copy(notice = "Couldn't bring the chat back to your list. Please try again.") }
+            }
+        }
+    }
+
+    /** Opening a chat that was deleted from the list, such as from New Chat, brings it back. */
+    fun unhideOpenedChat(chatId: String) {
+        val uid = _state.value.uid ?: return
+        viewModelScope.launch {
+            // A notification can open a chat before the chats are read.
+            val session = state.first { it.uid != uid || it.chatsLoaded }
+            if (session.uid != uid) return@launch
+            if (session.chats.any { it.id == chatId && it.isHiddenFor(uid) }) unhideChat(chatId)
         }
     }
 

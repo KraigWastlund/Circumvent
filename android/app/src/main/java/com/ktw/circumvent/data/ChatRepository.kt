@@ -1,6 +1,7 @@
 package com.ktw.circumvent.data
 
 import com.google.android.gms.tasks.Task
+import com.google.firebase.Timestamp
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldPath
 import com.google.firebase.firestore.FieldValue
@@ -47,6 +48,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import java.util.Date
 
 class ChatRepository(
     private val db: FirebaseFirestore = FirebaseFirestore.getInstance(),
@@ -410,6 +412,23 @@ class ChatRepository(
     suspend fun markUnread(chatId: String, uid: String) {
         db.collection("chats").document(chatId).update(
             mapOf("markedUnreadAt.$uid" to FieldValue.serverTimestamp()),
+        ).await()
+    }
+
+    /**
+     * Takes [chat] off [uid]'s list until its next message; nothing is deleted. The time comes from
+     * the last message seen here, not from the server: hidden while offline, the chat would
+     * otherwise also hide messages that arrived before this reached the server.
+     */
+    suspend fun hide(chat: Chat, uid: String) {
+        // Firestore's times are finer than the app's, so the next millisecond is surely not before it.
+        val hiddenAt = chat.lastMessageAtEpochMs?.let { Timestamp(Date(it + 1)) } ?: FieldValue.serverTimestamp()
+        db.collection("chats").document(chat.id).update(mapOf("hiddenAt.$uid" to hiddenAt)).await()
+    }
+
+    suspend fun unhide(chatId: String, uid: String) {
+        db.collection("chats").document(chatId).update(
+            mapOf("hiddenAt.$uid" to FieldValue.delete()),
         ).await()
     }
 

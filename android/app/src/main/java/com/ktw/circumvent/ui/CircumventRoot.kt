@@ -83,7 +83,10 @@ private fun SignedInNav(appViewModel: AppViewModel) {
     val session by appViewModel.state.collectAsStateWithLifecycle()
 
     val sideBySide = windowSize().let { ChatSplitLayout.isSideBySide(it.width.value, it.height.value) }
-    val openChat = { chatId: String -> navController.openChat(chatId, replacesOpen = sideBySide) }
+    val openChat = { chatId: String ->
+        navController.openChat(chatId, replacesOpen = sideBySide)
+        appViewModel.unhideOpenedChat(chatId)
+    }
 
     androidx.compose.runtime.LaunchedEffect(session.pendingChatId) {
         val chatId = session.pendingChatId ?: return@LaunchedEffect
@@ -95,10 +98,10 @@ private fun SignedInNav(appViewModel: AppViewModel) {
     // Not on every change to a chat, such as someone typing.
     val appContext = LocalContext.current
     val myUid = session.uid.orEmpty()
-    val readAndMuted = remember(session.chats, myUid) {
-        session.chats.map { Triple(it.id, it.lastReadAtEpochMs[myUid], it.isMutedBy(myUid)) }
+    val notificationState = remember(session.chats, myUid) {
+        session.chats.map { listOf(it.id, it.lastReadAtEpochMs[myUid], it.hiddenAtEpochMs[myUid], it.isMutedBy(myUid)) }
     }
-    LifecycleResumeEffect(myUid, readAndMuted) {
+    LifecycleResumeEffect(myUid, notificationState) {
         PushNotifications.clearStale(appContext, session.chats, myUid)
         onPauseOrDispose {}
     }
@@ -119,6 +122,12 @@ private fun SignedInNav(appViewModel: AppViewModel) {
             onRefresh = appViewModel::refreshChats,
             onBookmarks = { navController.openFromList("bookmarks") },
             onSetUnread = appViewModel::setUnread,
+            onDelete = { chatId ->
+                // Beside the list the chat may be open; it closes, as it would be in no list.
+                if (current?.threadChatId == chatId) navController.popBackStack()
+                appViewModel.hideChat(chatId)
+            },
+            onUndoDelete = appViewModel::unhideChat,
             openChatId = if (sideBySide) current?.threadChatId else null,
         )
     }

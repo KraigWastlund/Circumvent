@@ -17,6 +17,8 @@ data class Chat(
     val lastReadAtEpochMs: Map<String, Long> = emptyMap(),
     /** When each person last chose Mark as Unread; see `ReadReceiptLogic.isUnread`. */
     val markedUnreadAtEpochMs: Map<String, Long> = emptyMap(),
+    /** Set when a person deletes the chat from their list; see [isHiddenFor]. */
+    val hiddenAtEpochMs: Map<String, Long> = emptyMap(),
     val mutedBy: Map<String, Boolean> = emptyMap(),
     /** The Display Name each person set for just this chat. People who left stay in it. See `ThreadNames`. */
     val memberDisplayNames: Map<String, String> = emptyMap(),
@@ -30,6 +32,12 @@ data class Chat(
     fun isMember(userId: String): Boolean = memberIds.contains(userId)
 
     fun isMutedBy(userId: String): Boolean = mutedBy[userId] == true
+
+    /** [userId] deleted the chat from their list, and there is no newer message. The same rule as in push.ts. */
+    fun isHiddenFor(userId: String): Boolean {
+        val hiddenAt = hiddenAtEpochMs[userId] ?: return false
+        return lastMessageAtEpochMs == null || lastMessageAtEpochMs <= hiddenAt
+    }
 
     val displayTitle: String
         get() = title?.trim().takeUnless { it.isNullOrEmpty() } ?: "Chat"
