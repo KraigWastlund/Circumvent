@@ -181,6 +181,7 @@
 		7D7A000000000000000A000B /* GamePictureTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D7A000000000000000A000C /* GamePictureTests.swift */; };
 		7D22000000000000000A0003 /* ChatSurpriseTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D22000000000000000A0004 /* ChatSurpriseTests.swift */; };
 		7D22000000000000000A0007 /* ChatSurpriseWatchTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D22000000000000000A0008 /* ChatSurpriseWatchTests.swift */; };
+		7D22000000000000000A0009 /* ChatSurprisePictureTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D22000000000000000A0010 /* ChatSurprisePictureTests.swift */; };
 		7D7A000000000000000A0009 /* ChatGameTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D7A000000000000000A000A /* ChatGameTests.swift */; };
 		7D7A000000000000000A0025 /* WordGuessTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D7A000000000000000A0026 /* WordGuessTests.swift */; };
 		7D7A000000000000000A002D /* GemBlitzTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D7A000000000000000A002E /* GemBlitzTests.swift */; };
@@ -514,6 +515,7 @@
 		7D7A000000000000000A000C /* GamePictureTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GamePictureTests.swift; sourceTree = "<group>"; };
 		7D22000000000000000A0004 /* ChatSurpriseTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatSurpriseTests.swift; sourceTree = "<group>"; };
 		7D22000000000000000A0008 /* ChatSurpriseWatchTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatSurpriseWatchTests.swift; sourceTree = "<group>"; };
+		7D22000000000000000A0010 /* ChatSurprisePictureTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatSurprisePictureTests.swift; sourceTree = "<group>"; };
 		7D7A000000000000000A000A /* ChatGameTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatGameTests.swift; sourceTree = "<group>"; };
 		7D7A000000000000000A0026 /* WordGuessTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WordGuessTests.swift; sourceTree = "<group>"; };
 		7D7A000000000000000A002E /* GemBlitzTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GemBlitzTests.swift; sourceTree = "<group>"; };
@@ -737,6 +739,7 @@
 				7D7A000000000000000A000C /* GamePictureTests.swift */,
 				7D22000000000000000A0004 /* ChatSurpriseTests.swift */,
 				7D22000000000000000A0008 /* ChatSurpriseWatchTests.swift */,
+				7D22000000000000000A0010 /* ChatSurprisePictureTests.swift */,
 				7D7A000000000000000A000A /* ChatGameTests.swift */,
 				7D7A000000000000000A0026 /* WordGuessTests.swift */,
 				7D7A000000000000000A002E /* GemBlitzTests.swift */,
@@ -1474,6 +1477,7 @@
 				7D7A000000000000000A000B /* GamePictureTests.swift in Sources */,
 				7D22000000000000000A0003 /* ChatSurpriseTests.swift in Sources */,
 				7D22000000000000000A0007 /* ChatSurpriseWatchTests.swift in Sources */,
+				7D22000000000000000A0009 /* ChatSurprisePictureTests.swift in Sources */,
 				7D7A000000000000000A0009 /* ChatGameTests.swift in Sources */,
 				7D7A000000000000000A0025 /* WordGuessTests.swift in Sources */,
 				7D7A000000000000000A002D /* GemBlitzTests.swift in Sources */,
