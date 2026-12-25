@@ -22,8 +22,8 @@ android {
         minSdk = 26
         targetSdk = 36
         // Raise versionCode for every build that gets installed, and add it to ReleaseNotes.kt.
-        versionCode = 5
-        versionName = "1.0"
+        versionCode = 6
+        versionName = "1.1"
         buildConfigField("String", "KLIPY_API_KEY", "\"$klipyApiKey\"")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
