@@ -3,6 +3,7 @@ import {GEM_BLITZ_KIND, GEM_BLITZ_NAME} from "./gemBlitz";
 import {LINKS_KIND, LINKS_NAME} from "./links";
 import {SPRINT_KIND, SPRINT_NAME} from "./sprint2048";
 import {SUDOKU_KIND, SUDOKU_NAME} from "./sudokuMini";
+import {WORD_BOMB_KIND, WORD_BOMB_NAME} from "./wordBomb";
 import {WORD_GUESS_KIND, WORD_GUESS_NAME} from "./wordGuess";
 import {WORD_HUNT_KIND, WORD_HUNT_NAME} from "./wordHunt";
 
@@ -227,6 +228,9 @@ export function notificationBody(message: ChatMessagePayload): string {
     }
     if (kind === SUDOKU_KIND) {
       return `Started a game of ${SUDOKU_NAME}`;
+    }
+    if (kind === WORD_BOMB_KIND) {
+      return `Started a game of ${WORD_BOMB_NAME}`;
     }
     return `Started a game of ${level.charAt(0).toUpperCase()}${level.slice(1)} Trivia`;
   }

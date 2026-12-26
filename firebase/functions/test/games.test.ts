@@ -19,7 +19,7 @@ import {
   withShuffledChoices,
   gameDay,
   type DailyGame,
-  type DailyKind,
+  type LatestKind,
   type Difficulty,
   type GameEnding,
   type GameResult,
@@ -31,6 +31,8 @@ import {
 import {gemScoreOf} from "../src/gemBlitz";
 import {puzzleFor, MAX_MISTAKES} from "../src/links";
 import {SPRINT_MS} from "../src/sprint2048";
+import {GRACE_MS, IDLE_MS, LIVE_MS, type Bomb} from "../src/wordBomb";
+import {handlePlayWordBomb} from "../src/wordBombPlay";
 import {ANSWERS} from "../src/wordGuessWords";
 import {HUNT_MS, wordsIn} from "../src/wordHunt";
 
@@ -72,7 +74,7 @@ function fakeStore(options: {
     wordHistory: {words: []} as {words: string[]; latest?: DailyGame},
     /** The word of each game of Word Guess that started. */
     words: [] as string[],
-    latest: {} as Partial<Record<DailyKind, DailyGame>>,
+    latest: {} as Partial<Record<LatestKind, DailyGame>>,
     card: undefined as Data | undefined,
     game: undefined as Data | undefined,
     results: undefined as Data | undefined,
@@ -119,6 +121,10 @@ function fakeStore(options: {
           writes.push(() => {
             state.card = {senderId: starterUid};
             state.game = {kind, status: "open", playerIds: [], playedIds: [], finishBy: finishBy.getTime()};
+            if (game.kind === "wordBomb") {
+              state.game.bomb = game.bomb;
+              return;
+            }
             if (game.kind === "wordGuess") {
               state.words.push(game.word);
               state.results = {word: game.word, patterns: {}};
@@ -215,6 +221,9 @@ function fakeStore(options: {
             hints: {...hints as Data, [uid]: solve.hints},
           }));
         },
+        saveBomb: (_chat, _game, {finishBy, ...fields}) => change("game", () => ({
+          ...fields, ...(finishBy ? {finishBy: finishBy.getTime()} : {}),
+        })),
         finishGame: () => change("game", () => ({status: "finished", finishBy: undefined})),
       });
       writes.forEach((write) => write());
@@ -253,7 +262,7 @@ async function refused(promise: Promise<unknown>, reason: string): Promise<void>
     assert.ok(error instanceof HttpsError, String(error));
     assert.equal(error.code, "failed-precondition");
     assert.deepEqual(error.details, {reason});
-    assert.equal(error.message, contract.refusals[reason]);
+    assert.equal(error.message, contract.refusals[reason] ?? contract.wordBomb.refusals[reason]);
     return true;
   });
 }
@@ -1387,5 +1396,117 @@ describe("Sudoku Mini", () => {
     await nobody.join("ann");
     nobody.state.now += GAME_LENGTH_MS;
     assert.equal(await finishDueGame("chat1", "game1", nobody.deps), undefined);
+  });
+});
+
+describe("Word Bomb", () => {
+  const bombOf = (store: ReturnType<typeof fakeStore>) => store.state.game!.bomb as Bomb;
+  const startBomb = (store: ReturnType<typeof fakeStore>, uid = "ann") => handleStartGame(as(uid, {kind: "wordBomb"}), store.deps);
+  const act = (store: ReturnType<typeof fakeStore>, uid: string, action: string, data: Data = {}) => (
+    handlePlayWordBomb(as(uid, {action, ...data}), store.deps)
+  );
+  /** Everyone here has it open and the first round is on. */
+  const playing = async (options: Parameters<typeof fakeStore>[0] = {}, people = ["ann", "ben"]) => {
+    const store = fakeStore(options);
+    await startBomb(store);
+    for (const uid of people) {
+      await act(store, uid, "join");
+    }
+    await act(store, "ann", "start");
+    return store;
+  };
+
+  it("starts with an empty circle", async () => {
+    const store = fakeStore();
+    assert.deepEqual(await startBomb(store), {gameId: "game1"});
+    assert.deepEqual(bombOf(store), {...contract.wordBomb.newGame.bomb, activeAt: START});
+    assert.equal(store.state.latest.wordBomb?.gameId, "game1");
+    await refused(startBomb(fakeStore({members: ["ann"]})), "nobodyToPlay");
+  });
+
+  it("gives the game that is being played, and later a new one", async () => {
+    const store = await playing();
+    assert.deepEqual(await startBomb(store, "cat"), {gameId: "game1", already: "started"});
+    store.state.now += LIVE_MS;
+    assert.deepEqual(await startBomb(store, "cat"), {gameId: "game1"});
+    assert.equal(bombOf(store).round, 0);
+    store.state.card!.deleted = true;
+    assert.deepEqual(await startBomb(store, "cat"), {gameId: "game1"});
+  });
+
+  it("needs two people who have it open", async () => {
+    const store = fakeStore();
+    await startBomb(store);
+    await refused(act(store, "ann", "start"), "notJoined");
+    await act(store, "ann", "join");
+    await refused(act(store, "ann", "start"), "needsPlayers");
+    await act(store, "ben", "join");
+    await act(store, "ben", "leave");
+    await refused(act(store, "ann", "start"), "needsPlayers");
+    // Before the first round it stays open for a day.
+    assert.equal(store.state.game!.finishBy, START + GAME_LENGTH_MS);
+  });
+
+  it("plays a word and a boom, and late people wait for the next round", async () => {
+    const store = await playing();
+    assert.deepEqual(store.state.game!.playedIds, ["ann", "ben"]);
+    const {turn, turnUid, combo} = bombOf(store);
+    assert.deepEqual(await act(store, "cat", "join"), {now: START});
+    assert.deepEqual([bombOf(store).circle, bombOf(store).players.includes("cat")], [["ann", "ben", "cat"], false]);
+    assert.deepEqual(await act(store, turnUid!, "word", {turn, word: "zzzz"}), {now: START, problem: "missesCombo"});
+    const word = Object.entries({er: "winter", po: "pony", ha: "hand", in: "bring"}).find(([letters]) => letters === combo)?.[1];
+    assert.ok(word, `No word for ${combo}`);
+    assert.deepEqual(await act(store, turnUid!, "word", {turn, word: word.toUpperCase()}), {now: START});
+    assert.deepEqual(bombOf(store).usedWords, [word]);
+    // Sent twice.
+    assert.deepEqual(await act(store, turnUid!, "word", {turn, word}), {now: START, problem: "tooLate"});
+
+    const second = bombOf(store);
+    await act(store, "cat", "boom", {turn: second.turn});
+    assert.deepEqual(bombOf(store), second);
+    store.state.now = second.endsAt + GRACE_MS;
+    await Promise.all(["ann", "cat"].map((uid) => act(store, uid, "boom", {turn: second.turn})));
+    assert.equal(bombOf(store).lives[second.turnUid!], 2);
+    assert.equal(bombOf(store).turn, second.turn + 1);
+    assert.equal(store.state.game!.finishBy, store.state.now + IDLE_MS);
+    // Tapped while the round goes on.
+    await act(store, "ann", "start");
+    assert.equal(bombOf(store).round, 1);
+  });
+
+  it("refuses what the other games refuse", async () => {
+    const store = await playing();
+    await rejectsWith(act(store, "eve", "join"), "permission-denied");
+    await rejectsWith(act(store, "ann", "win"), "invalid-argument");
+    await rejectsWith(act(store, "ann", "word", {turn: 1}), "invalid-argument");
+    await rejectsWith(act(store, "ann", "boom"), "invalid-argument");
+    await rejectsWith(store.join("ann"), "invalid-argument");
+    await rejectsWith(store.submit("ann"), "invalid-argument");
+    store.state.blocks = {ann: ["ben"]};
+    store.state.chat = {...store.state.chat, isGroup: false, memberIds: ["ann", "ben"]};
+    await refused(act(store, "ben", "join"), "unavailable");
+    store.state.game!.status = "finished";
+    await refused(act(store, "ann", "boom", {turn: 1}), "ended");
+    store.state.card!.deleted = true;
+    await refused(act(store, "ann", "leave"), "deleted");
+    const trivia = fakeStore();
+    await trivia.start();
+    await rejectsWith(act(trivia, "ann", "join"), "invalid-argument");
+  });
+
+  it("is full with 16 people", async () => {
+    const people = Array.from({length: 16}, (_, index) => `p${index}`);
+    const store = fakeStore({members: ["ann", ...people]});
+    await startBomb(store);
+    store.state.game!.playerIds = people;
+    await refused(act(store, "ann", "join"), "full");
+    await act(store, "p3", "join");
+  });
+
+  it("ends without telling anyone", async () => {
+    const store = await playing();
+    store.state.now += IDLE_MS;
+    assert.equal(await finishDueGame("chat1", "game1", store.deps), undefined);
+    assert.equal(store.state.game!.status, "finished");
   });
 });

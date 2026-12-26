@@ -157,6 +157,8 @@ describe("notificationBody", () => {
     assert.equal(notificationBody(sprint), "Started a game of 2048 Sprint");
     const sudoku = {type: "text", text: "Ann started Sudoku Mini. Update Yak Yak to play.", game: {id: "g", kind: "sudokuMini"}};
     assert.equal(notificationBody(sudoku), "Started a game of Sudoku Mini");
+    const bomb = {type: "text", text: "Ann started Word Bomb. Update Yak Yak to play.", game: {id: "g", kind: "wordBomb"}};
+    assert.equal(notificationBody(bomb), "Started a game of Word Bomb");
     assert.equal(notificationBody({type: "text", text, game: null}), text);
   });
 

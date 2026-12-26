@@ -40,7 +40,7 @@ import {
   handleSubmitGame,
   questionLists,
   type DailyGame,
-  type DailyKind,
+  type LatestKind,
   type GameEnding,
   type GameTransaction,
 } from "./games";
@@ -48,6 +48,9 @@ import {GEM_BLITZ_KIND} from "./gemBlitz";
 import {LINKS_KIND} from "./links";
 import {SPRINT_KIND} from "./sprint2048";
 import {SUDOKU_KIND} from "./sudokuMini";
+import {WORD_BOMB_KIND} from "./wordBomb";
+import {handlePlayWordBomb} from "./wordBombPlay";
+import {WORD_GUESS_KIND} from "./wordGuess";
 import {WORD_HUNT_KIND} from "./wordHunt";
 import {
   handleAddGroupMemberByUid,
@@ -1033,7 +1036,7 @@ function gameDeps(card: CardSettings = {starterName: "", encrypt: false}) {
   const secretsRef = (chatId: string, gameId: string) => db.collection("gameSecrets").doc(gameSecretsId(chatId, gameId));
   const historyRef = (chatId: string) => db.collection("triviaHistory").doc(chatId);
   const wordHistoryRef = (chatId: string) => db.collection("wordGuessHistory").doc(chatId);
-  const latestRef = (chatId: string, kind: DailyKind) => db.collection(`${kind}History`).doc(chatId);
+  const latestRef = (chatId: string, kind: LatestKind) => db.collection(`${kind}History`).doc(chatId);
   const startCountRef = (uid: string) => db.collection("gameRateLimits").doc(uid);
   let chat: ChatPayload | undefined;
   return {
@@ -1092,6 +1095,7 @@ function gameDeps(card: CardSettings = {starterName: "", encrypt: false}) {
           playedIds: [],
           createdAt: FieldValue.serverTimestamp(),
           finishBy: Timestamp.fromDate(finishBy),
+          ...(game.kind === WORD_BOMB_KIND ? {bomb: game.bomb} : {}),
         });
         if (game.kind === GAME_KIND) {
           const {questions} = game;
@@ -1117,7 +1121,7 @@ function gameDeps(card: CardSettings = {starterName: "", encrypt: false}) {
           const {puzzle, solution} = game;
           tx.create(resultsRef(chatId, gameId), {puzzle, solution, seconds: {}, mistakes: {}, hints: {}});
           tx.create(secretsRef(chatId, gameId), {chatId, gameId, puzzle, solution, startedAt: {}});
-        } else {
+        } else if (game.kind === WORD_GUESS_KIND) {
           const {word} = game;
           tx.create(resultsRef(chatId, gameId), {word, patterns: {}});
           tx.create(secretsRef(chatId, gameId), {chatId, gameId, word, guesses: {}});
@@ -1184,6 +1188,9 @@ function gameDeps(card: CardSettings = {starterName: "", encrypt: false}) {
           new FieldPath("seconds", uid), seconds, new FieldPath("mistakes", uid), mistakes, new FieldPath("hints", uid), hints,
         );
       },
+      saveBomb: (chatId, gameId, {finishBy, ...game}) => {
+        tx.update(gameRef(chatId, gameId), {...game, ...(finishBy ? {finishBy: Timestamp.fromDate(finishBy)} : {})});
+      },
       finishGame: (chatId, gameId) => {
         tx.update(gameRef(chatId, gameId), {status: "finished", finishBy: FieldValue.delete()});
       },
@@ -1210,7 +1217,7 @@ async function announceResult({kind, chatId, gameId, title, recipients, winners,
   }
 }
 
-/** Starts a game of Trivia, or today's Word Guess, Gem Blitz, Word Hunt, Links, 2048 Sprint or Sudoku Mini, in a chat the caller is in. onMessageCreated tells the others. See games.ts. */
+/** Starts a game of Trivia, or today's Word Guess, Gem Blitz, Word Hunt, Links, 2048 Sprint or Sudoku Mini, or a game of Word Bomb, in a chat the caller is in. onMessageCreated tells the others. See games.ts. */
 export const startGame = onCall({secrets: [messageKey]}, async (request) => {
   const [starterName, encrypt] = await Promise.all([displayNameFor(request.auth?.uid ?? "", undefined), isEncryptionOn()]);
   const response = await handleStartGame(request, gameDeps({starterName, encrypt}));
@@ -1267,10 +1274,19 @@ export const guessLinks = onCall(async (request) => {
   return response;
 });
 
+/** Joins, leaves or plays a game of Word Bomb. Everyone sees what comes of it in the game's document. */
+export const playWordBomb = onCall(async (request) => {
+  const response = await handlePlayWordBomb(request, gameDeps());
+  logger.info("playWordBomb", {
+    chatId: request.data.chatId, gameId: request.data.gameId, action: request.data.action, problem: response.problem ?? null,
+  });
+  return response;
+});
+
 /** Most games ended in one run. The rest end in the next one, five minutes later. */
 const GAMES_PER_RUN = 200;
 
-/** Ends the games that started a day ago. */
+/** Ends the games that started a day ago, and games of Word Bomb nobody plays any more. */
 export const finishGames = onSchedule(
   {schedule: "every 5 minutes", timeoutSeconds: 300, maxInstances: 1},
   async () => {

@@ -197,7 +197,7 @@ rules_version = '2';
 //       Membership isn't checked: someone may leave while a message waits to be sent, and the
 //       function only notifies members.
 //   - game: map (optional, text only, never changed): id (the same as the message's), kind
-//       ('trivia', 'wordGuess', 'gemBlitz', 'wordHunt', 'links', 'sprint2048' or 'sudokuMini'), level (trivia only: 'easy', 'medium', 'hard' or 'mixed').
+//       ('trivia', 'wordGuess', 'gemBlitz', 'wordHunt', 'links', 'sprint2048', 'sudokuMini' or 'wordBomb'), level (trivia only: 'easy', 'medium', 'hard' or 'mixed').
 //       Makes the message a game card. Written only by the startGame Cloud Function, so
 //       nobody can fake one; the text is for app versions from before games. A game card can't
 //       be edited. Deleting it also closes the game's results.
@@ -241,12 +241,14 @@ rules_version = '2';
 // Document ID: ID of the game's card in messages
 // Written only by the game Cloud Functions. Readable by members.
 // Fields:
-//   - kind: 'trivia' | 'wordGuess' | 'gemBlitz' | 'wordHunt' | 'links' | 'sprint2048' | 'sudokuMini'
+//   - kind: 'trivia' | 'wordGuess' | 'gemBlitz' | 'wordHunt' | 'links' | 'sprint2048' | 'sudokuMini' | 'wordBomb'
 //   - status: 'open' | 'finished'
 //   - playerIds: list of the uids that have a place (max 16, as many as a chat has members)
 //   - playedIds: list of the uids that have sent their answers, or are done guessing
 //   - createdAt: timestamp
 //   - finishBy: timestamp (only while open; when the finishGames function ends it)
+//   - bomb: map (Word Bomb only): how the game stands, live for every member of the chat. See
+//       `Bomb` in functions/src/wordBomb.ts. Such a game has no results and no secrets.
 //
 // Subcollection: chats/{chatId}/games/{gameId}/results
 // Document ID: 'current'
@@ -267,14 +269,14 @@ rules_version = '2';
 //   member once the game is finished, but only while the game's card isn't deleted.
 //
 // Collections: gameSecrets/{chatId}_{gameId}, triviaQuestions/{id}, triviaHistory/{chatId},
-//              wordGuessHistory/{chatId}, gemBlitzHistory/{chatId}, wordHuntHistory/{chatId}, linksHistory/{chatId}, sprint2048History/{chatId}, sudokuMiniHistory/{chatId}, gameRateLimits/{uid}, and the document config/trivia
+//              wordGuessHistory/{chatId}, gemBlitzHistory/{chatId}, wordHuntHistory/{chatId}, linksHistory/{chatId}, sprint2048History/{chatId}, sudokuMiniHistory/{chatId}, wordBombHistory/{chatId}, gameRateLimits/{uid}, and the document config/trivia
 //   A game's right answers and everyone's picks (or its secret word and everyone's guesses, its seed, or its grid,
 //   everyone's words and when each one's 90 seconds began, or its groups, everyone's tries and when each one began, its seed and when each one began, or its Sudoku and when each one began),
 //   the question bank, the questions and secret words a chat has had, how many games someone
 //   started, and the IDs of the questions in use. triviaHistory and config/trivia have a
 //   list of question IDs for each difficulty: easy, medium and hard. wordGuessHistory has words
 //   and latest ({day, gameId}), the chat's one game of Word Guess of that day.
-//   gemBlitzHistory, wordHuntHistory, linksHistory, sprint2048History and sudokuMiniHistory have only latest, for those games. No client access.
+//   gemBlitzHistory, wordHuntHistory, linksHistory, sprint2048History, sudokuMiniHistory and wordBombHistory have only latest, for those games. No client access.
 //
 // Document: gameStatus/trivia
 // Written only by firebase/scripts/publish-trivia.mjs. Readable by anyone signed in.

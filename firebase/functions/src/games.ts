@@ -4,7 +4,8 @@
  * all get the same board (see gemBlitz.ts); in Word Hunt the same letters (see wordHunt.ts); in
  * Links the same words to sort into groups (see links.ts); in 2048 Sprint the same tiles (see
  * sprint2048.ts); in Sudoku Mini the same Sudoku (see sudokuMini.ts). Each plays in their own time
- * within a day. The app can't write any of it, so nobody can see an answer before playing or
+ * within a day. Word Bomb is the exception: everyone plays at once (see wordBomb.ts and
+ * wordBombPlay.ts), so only starting and ending it is here. The app can't write any of it, so nobody can see an answer before playing or
  * change a score. Firestore access is injected, as in groupInvites.ts; index.ts wires it to the
  * Admin SDK.
  *
@@ -70,6 +71,7 @@ import {
   type SudokuSolve,
 } from "./sudokuMini";
 import {memberLabel} from "./systemMessages";
+import {bombCardText, isLive, newBomb, WORD_BOMB_KIND, WORD_BOMB_NAME, type Bomb} from "./wordBomb";
 import {
   boardOf,
   isDone,
@@ -121,7 +123,11 @@ export const START_RATE_WINDOW_MS = 60 * 60 * 1000;
 /** The kinds a chat gets one of a day, whose latest game is all that is kept of them. */
 export type DailyKind = typeof GEM_BLITZ_KIND | typeof WORD_HUNT_KIND | typeof LINKS_KIND | typeof SPRINT_KIND
   | typeof SUDOKU_KIND;
-export type GameKind = typeof GAME_KIND | typeof WORD_GUESS_KIND | DailyKind;
+/** The kinds that end with a result to tell people about. In Word Bomb everyone sees each round end. */
+export type ScoredKind = typeof GAME_KIND | typeof WORD_GUESS_KIND | DailyKind;
+export type GameKind = ScoredKind | typeof WORD_BOMB_KIND;
+/** The kinds whose latest game in a chat is kept. */
+export type LatestKind = DailyKind | typeof WORD_BOMB_KIND;
 export type Difficulty = typeof DIFFICULTIES[number];
 export type GameLevel = keyof typeof LEVELS;
 /** Question IDs of each difficulty: those in use (config/trivia), or those a chat has had (triviaHistory). */
@@ -221,7 +227,10 @@ export interface DailyGame {
   gameId: string;
 }
 
-/** `already` is only there when the chat had its one game of that kind today: `gameId` is that game, not a new one. */
+/**
+ * `already` is only there when the chat had its one game of that kind today, or is playing Word
+ * Bomb right now: `gameId` is that game, not a new one.
+ */
 export interface StartReply {
   gameId: string;
   /** "played" when the caller is done with it or it has ended, "started" while they can still play. */
@@ -230,7 +239,7 @@ export interface StartReply {
 
 /** Who to tell that a game ended, and what the message is worked out from. */
 export interface GameEnding {
-  kind: GameKind;
+  kind: ScoredKind;
   chatId: string;
   gameId: string;
   title: string;
@@ -256,11 +265,12 @@ const REFUSALS = {
   unavailable: "Games aren't available in this chat right now.",
   notJoined: "Tap Play first to take a place in this game.",
   notAWord: "That's not in the word list.",
+  needsPlayers: "At least two people need to have the game open.",
 } as const;
 
 export type RefusalReason = keyof typeof REFUSALS;
 
-function refusal(reason: RefusalReason): HttpsError {
+export function refusal(reason: RefusalReason): HttpsError {
   return new HttpsError("failed-precondition", REFUSALS[reason], {reason});
 }
 
@@ -399,11 +409,8 @@ export function cardText(starterName: string): string {
 }
 
 /** The words of each kind of game. */
-export const GAME_TEXTS: Record<GameKind, {
-  name: string;
-  card(starterName: string): string;
-  result(winnerNames: string[], score: number): string;
-}> = {
+export const GAME_TEXTS: Record<GameKind, {name: string; card(starterName: string): string}>
+  & Record<ScoredKind, {result(winnerNames: string[], score: number): string}> = {
   [GAME_KIND]: {name: GAME_NAME, card: cardText, result: resultText},
   [WORD_GUESS_KIND]: {name: WORD_GUESS_NAME, card: wordCardText, result: wordResultText},
   [GEM_BLITZ_KIND]: {name: GEM_BLITZ_NAME, card: gemCardText, result: gemResultText},
@@ -411,6 +418,7 @@ export const GAME_TEXTS: Record<GameKind, {
   [LINKS_KIND]: {name: LINKS_NAME, card: linksCardText, result: linksResultText},
   [SPRINT_KIND]: {name: SPRINT_NAME, card: sprintCardText, result: sprintResultText},
   [SUDOKU_KIND]: {name: SUDOKU_NAME, card: sudokuCardText, result: sudokuResultText},
+  [WORD_BOMB_KIND]: {name: WORD_BOMB_NAME, card: bombCardText},
 };
 
 // ---------------------------------------------------------------
@@ -425,6 +433,7 @@ export type NewGame = {chatId: string; starterUid: string; finishBy: Date} & (
   | {kind: typeof LINKS_KIND; groups: LinksGroup[]; words: string[]}
   | {kind: typeof SPRINT_KIND; seed: number}
   | {kind: typeof SUDOKU_KIND} & Sudoku
+  | {kind: typeof WORD_BOMB_KIND; bomb: Bomb}
 );
 
 /** Like every Firestore transaction: all reads come before the first write. */
@@ -445,14 +454,14 @@ export interface GameTransaction {
   /** The secret words a chat has had, oldest first, and its latest game. */
   getWordHistory(chatId: string): Promise<{words: string[]; latest?: DailyGame}>;
   /** The chat's latest game of a kind. */
-  getLatest(chatId: string, kind: DailyKind): Promise<DailyGame | undefined>;
+  getLatest(chatId: string, kind: LatestKind): Promise<DailyGame | undefined>;
   getStartCount(uid: string): Promise<Data | undefined>;
-  /** Writes the card, the chat list preview, the game, its results and its secrets. Returns its id. */
+  /** Writes the card, the chat list preview, the game, its results and its secrets (Word Bomb has neither). Returns its id. */
   createGame(game: NewGame): string;
   /** Leaves the difficulties that aren't given as they were. */
   setHistory(chatId: string, lists: Partial<QuestionLists>): void;
   setWordHistory(chatId: string, words: string[], latest: DailyGame): void;
-  setLatest(chatId: string, kind: DailyKind, latest: DailyGame): void;
+  setLatest(chatId: string, kind: LatestKind, latest: DailyGame): void;
   setStartCount(uid: string, state: RateLimitState): void;
   addPlayer(chatId: string, gameId: string, uid: string): void;
   saveAnswers(chatId: string, gameId: string, uid: string, picks: number[], score: number): void;
@@ -472,6 +481,8 @@ export interface GameTransaction {
   saveSprint(chatId: string, gameId: string, uid: string, sprint: Sprint): void;
   /** Counts someone as having played Sudoku Mini. */
   saveSudoku(chatId: string, gameId: string, uid: string, solve: SudokuSolve): void;
+  /** Keeps how a game of Word Bomb stands. Without `finishBy` that stays as it was. */
+  saveBomb(chatId: string, gameId: string, game: {bomb: Bomb; playerIds: string[]; playedIds: string[]; finishBy?: Date}): void;
   /** Ends the game, so finishDueGame doesn't find it again. */
   finishGame(chatId: string, gameId: string): void;
 }
@@ -493,7 +504,7 @@ export interface SubmitDeps extends GameDeps {
 }
 
 /** Whether either person in a 1:1 chat blocked the other. Groups aren't affected by blocks. */
-async function isBlockedChat(tx: GameTransaction, chat: Data): Promise<boolean> {
+export async function isBlockedChat(tx: GameTransaction, chat: Data): Promise<boolean> {
   if (chat.isGroup === true) {
     return false;
   }
@@ -503,7 +514,7 @@ async function isBlockedChat(tx: GameTransaction, chat: Data): Promise<boolean> 
 }
 
 /** The chat, and its members whose account isn't deleted. A 1:1 chat keeps deleted ones in memberIds. */
-async function openChat(tx: GameTransaction, chatId: string, uid: string): Promise<{chat: Data; activeIds: string[]}> {
+export async function openChat(tx: GameTransaction, chatId: string, uid: string): Promise<{chat: Data; activeIds: string[]}> {
   const chat = await tx.getChat(chatId);
   const memberIds = memberIdsOf(chat);
   // A missing chat and someone else's look the same, as in inviteToGroup.
@@ -654,6 +665,10 @@ async function openGame(tx: GameTransaction, chatId: string, gameId: string, uid
   const [card, game, results, secrets] = await Promise.all([
     tx.getCard(chatId, gameId), tx.getGame(chatId, gameId), tx.getResults(chatId, gameId), tx.getSecrets(chatId, gameId),
   ]);
+  if (card && card.deleted !== true && game?.kind === WORD_BOMB_KIND) {
+    // Only wordBombPlay.ts plays it.
+    throw wrongGame();
+  }
   if (!card || card.deleted === true || !game || !results || !secrets) {
     throw refusal("deleted");
   }
@@ -764,7 +779,7 @@ function endingOf(
 // Callables
 // ---------------------------------------------------------------
 
-function parseGame(request: CallableRequestLike): {uid: string; chatId: string; gameId: string; body: Data} {
+export function parseGame(request: CallableRequestLike): {uid: string; chatId: string; gameId: string; body: Data} {
   const uid = requireAuthUid(request);
   const body = requestObject(request.data);
   const chatId = parseChatId(body.chatId);
@@ -772,6 +787,26 @@ function parseGame(request: CallableRequestLike): {uid: string; chatId: string; 
     throw new HttpsError("invalid-argument", "Missing or invalid game.");
   }
   return {uid, chatId, gameId: body.gameId, body};
+}
+
+/**
+ * The game of Word Bomb a chat is playing right now, for someone who asks for a new one, or the id
+ * of an older one that is still open and has to make room.
+ */
+async function currentBomb(
+  tx: GameTransaction,
+  chatId: string,
+  now: number,
+): Promise<{live?: StartReply; old?: string}> {
+  const gameId = (await tx.getLatest(chatId, WORD_BOMB_KIND))?.gameId;
+  if (gameId === undefined) {
+    return {};
+  }
+  const [card, game] = await Promise.all([tx.getCard(chatId, gameId), tx.getGame(chatId, gameId)]);
+  if (game?.status !== "open") {
+    return {};
+  }
+  return card && card.deleted !== true && isLive(game.bomb as Bomb, now) ? {live: {gameId, already: "started"}} : {old: gameId};
 }
 
 /** The chat's game of a kind of today, for someone who asks for a new one. Undefined when they can have one. */
@@ -827,14 +862,15 @@ function newContent(kind: DailyKind, chatId: string, day: string, random: () => 
 
 /**
  * Starts a game and posts its card. The starter gets no place until they tap Play. A chat has one
- * game each of every kind but Trivia a day, the same for everyone: asking again returns it.
+ * game each of every kind but Trivia and Word Bomb a day, the same for everyone: asking again
+ * returns it. Of Word Bomb it has one at a time: a new one ends the last, unless that is being played.
  */
 export async function handleStartGame(request: CallableRequestLike, deps: GameDeps): Promise<StartReply> {
   const uid = requireAuthUid(request);
   const body = requestObject(request.data);
   const chatId = parseChatId(body.chatId);
   const {kind, level} = body;
-  if (kind !== WORD_GUESS_KIND && !isDailyKind(kind) && (kind !== GAME_KIND || !isLevel(level))) {
+  if (kind !== WORD_GUESS_KIND && kind !== WORD_BOMB_KIND && !isDailyKind(kind) && (kind !== GAME_KIND || !isLevel(level))) {
     throw new HttpsError("invalid-argument", "Choose a game to start.");
   }
   return deps.runTransaction(async (tx) => {
@@ -845,6 +881,10 @@ export async function handleStartGame(request: CallableRequestLike, deps: GameDe
     const day = gameDay(deps.now());
     const had = kind === WORD_GUESS_KIND ? await tx.getWordHistory(chatId) : undefined;
     const latest = isDailyKind(kind) ? await tx.getLatest(chatId, kind) : had?.latest;
+    const {live, old} = kind === WORD_BOMB_KIND ? await currentBomb(tx, chatId, deps.now().getTime()) : {};
+    if (live) {
+      return live;
+    }
     const today = await todaysGame(tx, chatId, uid, GAME_TEXTS[kind].name, latest, day);
     if (today) {
       return today;
@@ -867,6 +907,15 @@ export async function handleStartGame(request: CallableRequestLike, deps: GameDe
     }
     if (isDailyKind(kind)) {
       const gameId = tx.createGame({...newGame, ...newContent(kind, chatId, day, deps.random)});
+      tx.setLatest(chatId, kind, {day, gameId});
+      tx.setStartCount(uid, quota.next);
+      return {gameId};
+    }
+    if (kind === WORD_BOMB_KIND) {
+      if (old !== undefined) {
+        tx.finishGame(chatId, old);
+      }
+      const gameId = tx.createGame({...newGame, kind, bomb: newBomb(deps.now().getTime())});
       tx.setLatest(chatId, kind, {day, gameId});
       tx.setStartCount(uid, quota.next);
       return {gameId};
@@ -993,7 +1042,7 @@ async function requireTurn(tx: GameTransaction, game: OpenedGame, uid: string): 
   }
 }
 
-function wrongGame(): HttpsError {
+export function wrongGame(): HttpsError {
   return new HttpsError("invalid-argument", "That's not how this game is played.");
 }
 
@@ -1337,7 +1386,7 @@ export function finishDueGame(chatId: string, gameId: string, deps: GameDeps): P
     }
     const isQuiet = !chat || !card || card.deleted === true || await isBlockedChat(tx, chat);
     tx.finishGame(chatId, gameId);
-    return isQuiet
+    return isQuiet || game.kind === WORD_BOMB_KIND
       ? undefined
       : endingOf(chatId, gameId, chat, stringList(game.playedIds), storedOutcome(game.kind, results));
   });
