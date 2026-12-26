@@ -31,6 +31,16 @@ rules_version = '2';
 //   copied here, so a deleted message leaves nothing behind, and someone who left the chat can't
 //   read it here either.
 //
+// Subcollection: users/{uid}/settings
+// Document ID: chatList (the only one)
+// Fields:
+//   - pinnedChatIds: list of chat ids (optional, no maximum): the favorite chats in the grid above
+//       the person's chat list, in the grid's order. Chats they left or deleted from their list
+//       can still be in it; the apps skip those, and keep them when they save a new order.
+//   - pinnedColumns: 3, 4 or 5 (optional, missing means 4): how many of them go side by side
+//   Only the person can see it. The apps change one field at a time (merge), and pin and unpin with
+//   arrayUnion and arrayRemove, so two devices don't undo each other's changes.
+//
 // Collection: publicProfiles
 // Document ID: Firebase Auth uid
 // Fields:
@@ -1100,6 +1110,12 @@ service cloud.firestore {
         && isPinnableMessage(messageDoc(data.chatId, messageId).data);
     }
 
+    function isValidChatListSettings(data) {
+      return data.keys().hasOnly(['pinnedChatIds', 'pinnedColumns'])
+        && data.get('pinnedChatIds', []) is list
+        && data.get('pinnedColumns', 4) in [3, 4, 5];
+    }
+
     function isValidPin(data) {
       return data.keys().hasOnly(['pinnedBy', 'pinnedAt'])
         && data.pinnedBy == request.auth.uid
@@ -1208,6 +1224,13 @@ service cloud.firestore {
         // Update too: the same message can be bookmarked on two devices at once.
         allow create, update: if isOwner(uid)
           && isValidBookmark(request.resource.data, messageId)
+          && !isDeletedAccount(uid);
+      }
+
+      match /settings/chatList {
+        allow get: if isOwner(uid);
+        allow create, update: if isOwner(uid)
+          && isValidChatListSettings(request.resource.data)
           && !isDeletedAccount(uid);
       }
     }

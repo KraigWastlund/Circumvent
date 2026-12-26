@@ -53,6 +53,8 @@ final class AppSession {
     private(set) var blockedUids: [String] = []
     /// Messages the signed-in user bookmarked, newest bookmark first. Only they can see them.
     private(set) var bookmarks: [MessageBookmark] = []
+    /// The chats in the grid above the chat list. See `pinnedChats`.
+    private(set) var pins = PinnedChats()
     /// A chat the user can no longer read. The chat list closes it if it's open.
     var closedChat: ClosedChat?
 
@@ -66,6 +68,10 @@ final class AppSession {
     private var blocksListener: ListenerRegistration?
     private let bookmarkRepository = BookmarkRepository()
     private var bookmarksListener: ListenerRegistration?
+    private let pinnedChatsRepository = PinnedChatsRepository()
+    private var pinsListener: ListenerRegistration?
+    /// The pins as last heard from Firestore, to go back to when a change can't be saved.
+    @ObservationIgnored private var savedPins = PinnedChats()
     private var profileListener: ListenerRegistration?
     private var chatsListener: ListenerRegistration?
     private var invitesListener: ListenerRegistration?
@@ -123,6 +129,8 @@ final class AppSession {
         accountDeletion = .idle
         blockedUids = []
         bookmarks = []
+        savedPins = auth.userId.flatMap { PinnedChatsStore().load(uid: $0) } ?? PinnedChats()
+        pins = savedPins
         closedChat = nil
 
         if auth.userId != nil { ChatKeys.shared.refresh(force: true) }
@@ -172,6 +180,12 @@ final class AppSession {
         bookmarksListener = bookmarkRepository.listenToBookmarks(uid: uid) { [weak self] bookmarks in
             self?.bookmarks = bookmarks
         }
+        pinsListener = pinnedChatsRepository.listen(uid: uid) { [weak self] pins in
+            guard let self else { return }
+            self.savedPins = pins
+            if self.pins != pins { self.pins = pins }
+            PinnedChatsStore().save(pins, uid: uid)
+        }
     }
 
     func isBookmarked(_ messageId: String) -> Bool {
@@ -198,6 +212,50 @@ final class AppSession {
     var listedChats: [Chat] {
         let uid = auth.userId ?? ""
         return chatList.filter { !$0.isHidden(for: uid) }
+    }
+
+    /// The listed chats in the grid at the top, in its order.
+    var pinnedChats: [Chat] { pins.pinned(in: listedChats) }
+
+    /// The listed chats below the grid.
+    var unpinnedChats: [Chat] { pins.unpinned(in: listedChats) }
+
+    @MainActor
+    func setPinned(_ pinned: Bool, chatId: String, onFailure: @escaping @MainActor () -> Void) {
+        pins.setPinned(pinned, chatId: chatId)
+        savePins(onFailure: onFailure) { try await $0.setPinned(pinned, chatId: chatId, uid: $1) }
+    }
+
+    /// `shownOrder` has the chats in the grid.
+    @MainActor
+    func reorderPins(_ shownOrder: [String], onFailure: @escaping @MainActor () -> Void) {
+        pins.reorder(shownOrder)
+        let chatIds = pins.chatIds
+        savePins(onFailure: onFailure) { try await $0.setOrder(chatIds, uid: $1) }
+    }
+
+    @MainActor
+    func setPinnedColumns(_ columns: Int, onFailure: @escaping @MainActor () -> Void) {
+        pins.columns = columns
+        savePins(onFailure: onFailure) { try await $0.setColumns(columns, uid: $1) }
+    }
+
+    /// The change shows at once; when it can't be saved, it is taken back.
+    @MainActor
+    private func savePins(
+        onFailure: @escaping @MainActor () -> Void,
+        _ save: @escaping (PinnedChatsRepository, String) async throws -> Void
+    ) {
+        guard let uid = auth.userId else { return }
+        Task {
+            do {
+                try await save(pinnedChatsRepository, uid)
+            } catch {
+                guard auth.userId == uid else { return }
+                pins = savedPins
+                onFailure()
+            }
+        }
     }
 
     /// Deletes the chat from the user's own list until its next message. The row goes away at
@@ -674,6 +732,8 @@ final class AppSession {
         blocksListener = nil
         bookmarksListener?.remove()
         bookmarksListener = nil
+        pinsListener?.remove()
+        pinsListener = nil
         invitesListener?.remove()
         invitesListener = nil
         profileListener = nil
