@@ -210,6 +210,60 @@ final class GamePictureTests: XCTestCase {
         }
     }
 
+    // MARK: Sudoku Mini
+
+    private static let sudokuPuzzle = SudokuMini.digits("426503350204510040040000000000000100")!
+
+    func testSudokuCard() async throws {
+        let puzzle = Self.sudokuPuzzle
+        let results = GameResults.sudokuMini(SudokuResults(
+            puzzle: puzzle, solution: try XCTUnwrap(SudokuMini.solve(puzzle)),
+            seconds: ["ann": 115, "ben": 140, "cat": 3725], mistakes: ["ann": 1, "ben": 0, "cat": 12],
+            hints: ["ann": 1, "ben": 0, "cat": 0]
+        ))
+        for look in Look.allCases {
+            try await keep(ThreadPreview {
+                ForEach([TriviaGame(playerIds: ["ann"]), Self.finished], id: \.isFinished) { game in
+                    let followed = FollowedGame(game: game, results: game.isFinished ? results : nil)
+                    let state = GameCardState(followed, mode: .sudokuMini, uid: "ann") { Self.names[$0] }
+                    self.row(.bubbles, id: "\(game.isFinished)", isOutgoing: game.isFinished,
+                             card: GameCardInfo(mode: .sudokuMini, state: state, onOpen: {}))
+                }
+            }, name: "sudoku-card", look: look)
+        }
+        let content = SudokuContent(
+            session: SudokuSession(), followed: FollowedGame(game: Self.finished, results: results), uid: "ann",
+            name: { Self.names[$0] }
+        )
+        try await keepSudoku(content, name: "sudoku-results")
+    }
+
+    func testSudokuScreens() async throws {
+        try await keepSudoku(.ready(.init(played: WordGuessText.played(1), canPlay: true)), name: "sudoku-ready")
+        var game = try XCTUnwrap(SudokuGame(puzzle: Self.sudokuPuzzle))
+        let empty = game.puzzle.indices.filter { !game.isGiven($0) }
+        for cell in empty.prefix(4) { game.enter(game.solution[cell], in: cell) }
+        for digit in 1...SudokuMini.size { game.note(digit, in: empty[6]) }
+        for digit in [2, 5] { game.note(digit, in: empty[9]) }
+        let wrong = empty[12]
+        game.enter(game.solution[wrong] % SudokuMini.size + 1, in: wrong)
+        let board = SudokuContent.Board(
+            game: game, selected: wrong, isNoting: true, startedAt: Date().addingTimeInterval(-75),
+            message: "\(game.digits[wrong]) is wrong: +10 seconds"
+        )
+        try await keepSudoku(.playing(board), name: "sudoku-playing")
+    }
+
+    private func keepSudoku(_ content: SudokuContent, name: String) async throws {
+        for look in Look.allCases {
+            try await keep(NavigationStack {
+                SudokuScreen(content: content)
+                    .navigationTitle(SudokuMini.title)
+                    .navigationBarTitleDisplayMode(.inline)
+            }, name: name, look: look)
+        }
+    }
+
     // MARK: - Placeholder content
 
     private static let names = ["ann": "Ann", "ben": "Ben", "cat": "Catherine Placeholder-Longname"]
@@ -275,6 +329,7 @@ final class GamePictureTests: XCTestCase {
         case .wordHunt: return .wordHunt(gameId: id)
         case .links: return .links(gameId: id)
         case .sprint2048: return .sprint2048(gameId: id)
+        case .sudokuMini: return .sudokuMini(gameId: id)
         }
     }
 
