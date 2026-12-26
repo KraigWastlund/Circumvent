@@ -208,6 +208,9 @@ struct AttachmentMenu: View, Equatable {
                 Button { onGame(.sprint2048) } label: {
                     Label(GameMode.sprint2048.previewText, systemImage: GameMode.sprint2048.symbol)
                 }
+                Button { onGame(.sudokuMini) } label: {
+                    Label(GameMode.sudokuMini.previewText, systemImage: GameMode.sudokuMini.symbol)
+                }
             } label: {
                 Label("Game", systemImage: "gamecontroller")
             }

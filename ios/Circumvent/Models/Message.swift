@@ -147,6 +147,7 @@ struct Message: Identifiable, Codable, Equatable, Hashable, Sendable {
         case .wordHunt(let gameId): return (gameId, .wordHunt)
         case .links(let gameId): return (gameId, .links)
         case .sprint2048(let gameId): return (gameId, .sprint2048)
+        case .sudokuMini(let gameId): return (gameId, .sudokuMini)
         case .unsupported, nil: return nil
         }
     }
