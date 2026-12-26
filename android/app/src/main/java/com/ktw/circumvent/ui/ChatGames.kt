@@ -12,6 +12,7 @@ import com.ktw.circumvent.data.HuntDictionary
 import com.ktw.circumvent.data.HuntWords
 import com.ktw.circumvent.data.SprintMoves
 import com.ktw.circumvent.data.SudokuBoards
+import com.ktw.circumvent.data.VoiceTools
 import com.ktw.circumvent.data.keepListening
 import com.ktw.circumvent.model.FollowedGame
 import com.ktw.circumvent.model.GameKind
@@ -44,6 +45,7 @@ class ChatGames(
     private val huntDictionary: () -> HuntDictionary = { HuntDictionary.shared },
     private val sprintMoves: () -> SprintMoves = { SprintMoves.shared },
     private val sudokuBoards: () -> SudokuBoards = { SudokuBoards.shared },
+    val voiceTools: () -> VoiceTools = { VoiceTools.shared },
 ) {
     /** The latest game of Word Hunt that was opened. Its time runs on after its screen closes. */
     private var hunt: WordHuntPlay? = null

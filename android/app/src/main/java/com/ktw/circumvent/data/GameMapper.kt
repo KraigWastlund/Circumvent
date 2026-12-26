@@ -301,7 +301,7 @@ object GameMapper {
         points = numbers(data?.get("points")).orEmpty(),
     )
 
-    private fun millis(value: Any?): Long? = (value as? Timestamp)?.toDate()?.time
+    internal fun millis(value: Any?): Long? = (value as? Timestamp)?.toDate()?.time
 
     fun strokeFields(part: StrokePart): Map<String, Any> = mapOf(
         "round" to part.round, "stroke" to part.stroke, "part" to part.part, "color" to part.color.wire, "points" to part.points,

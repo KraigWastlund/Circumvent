@@ -12,11 +12,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -56,6 +58,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -71,6 +74,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ktw.circumvent.model.DrawColor
+import com.ktw.circumvent.model.PublicProfile
 import com.ktw.circumvent.model.QuickDraw
 import com.ktw.circumvent.model.StrokePart
 
@@ -92,7 +96,7 @@ internal class QuickDrawActions(
 internal fun QuickDrawScreen(
     play: QuickDrawPlay,
     uid: String,
-    name: (String) -> String?,
+    profile: (String) -> PublicProfile?,
     /** The starter deleted the card, which closes the game for everyone. */
     isCardDeleted: Boolean,
     onClose: () -> Unit,
@@ -103,23 +107,37 @@ internal fun QuickDrawScreen(
         onStopOrDispose { play.pause() }
     }
     val followed by play.followed.collectAsStateWithLifecycle()
-    val content = if (isCardDeleted) QuickDrawContent.deleted else QuickDrawContent.of(play.session, followed, uid, name)
+    val content = if (isCardDeleted) QuickDrawContent.deleted else QuickDrawContent.of(play.session, followed, uid) { profile(it)?.displayName }
     val sounds = rememberGameSounds()
     if (!isCardDeleted) LiveSounds(sounds, play) { quickDrawSounds(play, sounds::play) }
-    // Nobody touches the screen while watching.
+    val mayTalk = play.wasJoined && !isCardDeleted && play.session.refusal == null
+    val voice = play.voice.takeIf { it.hasMicrophone }
+    val voiceActions = voice?.let { rememberVoiceActions(it, mayTalk) }
+    val voiceState = voice?.state?.takeIf { mayTalk }
+    // Nobody touches the screen while watching, or while talking until someone else comes. At the
+    // scores it turns off as usual, which also ends the voice chat of a phone left lying around.
     val view = LocalView.current
-    val isLive = content is QuickDrawContent.Round
+    val isLive = content is QuickDrawContent.Round || (content is QuickDrawContent.Waiting && voiceState?.isOn == true)
     DisposableEffect(view, isLive) {
         view.keepScreenOn = isLive
         onDispose { view.keepScreenOn = false }
     }
+    val isDrawing = content is QuickDrawContent.Round && content.role != QuickDrawContent.Role.REVEAL
     QuickDrawPage(
         content = content,
         onClose = onClose,
         actions = QuickDrawActions(
             play::penDown, play::penMove, play::penUp, play::choose, play::undo, play::clear, play::type, play::guess,
         ),
-        titleActions = { SoundToggle(sounds.isOn, sounds::turn) },
+        titleActions = {
+            if (voiceState != null && voiceActions != null) MuteToggle(voiceState, voiceActions)
+            SoundToggle(sounds.isOn, sounds::turn)
+        },
+        voice = {
+            // While someone draws, the drawing gets the room. The button in the title bar stays.
+            val isRoomy = !isDrawing || (voiceState?.isOn == true && !isKeyboardUp() && !isShortLandscape())
+            if (voiceState != null && voiceActions != null && isRoomy) VoiceStrip(voiceState, voiceActions, uid, profile)
+        },
     )
 }
 
@@ -130,18 +148,33 @@ internal fun QuickDrawPage(
     onClose: () -> Unit = {},
     actions: QuickDrawActions = QuickDrawActions(),
     titleActions: @Composable () -> Unit = {},
+    /** Above everything else, where there is room for it. */
+    voice: @Composable () -> Unit = {},
 ) = GameScaffold(QuickDraw.NAME, onClose, titleActions) {
-    when (content) {
-        QuickDrawContent.Loading -> LoadingMessage("Joining…")
-        is QuickDrawContent.Message -> CenteredMessage(content.text, "")
-        is QuickDrawContent.Waiting -> WaitingPage(content)
-        is QuickDrawContent.Round -> RoundPage(content, actions)
-        is QuickDrawContent.Results -> GamePage {
-            Text(content.status, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.semantics { heading() })
-            Scores(content.scores)
+    Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+        voice()
+        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+            when (content) {
+                QuickDrawContent.Loading -> LoadingMessage("Joining…")
+                is QuickDrawContent.Message -> CenteredMessage(content.text, "")
+                is QuickDrawContent.Waiting -> WaitingPage(content)
+                is QuickDrawContent.Round -> RoundPage(content, actions)
+                is QuickDrawContent.Results -> GamePage {
+                    Text(content.status, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.semantics { heading() })
+                    Scores(content.scores)
+                }
+            }
         }
     }
 }
+
+@Composable
+private fun isKeyboardUp(): Boolean = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+
+/** On a phone. By the screen, not the room left: another layout when the keyboard opens would close it again. */
+@Composable
+private fun isShortLandscape(): Boolean =
+    LocalConfiguration.current.let { it.orientation == Configuration.ORIENTATION_LANDSCAPE && it.screenHeightDp < 480 }
 
 @Composable
 private fun WaitingPage(waiting: QuickDrawContent.Waiting) = GamePage {
@@ -189,9 +222,7 @@ private fun Problem(text: String) = Text(
 private fun RoundPage(round: QuickDrawContent.Round, actions: QuickDrawActions) =
     BoxWithConstraints(Modifier.fillMaxSize().imePadding(), contentAlignment = Alignment.TopCenter) {
         val spacing = Arrangement.spacedBy(8.dp)
-        // By the screen, not the room left: another layout when the keyboard opens would close it again.
-        val screen = LocalConfiguration.current
-        if (screen.orientation == Configuration.ORIENTATION_LANDSCAPE && screen.screenHeightDp < 480) {
+        if (isShortLandscape()) {
             // In landscape on a phone, the rest is beside the canvas.
             Row(Modifier.fillMaxSize().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 DrawingCanvas(round, actions, Modifier.fillMaxHeight().aspectRatio(1f, matchHeightConstraintsFirst = true))

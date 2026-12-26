@@ -88,6 +88,17 @@ class QuickDrawPlay(
     var session by mutableStateOf(QuickDrawSession())
         private set
 
+    /** Has had a place since the game was opened, so this person may talk with the others, also at the end. */
+    var wasJoined by mutableStateOf(false)
+        private set
+
+    private val ownVoice = lazy {
+        GameVoice(gameId, games, games.voiceTools(), followed.map { followed ->
+            followed.game?.live?.let { it.phase != DrawLive.Phase.DRAWING } == true
+        }.distinctUntilChanged())
+    }
+    val voice: GameVoice by ownVoice
+
     private var watching: Job? = null
 
     /** From [clock] to the server's time. */
@@ -126,13 +137,17 @@ class QuickDrawPlay(
         session = session.copy(isJoined = false, pen = null)
     }
 
-    override fun stop() = pause()
+    override fun stop() {
+        pause()
+        if (ownVoice.isInitialized()) voice.leave()
+    }
 
     /** Tries until it works. False when the game has just ended. */
     private suspend fun join(): Boolean {
         while (true) {
             if (ask { games.source.joinQuickDraw(games.chatId, gameId) } != null) {
                 session = session.copy(isJoined = true)
+                wasJoined = true
                 return true
             }
             if (followed.value.game?.isFinished == true) return false

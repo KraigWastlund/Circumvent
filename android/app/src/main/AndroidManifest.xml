@@ -4,9 +4,11 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-    <!-- Voice messages. Not needed to install: without a microphone there is no button for them. -->
+    <!-- Voice messages, and the voice chat of Doodle Guess. Not needed to install: without a microphone there is no button for them. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
+    <!-- Puts the voice chat of Doodle Guess on the loudspeaker. Android grants it without asking. -->
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <!-- The video button. With this here, the phone's camera app also needs it granted; see `CameraAccess.kt`. -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
