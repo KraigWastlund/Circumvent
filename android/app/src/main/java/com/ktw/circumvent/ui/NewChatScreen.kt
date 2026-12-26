@@ -68,7 +68,7 @@ fun NewChatScreen(
                     }
                 },
                 actions = {
-                    TextButton(onClick = { viewModel.create(displayName) }, enabled = state.canStart) {
+                    TextButton(onClick = { viewModel.create(displayName) }, enabled = state.canStart(viewModel.phone.text)) {
                         Text("Start")
                     }
                 },
@@ -97,18 +97,11 @@ fun NewChatScreen(
             }
             item(key = "phone") {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedTextField(
-                        value = state.phoneInput,
-                        onValueChange = viewModel::onPhoneChanged,
-                        label = { Text("Phone number") },
-                        modifier = Modifier.weight(1f),
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                    )
+                    PhoneNumberField(viewModel.phone, viewModel::onPhoneChanged, Modifier.weight(1f))
                     Button(
                         onClick = viewModel::addTypedNumber,
                         modifier = Modifier.padding(start = 8.dp),
-                        enabled = !state.isWorking && state.phoneInput.isNotBlank(),
+                        enabled = !state.isWorking && viewModel.phone.text.isNotEmpty(),
                     ) {
                         Text("Add")
                     }
