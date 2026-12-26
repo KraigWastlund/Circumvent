@@ -144,7 +144,7 @@ private struct SudokuReadyView: View {
 // MARK: - The board
 
 /// The 36 cells, as large as there is room. The digits that were there from the start are bold,
-/// others have the app's color, and wrong ones are red and underlined.
+/// others have the app's color, and wrong ones are underlined in a red cell.
 struct SudokuGrid: View {
     let game: SudokuGame
     var selected: Int?
@@ -220,6 +220,8 @@ struct SudokuGrid: View {
     }
 
     private func fill(_ cell: Int) -> Color {
+        // Red on the orange of a selected cell is hard to read, so there the cell is red instead.
+        if game.isWrong(cell) { return .red.opacity(cell == selected ? 0.5 : 0.15) }
         guard let selected else { return .clear }
         if cell == selected { return .accentFill.opacity(0.45) }
         // Where else the digit of the selected cell is.
@@ -243,7 +245,7 @@ private struct SudokuCell: View {
                 .font(.system(size: side * 0.55, weight: game.isGiven(cell) ? .bold : .medium, design: .rounded))
                 // Not only the color says so.
                 .underline(isWrong)
-                .foregroundStyle(isWrong ? .red : game.isGiven(cell) || isSelected ? .primary : Color.accentColor)
+                .foregroundStyle(isSelected || game.isGiven(cell) ? .primary : isWrong ? .red : Color.accentColor)
         } else {
             notes
         }
@@ -380,8 +382,8 @@ private struct SudokuPlayingView: View {
         Button(action: action) {
             VStack(spacing: 2) {
                 Image(systemName: symbol)
-                    .imageScale(.large)
-                    .frame(height: 24)
+                    .font(.system(size: 21))
+                    .frame(height: 26)
                 Text(title)
                     .font(.caption.weight(.semibold))
                     .lineLimit(1)
