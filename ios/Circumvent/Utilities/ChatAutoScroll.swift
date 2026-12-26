@@ -56,6 +56,11 @@ struct ChatAutoScroll: Equatable {
     var isHeadedToBottom: Bool {
         isAtBottom && (hasPendingScroll || distanceFromBottom > Self.bottomTolerance)
     }
+    /// At the bottom, with nobody touching the list and no jump on its way.
+    var isRestingAtBottom: Bool {
+        isAtBottom && distanceFromBottom <= Self.bottomTolerance
+            && !isUserManipulating && !isMenuOpen && !jumpInFlight
+    }
     /// Our own scroll to the bottom is in flight; its intermediate offsets are not the user scrolling up.
     private var programmaticScrollInFlight = false
     /// Until then, or until the user touches the list, leaving the bottom is not the user
