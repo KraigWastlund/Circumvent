@@ -47,7 +47,8 @@ internal object GameContract {
         .map { File(it, "firebase/tests/gameContract.json") }.first { it.exists() }
     private val all = JSONObject(file.readText())
     val wordGuess = plain(all.getJSONObject("wordGuess")) as Map<*, *>
-    val refusals = plain(all.getJSONObject("refusals")) as Map<*, *>
+    val refusals = plain(all.getJSONObject("refusals")) as Map<*, *> +
+        plain(all.getJSONObject("wordBomb").getJSONObject("refusals")) as Map<*, *>
 
     /** Everything about Trivia is at the top of the file. */
     private val trivia = plain(all) as Map<*, *>
@@ -64,6 +65,8 @@ internal object GameContract {
     fun sprint(vararg path: String) = trivia("sprint2048", *path)
 
     fun sudoku(vararg path: String) = trivia("sudokuMini", *path)
+
+    fun bomb(vararg path: String) = trivia("wordBomb", *path)
 
     fun at(vararg path: String): Any? = path.fold(wordGuess as Any?) { value, key -> (value as Map<*, *>)[key] }
 

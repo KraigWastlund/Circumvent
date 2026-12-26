@@ -61,6 +61,7 @@ data class GameCardState(
         fun of(kind: GameKind, followed: FollowedGame, uid: String, name: (String) -> String?): GameCardState {
             val game = followed.game
                 ?: return GameCardState(if (followed.isUnavailable) "This game can't be opened right now" else "Loading…")
+            game.bomb?.let { return WordBombTexts.card(game, it, uid, name) }
             val played = GameTexts.played(game.playedIds.size)
             return when {
                 game.isFinished && game.playedIds.isEmpty() -> GameCardState(GameTexts.NOBODY_PLAYED, action = SEE_RESULTS)

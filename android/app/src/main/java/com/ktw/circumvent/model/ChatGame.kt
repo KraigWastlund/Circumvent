@@ -49,6 +49,11 @@ sealed interface GameKind {
         override val wire = SudokuMini.KIND
         override val name = SudokuMini.NAME
     }
+
+    data object WordBombGame : GameKind {
+        override val wire = WordBomb.KIND
+        override val name = WordBomb.NAME
+    }
 }
 
 /** `chats/{chatId}/games/{gameId}`: who has a place and who is done. */
@@ -57,6 +62,8 @@ data class ChatGame(
     val playerIds: List<String> = emptyList(),
     /** In the order they finished. */
     val playedIds: List<String> = emptyList(),
+    /** Only in Word Bomb, which everyone plays at the same time. */
+    val bomb: BombState? = null,
 ) {
     /** Whether this person has a place, or can still take one. */
     fun hasPlace(uid: String): Boolean = uid in playerIds || playerIds.size < MAX_PLAYERS
@@ -135,6 +142,6 @@ data class FollowedGame(
     fun isPlaying(uid: String): Boolean =
         game != null && !game.isFinished && uid in game.playerIds && uid !in game.playedIds
 
-    /** Not before: the server refuses, so nobody sees an answer early. */
-    fun canReadResults(uid: String): Boolean = game?.isFinished == true || hasPlayed(uid)
+    /** Word Bomb has none. Not before: the server refuses, so nobody sees an answer early. */
+    fun canReadResults(uid: String): Boolean = game?.bomb == null && (game?.isFinished == true || hasPlayed(uid))
 }

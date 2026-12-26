@@ -2,6 +2,8 @@ package com.ktw.circumvent
 
 import com.ktw.circumvent.data.GameSource
 import com.ktw.circumvent.data.Reading
+import com.ktw.circumvent.model.BombAction
+import com.ktw.circumvent.model.BombReply
 import com.ktw.circumvent.model.ChatGame
 import com.ktw.circumvent.model.GameKind
 import com.ktw.circumvent.model.GameResults
@@ -42,4 +44,5 @@ internal open class FakeGameSource : GameSource {
     override suspend fun joinSudoku(chatId: String, gameId: String): SudokuEntry = error("Not used")
     override suspend fun submitSudoku(chatId: String, gameId: String, board: List<Int>, mistakes: Int, hints: Int): SudokuEntry.Played =
         error("Not used")
+    override suspend fun playBomb(chatId: String, gameId: String, action: BombAction): BombReply = error("Not used")
 }

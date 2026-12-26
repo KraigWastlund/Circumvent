@@ -53,6 +53,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -348,6 +349,8 @@ fun ChatThreadScreen(
             is LinksPlay -> LinksScreen(play, uid, nameOf, isCardDeleted, onClose = viewModel::closeGame)
             is Sprint2048Play -> Sprint2048Screen(play, uid, nameOf, isCardDeleted, onClose = viewModel::closeGame)
             is SudokuPlay -> SudokuScreen(play, uid, nameOf, isCardDeleted, onClose = viewModel::closeGame)
+            is WordBombPlay ->
+                WordBombScreen(play, uid, { session.profileIn(state.chat, it) }, isCardDeleted, onClose = viewModel::closeGame)
         }
         return
     }
@@ -511,6 +514,8 @@ fun ChatThreadScreen(
         ) {
             Box(Modifier.weight(1f).fillMaxWidth()) {
             val timeReveal = rememberThreadTimeReveal()
+            val density = LocalDensity.current
+            val liftConnection = remember(autoScroll) { ThreadLiftConnection(autoScroll.lift) }
             LazyColumn(
                 state = listState,
                 modifier = Modifier
@@ -521,10 +526,13 @@ fun ChatThreadScreen(
                     .effectShake(effects)
                     .revealsSentTimes(timeReveal, enabled = menuMessage == null)
                     .then(autoScroll.touchModifier)
+                    // At the bottom, swiping on pushes the messages off the top.
+                    .nestedScroll(liftConnection)
                     .padding(horizontal = 12.dp),
                 // Newest first from the bottom up, so the chat opens at the newest message and the
                 // keyboard doesn't cover it. A chat that doesn't fill the screen starts at the top.
                 reverseLayout = true,
+                contentPadding = remember(autoScroll, density) { ThreadLiftPadding(autoScroll.lift, density) },
                 verticalArrangement = Arrangement.spacedBy(style.rowSpacing.dp, Alignment.Top),
             ) {
                 // Same key as the message it becomes, so that takes its place in the list.
@@ -794,6 +802,9 @@ fun ChatThreadScreen(
                             },
                             onSudoku = {
                                 viewModel.startGame(GameKind.SudokuGame) { canOpenGame }
+                            },
+                            onWordBomb = {
+                                viewModel.startGame(GameKind.WordBombGame) { canOpenGame }
                             },
                             onLists = {
                                 stopRecording()
