@@ -145,22 +145,22 @@ describe("notificationBody", () => {
       const game = {id: "g", kind: "trivia", level};
       assert.equal(notificationBody({type: "text", text, game}), `Started a game of ${title} Trivia`);
     }
-    const wordGuess = {type: "text", text: "Ann started Word Guess. Update Yak Yak to play.", game: {id: "g", kind: "wordGuess"}};
-    assert.equal(notificationBody(wordGuess), "Started a game of Word Guess");
+    const wordGuess = {type: "text", text: "Ann started Daily Word. Update Yak Yak to play.", game: {id: "g", kind: "wordGuess"}};
+    assert.equal(notificationBody(wordGuess), "Started a game of Daily Word");
     const gemBlitz = {type: "text", text: "Ann started Gem Blitz. Update Yak Yak to play.", game: {id: "g", kind: "gemBlitz"}};
     assert.equal(notificationBody(gemBlitz), "Started a game of Gem Blitz");
-    const wordHunt = {type: "text", text: "Ann started Word Hunt. Update Yak Yak to play.", game: {id: "g", kind: "wordHunt"}};
-    assert.equal(notificationBody(wordHunt), "Started a game of Word Hunt");
-    const links = {type: "text", text: "Ann started Links. Update Yak Yak to play.", game: {id: "g", kind: "links"}};
-    assert.equal(notificationBody(links), "Started a game of Links");
+    const wordHunt = {type: "text", text: "Ann started Word Rush. Update Yak Yak to play.", game: {id: "g", kind: "wordHunt"}};
+    assert.equal(notificationBody(wordHunt), "Started a game of Word Rush");
+    const links = {type: "text", text: "Ann started Four of a Kind. Update Yak Yak to play.", game: {id: "g", kind: "links"}};
+    assert.equal(notificationBody(links), "Started a game of Four of a Kind");
     const sprint = {type: "text", text: "Ann started 2048 Sprint. Update Yak Yak to play.", game: {id: "g", kind: "sprint2048"}};
     assert.equal(notificationBody(sprint), "Started a game of 2048 Sprint");
-    const sudoku = {type: "text", text: "Ann started Sudoku Mini. Update Yak Yak to play.", game: {id: "g", kind: "sudokuMini"}};
-    assert.equal(notificationBody(sudoku), "Started a game of Sudoku Mini");
-    const bomb = {type: "text", text: "Ann started Word Bomb. Update Yak Yak to play.", game: {id: "g", kind: "wordBomb"}};
-    assert.equal(notificationBody(bomb), "Started a game of Word Bomb");
-    const draw = {type: "text", text: "Ann started Quick Draw. Update Yak Yak to play.", game: {id: "g", kind: "quickDraw"}};
-    assert.equal(notificationBody(draw), "Started a game of Quick Draw");
+    const sudoku = {type: "text", text: "Ann started Mini Sudoku. Update Yak Yak to play.", game: {id: "g", kind: "sudokuMini"}};
+    assert.equal(notificationBody(sudoku), "Started a game of Mini Sudoku");
+    const bomb = {type: "text", text: "Ann started Word Fuse. Update Yak Yak to play.", game: {id: "g", kind: "wordBomb"}};
+    assert.equal(notificationBody(bomb), "Started a game of Word Fuse");
+    const draw = {type: "text", text: "Ann started Doodle Guess. Update Yak Yak to play.", game: {id: "g", kind: "quickDraw"}};
+    assert.equal(notificationBody(draw), "Started a game of Doodle Guess");
     assert.equal(notificationBody({type: "text", text, game: null}), text);
   });
 

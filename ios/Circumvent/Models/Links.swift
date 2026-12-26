@@ -10,7 +10,7 @@ enum Links {
     static let groupCount = 4
     static let maxMistakes = 4
 
-    static let title = "Links"
+    static let title = "Four of a Kind"
 
     /// Whether a try such as "1111" was a group. Each digit is the level of a word's group.
     static func isGroup(_ row: String) -> Bool { Set(row).count == 1 }
@@ -218,13 +218,13 @@ enum LinksText {
         return "\(mistakes.prefix(1).uppercased())\(mistakes.dropFirst()), \(time(seconds))"
     }
 
-    /// "Logan won Links with all 4 groups", as in the notification; see `linksResultText` in
+    /// "Logan won Four of a Kind with all 4 groups", as in the notification; see `linksResultText` in
     /// `links.ts`.
     static func winner(names: [String], found: Int) -> String {
-        guard let last = names.last else { return "Nobody found a group in Links" }
+        guard let last = names.last else { return "Nobody found a group in Four of a Kind" }
         let groups = found == Links.groupCount ? "all \(found) groups" : "\(found) of \(Links.groupCount) groups"
-        guard names.count > 1 else { return "\(last) won Links with \(groups)" }
-        return "\(names.dropLast().joined(separator: ", ")) and \(last) tied at Links with \(groups)"
+        guard names.count > 1 else { return "\(last) won Four of a Kind with \(groups)" }
+        return "\(names.dropLast().joined(separator: ", ")) and \(last) tied at Four of a Kind with \(groups)"
     }
 
     /// Everyone who is done, best first.

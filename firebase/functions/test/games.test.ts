@@ -632,7 +632,7 @@ async function startedWord(options: Parameters<typeof fakeStore>[0] = {}) {
   return store;
 }
 
-describe("Word Guess", () => {
+describe("Daily Word", () => {
   it("starts without questions, and lets no wrong guess at the kind through", async () => {
     const {state, startWord} = fakeStore({bankSizes: {easy: 0, medium: 0, hard: 0}});
     assert.deepEqual(await startWord(), word.startGame.reply);
@@ -833,7 +833,7 @@ describe("Word Guess", () => {
     await store.guessAll("ann", MISSES);
     store.state.now += GAME_LENGTH_MS;
     const ending = await finishDueGame("chat1", "game1", store.deps);
-    assert.deepEqual([ending?.title, ending?.recipients, ending?.winners], ["Word Guess", ["ann"], []]);
+    assert.deepEqual([ending?.title, ending?.recipients, ending?.winners], ["Daily Word", ["ann"], []]);
   });
 });
 
@@ -894,7 +894,7 @@ describe("Gem Blitz", () => {
     await send(store, "ann");
   });
 
-  it("gives a chat one game a day, apart from Word Guess", async () => {
+  it("gives a chat one game a day, apart from Daily Word", async () => {
     const store = await startedGems({members: ["ann", "ben"]});
     assert.deepEqual(store.state.latest.gemBlitz, {day: "2026-01-01", gameId: "game1"});
     assert.deepEqual(await startGems(store, "ben"), gems.startGame.replyWhenStarted);
@@ -939,7 +939,7 @@ describe("Gem Blitz", () => {
   });
 });
 
-describe("Word Hunt", () => {
+describe("Word Rush", () => {
   const hunt = contract.wordHunt;
   const {grid} = hunt.newResults;
   const {words, score} = hunt.submitGame.request;
@@ -1029,7 +1029,7 @@ describe("Word Hunt", () => {
     await send(store, "ann");
     assert.deepEqual(await startHunt(store, "ann"), hunt.startGame.replyWhenPlayed);
     store.state.card!.deleted = true;
-    await assert.rejects(startHunt(store), /Today's Word Hunt was deleted/);
+    await assert.rejects(startHunt(store), /Today's Word Rush was deleted/);
     assert.deepEqual(await store.startWord(), {gameId: "game1"});
     store.state.now += GAME_LENGTH_MS;
     assert.deepEqual(await startHunt(store), hunt.startGame.reply);
@@ -1041,7 +1041,7 @@ describe("Word Hunt", () => {
       await store.join(uid);
       await send(store, uid);
     }
-    const ending = {kind: "wordHunt", chatId: "chat1", gameId: "game1", title: "Word Hunt", score};
+    const ending = {kind: "wordHunt", chatId: "chat1", gameId: "game1", title: "Word Rush", score};
     assert.deepEqual(store.state.announced, [{...ending, recipients: ["ann"], winners: ["ann", "ben"]}]);
 
     const late = await startedHunt({chat: {title: undefined}});
@@ -1052,7 +1052,7 @@ describe("Word Hunt", () => {
   });
 });
 
-describe("Links", () => {
+describe("Four of a Kind", () => {
   const links = contract.links;
   const {words, groups} = links.newSecrets as {words: string[]; groups: Array<{name: string; words: string[]}>};
   const startLinks = (store: ReturnType<typeof fakeStore>, uid = "ann") => handleStartGame(as(uid, {kind: "links"}), store.deps);
@@ -1156,7 +1156,7 @@ describe("Links", () => {
     await sendAll(store, "ann", allRight);
     assert.deepEqual(await startLinks(store, "ann"), links.startGame.replyWhenPlayed);
     store.state.card!.deleted = true;
-    await assert.rejects(startLinks(store), /Today's Links was deleted/);
+    await assert.rejects(startLinks(store), /Today's Four of a Kind was deleted/);
     store.state.now += GAME_LENGTH_MS;
     assert.deepEqual(await startLinks(store), links.startGame.reply);
   });
@@ -1165,7 +1165,7 @@ describe("Links", () => {
     const store = await startedLinks({members: ["ann", "ben"], chat: {title: undefined}});
     await sendAll(store, "ann", allRight);
     await sendAll(store, "ben", allRight);
-    const ending = {kind: "links", chatId: "chat1", gameId: "game1", title: "Links", score: 4};
+    const ending = {kind: "links", chatId: "chat1", gameId: "game1", title: "Four of a Kind", score: 4};
     assert.deepEqual(store.state.announced, [{...ending, recipients: ["ann"], winners: ["ann", "ben"]}]);
 
     const late = await startedLinks({chat: {title: undefined}});
@@ -1286,7 +1286,7 @@ describe("2048 Sprint", () => {
   });
 });
 
-describe("Sudoku Mini", () => {
+describe("Mini Sudoku", () => {
   const sudoku = contract.sudokuMini;
   const {puzzle, solution} = sudoku.newResults;
   const solved = {board: solution, mistakes: 0, hints: 0};
@@ -1359,7 +1359,7 @@ describe("Sudoku Mini", () => {
     await send(store, "ann");
     assert.deepEqual(await startSudoku(store, "ann"), sudoku.startGame.replyWhenPlayed);
     store.state.card!.deleted = true;
-    await assert.rejects(startSudoku(store), /Today's Sudoku Mini was deleted/);
+    await assert.rejects(startSudoku(store), /Today's Mini Sudoku was deleted/);
     assert.deepEqual(await store.startWord(), {gameId: "game1"});
     store.state.now += GAME_LENGTH_MS;
     assert.deepEqual(await startSudoku(store), sudoku.startGame.reply);
@@ -1386,7 +1386,7 @@ describe("Sudoku Mini", () => {
     store.state.now += 5_000;
     // Later, but without the 10 seconds for a wrong digit.
     await send(store, "ben");
-    const ending = {kind: "sudokuMini", chatId: "chat1", gameId: "game1", title: "Sudoku Mini"};
+    const ending = {kind: "sudokuMini", chatId: "chat1", gameId: "game1", title: "Mini Sudoku"};
     assert.deepEqual(store.state.announced, [{...ending, recipients: ["ann"], winners: ["ben"], score: 65}]);
 
     const late = await startedSudoku({chat: {title: undefined}});
@@ -1402,7 +1402,7 @@ describe("Sudoku Mini", () => {
   });
 });
 
-describe("Word Bomb", () => {
+describe("Word Fuse", () => {
   const bombOf = (store: ReturnType<typeof fakeStore>) => store.state.game!.bomb as Bomb;
   const startBomb = (store: ReturnType<typeof fakeStore>, uid = "ann") => handleStartGame(as(uid, {kind: "wordBomb"}), store.deps);
   const act = (store: ReturnType<typeof fakeStore>, uid: string, action: string, data: Data = {}) => (

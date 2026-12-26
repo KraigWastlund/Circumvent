@@ -141,7 +141,7 @@
     "notAWord": "That's not in the word list."
   },
   "wordGuess": {
-    "about": "Word Guess, with the secret word apple. Refusals are the ones above. Marks have one character for each letter: c for the correct spot, p for present in another spot, a for absent. guessWord replies like joinGame, always with the whole board; turn is how many guesses the app knew of, and a guess with another turn isn't counted. ben used all six guesses without finding the word.",
+    "about": "Daily Word, with the secret word apple. Refusals are the ones above. Marks have one character for each letter: c for the correct spot, p for present in another spot, a for absent. guessWord replies like joinGame, always with the whole board; turn is how many guesses the app knew of, and a guess with another turn isn't counted. ben used all six guesses without finding the word.",
     "startGame": {"request": {"chatId": "chat1", "kind": "wordGuess"}, "reply": {"gameId": "game1"},
       "aboutAgain": "A chat has one game a day. Asking for another returns today's, without a new card. already is played when the caller is done or the game has ended.",
       "replyWhenStarted": {"gameId": "game1", "already": "started"},
@@ -178,11 +178,11 @@
     "card": {
       "senderId": "ann",
       "type": "text",
-      "text": "Ann started Word Guess. Update Yak Yak to play.",
+      "text": "Ann started Daily Word. Update Yak Yak to play.",
       "game": {"id": "game1", "kind": "wordGuess"},
       "createdAt": "2026-01-01T12:00:00Z"
     },
-    "chatPreview": "Word Guess",
+    "chatPreview": "Daily Word",
     "openGame": {
       "kind": "wordGuess",
       "status": "open",
@@ -205,13 +205,13 @@
     },
     "secrets": {"chatId": "chat1", "gameId": "game1", "word": "apple", "guesses": {"ann": ["paper", "apple"], "ben": ["crane"]}},
     "resultTexts": {
-      "oneGuess": "Ann won Word Guess in 1 guess",
-      "one": "Ann won Word Guess in 3 guesses",
-      "two": "Ann and Ben tied at Word Guess with 3 guesses",
-      "three": "Ann, Ben and Cat tied at Word Guess with 3 guesses",
-      "nobody": "Nobody found the word in Word Guess"
+      "oneGuess": "Ann won Daily Word in 1 guess",
+      "one": "Ann won Daily Word in 3 guesses",
+      "two": "Ann and Ben tied at Daily Word with 3 guesses",
+      "three": "Ann, Ben and Cat tied at Daily Word with 3 guesses",
+      "nobody": "Nobody found the word in Daily Word"
     },
-    "startedNotification": "Started a game of Word Guess",
+    "startedNotification": "Started a game of Daily Word",
     "marks": [
       {"word": "apple", "guess": "apple", "marks": "ccccc"},
       {"word": "apple", "guess": "paper", "marks": "ppcpa"},
@@ -225,7 +225,7 @@
     ]
   },
   "gemBlitz": {
-    "about": "Gem Blitz. Refusals are the ones above. joinGame gives the seed, which the board and every new gem come from; see gemBlitz.json. submitGame takes the 20 moves and the score the app worked out. The server plays the moves again, and its own score is the one that counts and is in the reply. startGame replies with already when the chat has had its game of today, as for Word Guess.",
+    "about": "Gem Blitz. Refusals are the ones above. joinGame gives the seed, which the board and every new gem come from; see gemBlitz.json. submitGame takes the 20 moves and the score the app worked out. The server plays the moves again, and its own score is the one that counts and is in the reply. startGame replies with already when the chat has had its game of today, as for Daily Word.",
     "startGame": {
       "request": {"chatId": "chat1", "kind": "gemBlitz"},
       "reply": {"gameId": "game1"},
@@ -280,7 +280,7 @@
     "startedNotification": "Started a game of Gem Blitz"
   },
   "wordHunt": {
-    "about": "Word Hunt. Refusals are the ones above. joinGame gives the grid, 16 tiles row by row from the top left with qu for a Qu tile, and how many of the 90000 milliseconds are left; they run on from the first call. submitGame takes the words in the order they were found and the score the app worked out. The server looks the words up again: ones that aren't in the grid or its dictionary, or come twice, are left out, and its own score is the one that counts. bestWords has the longest word of everyone who found one. startGame replies with already when the chat has had its game of today, as for Word Guess.",
+    "about": "Word Rush. Refusals are the ones above. joinGame gives the grid, 16 tiles row by row from the top left with qu for a Qu tile, and how many of the 90000 milliseconds are left; they run on from the first call. submitGame takes the words in the order they were found and the score the app worked out. The server looks the words up again: ones that aren't in the grid or its dictionary, or come twice, are left out, and its own score is the one that counts. bestWords has the longest word of everyone who found one. startGame replies with already when the chat has had its game of today, as for Daily Word.",
     "startGame": {
       "request": {"chatId": "chat1", "kind": "wordHunt"},
       "reply": {"gameId": "game1"},
@@ -317,11 +317,11 @@
     "card": {
       "senderId": "ann",
       "type": "text",
-      "text": "Ann started Word Hunt. Update Yak Yak to play.",
+      "text": "Ann started Word Rush. Update Yak Yak to play.",
       "game": {"id": "game1", "kind": "wordHunt"},
       "createdAt": "2026-01-01T12:00:00Z"
     },
-    "chatPreview": "Word Hunt",
+    "chatPreview": "Word Rush",
     "openGame": {
       "kind": "wordHunt",
       "status": "open",
@@ -348,14 +348,14 @@
       "words": {"ann": ["star", "quilt", "tequila", "nit"]}
     },
     "resultTexts": {
-      "one": "Ann won Word Hunt with 4,200 points",
-      "two": "Ann and Ben tied at Word Hunt with 4,200 points",
-      "three": "Ann, Ben and Cat tied at Word Hunt with 900 points"
+      "one": "Ann won Word Rush with 4,200 points",
+      "two": "Ann and Ben tied at Word Rush with 4,200 points",
+      "three": "Ann, Ben and Cat tied at Word Rush with 900 points"
     },
-    "startedNotification": "Started a game of Word Hunt"
+    "startedNotification": "Started a game of Word Rush"
   },
   "links": {
-    "about": "Links. Refusals are the ones above. joinGame gives the board: the 16 words in the same order for everyone, one's tries so far, the groups found (level 0 is yellow and the easiest, then green, blue and 3 for purple) and how many seconds ago the first joinGame was. guessLinks takes four words and replies like joinGame, always with the whole board; turn is how many tries the app knew of. A try with another turn, or with the same four words as an earlier one, isn't counted. mark is correct, oneAway (three of the four belong together) or wrong. The game is over for someone with the fourth group or the fourth mistake. patterns has the level of each word of each try, so colors without words. Most groups wins, then fewest mistakes, then fewest seconds. startGame replies with already when the chat has had its game of today, as for Word Guess.",
+    "about": "Four of a Kind. Refusals are the ones above. joinGame gives the board: the 16 words in the same order for everyone, one's tries so far, the groups found (level 0 is yellow and the easiest, then green, blue and 3 for purple) and how many seconds ago the first joinGame was. guessLinks takes four words and replies like joinGame, always with the whole board; turn is how many tries the app knew of. A try with another turn, or with the same four words as an earlier one, isn't counted. mark is correct, oneAway (three of the four belong together) or wrong. The game is over for someone with the fourth group or the fourth mistake. patterns has the level of each word of each try, so colors without words. Most groups wins, then fewest mistakes, then fewest seconds. startGame replies with already when the chat has had its game of today, as for Daily Word.",
     "startGame": {
       "request": {"chatId": "chat1", "kind": "links"},
       "reply": {"gameId": "game1"},
@@ -490,11 +490,11 @@
     "card": {
       "senderId": "ann",
       "type": "text",
-      "text": "Ann started Links. Update Yak Yak to play.",
+      "text": "Ann started Four of a Kind. Update Yak Yak to play.",
       "game": {"id": "game1", "kind": "links"},
       "createdAt": "2026-01-01T12:00:00Z"
     },
-    "chatPreview": "Links",
+    "chatPreview": "Four of a Kind",
     "openGame": {
       "kind": "links",
       "status": "open",
@@ -631,15 +631,15 @@
       }
     ],
     "resultTexts": {
-      "one": "Ann won Links with all 4 groups",
-      "two": "Ann and Ben tied at Links with all 4 groups",
-      "three": "Ann, Ben and Cat tied at Links with 2 of 4 groups",
-      "nobody": "Nobody found a group in Links"
+      "one": "Ann won Four of a Kind with all 4 groups",
+      "two": "Ann and Ben tied at Four of a Kind with all 4 groups",
+      "three": "Ann, Ben and Cat tied at Four of a Kind with 2 of 4 groups",
+      "nobody": "Nobody found a group in Four of a Kind"
     },
-    "startedNotification": "Started a game of Links"
+    "startedNotification": "Started a game of Four of a Kind"
   },
   "sprint2048": {
-    "about": "2048 Sprint. Refusals are the ones above. joinGame gives the seed, which every new tile comes from (see sprint2048.json), and how many of the 180000 milliseconds are left; they run on from the first call. submitGame takes the moves (0 up, 1 right, 2 down, 3 left) and the score the app worked out, once no move is left or the time is up. The server plays the moves again, and its own score is the one that counts and is in the reply. topTiles has the highest tile of everyone who has played. startGame replies with already when the chat has had its game of today, as for Word Guess.",
+    "about": "2048 Sprint. Refusals are the ones above. joinGame gives the seed, which every new tile comes from (see sprint2048.json), and how many of the 180000 milliseconds are left; they run on from the first call. submitGame takes the moves (0 up, 1 right, 2 down, 3 left) and the score the app worked out, once no move is left or the time is up. The server plays the moves again, and its own score is the one that counts and is in the reply. topTiles has the highest tile of everyone who has played. startGame replies with already when the chat has had its game of today, as for Daily Word.",
     "startGame": {
       "request": {
         "chatId": "chat1",
@@ -765,7 +765,7 @@
     "startedNotification": "Started a game of 2048 Sprint"
   },
   "sudokuMini": {
-    "about": "Sudoku Mini. Refusals are the ones above. A board is 36 digits row by row from the top left, 0 for an empty cell; boxes have 2 rows and 3 columns. joinGame gives the puzzle and how many seconds ago this person started; that runs on from the first call. submitGame takes the full board, and how many wrong digits and hints there were. The app works out the only solution itself to know them. The server checks the board, measures the time itself and adds 10 seconds for each. seconds in the results includes that, and the lowest wins. startGame replies with already when the chat has had its game of today, as for Word Guess.",
+    "about": "Mini Sudoku. Refusals are the ones above. A board is 36 digits row by row from the top left, 0 for an empty cell; boxes have 2 rows and 3 columns. joinGame gives the puzzle and how many seconds ago this person started; that runs on from the first call. submitGame takes the full board, and how many wrong digits and hints there were. The app works out the only solution itself to know them. The server checks the board, measures the time itself and adds 10 seconds for each. seconds in the results includes that, and the lowest wins. startGame replies with already when the chat has had its game of today, as for Daily Word.",
     "startGame": {
       "request": {
         "chatId": "chat1",
@@ -840,14 +840,14 @@
     "card": {
       "senderId": "ann",
       "type": "text",
-      "text": "Ann started Sudoku Mini. Update Yak Yak to play.",
+      "text": "Ann started Mini Sudoku. Update Yak Yak to play.",
       "game": {
         "id": "game1",
         "kind": "sudokuMini"
       },
       "createdAt": "2026-01-01T12:00:00Z"
     },
-    "chatPreview": "Sudoku Mini",
+    "chatPreview": "Mini Sudoku",
     "openGame": {
       "kind": "sudokuMini",
       "status": "open",
@@ -903,14 +903,14 @@
       }
     },
     "resultTexts": {
-      "one": "Ann won Sudoku Mini in 1:55",
-      "two": "Ann and Ben tied at Sudoku Mini in 1:55",
-      "three": "Ann, Ben and Cat tied at Sudoku Mini in 2:00:09"
+      "one": "Ann won Mini Sudoku in 1:55",
+      "two": "Ann and Ben tied at Mini Sudoku in 1:55",
+      "three": "Ann, Ben and Cat tied at Mini Sudoku in 2:00:09"
     },
-    "startedNotification": "Started a game of Sudoku Mini"
+    "startedNotification": "Started a game of Mini Sudoku"
   },
   "wordBomb": {
-    "about": "Word Bomb. The refusals above, and the ones here. Everyone plays at once, so how it stands is in bomb in the game's document, live for every member of the chat; there are no results. All times in it are milliseconds on the server's clock: now in every reply tells how far off the phone's own is. The app sends join when the game's screen opens (and again whenever circle doesn't have its user while it is open), leave when it closes, start for the next round, word with a word for turn, and boom a second after endsAt of turn. A word that isn't taken comes back with problem. turn goes up with every word and every boom, and last says which it was. startGame replies with already when a game is being played right now.",
+    "about": "Word Fuse. The refusals above, and the ones here. Everyone plays at once, so how it stands is in bomb in the game's document, live for every member of the chat; there are no results. All times in it are milliseconds on the server's clock: now in every reply tells how far off the phone's own is. The app sends join when the game's screen opens (and again whenever circle doesn't have its user while it is open), leave when it closes, start for the next round, word with a word for turn, and boom a second after endsAt of turn. A word that isn't taken comes back with problem. turn goes up with every word and every boom, and last says which it was. startGame replies with already when a game is being played right now.",
     "startGame": {
       "request": {"chatId": "chat1", "kind": "wordBomb"},
       "reply": {"gameId": "game1"},
@@ -930,12 +930,12 @@
     "card": {
       "senderId": "ann",
       "type": "text",
-      "text": "Ann started Word Bomb. Update Yak Yak to play.",
+      "text": "Ann started Word Fuse. Update Yak Yak to play.",
       "game": {"id": "game1", "kind": "wordBomb"},
       "createdAt": "2026-01-01T12:00:00Z"
     },
-    "chatPreview": "Word Bomb",
-    "startedNotification": "Started a game of Word Bomb",
+    "chatPreview": "Word Fuse",
+    "startedNotification": "Started a game of Word Fuse",
     "newGame": {
       "kind": "wordBomb",
       "status": "open",
@@ -969,7 +969,7 @@
     }
   },
   "quickDraw": {
-    "about": "Quick Draw, played live. Refusals are the ones above. startGame replies with already 'started' when a game is still going; there is never 'played'. Everything else is playQuickDraw with an action. join takes a place, and is called again when the app comes back and when this person's turn to draw begins: only the drawer's reply has the word. guess is judged once; without correct in the reply the round was over. next goes on once endsAt has passed by the server's clock (now, in milliseconds). live in the game's document says how it stands, and strokes are written by the drawer's app: a coordinate goes from 0 to 1000 across the square canvas. A right guess brings 50 points, up to 50 for speed and 10 for each round won just before (up to 50); the drawer gets the points for speed too. The most points win, and nobody wins with none.",
+    "about": "Doodle Guess, played live. Refusals are the ones above. startGame replies with already 'started' when a game is still going; there is never 'played'. Everything else is playQuickDraw with an action. join takes a place, and is called again when the app comes back and when this person's turn to draw begins: only the drawer's reply has the word. guess is judged once; without correct in the reply the round was over. next goes on once endsAt has passed by the server's clock (now, in milliseconds). live in the game's document says how it stands, and strokes are written by the drawer's app: a coordinate goes from 0 to 1000 across the square canvas. A right guess brings 50 points, up to 50 for speed and 10 for each round won just before (up to 50); the drawer gets the points for speed too. The most points win, and nobody wins with none.",
     "startGame": {
       "request": {
         "chatId": "chat1",
@@ -1032,14 +1032,14 @@
     "card": {
       "senderId": "ann",
       "type": "text",
-      "text": "Ann started Quick Draw. Update Yak Yak to play.",
+      "text": "Ann started Doodle Guess. Update Yak Yak to play.",
       "game": {
         "id": "game1",
         "kind": "quickDraw"
       },
       "createdAt": "2026-01-01T12:00:00Z"
     },
-    "chatPreview": "Quick Draw",
+    "chatPreview": "Doodle Guess",
     "newGame": {
       "kind": "quickDraw",
       "status": "open",
@@ -1202,10 +1202,10 @@
       }
     },
     "resultTexts": {
-      "one": "Ann won Quick Draw with 620 points",
-      "two": "Ann and Ben tied at Quick Draw with 620 points",
-      "none": "Quick Draw ended without a winner"
+      "one": "Ann won Doodle Guess with 620 points",
+      "two": "Ann and Ben tied at Doodle Guess with 620 points",
+      "none": "Doodle Guess ended without a winner"
     },
-    "startedNotification": "Started a game of Quick Draw"
+    "startedNotification": "Started a game of Doodle Guess"
   }
 }

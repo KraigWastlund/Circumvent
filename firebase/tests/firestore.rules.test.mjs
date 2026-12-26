@@ -3340,7 +3340,7 @@ describe("games", () => {
     await assertFails(getDoc(at(as(PLAYED), "games", "g1", "results", "other")));
   });
 
-  it("hides the word and the tiles of Word Guess the same way", async () => {
+  it("hides the word and the tiles of Daily Word the same way", async () => {
     await seeded(async (db) => {
       await updateDoc(at(db, "messages", "g1"), {game: {id: "g1", kind: "wordGuess"}});
       await updateDoc(at(db, "games", "g1"), {kind: "wordGuess"});
@@ -3385,7 +3385,7 @@ describe("games", () => {
     }
   });
 
-  describe("Quick Draw", () => {
+  describe("Doodle Guess", () => {
     const line = (round = 3, stroke = 0, part = 1) => ({round, stroke, part, color: "blue", points: [120, 340, 125, 352]});
     const stroke = (uid, id = "3_0_1") => at(as(uid), "games", "g1", "strokes", id);
     const watching = (uid, of = uid) => at(as(uid), "games", "g1", "watching", of);

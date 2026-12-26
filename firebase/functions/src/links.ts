@@ -9,7 +9,7 @@ import {memberLabel} from "./systemMessages";
 /** `kind` of a game of Links. */
 export const LINKS_KIND = "links";
 /** The chat list preview of its card, and the title of a result in a 1:1 chat. */
-export const LINKS_NAME = "Links";
+export const LINKS_NAME = "Four of a Kind";
 export const GROUP_SIZE = 4;
 export const GROUP_COUNT = 4;
 export const MAX_MISTAKES = 4;
@@ -134,19 +134,19 @@ export function linksWinnersOf(playedIds: string[], patterns: Record<string, str
 // Wording
 // ---------------------------------------------------------------
 
-/** "Logan won Links with all 4 groups". An unknown name is "". */
+/** "Logan won Four of a Kind with all 4 groups". An unknown name is "". */
 export function linksResultText(winnerNames: string[], found: number): string {
   if (winnerNames.length === 0) {
-    return "Nobody found a group in Links";
+    return "Nobody found a group in Four of a Kind";
   }
   const names = winnerNames.map(memberLabel);
   const groups = found === GROUP_COUNT ? `all ${GROUP_COUNT} groups` : `${found} of ${GROUP_COUNT} groups`;
   return names.length > 1
-    ? `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]} tied at Links with ${groups}`
-    : `${names[0]} won Links with ${groups}`;
+    ? `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]} tied at Four of a Kind with ${groups}`
+    : `${names[0]} won Four of a Kind with ${groups}`;
 }
 
 /** What app versions from before Links show. */
 export function linksCardText(starterName: string): string {
-  return `${memberLabel(starterName)} started Links. Update Yak Yak to play.`;
+  return `${memberLabel(starterName)} started Four of a Kind. Update Yak Yak to play.`;
 }

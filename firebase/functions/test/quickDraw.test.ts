@@ -141,7 +141,7 @@ const refused = (promise: Promise<unknown>, expected: string) => assert.rejects(
   error instanceof HttpsError && ((error.details as {reason?: string})?.reason ?? error.code) === expected
 ));
 
-describe("the words of Quick Draw", () => {
+describe("the words of Doodle Guess", () => {
   it("has plenty, each once, short enough and in plain letters", () => {
     for (const {words} of Object.values(WORD_PACKS)) {
       assert.ok(words.length >= 250, String(words.length));
@@ -165,7 +165,7 @@ describe("the words of Quick Draw", () => {
   });
 });
 
-describe("the points and turns of Quick Draw", () => {
+describe("the points and turns of Doodle Guess", () => {
   it("counts speed for both and a streak for the guesser", () => {
     assert.deepEqual(guessPoints(DRAW_MS, 0), {guesser: 100, drawer: 50});
     assert.deepEqual(guessPoints(DRAW_MS + LEAD_MS, 0), {guesser: 100, drawer: 50});
@@ -193,7 +193,7 @@ describe("the points and turns of Quick Draw", () => {
   });
 });
 
-describe("playing Quick Draw", () => {
+describe("playing Doodle Guess", () => {
   it("waits for a second person, then gives only the drawer the word", async () => {
     const {state, start, join} = table();
     assert.deepEqual(await start(), contract.startGame.reply);

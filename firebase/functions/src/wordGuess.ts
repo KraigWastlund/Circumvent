@@ -11,7 +11,7 @@ import {ANSWERS, OTHER_GUESSES} from "./wordGuessWords";
 /** `kind` of a game of Word Guess. */
 export const WORD_GUESS_KIND = "wordGuess";
 /** The chat list preview of its card, and the title of a result in a 1:1 chat. */
-export const WORD_GUESS_NAME = "Word Guess";
+export const WORD_GUESS_NAME = "Daily Word";
 export const WORD_LENGTH = 5;
 export const MAX_GUESSES = 6;
 const SOLVED = "c".repeat(WORD_LENGTH);
@@ -82,19 +82,19 @@ export function wordWinnersOf(playedIds: string[], patterns: Record<string, stri
   return solved.filter((uid) => patterns[uid].length === best);
 }
 
-/** "Logan won Word Guess in 3 guesses". An unknown name is "". */
+/** "Logan won Daily Word in 3 guesses". An unknown name is "". */
 export function wordResultText(winnerNames: string[], guessCount: number): string {
   if (winnerNames.length === 0) {
-    return "Nobody found the word in Word Guess";
+    return "Nobody found the word in Daily Word";
   }
   const names = winnerNames.map(memberLabel);
   const count = guessCount === 1 ? "1 guess" : `${guessCount} guesses`;
   return names.length > 1
-    ? `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]} tied at Word Guess with ${count}`
-    : `${names[0]} won Word Guess in ${count}`;
+    ? `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]} tied at Daily Word with ${count}`
+    : `${names[0]} won Daily Word in ${count}`;
 }
 
 /** What app versions from before Word Guess show. */
 export function wordCardText(starterName: string): string {
-  return `${memberLabel(starterName)} started Word Guess. Update Yak Yak to play.`;
+  return `${memberLabel(starterName)} started Daily Word. Update Yak Yak to play.`;
 }

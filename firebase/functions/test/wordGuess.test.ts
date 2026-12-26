@@ -66,7 +66,7 @@ describe("winners and wording", () => {
     assert.equal(wordResultText(["Ann", "Ben"], 3), texts.two);
     assert.equal(wordResultText(["Ann", "Ben", "Cat"], 3), texts.three);
     assert.equal(wordResultText([], 0), texts.nobody);
-    assert.equal(wordResultText([""], 3), "Someone won Word Guess in 3 guesses");
+    assert.equal(wordResultText([""], 3), "Someone won Daily Word in 3 guesses");
     assert.equal(wordCardText("Ann"), contract.card.text);
   });
 });

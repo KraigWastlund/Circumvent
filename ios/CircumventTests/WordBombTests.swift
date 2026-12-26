@@ -206,10 +206,10 @@ final class WordBombTests: XCTestCase {
         var over = round
         over.current = nil
         guard case .ended(let status, let scores) = content(over, isFinished: true) else { return XCTFail("Not over") }
-        XCTAssertEqual(status, "Ann won Word Bomb with 1 round")
+        XCTAssertEqual(status, "Ann won Word Fuse with 1 round")
         XCTAssertEqual(scores.map(\.isWinner), [true, false])
         over.wins = ["ann": 2, "ben": 2]
-        XCTAssertEqual(card(over, isFinished: true).status, "Ann and Ben tied at Word Bomb with 2 rounds")
+        XCTAssertEqual(card(over, isFinished: true).status, "Ann and Ben tied at Word Fuse with 2 rounds")
         over.wins = [:]
         XCTAssertEqual(card(over, isFinished: true).status, "Nobody won a round")
         XCTAssertEqual(

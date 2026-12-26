@@ -74,7 +74,7 @@ struct QuickDrawCover: View {
             app.endBackgroundTask(id)
             id = .invalid
         }
-        id = app.beginBackgroundTask(withName: "Leave Quick Draw") { end() }
+        id = app.beginBackgroundTask(withName: "Leave Doodle Guess") { end() }
         play.setHere(false) { end() }
     }
 }

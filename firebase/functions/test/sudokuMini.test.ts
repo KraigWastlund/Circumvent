@@ -32,7 +32,7 @@ function solutionCount(cells: number[]): number {
   return count;
 }
 
-describe("the puzzle of Sudoku Mini", () => {
+describe("the puzzle of Mini Sudoku", () => {
   it("has exactly one solution, and is solvable without guessing", () => {
     const seen = new Set<string>();
     for (let seed = 0; seed < 200; seed += 1) {
@@ -68,7 +68,7 @@ describe("the puzzle of Sudoku Mini", () => {
   });
 });
 
-describe("a solved Sudoku Mini", () => {
+describe("a solved Mini Sudoku", () => {
   const sudoku = newSudoku(1);
 
   it("adds 10 seconds for each wrong digit and hint", () => {
@@ -88,7 +88,7 @@ describe("a solved Sudoku Mini", () => {
   });
 });
 
-describe("the wording of Sudoku Mini", () => {
+describe("the wording of Mini Sudoku", () => {
   it("tells the time", () => {
     assert.deepEqual([0, 9, 65, 3599, 3600, 86_399].map(timeText), ["0:00", "0:09", "1:05", "59:59", "1:00:00", "23:59:59"]);
   });

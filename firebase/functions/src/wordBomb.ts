@@ -14,7 +14,7 @@ import {isDictionaryWord} from "./wordHunt";
 /** `kind` of a game of Word Bomb. */
 export const WORD_BOMB_KIND = "wordBomb";
 /** The chat list preview of its card. */
-export const WORD_BOMB_NAME = "Word Bomb";
+export const WORD_BOMB_NAME = "Word Fuse";
 export const LIVES = 3;
 export const MIN_PLAYERS = 2;
 /** The first fuse of a round. Each word makes the next one shorter. */
@@ -252,5 +252,5 @@ export function isLive(bomb: Bomb, now: number): boolean {
 
 /** What app versions from before Word Bomb show. */
 export function bombCardText(starterName: string): string {
-  return `${memberLabel(starterName)} started Word Bomb. Update Yak Yak to play.`;
+  return `${memberLabel(starterName)} started Word Fuse. Update Yak Yak to play.`;
 }
