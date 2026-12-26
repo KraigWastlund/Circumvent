@@ -1,5 +1,11 @@
 [
   {
+    "build": 81,
+    "version": "1.1",
+    "date": "2026-12-25",
+    "notes": "New: see the whole background of a chat. When you are at the newest message, keep swiping up and the messages move up, all the way off the top of the screen. They stay there until you swipe back down, open the keyboard, jump to a message, or a new message arrives. After a small swipe they go back by themselves. Opening a chat still shows the newest messages, just above the message box."
+  },
+  {
     "build": 80,
     "version": "1.1",
     "date": "2026-12-25",
