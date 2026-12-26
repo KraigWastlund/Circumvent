@@ -32,6 +32,7 @@ final class MessageEffectPlayer {
     var litFrames: [String: CGRect] = [:]
 
     private struct Shown {
+        var senderId: String?
         var effect: MessageEffect
         var createdAt: Date
     }
@@ -40,6 +41,8 @@ final class MessageEffectPlayer {
     @ObservationIgnored private var playedIds: Set<String> = []
     /// Messages up to here were read before the chat was opened. Nothing plays until it is known.
     @ObservationIgnored private var readAt: Date?
+    @ObservationIgnored private var openedAt: Date?
+    @ObservationIgnored private var currentUid: String?
     @ObservationIgnored private var lastPlayId = 0
     @ObservationIgnored private var finishTask: Task<Void, Never>?
     @ObservationIgnored private var holdTask: Task<Void, Never>?
@@ -52,15 +55,28 @@ final class MessageEffectPlayer {
 
     /// The chat was opened. Later calls change nothing: what arrives while it is open is new.
     /// - Parameter readAt: When the user last read this chat before; nil if they never did.
-    func opened(readAt: Date?) {
+    func opened(readAt: Date?, currentUid: String? = nil, now: Date = Date()) {
         guard self.readAt == nil else { return }
+        openedAt = now
+        self.currentUid = currentUid
+        for (id, message) in shown { skipIfOwnAndOld(id, message) }
         self.readAt = readAt ?? .distantPast
         playNext()
     }
 
-    func messageShown(_ id: String, effect: MessageEffect, createdAt: Date) {
-        shown[id] = Shown(effect: effect, createdAt: createdAt)
+    func messageShown(_ id: String, effect: MessageEffect, createdAt: Date, senderId: String? = nil) {
+        let message = Shown(senderId: senderId, effect: effect, createdAt: createdAt)
+        // Only when it comes on screen: the server's time for one just sent can be a little earlier.
+        if shown[id] == nil { skipIfOwnAndOld(id, message) }
+        shown[id] = message
         playNext()
+    }
+
+    /// What the user sent on an earlier visit played then. `readAt` doesn't tell: sending doesn't
+    /// mark the chat read.
+    private func skipIfOwnAndOld(_ id: String, _ message: Shown) {
+        guard let openedAt, let currentUid, message.senderId == currentUid, message.createdAt <= openedAt else { return }
+        playedIds.insert(id)
     }
 
     func messageHidden(_ id: String) {

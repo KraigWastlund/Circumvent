@@ -859,6 +859,35 @@ describe("M2 typing, read receipts, mute, and reactions", () => {
     }));
   });
 
+  it("lets a member write and delete only their own typing document", async () => {
+    await seedDm();
+    const typing = (db, uid) => doc(db, "chats", chatId, "typing", uid);
+    const now = () => ({updatedAt: serverTimestamp()});
+    const alice = authed(ALICE, ALICE_PHONE);
+    const bob = authed(BOB, BOB_PHONE);
+    // Twice: a pulse replaces the one before.
+    await assertSucceeds(setDoc(typing(alice, ALICE), now()));
+    await assertSucceeds(setDoc(typing(alice, ALICE), now()));
+    await assertSucceeds(getDocs(collection(bob, "chats", chatId, "typing")));
+    await assertFails(setDoc(typing(alice, BOB), now()));
+    await assertFails(deleteDoc(typing(bob, ALICE)));
+    await assertFails(setDoc(typing(alice, ALICE), {updatedAt: new Date(2000, 1)}));
+    await assertFails(setDoc(typing(alice, ALICE), {...now(), text: "Hi"}));
+    await assertFails(setDoc(typing(alice, ALICE), {}));
+    await assertSucceeds(deleteDoc(typing(alice, ALICE)));
+    // Also when there is none.
+    await assertSucceeds(deleteDoc(typing(alice, ALICE)));
+  });
+
+  it("denies typing documents to people outside the chat", async () => {
+    await seedDm();
+    const cara = authed(CARA, CARA_PHONE);
+    const own = doc(cara, "chats", chatId, "typing", CARA);
+    await assertFails(setDoc(own, {updatedAt: serverTimestamp()}));
+    await assertFails(deleteDoc(own));
+    await assertFails(getDocs(collection(cara, "chats", chatId, "typing")));
+  });
+
   it("denies writing another member's typing, read, or mute keys", async () => {
     await seedDm();
     const alice = authed(ALICE, ALICE_PHONE);

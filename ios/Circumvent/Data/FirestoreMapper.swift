@@ -36,6 +36,11 @@ enum FirestoreMapper {
         return result
     }
 
+    /// When the person of a `chats/{chatId}/typing/{uid}` document last typed.
+    static func typingAt(_ data: [String: Any]) -> Date? {
+        date(from: data["updatedAt"])
+    }
+
     static func dateMap(_ value: Any?) -> [String: Date] {
         guard let raw = value as? [String: Any] else { return [:] }
         var result: [String: Date] = [:]
