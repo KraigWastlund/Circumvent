@@ -1406,6 +1406,70 @@ describe("M3 image and video messages", () => {
     }));
   });
 
+  describe("who played a voice message", () => {
+    // The fullest group and message, so this also covers the expression limit.
+    const ids = [ALICE, BOB, ...Array.from({length: 14}, (_, index) => `member${String(index).padStart(2, "0")}`)];
+    const last = ids[15];
+    const at = (db, id) => doc(db, "chats", "loud", "messages", id);
+    const as = (uid) => authed(uid, BOB_PHONE);
+    const play = (uid, value = serverTimestamp()) => ({[`playedBy.${uid}`]: value});
+
+    beforeEach(() => testEnv.withSecurityRulesDisabled(async (context) => {
+      const db = context.firestore();
+      await setDoc(doc(db, "chats", "loud"), {
+        memberIds: ids, isGroup: true, title: "Loud", createdBy: ALICE, createdAt: new Date(), updatedAt: new Date(),
+      });
+      const marks = (value) => Object.fromEntries(ids.slice(2, 15).map((uid) => [uid, value]));
+      await setDoc(at(db, "voice"), {...audioMessage(ALICE, "loud", "voice"), createdAt: new Date()});
+      await setDoc(at(db, "full"), {
+        ...audioMessage(ALICE, "loud", "full"), createdAt: new Date(), text: "Caption",
+        reactions: marks("heart"), tapbacks: marks("heart"), readBy: marks(new Date()), playedBy: marks(new Date()),
+      });
+      await setDoc(at(db, "text"), {senderId: ALICE, type: "text", text: "Hi", createdAt: new Date()});
+    }));
+
+    it("lets each listener add their own entry once", async () => {
+      for (const id of ["voice", "full"]) {
+        await assertSucceeds(updateDoc(at(as(BOB), id), play(BOB)));
+        await assertSucceeds(updateDoc(at(as(last), id), play(last)));
+        await assertFails(updateDoc(at(as(BOB), id), play(BOB)));
+        await assertFails(updateDoc(at(as(BOB), id), play(BOB, deleteField())));
+      }
+    });
+
+    it("still allows reactions afterwards", async () => {
+      await assertSucceeds(updateDoc(at(as(BOB), "full"), {
+        [`reactions.${BOB}`]: "laugh", [`tapbacks.${BOB}`]: "laugh", [`readBy.${BOB}`]: serverTimestamp(),
+      }));
+    });
+
+    it("denies anything else", async () => {
+      await assertFails(updateDoc(at(as(ALICE), "voice"), play(ALICE)));
+      await assertFails(updateDoc(at(as(BOB), "voice"), play(last)));
+      await assertFails(updateDoc(at(as(BOB), "voice"), {...play(BOB), ...play(last)}));
+      await assertFails(updateDoc(at(as(BOB), "voice"), play(BOB, new Date(0))));
+      await assertFails(updateDoc(at(as(BOB), "voice"), {playedBy: true}));
+      await assertFails(updateDoc(at(as(BOB), "voice"), {...play(BOB), durationSeconds: 1}));
+      await assertFails(updateDoc(at(as(BOB), "text"), play(BOB)));
+      await assertFails(updateDoc(at(as("outsider"), "voice"), play("outsider")));
+      await assertFails(updateDoc(at(as(BOB), "full"), {playedBy: {[BOB]: serverTimestamp()}}));
+      await assertFails(setDoc(at(as(ALICE), "new"), audioMessage(ALICE, "loud", "new", {playedBy: {}})));
+    });
+
+    it("can be deleted, also by app versions that leave the entries", async () => {
+      const bare = {
+        text: deleteField(), mediaPath: deleteField(), contentType: deleteField(), durationSeconds: deleteField(),
+        sizeBytes: deleteField(), waveform: deleteField(), reactions: deleteField(), tapbacks: deleteField(),
+        readBy: deleteField(), deleted: true, deletedAt: serverTimestamp(), deletedBy: ALICE,
+      };
+      await assertFails(updateDoc(at(as(ALICE), "full"), {...bare, ...play(ALICE)}));
+      await assertSucceeds(updateDoc(at(as(ALICE), "full"), bare));
+      await assertFails(updateDoc(at(as(BOB), "full"), play(BOB)));
+      await assertSucceeds(updateDoc(at(as(BOB), "voice"), play(BOB)));
+      await assertSucceeds(updateDoc(at(as(ALICE), "voice"), {...bare, playedBy: deleteField()}));
+    });
+  });
+
   it("lets the sender delete a voice message for everyone, leaving a bare tombstone", async () => {
     await seedChats();
     await testEnv.withSecurityRulesDisabled(async (context) => {
