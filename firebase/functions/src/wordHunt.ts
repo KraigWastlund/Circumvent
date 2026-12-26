@@ -13,7 +13,7 @@ import {memberLabel} from "./systemMessages";
 /** `kind` of a game of Word Hunt. */
 export const WORD_HUNT_KIND = "wordHunt";
 /** The chat list preview of its card, and the title of a result in a 1:1 chat. */
-export const WORD_HUNT_NAME = "Word Hunt";
+export const WORD_HUNT_NAME = "Word Rush";
 export const HUNT_MS = 90_000;
 export const GRID_SIZE = 4;
 const TILE_COUNT = GRID_SIZE * GRID_SIZE;
@@ -171,16 +171,16 @@ export function huntMsLeft(startedAt: number, now: number): number {
 // Wording
 // ---------------------------------------------------------------
 
-/** "Logan won Word Hunt with 4,200 points". An unknown name is "". */
+/** "Logan won Word Rush with 4,200 points". An unknown name is "". */
 export function huntResultText(winnerNames: string[], score: number): string {
   const names = winnerNames.map(memberLabel);
   const points = `${score.toLocaleString("en-US")} points`;
   return names.length > 1
-    ? `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]} tied at Word Hunt with ${points}`
-    : `${names[0]} won Word Hunt with ${points}`;
+    ? `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]} tied at Word Rush with ${points}`
+    : `${names[0]} won Word Rush with ${points}`;
 }
 
 /** What app versions from before Word Hunt show. */
 export function huntCardText(starterName: string): string {
-  return `${memberLabel(starterName)} started Word Hunt. Update Yak Yak to play.`;
+  return `${memberLabel(starterName)} started Word Rush. Update Yak Yak to play.`;
 }

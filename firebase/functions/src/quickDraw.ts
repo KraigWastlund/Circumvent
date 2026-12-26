@@ -11,7 +11,7 @@ import {memberLabel} from "./systemMessages";
 /** `kind` of a game of Quick Draw. */
 export const QUICK_DRAW_KIND = "quickDraw";
 /** The chat list preview of its card, and the title of a result in a 1:1 chat. */
-export const QUICK_DRAW_NAME = "Quick Draw";
+export const QUICK_DRAW_NAME = "Doodle Guess";
 export const DRAW_MS = 45_000;
 /** On top of the drawing time, so the drawer's word can get to them first. */
 export const LEAD_MS = 2_000;
@@ -146,18 +146,18 @@ export function drawWinnersOf(playedIds: string[], scores: Record<string, number
   return best === 0 ? [] : playedIds.filter((uid) => scores[uid] === best);
 }
 
-/** "Logan won Quick Draw with 340 points". An unknown name is "". */
+/** "Logan won Doodle Guess with 340 points". An unknown name is "". */
 export function drawResultText(winnerNames: string[], score: number): string {
   const names = winnerNames.map(memberLabel);
   if (names.length === 0) {
-    return "Quick Draw ended without a winner";
+    return "Doodle Guess ended without a winner";
   }
   return names.length > 1
-    ? `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]} tied at Quick Draw with ${score} points`
-    : `${names[0]} won Quick Draw with ${score} points`;
+    ? `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]} tied at Doodle Guess with ${score} points`
+    : `${names[0]} won Doodle Guess with ${score} points`;
 }
 
 /** What app versions from before Quick Draw show. */
 export function drawCardText(starterName: string): string {
-  return `${memberLabel(starterName)} started Quick Draw. Update Yak Yak to play.`;
+  return `${memberLabel(starterName)} started Doodle Guess. Update Yak Yak to play.`;
 }

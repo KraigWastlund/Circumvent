@@ -12,7 +12,7 @@ import {memberLabel} from "./systemMessages";
 /** `kind` of a game of Sudoku Mini. */
 export const SUDOKU_KIND = "sudokuMini";
 /** The chat list preview of its card, and the title of a result in a 1:1 chat. */
-export const SUDOKU_NAME = "Sudoku Mini";
+export const SUDOKU_NAME = "Mini Sudoku";
 export const SUDOKU_SIZE = 6;
 const BOX_ROWS = 2;
 const BOX_COLUMNS = 3;
@@ -175,15 +175,15 @@ export function timeText(seconds: number): string {
     : `${Math.floor(minutes / 60)}:${two(minutes % 60)}:${two(seconds % 60)}`;
 }
 
-/** "Logan won Sudoku Mini in 1:05". An unknown name is "". */
+/** "Logan won Mini Sudoku in 1:05". An unknown name is "". */
 export function sudokuResultText(winnerNames: string[], seconds: number): string {
   const names = winnerNames.map(memberLabel);
   return names.length > 1
-    ? `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]} tied at Sudoku Mini in ${timeText(seconds)}`
-    : `${names[0]} won Sudoku Mini in ${timeText(seconds)}`;
+    ? `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]} tied at Mini Sudoku in ${timeText(seconds)}`
+    : `${names[0]} won Mini Sudoku in ${timeText(seconds)}`;
 }
 
 /** What app versions from before Sudoku Mini show. */
 export function sudokuCardText(starterName: string): string {
-  return `${memberLabel(starterName)} started Sudoku Mini. Update Yak Yak to play.`;
+  return `${memberLabel(starterName)} started Mini Sudoku. Update Yak Yak to play.`;
 }
