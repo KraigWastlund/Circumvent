@@ -1,5 +1,11 @@
 [
   {
+    "build": 96,
+    "version": "1.1",
+    "date": "2026-12-26",
+    "notes": "Voice messages no longer say Read by. Under a voice message you sent, you now see Played by, with the names of the people who listened to it, or just Played in a chat between two people. Until someone plays it, it says Seen by. Photos, videos and GIFs without text now also say Seen by. Text messages still say Read by. You only see Played for people who listen with this update; for everyone else it stays at Seen."
+  },
+  {
     "build": 95,
     "version": "1.1",
     "date": "2026-12-26",
