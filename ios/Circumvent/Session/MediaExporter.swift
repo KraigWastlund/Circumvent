@@ -3,7 +3,7 @@ import Observation
 import Photos
 
 /// Saves the photo or video open in the full-screen viewer to the photo library, or gets it
-/// ready for the share sheet. The file is downloaded once and removed when the viewer closes.
+/// ready for the share sheet. Each file is downloaded once and removed when the viewer closes.
 @MainActor
 @Observable
 final class MediaExporter {
@@ -42,6 +42,8 @@ final class MediaExporter {
     }
 
     private(set) var activity: Activity?
+    /// The photo or video `activity` and `didSave` are about.
+    private(set) var target: MediaViewerTarget?
     /// Briefly true after a save, for the checkmark on the Save button.
     private(set) var didSave = false
     var problem: Problem?
@@ -54,6 +56,7 @@ final class MediaExporter {
     @ObservationIgnored private let folder = FileManager.default.temporaryDirectory
         .appendingPathComponent("export-\(UUID().uuidString)", isDirectory: true)
     @ObservationIgnored private var isClosed = false
+    @ObservationIgnored private var isShareCancelled = false
 
     init(
         requestAccess: @escaping () async -> Bool = PhotoLibrarySaver.requestAccess,
@@ -69,6 +72,7 @@ final class MediaExporter {
     func save(_ target: MediaViewerTarget) async {
         guard activity == nil, !isClosed else { return }
         activity = .saving
+        self.target = target
         didSave = false
         defer { finish() }
         guard await requestAccess() else {
@@ -87,9 +91,17 @@ final class MediaExporter {
     func share(_ target: MediaViewerTarget) async {
         guard activity == nil, !isClosed else { return }
         activity = .preparingShare
+        self.target = target
+        didSave = false
+        isShareCancelled = false
         defer { finish() }
-        guard let file = await localFile(for: target), !isClosed else { return }
+        guard let file = await localFile(for: target), !isClosed, !isShareCancelled else { return }
         sharedFile = SharedFile(url: file)
+    }
+
+    /// Another photo is on screen, so the share sheet for this one would be a surprise.
+    func cancelShare() {
+        isShareCancelled = true
     }
 
     func clearSavedMark() {
@@ -114,6 +126,8 @@ final class MediaExporter {
     /// Downloads to a readable file name, since share targets such as Files and Mail show it.
     private func localFile(for target: MediaViewerTarget) async -> URL? {
         let kind = target.kind
+        // A folder for each, because all photos have the same file name.
+        let folder = folder.appendingPathComponent(target.id.replacingOccurrences(of: "/", with: "-"), isDirectory: true)
         let file = folder.appendingPathComponent("Yak Yak \(kind.previewText).\(target.fileExtension)")
         if FileManager.default.fileExists(atPath: file.path) { return file }
         do {
@@ -148,7 +162,7 @@ extension MediaRepository {
         switch target {
         case .image(let path, _):
             try await data(path: path).write(to: file, options: .atomic)
-        case .video(let path):
+        case .video(let path, _):
             let (temporary, response) = try await URLSession.shared.download(from: downloadURL(path: path))
             guard (response as? HTTPURLResponse)?.statusCode == 200 else {
                 try? FileManager.default.removeItem(at: temporary)
