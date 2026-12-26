@@ -2,6 +2,9 @@ package com.ktw.circumvent.data
 
 import com.ktw.circumvent.model.AnsweredTriviaQuestion
 import com.ktw.circumvent.model.ChatGame
+import com.ktw.circumvent.model.DrawColor
+import com.ktw.circumvent.model.DrawLive
+import com.ktw.circumvent.model.DrawReply
 import com.ktw.circumvent.model.GameKind
 import com.ktw.circumvent.model.GameResults
 import com.ktw.circumvent.model.GemBlitz
@@ -19,11 +22,14 @@ import com.ktw.circumvent.model.LinksLevel
 import com.ktw.circumvent.model.LinksMark
 import com.ktw.circumvent.model.LinksResults
 import com.ktw.circumvent.model.LinksState
+import com.ktw.circumvent.model.QuickDraw
+import com.ktw.circumvent.model.QuickDrawResults
 import com.ktw.circumvent.model.Slide
 import com.ktw.circumvent.model.Sprint2048
 import com.ktw.circumvent.model.SprintEntry
 import com.ktw.circumvent.model.SprintResults
 import com.ktw.circumvent.model.StartedGame
+import com.ktw.circumvent.model.StrokePart
 import com.ktw.circumvent.model.SudokuEntry
 import com.ktw.circumvent.model.SudokuMini
 import com.ktw.circumvent.model.SudokuResults
@@ -39,6 +45,8 @@ import com.ktw.circumvent.model.WordGuessState
 import com.ktw.circumvent.model.WordHunt
 import com.ktw.circumvent.model.WordHuntEntry
 import com.ktw.circumvent.model.WordHuntResults
+import com.ktw.circumvent.model.WrongGuess
+import com.google.firebase.Timestamp
 import java.util.Locale
 
 /**
@@ -74,6 +82,13 @@ object GameMapper {
 
     fun sudokuRequest(chatId: String, gameId: String, board: List<Int>, mistakes: Int, hints: Int): Map<String, Any> =
         joinRequest(chatId, gameId) + mapOf("board" to board.joinToString(""), "mistakes" to mistakes, "hints" to hints)
+
+    /** Joining Quick Draw, or going on once the time is up. */
+    fun quickDrawRequest(chatId: String, gameId: String, action: String): Map<String, Any> =
+        joinRequest(chatId, gameId) + mapOf("action" to action)
+
+    fun drawGuessRequest(chatId: String, gameId: String, round: Int, guess: String): Map<String, Any> =
+        quickDrawRequest(chatId, gameId, "guess") + mapOf("round" to round, "guess" to guess)
 
     fun started(reply: Any?): StartedGame? {
         val fields = reply as? Map<*, *>
@@ -239,6 +254,53 @@ object GameMapper {
         hints = numbers(data["hints"]) ?: return null,
     )
 
+    /** From any reply of playQuickDraw. */
+    fun drawReply(reply: Any?): DrawReply? {
+        val fields = reply as? Map<*, *> ?: return null
+        return DrawReply(
+            now = (fields["now"] as? Number)?.toLong() ?: return null,
+            round = int(fields["round"]) ?: return null,
+            word = fields["word"] as? String,
+            isCorrect = fields["correct"] as? Boolean,
+        )
+    }
+
+    private fun drawLive(data: Map<*, *>?): DrawLive? = DrawLive(
+        phase = DrawLive.Phase.entries.firstOrNull { it.wire == data?.get("phase") } ?: return null,
+        round = int(data?.get("round")) ?: return null,
+        rounds = int(data?.get("rounds")) ?: return null,
+        scores = numbers(data?.get("scores")) ?: return null,
+        drawerId = data?.get("drawerId") as? String,
+        endsAt = millis(data?.get("endsAt")) ?: 0,
+        lengths = (data?.get("lengths") as? List<*>).orEmpty().mapNotNull(::int),
+        word = data?.get("word") as? String,
+        winnerId = data?.get("winnerId") as? String,
+        points = numbers(data?.get("points")).orEmpty(),
+    )
+
+    private fun millis(value: Any?): Long? = (value as? Timestamp)?.toDate()?.time
+
+    fun strokeFields(part: StrokePart): Map<String, Any> = mapOf(
+        "round" to part.round, "stroke" to part.stroke, "part" to part.part, "color" to part.color.wire, "points" to part.points,
+    )
+
+    /** Null for a line no app would send: the rules can't look at each point. */
+    fun strokePart(data: Map<*, *>): StrokePart? = StrokePart(
+        round = int(data["round"]) ?: return null,
+        stroke = int(data["stroke"]) ?: return null,
+        part = int(data["part"]) ?: return null,
+        color = DrawColor.entries.firstOrNull { it.wire == data["color"] } ?: return null,
+        points = (data["points"] as? List<*>)?.map { int(it)?.takeIf { at -> at in 0..QuickDraw.CANVAS_SIZE } ?: return null }
+            ?.takeIf { it.size >= 2 && it.size % 2 == 0 } ?: return null,
+    )
+
+    fun wrongGuess(id: String, data: Map<*, *>): WrongGuess? = WrongGuess(
+        id = id,
+        uid = data["uid"] as? String ?: return null,
+        text = data["text"] as? String ?: return null,
+        at = millis(data["createdAt"]),
+    )
+
     /** From `results/current` of any kind of game. */
     fun results(data: Map<*, *>): GameResults? = when {
         // Before Word Guess, which has patterns as well.
@@ -248,6 +310,7 @@ object GameMapper {
         "bestWords" in data -> wordHuntResults(data)
         "topTiles" in data -> sprintResults(data)
         "solution" in data -> sudokuResults(data)
+        "rounds" in data -> scores(data)?.let { QuickDrawResults(it, int(data["rounds"]) ?: return null) }
         else -> gemBlitzResults(data)
     }
 
@@ -294,6 +357,7 @@ object GameMapper {
     fun game(data: Map<String, *>): ChatGame? {
         val kinds = listOf(
             WordGuess.KIND, Trivia.KIND, GemBlitz.KIND, WordHunt.KIND, Links.KIND, Sprint2048.KIND, SudokuMini.KIND,
+            QuickDraw.KIND,
         )
         if (data["kind"] !in kinds) return null
         val status = (data["status"] as? String)?.takeIf { it == "open" || it == "finished" } ?: return null
@@ -301,6 +365,7 @@ object GameMapper {
             isFinished = status == "finished",
             playerIds = (data["playerIds"] as? List<*> ?: return null).filterIsInstance<String>(),
             playedIds = (data["playedIds"] as? List<*> ?: return null).filterIsInstance<String>(),
+            live = if (data["kind"] == QuickDraw.KIND) drawLive(data["live"] as? Map<*, *>) ?: return null else null,
         )
     }
 
@@ -314,6 +379,7 @@ object GameMapper {
             Links.KIND -> GameKind.LinksGame
             Sprint2048.KIND -> GameKind.SprintGame
             SudokuMini.KIND -> GameKind.SudokuGame
+            QuickDraw.KIND -> GameKind.QuickDrawGame
             Trivia.KIND -> TriviaLevel.fromWire(game["level"])?.let { GameKind.TriviaGame(it) }
             else -> null
         }

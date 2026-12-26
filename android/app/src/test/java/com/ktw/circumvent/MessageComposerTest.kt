@@ -148,10 +148,10 @@ class MessageComposerTest {
         var started = 0
         val menu = ComposerMenu(
             onWordGuess = {}, onTrivia = {}, isTriviaReady = true, onGemBlitz = {}, onWordHunt = {},
-            onLinks = {}, onSprint = {}, onSudoku = { started++ },
+            onLinks = {}, onSprint = {}, onSudoku = {}, onQuickDraw = { started++ },
         )
         val games = menu.itemsBehind(listOf("Game"))
-        assertEquals(listOf("Trivia", "Word Guess", "Gem Blitz", "Word Hunt", "Links", "2048 Sprint", "Sudoku Mini"), games.map { it.label })
+        assertEquals(listOf("Trivia", "Word Guess", "Gem Blitz", "Word Hunt", "Links", "2048 Sprint", "Sudoku Mini", "Quick Draw"), games.map { it.label })
         games.last().onClick()
         assertEquals(1, started)
     }

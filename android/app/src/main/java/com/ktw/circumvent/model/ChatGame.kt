@@ -49,6 +49,11 @@ sealed interface GameKind {
         override val wire = SudokuMini.KIND
         override val name = SudokuMini.NAME
     }
+
+    data object QuickDrawGame : GameKind {
+        override val wire = QuickDraw.KIND
+        override val name = QuickDraw.NAME
+    }
 }
 
 /** `chats/{chatId}/games/{gameId}`: who has a place and who is done. */
@@ -57,6 +62,8 @@ data class ChatGame(
     val playerIds: List<String> = emptyList(),
     /** In the order they finished. */
     val playedIds: List<String> = emptyList(),
+    /** Only in Quick Draw. */
+    val live: DrawLive? = null,
 ) {
     /** Whether this person has a place, or can still take one. */
     fun hasPlace(uid: String): Boolean = uid in playerIds || playerIds.size < MAX_PLAYERS
@@ -82,11 +89,14 @@ data class WordHuntResults(val scores: Map<String, Int>, val bestWords: Map<Stri
 /** @param topTiles The highest tile of everyone who has played. */
 data class SprintResults(val scores: Map<String, Int>, val topTiles: Map<String, Int>) : GameResults
 
+/** @param rounds How many there were. */
+data class QuickDrawResults(val scores: Map<String, Int>, val rounds: Int) : GameResults
+
 /** What starting a game gave: its id, and how it stands when it isn't a new one. */
 data class StartedGame(val gameId: String, val today: TodaysGame? = null)
 
 /**
- * A chat has one game a day of every kind but Trivia, the same for everyone. This is how
+ * A chat has one game a day of every kind but Trivia and Quick Draw, the same for everyone. This is how
  * today's stands for someone who asked for a new one. The texts are the same as on iPhone.
  */
 enum class TodaysGame(val wire: String) {
@@ -136,5 +146,7 @@ data class FollowedGame(
         game != null && !game.isFinished && uid in game.playerIds && uid !in game.playedIds
 
     /** Not before: the server refuses, so nobody sees an answer early. */
-    fun canReadResults(uid: String): Boolean = game?.isFinished == true || hasPlayed(uid)
+    fun canReadResults(uid: String): Boolean =
+        // Until Quick Draw ends, everything is in the game itself.
+        game?.isFinished == true || (hasPlayed(uid) && game?.live == null)
 }

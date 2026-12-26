@@ -65,6 +65,8 @@ internal object GameContract {
 
     fun sudoku(vararg path: String) = trivia("sudokuMini", *path)
 
+    fun quickDraw(vararg path: String) = trivia("quickDraw", *path)
+
     fun at(vararg path: String): Any? = path.fold(wordGuess as Any?) { value, key -> (value as Map<*, *>)[key] }
 
     @Suppress("UNCHECKED_CAST")
@@ -331,6 +333,9 @@ class GameMapperTest {
         val sudoku = message(GameContract.sudoku("card"))
         assertEquals(GameKind.SudokuGame, sudoku.game)
         assertEquals(GameContract.trivia("sudokuMini")["chatPreview"], MessageHelpers.previewText(sudoku))
+        val draw = message(GameContract.quickDraw("card"))
+        assertEquals(GameKind.QuickDrawGame, draw.game)
+        assertEquals(GameContract.trivia("quickDraw")["chatPreview"], MessageHelpers.previewText(draw))
         // A level from a later version: the card shows its text.
         val unknown = message(GameContract.trivia("card") + ("game" to mapOf("id" to "game1", "kind" to "trivia", "level" to "expert")))
         assertNull(unknown.game)
