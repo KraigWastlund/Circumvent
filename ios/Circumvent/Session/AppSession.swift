@@ -24,7 +24,9 @@ final class AppSession {
     private(set) var profile: UserProfile?
     private(set) var profileLoaded = false
     /// Every chat, also those deleted from the list. See `listedChats`.
-    private(set) var chatList: [Chat] = []
+    private(set) var chatList: [Chat] = [] {
+        didSet { updatePinnedUnread() }
+    }
     /// Set when the chat list listener fails, so the list isn't mistaken for
     /// "no chats". Cleared when the listener delivers chats again.
     private(set) var chatListError: String?
@@ -54,7 +56,11 @@ final class AppSession {
     /// Messages the signed-in user bookmarked, newest bookmark first. Only they can see them.
     private(set) var bookmarks: [MessageBookmark] = []
     /// The chats in the grid above the chat list. See `pinnedChats`.
-    private(set) var pins = PinnedChats()
+    private(set) var pins = PinnedChats() {
+        didSet { updatePinnedUnread() }
+    }
+    /// For the badges in that grid.
+    let pinnedUnread: PinnedUnreadCounts
     /// A chat the user can no longer read. The chat list closes it if it's open.
     var closedChat: ClosedChat?
 
@@ -93,6 +99,13 @@ final class AppSession {
 
     init(auth: AuthSession) {
         self.auth = auth
+        pinnedUnread = PinnedUnreadCounts { [chats] chatId, start, onCount in
+            guard let uid = auth.userId else { return {} }
+            let listener = chats.listenToUnreadCount(
+                chatId: chatId, after: start, uid: uid, limit: PinnedUnreadCounts.limit, onChange: onCount
+            )
+            return { listener.remove() }
+        }
     }
 
     var needsProfileSetup: Bool {
@@ -221,6 +234,11 @@ final class AppSession {
 
     /// The listed chats below the grid.
     var unpinnedChats: [Chat] { pins.unpinned(in: listedChats) }
+
+    private func updatePinnedUnread() {
+        guard let uid = auth.userId else { return pinnedUnread.stopAll() }
+        pinnedUnread.update(pinned: pinnedChats, currentUid: uid)
+    }
 
     @MainActor
     func setPinned(_ pinned: Bool, chatId: String, onFailure: @escaping @MainActor () -> Void) {
@@ -748,6 +766,7 @@ final class AppSession {
         bookmarksListener = nil
         pinsListener?.remove()
         pinsListener = nil
+        pinnedUnread.stopAll()
         invitesListener?.remove()
         invitesListener = nil
         profileListener = nil
