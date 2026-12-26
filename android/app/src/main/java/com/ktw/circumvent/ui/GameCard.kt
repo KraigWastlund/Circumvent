@@ -22,6 +22,7 @@ import androidx.compose.material.icons.outlined.Diamond
 import androidx.compose.material.icons.outlined.Grid4x4
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Link
+import androidx.compose.material.icons.outlined.LocalFireDepartment
 import androidx.compose.material.icons.outlined.Pin
 import androidx.compose.material.icons.outlined.Quiz
 import androidx.compose.material3.Icon
@@ -112,6 +113,7 @@ internal val GameKind.icon: ImageVector
         GameKind.LinksGame -> Icons.Outlined.Link
         GameKind.SprintGame -> Icons.Outlined.Grid4x4
         GameKind.SudokuGame -> Icons.Outlined.Pin
+        GameKind.WordBombGame -> Icons.Outlined.LocalFireDepartment
     }
 
 /** Names with "3/6" or "8", best first, with a trophy for the winners, and with [showPatterns] their colors in Word Guess and Links. */

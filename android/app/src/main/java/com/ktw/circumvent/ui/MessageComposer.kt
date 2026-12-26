@@ -26,6 +26,7 @@ import androidx.compose.material.icons.outlined.Grid4x4
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.PhotoCamera
+import androidx.compose.material.icons.outlined.LocalFireDepartment
 import androidx.compose.material.icons.outlined.Pin
 import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.Quiz
@@ -72,6 +73,7 @@ import com.ktw.circumvent.model.Sprint2048
 import com.ktw.circumvent.model.SudokuMini
 import com.ktw.circumvent.model.Trivia
 import com.ktw.circumvent.model.TriviaLevel
+import com.ktw.circumvent.model.WordBomb
 import com.ktw.circumvent.model.WordGuess
 import com.ktw.circumvent.model.WordHunt
 import kotlin.math.floor
@@ -107,6 +109,7 @@ class ComposerMenu(
     private val onLinks: (() -> Unit)? = null,
     private val onSprint: (() -> Unit)? = null,
     private val onSudoku: (() -> Unit)? = null,
+    private val onWordBomb: (() -> Unit)? = null,
 ) {
     /** Marks the + button when the draft has more than the message box shows. */
     val badge: String? get() = effect?.symbol ?: "Aa".takeIf { hasFormatting }
@@ -131,6 +134,7 @@ class ComposerMenu(
             onLinks?.let { ComposerMenuItem(Links.NAME, Icons.Outlined.Link, onClick = it) },
             onSprint?.let { ComposerMenuItem(Sprint2048.NAME, Icons.Outlined.Grid4x4, onClick = it) },
             onSudoku?.let { ComposerMenuItem(SudokuMini.NAME, Icons.Outlined.Pin, onClick = it) },
+            onWordBomb?.let { ComposerMenuItem(WordBomb.NAME, Icons.Outlined.LocalFireDepartment, onClick = it) },
         )
 
     val items: List<ComposerMenuItem>

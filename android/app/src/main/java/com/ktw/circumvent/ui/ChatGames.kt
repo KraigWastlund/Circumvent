@@ -102,6 +102,7 @@ class ChatGames(
         GameKind.SprintGame -> sprint?.takeIf { it.gameId == gameId && it.isRunning }
             ?: Sprint2048Play(gameId, this, sprintMoves(), today = today).also { sprint = it }
         GameKind.SudokuGame -> SudokuPlay(gameId, this, sudokuBoards(), today)
+        GameKind.WordBombGame -> WordBombPlay(gameId, this)
     }
 
     private companion object {

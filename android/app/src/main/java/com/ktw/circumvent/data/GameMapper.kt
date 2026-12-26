@@ -1,6 +1,12 @@
 package com.ktw.circumvent.data
 
 import com.ktw.circumvent.model.AnsweredTriviaQuestion
+import com.ktw.circumvent.model.BombAction
+import com.ktw.circumvent.model.BombEvent
+import com.ktw.circumvent.model.BombProblem
+import com.ktw.circumvent.model.BombReply
+import com.ktw.circumvent.model.BombState
+import com.ktw.circumvent.model.BombTurn
 import com.ktw.circumvent.model.ChatGame
 import com.ktw.circumvent.model.GameKind
 import com.ktw.circumvent.model.GameResults
@@ -33,6 +39,7 @@ import com.ktw.circumvent.model.TriviaEntry
 import com.ktw.circumvent.model.TriviaLevel
 import com.ktw.circumvent.model.TriviaQuestion
 import com.ktw.circumvent.model.TriviaResults
+import com.ktw.circumvent.model.WordBomb
 import com.ktw.circumvent.model.WordGuess
 import com.ktw.circumvent.model.WordGuessResults
 import com.ktw.circumvent.model.WordGuessState
@@ -74,6 +81,22 @@ object GameMapper {
 
     fun sudokuRequest(chatId: String, gameId: String, board: List<Int>, mistakes: Int, hints: Int): Map<String, Any> =
         joinRequest(chatId, gameId) + mapOf("board" to board.joinToString(""), "mistakes" to mistakes, "hints" to hints)
+
+    fun bombRequest(chatId: String, gameId: String, action: BombAction): Map<String, Any> =
+        joinRequest(chatId, gameId) + ("action" to action.wire) + when (action) {
+            is BombAction.Word -> mapOf("turn" to action.turn, "word" to action.word)
+            is BombAction.Boom -> mapOf("turn" to action.turn)
+            BombAction.Join, BombAction.Leave, BombAction.Start -> emptyMap()
+        }
+
+    /** A problem this version doesn't know is one with the word. */
+    fun bombReply(reply: Any?): BombReply? {
+        val fields = reply as? Map<*, *> ?: return null
+        return BombReply(
+            now = long(fields["now"]) ?: return null,
+            problem = fields["problem"]?.let { wire -> BombProblem.entries.firstOrNull { it.wire == wire } ?: BombProblem.NOT_A_WORD },
+        )
+    }
 
     fun started(reply: Any?): StartedGame? {
         val fields = reply as? Map<*, *>
@@ -294,14 +317,53 @@ object GameMapper {
     fun game(data: Map<String, *>): ChatGame? {
         val kinds = listOf(
             WordGuess.KIND, Trivia.KIND, GemBlitz.KIND, WordHunt.KIND, Links.KIND, Sprint2048.KIND, SudokuMini.KIND,
+            WordBomb.KIND,
         )
         if (data["kind"] !in kinds) return null
         val status = (data["status"] as? String)?.takeIf { it == "open" || it == "finished" } ?: return null
         return ChatGame(
             isFinished = status == "finished",
-            playerIds = (data["playerIds"] as? List<*> ?: return null).filterIsInstance<String>(),
-            playedIds = (data["playedIds"] as? List<*> ?: return null).filterIsInstance<String>(),
+            playerIds = strings(data["playerIds"]) ?: return null,
+            playedIds = strings(data["playedIds"]) ?: return null,
+            bomb = if (data["kind"] == WordBomb.KIND) bomb(data["bomb"]) ?: return null else null,
         )
+    }
+
+    private fun long(value: Any?): Long? = (value as? Number)?.toLong()
+
+    private fun bomb(value: Any?): BombState? {
+        val data = value as? Map<*, *> ?: return null
+        return BombState(
+            round = int(data["round"]) ?: return null,
+            circle = strings(data["circle"]) ?: return null,
+            players = strings(data["players"]) ?: return null,
+            lives = numbers(data["lives"]) ?: return null,
+            turn = int(data["turn"]) ?: return null,
+            now = if (data["phase"] == "round") {
+                BombTurn(
+                    uid = data["turnUid"] as? String ?: return null,
+                    combo = data["combo"] as? String ?: return null,
+                    startsAt = long(data["startsAt"]) ?: return null,
+                    endsAt = long(data["endsAt"]) ?: return null,
+                )
+            } else {
+                null
+            },
+            usedWords = strings(data["usedWords"]) ?: return null,
+            last = bombEvent(data["last"]),
+            winner = data["winner"] as? String,
+            wins = numbers(data["wins"]) ?: return null,
+        )
+    }
+
+    private fun bombEvent(value: Any?): BombEvent? {
+        val event = value as? Map<*, *>
+        val uid = event?.get("uid") as? String ?: return null
+        return when (event["kind"]) {
+            "word" -> (event["word"] as? String)?.let { BombEvent.Found(uid, it) }
+            "boom" -> (event["combo"] as? String)?.let { BombEvent.Boom(uid, it) }
+            else -> null
+        }
     }
 
     /** From the `game` map of a message. */
@@ -314,6 +376,7 @@ object GameMapper {
             Links.KIND -> GameKind.LinksGame
             Sprint2048.KIND -> GameKind.SprintGame
             SudokuMini.KIND -> GameKind.SudokuGame
+            WordBomb.KIND -> GameKind.WordBombGame
             Trivia.KIND -> TriviaLevel.fromWire(game["level"])?.let { GameKind.TriviaGame(it) }
             else -> null
         }

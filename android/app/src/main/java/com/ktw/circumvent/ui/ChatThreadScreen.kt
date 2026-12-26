@@ -349,6 +349,8 @@ fun ChatThreadScreen(
             is LinksPlay -> LinksScreen(play, uid, nameOf, isCardDeleted, onClose = viewModel::closeGame)
             is Sprint2048Play -> Sprint2048Screen(play, uid, nameOf, isCardDeleted, onClose = viewModel::closeGame)
             is SudokuPlay -> SudokuScreen(play, uid, nameOf, isCardDeleted, onClose = viewModel::closeGame)
+            is WordBombPlay ->
+                WordBombScreen(play, uid, { session.profileIn(state.chat, it) }, isCardDeleted, onClose = viewModel::closeGame)
         }
         return
     }
@@ -800,6 +802,9 @@ fun ChatThreadScreen(
                             },
                             onSudoku = {
                                 viewModel.startGame(GameKind.SudokuGame) { canOpenGame }
+                            },
+                            onWordBomb = {
+                                viewModel.startGame(GameKind.WordBombGame) { canOpenGame }
                             },
                             onLists = {
                                 stopRecording()

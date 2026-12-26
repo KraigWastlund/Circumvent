@@ -5,6 +5,8 @@ import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.MetadataChanges
 import com.google.firebase.functions.FirebaseFunctions
 import com.google.firebase.functions.FirebaseFunctionsException
+import com.ktw.circumvent.model.BombAction
+import com.ktw.circumvent.model.BombReply
 import com.ktw.circumvent.model.ChatGame
 import com.ktw.circumvent.model.GameKind
 import com.ktw.circumvent.model.GameResults
@@ -41,7 +43,7 @@ interface GameSource {
     /** Only for people who are done, or once the game has ended. */
     fun observeResults(chatId: String, gameId: String): Flow<Reading<GameResults?>>
 
-    /** Starts a game, which posts its card. For every kind but Trivia it can be the one the chat already has today. */
+    /** Starts a game, which posts its card. For most kinds it can be the one the chat already has today. */
     suspend fun start(chatId: String, kind: GameKind): StartedGame
 
     /** Takes a place in a game of Word Guess, or gets back to one that was left halfway. */
@@ -91,6 +93,9 @@ interface GameSource {
 
     /** Sends the full board, which stops the time. The server checks it. Only the first one counts, as for moves. */
     suspend fun submitSudoku(chatId: String, gameId: String, board: List<Int>, mistakes: Int, hints: Int): SudokuEntry.Played
+
+    /** Says what this person does in a game of Word Bomb. What comes of it is in the game. */
+    suspend fun playBomb(chatId: String, gameId: String, action: BombAction): BombReply
 }
 
 /**
@@ -172,6 +177,9 @@ class GameRepository(
             GameMapper.sudokuEntry(it) as? SudokuEntry.Played
         }
 
+    override suspend fun playBomb(chatId: String, gameId: String, action: BombAction): BombReply =
+        call("playWordBomb", GameMapper.bombRequest(chatId, gameId, action), GameMapper::bombReply)
+
     private suspend fun <T : Any> call(name: String, request: Map<String, Any>, map: (Any?) -> T?): T {
         val reply = try {
             functions.getHttpsCallable(name).call(request).await().getData()
@@ -202,6 +210,7 @@ class GameException(val reason: Reason?, message: String) : Exception(message) {
         UNAVAILABLE("unavailable", "Games aren't available in this chat right now."),
         NOT_JOINED("notJoined", "You don't have a place in this game any more. Close it and tap Play again."),
         NOT_A_WORD("notAWord", "That's not in the word list."),
+        NEEDS_PLAYERS("needsPlayers", "At least two people need to have the game open."),
     }
 
     constructor(reason: Reason) : this(reason, reason.text)
