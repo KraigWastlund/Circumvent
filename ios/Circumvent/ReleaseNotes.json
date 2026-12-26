@@ -1,5 +1,11 @@
 [
   {
+    "build": 78,
+    "version": "1.1",
+    "date": "2026-12-25",
+    "notes": "New game: 2048 Sprint. Tap +, then Game, then 2048 Sprint. Everyone in the chat gets the same board and the same new tiles, and 3 minutes to score as much as they can. Swipe up, down, left or right to slide all the tiles. Two tiles with the same number become one, and you score its number. The highest score wins, and the results also show everyone's highest tile. The time starts when you tap Play and keeps running, even if you close the game. There is one game a day in each chat, and it stays open for 24 hours or until everyone has played.\n\nAlso: showing who is typing and what has been read now takes much less work behind the scenes. People who haven't updated yet won't see when you are typing."
+  },
+  {
     "build": 77,
     "version": "1.1",
     "date": "2026-12-25",
