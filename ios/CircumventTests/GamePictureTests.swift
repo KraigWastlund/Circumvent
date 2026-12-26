@@ -373,11 +373,20 @@ final class GamePictureTests: XCTestCase {
         reveal.word = "gingerbread house"
         reveal.winnerId = "ann"
         reveal.points = ["ann": 92, "ben": 42]
+        var ownReveal = reveal
+        ownReveal.drawerId = "ann"
+        ownReveal.winnerId = "ben"
         let contents = [
             ("draw-waiting", Self.drawContent(DrawLive())),
             ("draw-drawer", Self.drawContent(own)),
+            ("draw-drawer-typing", Self.drawContent(own) {
+                $0.guesses = [WrongGuess(id: "1", uid: "ben", text: "barn")]
+                $0.drafts = [GuessDraft(uid: "cat", text: "a very long guess that goes on and on"), GuessDraft(uid: "ben", text: "hou")]
+            }),
+            ("draw-drawer-empty", Self.drawContent(own) { $0.guesses = [] }),
             ("draw-guesser", Self.drawContent(drawing) { $0.missed = "shed" }),
             ("draw-reveal", Self.drawContent(reveal)),
+            ("draw-reveal-drawer", Self.drawContent(ownReveal)),
             ("draw-ended", Self.drawContent(reveal, isFinished: true)),
         ]
         for look in Look.allCases {

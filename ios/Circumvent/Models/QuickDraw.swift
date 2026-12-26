@@ -17,6 +17,11 @@ enum QuickDraw {
     /// Two numbers for each point; the rules take 200.
     static let maxPartNumbers = 200
 
+    /// A guess as the server keeps it, so what was typed can be compared with it.
+    static func tidy(_ guess: String) -> String {
+        guess.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+    }
+
     /// Everyone with the most points; nobody when all have none. The same as `drawWinnersOf` in `quickDraw.ts`.
     static func winners(playedIds: [String], scores: [String: Int]) -> [String] {
         let best = playedIds.map { scores[$0, default: 0] }.max() ?? 0
@@ -156,6 +161,21 @@ extension WrongGuess {
     }
 }
 
+/// What someone is typing in the guess box. Only the person who draws gets to see it.
+struct GuessDraft: Equatable, Sendable {
+    var uid: String
+    var text: String
+
+    static func data(round: Int, text: String) -> [String: Any] { ["round": round, "text": text] }
+}
+
+extension GuessDraft {
+    init?(uid: String, data: [String: Any]) {
+        guard let text = data["text"] as? String, !QuickDraw.tidy(text).isEmpty else { return nil }
+        self.init(uid: uid, text: text)
+    }
+}
+
 /// What the app tells `playQuickDraw`.
 enum DrawAction: Equatable, Sendable {
     /// Takes a place or gets back to it. The person who draws also gets their word this way.
@@ -227,6 +247,8 @@ struct QuickDrawSession: Equatable, Sendable {
     var color = DrawColor.black
     var canvas = DrawCanvas()
     var guesses: [WrongGuess] = []
+    /// What the others are typing, while this person draws.
+    var drafts: [GuessDraft] = []
     var isDeleted = false
 }
 
@@ -238,9 +260,13 @@ protocol QuickDrawPlaying: Sendable {
     func strokes(chatId: String, gameId: String, round: Int) -> AsyncStream<[StrokePart]>
     /// Oldest first.
     func wrongGuesses(chatId: String, gameId: String, round: Int) -> AsyncStream<[WrongGuess]>
-    /// Doesn't wait: without a connection it goes out later, or never once the round is over. The same for the next two.
+    /// What the others are typing right now. The rules let only the person who draws ask.
+    func drafts(chatId: String, gameId: String, round: Int) -> AsyncStream<[GuessDraft]>
+    /// Doesn't wait: without a connection it goes out later, or never once the round is over. The same for the next three.
     func sendStroke(chatId: String, gameId: String, part: StrokePart)
     func eraseStrokes(chatId: String, gameId: String, parts: [StrokePart])
+    /// Shows the person who draws what this one is typing, or with nil nothing any more.
+    func setDraft(chatId: String, gameId: String, uid: String, round: Int, text: String?)
     /// Says that this person has the game open, or no longer has. `done` is called once the server knows.
     func setWatching(
         chatId: String, gameId: String, uid: String, isWatching: Bool, done: @escaping @MainActor @Sendable () -> Void
@@ -259,6 +285,8 @@ final class QuickDrawPlay {
         var watching = 15_000
         /// How often the drawer's line goes out.
         var part = 250
+        /// How often what someone types goes out, at most.
+        var draft = 200
         var retry = 2_000
         /// Between one device and the next asking to go on, so mostly one asks.
         var nextDevice = 300
@@ -289,6 +317,14 @@ final class QuickDrawPlay {
     @ObservationIgnored private var penTimer: Task<Void, Never>?
     /// What was drawn and guessed in this round.
     @ObservationIgnored private var following: (round: Int, tasks: [Task<Void, Never>])?
+    /// What the others type, while this person draws.
+    @ObservationIgnored private var followingDrafts: (round: Int, task: Task<Void, Never>)?
+    /// The round in which the person who draws sees what this one types.
+    @ObservationIgnored private var draftRound: Int?
+    /// What they should see, also a guess that is still being judged, and what they were sent last.
+    @ObservationIgnored private var draft = ""
+    @ObservationIgnored private var sentDraft = ""
+    @ObservationIgnored private var draftTimer: Task<Void, Never>?
 
     private static let mostTurns = 6
     /// A shorter move can't be seen.
@@ -371,6 +407,8 @@ final class QuickDrawPlay {
         [joining, watching, timer, fetchingWord, penTimer].forEach { $0?.cancel() }
         following?.tasks.forEach { $0.cancel() }
         following = nil
+        stopFollowingDrafts()
+        stopSharingDraft()
         joining = nil
         watching = nil
         timer = nil
@@ -454,6 +492,8 @@ final class QuickDrawPlay {
     private func goOn(_ live: DrawLive) {
         followRound(live)
         keepTime(live)
+        followDrafts(live)
+        keepSharingDraft(live)
         guard live.isDrawn(by: uid), session.word?.round != live.round else { return }
         fetchingWord?.cancel()
         fetchingWord = Task {
@@ -530,6 +570,23 @@ final class QuickDrawPlay {
                 await keepListening(server.wrongGuesses(chatId: chatId, gameId: gameId, round: round)) { session.guesses = $0 }
             },
         ])
+    }
+
+    private func followDrafts(_ live: DrawLive) {
+        guard live.isDrawn(by: uid) else { return stopFollowingDrafts() }
+        guard followingDrafts?.round != live.round else { return }
+        stopFollowingDrafts()
+        followingDrafts = (live.round, Task {
+            await keepListening(server.drafts(chatId: chatId, gameId: gameId, round: live.round)) { drafts in
+                session.drafts = drafts.filter { $0.uid != uid }
+            }
+        })
+    }
+
+    private func stopFollowingDrafts() {
+        followingDrafts?.task.cancel()
+        followingDrafts = nil
+        if !session.drafts.isEmpty { session.drafts = [] }
     }
 
     /// Starts again when it fails.
@@ -627,11 +684,12 @@ final class QuickDrawPlay {
         guard text != session.typed else { return }
         session.typed = text
         session.missed = nil
+        shareDraft()
     }
 
     /// The text field is free for the next guess at once; every second counts.
     func guess() {
-        let guess = session.typed.trimmingCharacters(in: .whitespacesAndNewlines)
+        let guess = QuickDraw.tidy(session.typed)
         guard let live, live.phase == .drawing, live.drawerId != uid, session.isJoined, !guess.isEmpty else { return }
         let round = live.round
         session.typed = ""
@@ -646,7 +704,51 @@ final class QuickDrawPlay {
                 session.missed = guess
                 session.misses += 1
             }
+            // Until now, so the person who draws sees it turn into a guess. A right one goes with the round.
+            if reply?.correct != true { shareDraft() }
         }
+    }
+
+    // MARK: Showing the drawer what is typed
+
+    private func keepSharingDraft(_ live: DrawLive) {
+        let round = live.phase == .drawing && live.drawerId != uid ? live.round : nil
+        guard round != draftRound else { return }
+        stopSharingDraft()
+        draftRound = round
+        // Something may still be in the box after a while away.
+        shareDraft()
+    }
+
+    /// The first letter goes out at once, and then the latest text now and then while it changes.
+    private func shareDraft() {
+        guard draftRound != nil else { return }
+        draft = QuickDraw.tidy(session.typed)
+        if draftTimer == nil { sendDraft() }
+    }
+
+    private func sendDraft() {
+        guard let draftRound, draft != sentDraft, draft.isEmpty || session.secondsLeft > 0 else { return }
+        server.setDraft(chatId: chatId, gameId: gameId, uid: uid, round: draftRound, text: draft.isEmpty ? nil : draft)
+        sentDraft = draft
+        draftTimer = Task {
+            await pause(timing.draft)
+            if Task.isCancelled { return }
+            draftTimer = nil
+            sendDraft()
+        }
+    }
+
+    /// The round is over, or the game went off the screen.
+    private func stopSharingDraft() {
+        draftTimer?.cancel()
+        draftTimer = nil
+        if let draftRound, !sentDraft.isEmpty {
+            server.setDraft(chatId: chatId, gameId: gameId, uid: uid, round: draftRound, text: nil)
+        }
+        draftRound = nil
+        draft = ""
+        sentDraft = ""
     }
 
     private func pause(_ milliseconds: Int) async {
@@ -714,6 +816,47 @@ enum QuickDrawText {
     }
 }
 
+/// Someone's guess, large enough for the person who draws to read at a glance.
+struct GuessPill: Identifiable, Equatable, Sendable {
+    enum State: Equatable, Sendable { case typing, wrong, right }
+
+    /// The same while someone types and then sends that, so one turns into the other.
+    var id: String
+    var name: String
+    var text: String
+    var state: State
+
+    var spoken: String {
+        switch state {
+        case .typing: return "\(name) is typing: \(text)"
+        case .wrong: return "\(name) guessed: \(text)"
+        case .right: return "\(name) guessed it: \(text)"
+        }
+    }
+
+    /// Older guesses would only be in the way.
+    private static let shownGuesses = 6
+
+    /// Who guessed it, then what is being typed, then the wrong guesses with the latest first. The same as on Android.
+    static func all(
+        _ live: DrawLive, guesses: [WrongGuess], drafts: [GuessDraft], playerIds: [String], name: (String) -> String
+    ) -> [GuessPill] {
+        let latest = Dictionary(guesses.map { ($0.uid, $0) }) { $1 }
+        let isDrawing = live.phase == .drawing
+        func place(_ draft: GuessDraft) -> Int { playerIds.firstIndex(of: draft.uid) ?? playerIds.count }
+        // A guess that was judged is there a moment before its draft is gone.
+        let typing = drafts.filter { isDrawing && $0.text != latest[$0.uid]?.text }.sorted { place($0) < place($1) }
+        let right = isDrawing ? nil : live.winnerId
+        let busy = Set(typing.map(\.uid) + [right].compactMap { $0 })
+        return [right].compactMap { $0 }.map { GuessPill(id: $0, name: name($0), text: live.word ?? "", state: .right) }
+            + typing.map { GuessPill(id: $0.uid, name: name($0.uid), text: $0.text, state: .typing) }
+            + guesses.suffix(shownGuesses).reversed().map {
+                let isLatest = $0.id == latest[$0.uid]?.id && !busy.contains($0.uid)
+                return GuessPill(id: isLatest ? $0.uid : "guess \($0.id)", name: name($0.uid), text: $0.text, state: .wrong)
+            }
+    }
+}
+
 /// What the screen of a game of Quick Draw shows, as plain values.
 enum QuickDrawContent: Equatable, Sendable {
     /// For a second person.
@@ -742,6 +885,8 @@ enum QuickDrawContent: Equatable, Sendable {
         var canErase: Bool
         /// "Ann: sausage", the latest last.
         var guesses: [String]
+        /// The same for whoever drew this round, with what is being typed. Nil for everyone else, who must not see that.
+        var pills: [GuessPill]?
         var typed: String
         var message: String?
         var misses: Int
@@ -832,6 +977,10 @@ enum QuickDrawContent: Equatable, Sendable {
             guesses: isCurrent ? session.guesses.suffix(shownGuesses).map {
                 "\($0.uid == uid ? "You" : shown($0.uid)): \($0.text)"
             } : [],
+            pills: live.drawerId == uid ? GuessPill.all(
+                live, guesses: isCurrent ? session.guesses : [], drafts: isCurrent ? session.drafts : [],
+                playerIds: game.playerIds, name: shown
+            ) : nil,
             typed: session.typed,
             message: session.missed.map { "“\($0)” isn't it" },
             misses: session.misses,

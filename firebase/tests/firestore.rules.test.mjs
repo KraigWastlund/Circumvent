@@ -3514,6 +3514,49 @@ describe("games", () => {
       });
     });
 
+    describe("drafts", () => {
+      const draft = (uid, of = uid) => at(as(uid), "games", "g1", "drafts", of);
+      const drafts = (uid) => query(collection(as(uid), "chats", "games", "games", "g1", "drafts"), where("round", "==", 3));
+      const text = (value = "boa", round = 3) => ({round, text: value});
+      beforeEach(() => live({playerIds: [STARTER, PLAYED, IDLE]}));
+
+      it("shows only the drawer what someone types", async () => {
+        await assertSucceeds(setDoc(draft(IDLE), text()));
+        await assertSucceeds(setDoc(draft(IDLE), text("bo")));
+        await assertSucceeds(getDocs(drafts(PLAYED)));
+        for (const uid of [STARTER, IDLE, LEFT, "outsider"]) {
+          await assertFails(getDocs(drafts(uid)));
+          await assertFails(getDoc(draft(uid, IDLE)));
+        }
+        await seeded((db) => updateDoc(at(db, "games", "g1"), {"live.drawerId": STARTER}));
+        await assertFails(getDocs(drafts(PLAYED)));
+        await assertSucceeds(getDocs(drafts(STARTER)));
+        await seeded((db) => updateDoc(at(db, "games", "g1"), {"live.phase": "reveal"}));
+        await assertFails(getDocs(drafts(STARTER)));
+      });
+
+      it("takes only a player's own, of the round that is on", async () => {
+        await assertFails(setDoc(draft(STARTER, IDLE), text()));
+        await assertFails(setDoc(draft(PLAYED), text()));
+        await assertFails(setDoc(draft("outsider"), text()));
+        for (const wrong of [text("boa", 2), text(""), text("a".repeat(41)), text(1), {round: 3}, {...text(), uid: IDLE}]) {
+          await assertFails(setDoc(draft(IDLE), wrong));
+        }
+        await assertSucceeds(setDoc(draft(IDLE), text("a".repeat(40))));
+        for (const change of [
+          {"live.phase": "reveal"}, {status: "finished"}, {"live.endsAt": new Date(Date.now() - 10_000)}, {kind: "trivia"},
+          {playerIds: [PLAYED]},
+        ]) {
+          await live({playerIds: [STARTER, PLAYED, IDLE]});
+          await seeded((db) => updateDoc(at(db, "games", "g1"), change));
+          await assertFails(setDoc(draft(IDLE), text()));
+        }
+        // Also once the round is over.
+        await assertFails(deleteDoc(draft(STARTER, IDLE)));
+        await assertSucceeds(deleteDoc(draft(IDLE)));
+      });
+    });
+
     it("shows wrong guesses to members, and only the server writes them", async () => {
       const guess = (uid) => at(as(uid), "games", "g1", "guesses", "x1");
       await seeded((db) => setDoc(at(db, "games", "g1", "guesses", "x1"), {round: 3, uid: IDLE, text: "house"}));

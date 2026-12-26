@@ -739,6 +739,7 @@ describe("Doodle Guess", () => {
   const strokes = (gameId) => game(gameId).collection("strokes");
   const guesses = (gameId) => game(gameId).collection("guesses");
   const watching = (gameId) => game(gameId).collection("watching");
+  const drafts = (gameId) => game(gameId).collection("drafts");
   const voice = (gameId) => game(gameId).collection("voice");
   const signals = (gameId) => game(gameId).collection("voiceSignals");
   const ids = async (collection) => (await collection.get()).docs.map(({id}) => id).sort();
@@ -768,6 +769,7 @@ describe("Doodle Guess", () => {
     assert.deepEqual(shape((await watching(gameId).doc("ann").get()).data()), shape(draw.watching));
 
     await strokes(gameId).doc("1_0_0").set({...draw.stroke.data, round: 1, part: 0});
+    await drafts(gameId).doc("ben").set({...draw.draft.data, round: 1});
     assert.deepEqual(shape(await play("ben", gameId, "guess", {round: 1, guess: "nonsense"})), shape(draw.guess.replyWhenWrong));
     assert.deepEqual(shape((await guesses(gameId).get()).docs[0].data()), shape(draw.wrongGuess));
     assert.deepEqual(shape(await play("ben", gameId, "guess", {round: 1, guess: forDrawer.word})), shape(draw.guess.replyWhenRight));
@@ -777,7 +779,7 @@ describe("Doodle Guess", () => {
     await timeUp(gameId);
     await play("ann", gameId, "next");
     assert.equal((await read(game(gameId))).live.round, 2);
-    assert.equal((await strokes(gameId).get()).size + (await guesses(gameId).get()).size, 0);
+    assert.equal((await strokes(gameId).get()).size + (await guesses(gameId).get()).size + (await drafts(gameId).get()).size, 0);
     const {words, latest} = await read(db.doc("quickDrawHistory/family"));
     assert.deepEqual([words.length, latest.gameId], [2, gameId]);
 
@@ -816,10 +818,11 @@ describe("Doodle Guess", () => {
     await play("ann", gameId, "join");
     await play("ben", gameId, "join");
     await strokes(gameId).doc("1_0_0").set({...draw.stroke.data, round: 1, part: 0});
+    await drafts(gameId).doc("ben").set({...draw.draft.data, round: 1});
     await makeDue(gameId);
     await runJob();
     assert.equal((await read(game(gameId))).status, "finished");
-    assert.equal((await strokes(gameId).get()).size, 0);
+    assert.equal((await strokes(gameId).get()).size + (await drafts(gameId).get()).size, 0);
   });
 
   it("deletes signals when a game ends, and what is left of its voice chat when the next one starts", async () => {
@@ -855,10 +858,11 @@ describe("Doodle Guess", () => {
     await timeUp(gameId);
     await play("ann", gameId, "next");
     assert.equal((await read(game(gameId))).live.drawerId, "ben");
+    await drafts(gameId).doc("ben").set({...draw.draft.data, round: 2});
     await deleteAccount("ben");
     const after = await Promise.all([game, results, secrets].map((ref) => read(ref(gameId))));
     assert.doesNotMatch(JSON.stringify(after), /"ben"/);
-    assert.equal((await guesses(gameId).get()).size, 0);
+    assert.equal((await guesses(gameId).get()).size + (await drafts(gameId).get()).size, 0);
     assert.deepEqual([await ids(voice(gameId)), await ids(signals(gameId))], [["ann"], ["ann-cat"]]);
     assert.deepEqual((await watching(gameId).get()).docs.map(({id}) => id).sort(), ["ann", "cat"]);
     await play("ann", gameId, "next");
