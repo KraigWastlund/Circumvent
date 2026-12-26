@@ -11,7 +11,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.outlined.SaveAlt
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -95,7 +95,7 @@ private fun QuickSaveButton(target: MediaViewerTarget, modifier: Modifier = Modi
         Crossfade(phase, label = "save") { shown ->
             Box(Modifier.size(18.dp), contentAlignment = Alignment.Center) {
                 when (shown) {
-                    null -> Icon(Icons.Filled.Download, contentDescription = null, tint = ink)
+                    null -> Icon(Icons.Outlined.SaveAlt, contentDescription = null, tint = ink)
                     MediaQuickSaver.Phase.SAVING ->
                         CircularProgressIndicator(Modifier.size(16.dp), color = ink, strokeWidth = 2.dp)
                     MediaQuickSaver.Phase.SAVED -> Icon(Icons.Filled.Check, contentDescription = null, tint = ink)
