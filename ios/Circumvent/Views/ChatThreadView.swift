@@ -100,6 +100,8 @@ struct ChatThreadView: View {
     @State private var viewerTarget: MediaViewerTarget?
     /// Per-frame scroll bookkeeping. A plain class so scrolling does not re-render the view.
     @State private var autoScroll = ChatAutoScrollTracker()
+    /// Changes to build the list anew; see `checkNewestRowIsShown`.
+    @State private var listGeneration = 0
     /// Pulling the thread to the left shows when each message was sent.
     @State private var timeReveal = ThreadTimeReveal()
     /// Where the user left off, when they came back to messages they hadn't read.
@@ -262,6 +264,7 @@ struct ChatThreadView: View {
                                 })
                             }
                         }
+                        .id(listGeneration)
                         .padding(.horizontal, 12)
                         .padding(.vertical, 8)
                         if showsJumpToLastRead {
@@ -309,12 +312,14 @@ struct ChatThreadView: View {
                     perform(autoScroll.state.delayElapsed(now: Date()), proxy: proxy)
                     // Cancelled then too.
                     checkLastReadPosition()
+                    checkNewestRowIsShown(proxy)
                 }
                 .onDisappear {
                     autoScroll.cancelDelayedScroll()
                     autoScroll.cancelFinishScroll()
                     autoScroll.forgetRestingPlace()
                     autoScroll.cancelSettledCheck()
+                    autoScroll.cancelRestingCheck()
                     jumpTask?.cancel()
                     _ = autoScroll.state.endJump(now: Date())
                     highlightedMessageId = nil
@@ -331,6 +336,7 @@ struct ChatThreadView: View {
                 }
                 .onChange(of: messages) { oldValue, newValue in
                     if ChatAutoScroll.hasOlderRowsAdded(old: oldValue, new: newValue) { keepPlace(proxy) }
+                    if oldValue.isEmpty, !newValue.isEmpty { openAtBottom(proxy) }
                     rowsChanged(ChatAutoScroll.changedIds(old: oldValue, new: newValue), proxy: proxy)
                     voiceMessagesChanged(old: oldValue, new: newValue)
                 }
@@ -1199,6 +1205,33 @@ struct ChatThreadView: View {
         autoScroll.contentMoved(heightChanged: abs(heightChange) > 1, proxy: proxy)
         if autoScroll.state.shouldLoadOlder(contentMinY: frame.minY) { messagePager?.loadOlder() }
         checkLastReadPosition()
+        checkNewestRowIsShown(proxy)
+    }
+
+    /// The first messages are in: show the newest ones right away. The list was laid out empty
+    /// before, so it would start at the top and pass every message on its way down.
+    private func openAtBottom(_ proxy: ScrollViewProxy) {
+        autoScroll.opened(now: Date())
+        guard autoScroll.state.isAtBottom, !autoScroll.state.jumpInFlight,
+              autoScroll.state.beginScrollToBottom(now: Date()) else { return }
+        proxy.scrollTo(Self.bottomAnchorId, anchor: .bottom)
+        autoScroll.finishScrollToBottom { proxy.scrollTo(Self.bottomAnchorId, anchor: .bottom) }
+    }
+
+    /// Redraws the list if it rests at the bottom without its newest row. When rows change height
+    /// while it is on its way there, the lazy stack can lay out none of them, and the thread stays
+    /// blank until it is touched (#261).
+    private func checkNewestRowIsShown(_ proxy: ScrollViewProxy) {
+        autoScroll.whenResting {
+            guard let newest = pendingMedia.last?.rowId ?? messages.last?.id,
+                  autoScroll.isMissingAtBottom(newest) else { return false }
+            listGeneration += 1
+            DispatchQueue.main.async {
+                guard autoScroll.state.beginScrollToBottom(now: Date()) else { return }
+                proxy.scrollTo(Self.bottomAnchorId, anchor: .bottom)
+            }
+            return true
+        }
     }
 
     /// Older messages were added above: keep what is on screen where it was.
@@ -1213,6 +1246,7 @@ struct ChatThreadView: View {
 
     /// New or changed rows: scroll if any of them is below the visible area.
     private func rowsChanged(_ ids: [String], proxy: ScrollViewProxy) {
+        checkNewestRowIsShown(proxy)
         let orderedIds = messages.map(\.id) + pendingMedia.map(\.rowId)
         guard ChatAutoScroll.hasChangesBelowFold(
             changedIds: ids,
@@ -2601,7 +2635,9 @@ final class ChatAutoScrollTracker {
     }
 
     /// For a scroll to the bottom. One that makes room for a new reaction moves along with it.
-    func scrollAnimation(now: Date) -> Animation {
+    /// None while the thread opens: the newest messages are simply there.
+    func scrollAnimation(now: Date) -> Animation? {
+        if let openedAt, now.timeIntervalSince(openedAt) < ChatAutoScroll.settleTime { return nil }
         if let reactionsAddedAt, now.timeIntervalSince(reactionsAddedAt) < TapbackLogic.animationDuration {
             return TapbackLogic.animation
         }
@@ -2653,6 +2689,37 @@ final class ChatAutoScrollTracker {
             self?.settledTask = nil
             action(ready)
         }
+    }
+
+    private var openedAt: Date?
+
+    /// Call when the first messages are shown.
+    func opened(now: Date) {
+        openedAt = now
+    }
+
+    private var restingTask: Task<Void, Never>?
+
+    /// Runs `check` once the list has been still for a moment, and again while it returns true,
+    /// at most 3 times. Call on every move.
+    func whenResting(_ check: @escaping () -> Bool) {
+        restingTask?.cancel()
+        restingTask = Task { @MainActor in
+            for _ in 0..<3 {
+                try? await Task.sleep(for: .milliseconds(150))
+                guard !Task.isCancelled, check() else { return }
+            }
+        }
+    }
+
+    func cancelRestingCheck() {
+        restingTask?.cancel()
+        restingTask = nil
+    }
+
+    /// The list rests at the bottom, but this row, its last one, isn't laid out.
+    func isMissingAtBottom(_ rowId: String) -> Bool {
+        viewportHeight > 0 && state.isRestingAtBottom && !scrollScheduled && rowHeights[rowId] == nil
     }
 
     func cancelFinishScroll() {
