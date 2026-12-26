@@ -3027,8 +3027,10 @@ private struct GameSheetPresenter: ViewModifier {
                 case .quickDraw:
                     QuickDrawCover(
                         play: QuickDrawPlay(chatId: chatId, gameId: open.id, uid: feed.uid, server: gameRepository),
+                        voice: GameVoiceChat(chatId: chatId, gameId: open.id, uid: feed.uid, server: gameRepository),
                         followed: follower.games[open.id],
                         name: name,
+                        avatar: avatar,
                         listenToCard: cardListener(open.id)
                     )
                 default:

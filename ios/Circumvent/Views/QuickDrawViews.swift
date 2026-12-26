@@ -5,41 +5,56 @@ import UIKit
 struct QuickDrawCover: View {
     let followed: FollowedGame?
     let name: (String) -> String?
+    let avatar: (String) -> MessageSenderAvatar
     /// Starts listening to the game's card and returns how to stop.
     let listenToCard: (@escaping (Message?) -> Void) -> () -> Void
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
     @State private var play: QuickDrawPlay
+    @State private var voice: GameVoiceChat
     @State private var sounds = GameSounds()
 
     init(
-        play: QuickDrawPlay, followed: FollowedGame?, name: @escaping (String) -> String?,
+        play: QuickDrawPlay, voice: GameVoiceChat, followed: FollowedGame?, name: @escaping (String) -> String?,
+        avatar: @escaping (String) -> MessageSenderAvatar,
         listenToCard: @escaping (@escaping (Message?) -> Void) -> () -> Void
     ) {
         _play = State(wrappedValue: play)
+        _voice = State(wrappedValue: voice)
         self.followed = followed
         self.name = name
+        self.avatar = avatar
         self.listenToCard = listenToCard
     }
 
     var body: some View {
         NavigationStack {
-            QuickDrawScreen(
-                content: QuickDrawContent(session: play.session, followed: followed, uid: play.uid, name: name),
-                pen: { play.pen },
-                actions: QuickDrawActions(
-                    onPenDown: play.penDown, onPenMove: play.penMove, onPenUp: play.penUp, onColor: play.choose,
-                    onUndo: play.undo, onClear: play.clear, onType: play.type, onGuess: play.guess
+            VStack(spacing: 0) {
+                if !isLow {
+                    GameVoiceBar(voice: voice, isInvited: isWaiting, name: name, avatar: avatar)
+                }
+                QuickDrawScreen(
+                    content: QuickDrawContent(session: play.session, followed: followed, uid: play.uid, name: name),
+                    pen: { play.pen },
+                    actions: QuickDrawActions(
+                        onPenDown: play.penDown, onPenMove: play.penMove, onPenUp: play.penUp, onColor: play.choose,
+                        onUndo: play.undo, onClear: play.clear, onType: play.type, onGuess: play.guess
+                    )
                 )
-            )
-            .navigationTitle(QuickDraw.title)
+            }
+            .appScreenBackground()
+            .navigationTitle((isLow ? voice.status : nil) ?? QuickDraw.title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Close") { dismiss() }
                 }
-                ToolbarItem(placement: .primaryAction) { GameSoundButton(sounds: sounds) }
+                ToolbarItemGroup(placement: .primaryAction) {
+                    if voice.isAvailable { GameVoiceButton(voice: voice) }
+                    GameSoundButton(sounds: sounds)
+                }
             }
         }
         .alert("This game was deleted", isPresented: .constant(play.session.isDeleted)) {
@@ -48,22 +63,36 @@ struct QuickDrawCover: View {
         .onAppear {
             play.followCard(listenToCard)
             play.setHere(true)
+            voice.setHere(true)
         }
         .onDisappear {
             play.stopFollowingCard()
+            voice.setHere(false)
             play.setHere(false)
         }
-        .onChange(of: followed?.game, initial: true) { _, game in play.changed(game) }
+        .modifier(GameVoicePermissionAlert(voice: voice))
+        .onChange(of: followed?.game, initial: true) { _, game in
+            play.changed(game)
+            voice.changed(game, isPlaying: play.session.isJoined)
+        }
+        .onChange(of: play.session.isJoined) { _, isJoined in voice.changed(followed?.game, isPlaying: isJoined) }
+        .onChange(of: play.session.isDeleted || play.session.refusal != nil) { _, isGone in if isGone { voice.close() } }
         .modifier(QuickDrawSounds(sounds: sounds, game: followed?.game, secondsLeft: play.session.secondsLeft))
         // Not while it's only inactive, such as under Control Center.
         .onChange(of: scenePhase) { _, phase in
             switch phase {
             case .background: leaveInBackground()
-            case .active: play.setHere(true)
+            case .active:
+                play.setHere(true)
+                voice.setHere(true)
             default: break
             }
         }
     }
+
+    /// A phone on its side has no room for a bar, so its title says how the voice chat stands.
+    private var isLow: Bool { verticalSizeClass == .compact }
+    private var isWaiting: Bool { followed?.game?.isFinished == false && followed?.game?.live?.phase == .waiting }
 
     /// iOS stops the app soon, and the others would wait for someone who isn't there to draw.
     private func leaveInBackground() {
@@ -75,7 +104,14 @@ struct QuickDrawCover: View {
             id = .invalid
         }
         id = app.beginBackgroundTask(withName: "Leave Doodle Guess") { end() }
-        play.setHere(false) { end() }
+        // Also out of the voice chat: nobody should be heard who can't see that they are.
+        var left = 2
+        func leftOne() {
+            left -= 1
+            if left == 0 { end() }
+        }
+        voice.setHere(false) { leftOne() }
+        play.setHere(false) { leftOne() }
     }
 }
 
