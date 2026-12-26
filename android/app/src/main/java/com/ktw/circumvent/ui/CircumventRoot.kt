@@ -124,6 +124,7 @@ private fun SignedInNav(appViewModel: AppViewModel) {
             onSetUnread = appViewModel::setUnread,
             onSetPinned = appViewModel::setPinned,
             onReorderPins = appViewModel::reorderPins,
+            onFollowUnread = appViewModel::followUnread,
             onDelete = { chatId ->
                 // Beside the list the chat may be open; it closes, as it would be in no list.
                 if (current?.threadChatId == chatId) navController.popBackStack()

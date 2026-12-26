@@ -38,12 +38,15 @@ import com.ktw.circumvent.util.MessageDeletion
 import com.ktw.circumvent.util.MessagePageSnapshot
 import com.ktw.circumvent.util.MessagePager
 import com.ktw.circumvent.util.MessageRange
+import com.ktw.circumvent.util.ReadReceiptLogic
+import com.ktw.circumvent.util.UnreadSpan
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
@@ -158,6 +161,20 @@ class ChatRepository(
         if (isUnresolved) Reading.Unresolved else Reading.Value(page, fromCache)
     }
 
+    /** How many messages [uid] hasn't read, up to [ReadReceiptLogic.MAX_UNREAD_COUNT] and one more. */
+    fun observeUnreadCount(span: UnreadSpan, uid: String): Flow<Reading<Int>> {
+        val range = MessageRange.Newest(ReadReceiptLogic.MAX_UNREAD_COUNT + 1, span.readAtEpochMs)
+        return observeMessages(span.chatId, range).map { reading ->
+            when (reading) {
+                is Reading.Value -> Reading.Value(
+                    ReadReceiptLogic.unreadCount(reading.value.messages, span.readAtEpochMs, uid),
+                    reading.fromCache,
+                )
+                Reading.Unresolved -> Reading.Unresolved
+            }
+        }
+    }
+
     /** One message, for a bookmark. Null once the server says it doesn't exist. */
     fun observeMessage(chatId: String, messageId: String): Flow<Reading<Message?>> = callbackFlow<DocumentSnapshot> {
         val registration = db.collection("chats").document(chatId).collection("messages").document(messageId)
@@ -181,7 +198,10 @@ class ChatRepository(
             .orderBy("createdAt", Query.Direction.ASCENDING)
             .orderBy(FieldPath.documentId(), Query.Direction.ASCENDING)
         return when (range) {
-            is MessageRange.Newest -> ordered.limitToLast(range.limit.toLong())
+            is MessageRange.Newest -> {
+                val start = range.afterEpochMs?.let { Timestamp(Date(it)) }
+                (if (start == null) ordered else ordered.startAfter(start)).limitToLast(range.limit.toLong())
+            }
             is MessageRange.From -> ordered.startAt(range.start.createdAt, range.start.id)
             is MessageRange.Before ->
                 ordered.endBefore(range.end.createdAt, range.end.id).limitToLast(range.limit.toLong())

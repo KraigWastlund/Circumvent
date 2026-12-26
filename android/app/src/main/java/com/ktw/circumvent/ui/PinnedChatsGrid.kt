@@ -7,16 +7,19 @@ import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.grid.LazyGridItemInfo
 import androidx.compose.foundation.lazy.grid.LazyGridItemScope
 import androidx.compose.foundation.lazy.grid.LazyGridState
@@ -37,6 +40,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -46,6 +50,7 @@ import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.positionChangedIgnoreConsumed
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.onLongClick
@@ -59,6 +64,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.toOffset
 import androidx.compose.ui.zIndex
 import com.ktw.circumvent.model.Chat
@@ -350,16 +356,7 @@ internal fun LazyGridItemScope.PinnedChatTile(
         ) {
             Box {
                 ChatAvatar(chat, title, session, background, size)
-                if (unread) {
-                    Box(
-                        Modifier
-                            .align(Alignment.TopEnd)
-                            .size((size * 0.27f).dp)
-                            .background(MaterialTheme.colorScheme.primary, CircleShape)
-                            .border(2.dp, background, CircleShape)
-                            .semantics { contentDescription = "Unread" },
-                    )
-                }
+                if (unread) PinnedUnreadBadge(session.unreadCount(chat), size, background)
             }
             Text(
                 title,
@@ -383,6 +380,56 @@ internal fun LazyGridItemScope.PinnedChatTile(
             onSetPinned = { onUnpin() },
             onSetUnread = onSetUnread,
             onDelete = onDelete,
+        )
+    }
+}
+
+/**
+ * On the avatar's top right corner: how many messages are unread, or a dot when there is no count.
+ * A number reaches a little past the avatar, but stays within the tile, which would cut it off.
+ */
+@Composable
+private fun BoxScope.PinnedUnreadBadge(count: Int, avatarSize: Int, background: Color) {
+    val label = ReadReceiptLogic.unreadBadgeLabel(count)
+    val color = MaterialTheme.colorScheme.primary
+    if (count <= 0) {
+        Box(
+            Modifier
+                .align(Alignment.TopEnd)
+                .size((avatarSize * 0.27f).dp)
+                .background(background, CircleShape)
+                .padding(2.dp)
+                .background(color, CircleShape)
+                .semantics { contentDescription = label },
+        )
+        return
+    }
+    val height = (avatarSize * 0.3f).coerceIn(18f, 26f)
+    // Sized to the badge, whatever the phone's text size is.
+    val fontSize = with(LocalDensity.current) { (height * 0.64f).dp.toSp() }
+    Box(
+        Modifier
+            .align(Alignment.TopEnd)
+            .offset(x = 5.dp, y = (-4).dp)
+            // A ring in the list's color, as around the dot.
+            .background(background, CircleShape)
+            .padding(2.dp)
+            .background(color, CircleShape)
+            .height(height.dp)
+            .widthIn(min = height.dp)
+            .padding(horizontal = (height * 0.24f).dp)
+            .clearAndSetSemantics { contentDescription = label },
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            ReadReceiptLogic.unreadBadgeText(count),
+            color = MaterialTheme.colorScheme.onPrimary,
+            fontSize = fontSize,
+            lineHeight = fontSize,
+            letterSpacing = 0.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            softWrap = false,
         )
     }
 }

@@ -10,7 +10,13 @@ enum class DeliveryStatus {
     READ,
 }
 
+/** The messages in a chat after someone last read it; all of them when they never did. */
+data class UnreadSpan(val chatId: String, val readAtEpochMs: Long?)
+
 object ReadReceiptLogic {
+    /** More unread messages than this show as "99+". */
+    const val MAX_UNREAD_COUNT = 99
+
     /** Someone else wrote since [currentUid] read the chat, or they marked it unread. The same rule as in push.ts. */
     fun isUnread(chat: Chat, currentUid: String): Boolean {
         val lastMessageAt = chat.lastMessageAtEpochMs ?: return false
@@ -23,6 +29,34 @@ object ReadReceiptLogic {
         if (chat.lastMessageSenderId == currentUid) return false
         if (readAt == null) return true
         return lastMessageAt > readAt
+    }
+
+    /** Where to count the unread messages of [chat]. Null when it is read, or only marked as unread. */
+    fun unreadSpan(chat: Chat, currentUid: String): UnreadSpan? {
+        if (!isUnread(chat, currentUid) || chat.lastMessageSenderId == currentUid) return null
+        val readAt = chat.lastReadAtEpochMs[currentUid]
+        val lastMessageAt = chat.lastMessageAtEpochMs
+        if (readAt != null && lastMessageAt != null && lastMessageAt <= readAt) return null
+        return UnreadSpan(chat.id, readAt)
+    }
+
+    /**
+     * How many of [messages], oldest first, are unread. As with the Unread line, whoever wrote
+     * something had read what was above it.
+     */
+    fun unreadCount(messages: List<Message>, readAtEpochMs: Long?, currentUid: String): Int =
+        messages.takeLastWhile { it.senderId != currentUid }
+            .count { canBeUnread(it, currentUid) && (readAtEpochMs == null || it.createdAtEpochMs > readAtEpochMs) }
+
+    /** The text of the badge for [count] unread messages. */
+    fun unreadBadgeText(count: Int): String = if (count > MAX_UNREAD_COUNT) "$MAX_UNREAD_COUNT+" else count.toString()
+
+    /** What TalkBack says for that badge; without a count it is a dot. */
+    fun unreadBadgeLabel(count: Int): String = when {
+        count <= 0 -> "Unread"
+        count == 1 -> "1 unread message"
+        count > MAX_UNREAD_COUNT -> "More than $MAX_UNREAD_COUNT unread messages"
+        else -> "$count unread messages"
     }
 
     /**

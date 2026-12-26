@@ -21,6 +21,7 @@ import com.ktw.circumvent.data.ServerErrors
 import com.ktw.circumvent.data.SprintMoves
 import com.ktw.circumvent.data.SudokuBoards
 import com.ktw.circumvent.data.UserRepository
+import com.ktw.circumvent.data.followUnreadCounts
 import com.ktw.circumvent.data.keepAsking
 import com.ktw.circumvent.data.keepListening
 import com.ktw.circumvent.model.Birthday
@@ -36,6 +37,8 @@ import com.ktw.circumvent.model.publicCard
 import com.ktw.circumvent.push.PushNotifications
 import com.ktw.circumvent.util.AccountDeletion
 import com.ktw.circumvent.util.ChatIdentity
+import com.ktw.circumvent.util.ReadReceiptLogic
+import com.ktw.circumvent.util.UnreadSpan
 import com.ktw.circumvent.util.shownIn
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
@@ -92,6 +95,8 @@ data class SessionState(
     /** The bookmarked message to show in its chat, until the chat has gone to it. */
     val openingBookmark: Bookmark? = null,
     val pins: PinnedChats = PinnedChats(),
+    /** The latest count for each pinned chat that was unread while in view. */
+    val unreadCounts: Map<UnreadSpan, Int> = emptyMap(),
 ) {
     val bookmarkedIds: Set<String> by lazy { bookmarks.orEmpty().mapTo(HashSet()) { it.messageId } }
 
@@ -139,6 +144,13 @@ data class SessionState(
         val pinned = pins.chatIds.toSet()
         listedChats.filterNot { it.id in pinned }
     }
+
+    /** How many unread messages [chat] has; 0 when it is only marked as unread or they aren't counted yet. */
+    fun unreadCount(chat: Chat): Int =
+        ReadReceiptLogic.unreadSpan(chat, uid.orEmpty())?.let(unreadCounts::get) ?: 0
+
+    fun withUnreadCount(span: UnreadSpan, count: Int): SessionState =
+        copy(unreadCounts = unreadCounts.filterKeys { it.chatId != span.chatId } + (span to count))
 
     val chatListStatus: ChatListStatus
         get() = when {
@@ -407,6 +419,14 @@ class AppViewModel(
                 val notice = "Couldn't mark the chat as ${if (unread) "unread" else "read"}. Please try again."
                 updateIfSignedIn(uid) { it.copy(notice = notice) }
             }
+        }
+    }
+
+    /** Keeps the counts of these unread messages current until cancelled. */
+    suspend fun followUnread(spans: Flow<Set<UnreadSpan>>) {
+        val uid = _state.value.uid ?: return
+        followUnreadCounts(spans, observe = { chats.observeUnreadCount(it, uid) }) { span, count ->
+            updateIfSignedIn(uid) { it.withUnreadCount(span, count) }
         }
     }
 

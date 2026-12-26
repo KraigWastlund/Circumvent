@@ -50,11 +50,14 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -90,7 +93,9 @@ import com.ktw.circumvent.util.ChatListRowLogic
 import com.ktw.circumvent.util.ReadReceiptLogic
 import com.ktw.circumvent.util.RelativeTimestamp
 import com.ktw.circumvent.util.RgbColor
+import com.ktw.circumvent.util.UnreadSpan
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -108,6 +113,8 @@ fun ChatListScreen(
     onSetPinned: (chatId: String, pinned: Boolean) -> Unit,
     /** Takes the chats in the grid in their new order. */
     onReorderPins: (List<String>) -> Unit,
+    /** Counts these unread messages for the grid while the list is on screen. */
+    onFollowUnread: suspend (Flow<Set<UnreadSpan>>) -> Unit,
     /** Takes the chat off this person's list until its next message. */
     onDelete: (chatId: String) -> Unit,
     onUndoDelete: (chatId: String) -> Unit,
@@ -116,6 +123,12 @@ fun ChatListScreen(
 ) {
     val gridState = rememberLazyGridState()
     val pins = rememberPinnedChatsDrag(gridState, session.pinnedChats.map { it.id }, onReorderPins)
+    // Not the open chat: each message in it is unread for a moment, until it is marked read.
+    val unreadSpans by rememberUpdatedState(
+        session.pinnedChats.filter { it.id != openChatId }
+            .mapNotNullTo(HashSet()) { ReadReceiptLogic.unreadSpan(it, session.uid.orEmpty()) },
+    )
+    LaunchedEffect(session.uid) { onFollowUnread(snapshotFlow { unreadSpans }) }
     // The list otherwise stays with the row that was first, so a chat moving up to the top, such as
     // the one being written in beside the list, would go out of sight.
     remember(session.invites.map { it.chatId }, session.pinnedChats.map { it.id }, session.unpinnedChats.map { it.id }) {
