@@ -50,6 +50,21 @@ function dictionary(): string[] {
   return loadedWords;
 }
 
+/** Whether a word in lowercase is in the dictionary, which is sorted. */
+export function isDictionaryWord(word: string): boolean {
+  const words = dictionary();
+  let [low, high] = [0, words.length];
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (words[middle] < word) {
+      low = middle + 1;
+    } else {
+      high = middle;
+    }
+  }
+  return words[low] === word;
+}
+
 /** For each tile, the ones next to it: across, down and diagonally. */
 const NEIGHBORS = Array.from({length: TILE_COUNT}, (_, tile) => (
   Array.from({length: TILE_COUNT}, (_, other) => other).filter((other) => (

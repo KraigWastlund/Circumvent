@@ -264,6 +264,69 @@ final class GamePictureTests: XCTestCase {
         }
     }
 
+    // MARK: Word Bomb
+
+    private static func bomb(players: Int = 3, holder: String = "ann", last: BombEvent? = nil) -> BombState {
+        let people = ["ann", "ben", "cat"] + (3..<max(players, 3)).map { "p\($0)" }
+        return BombState(
+            round: 2, circle: people, players: people,
+            lives: Dictionary(uniqueKeysWithValues: people.enumerated().map { ($1, 3 - $0 % 4) }), turn: 7,
+            current: BombTurn(uid: holder, combo: "ation", startsAt: 0, endsAt: 10_000), last: last, wins: ["ben": 1]
+        )
+    }
+
+    private static func bombContent(
+        _ bomb: BombState, session: WordBombSession = WordBombSession(), isFinished: Bool = false
+    ) -> WordBombContent {
+        let game = TriviaGame(isFinished: isFinished, playerIds: bomb.circle, playedIds: bomb.players, bomb: bomb)
+        return WordBombContent(session: session, followed: FollowedGame(game: game), uid: "ann") { names[$0] }
+    }
+
+    func testWordBombCard() async throws {
+        var over = Self.bomb()
+        over.current = nil
+        let games = [
+            TriviaGame(playerIds: over.circle, playedIds: over.circle, bomb: Self.bomb(holder: "cat")),
+            TriviaGame(isFinished: true, playerIds: over.circle, playedIds: over.circle, bomb: over),
+        ]
+        for look in Look.allCases {
+            try await keep(ThreadPreview {
+                ForEach(games, id: \.isFinished) { game in
+                    let state = GameCardState(FollowedGame(game: game), mode: .wordBomb, uid: "ann") { Self.names[$0] }
+                    self.row(.bubbles, id: "\(game.isFinished)", isOutgoing: game.isFinished,
+                             card: GameCardInfo(mode: .wordBomb, state: state, onOpen: {}))
+                }
+            }, name: "bomb-card", look: look)
+        }
+    }
+
+    func testWordBombScreens() async throws {
+        var over = Self.bomb(last: .boom(uid: "cat", combo: "er"))
+        over.current = nil
+        over.winner = "ben"
+        var watching = Self.bomb(players: 16, holder: "cat", last: .boom(uid: "ann", combo: "er"))
+        watching.lives["ann"] = 0
+        let refused = WordBombSession(typed: "STATIONS", problem: "STATIONS was already used this round", refusals: 1)
+        let contents = [
+            ("bomb-first", Self.bombContent(BombState(circle: ["ann"]))),
+            ("bomb-turn", Self.bombContent(Self.bomb(last: .found(uid: "ben", word: "station")), session: refused)),
+            ("bomb-watching", Self.bombContent(watching)),
+            ("bomb-between", Self.bombContent(over)),
+            ("bomb-ended", Self.bombContent(over, isFinished: true)),
+        ]
+        for look in Look.allCases {
+            for (name, content) in contents {
+                try await keep(NavigationStack {
+                    WordBombScreen(content: content, avatar: { uid in
+                        MessageSenderAvatar(name: Self.names[uid] ?? "Placeholder", colorHex: AvatarPalette.colors[2], photoURL: nil)
+                    }, now: { 4_000 })
+                        .navigationTitle(WordBomb.title)
+                        .navigationBarTitleDisplayMode(.inline)
+                }, name: name, look: look)
+            }
+        }
+    }
+
     // MARK: - Placeholder content
 
     private static let names = ["ann": "Ann", "ben": "Ben", "cat": "Catherine Placeholder-Longname"]
@@ -330,6 +393,7 @@ final class GamePictureTests: XCTestCase {
         case .links: return .links(gameId: id)
         case .sprint2048: return .sprint2048(gameId: id)
         case .sudokuMini: return .sudokuMini(gameId: id)
+        case .wordBomb: return .wordBomb(gameId: id)
         }
     }
 
