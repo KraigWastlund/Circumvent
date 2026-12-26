@@ -1214,6 +1214,9 @@ function gameDeps(card: CardSettings = {starterName: "", encrypt: false}) {
       setWatching: (chatId, gameId, uid) => {
         tx.set(gameRef(chatId, gameId).collection("watching").doc(uid), {at: FieldValue.serverTimestamp()});
       },
+      stopWatching: (chatId, gameId, uid) => {
+        tx.delete(gameRef(chatId, gameId).collection("watching").doc(uid));
+      },
       saveDraw: (chatId, gameId, {live, finishBy, playedIds, secrets}) => {
         const {endsAt} = live;
         tx.update(gameRef(chatId, gameId), {

@@ -144,7 +144,8 @@
     "nobodyToPlay": "There's nobody else in this chat to play with.",
     "unavailable": "Games aren't available in this chat right now.",
     "notJoined": "Tap Play first to take a place in this game.",
-    "notAWord": "That's not in the word list."
+    "notAWord": "That's not in the word list.",
+    "notHost": "Only the host can start the game."
   },
   "wordGuess": {
     "about": "Daily Word, with the secret word apple. Refusals are the ones above. Marks have one character for each letter: c for the correct spot, p for present in another spot, a for absent. guessWord replies like joinGame, always with the whole board; turn is how many guesses the app knew of, and a guess with another turn isn't counted. ben used all six guesses without finding the word.",
@@ -916,14 +917,14 @@
     "startedNotification": "Started a game of Mini Sudoku"
   },
   "wordBomb": {
-    "about": "Word Fuse. The refusals above, and the ones here. Everyone plays at once, so how it stands is in bomb in the game's document, live for every member of the chat; there are no results. All times in it are milliseconds on the server's clock: now in every reply tells how far off the phone's own is. The app sends join when the game's screen opens (and again whenever circle doesn't have its user while it is open), leave when it closes, start for the next round, word with a word for turn, and boom a second after endsAt of turn. A word that isn't taken comes back with problem. turn goes up with every word and every boom, and last says which it was. startGame replies with already when a game is being played right now.",
+    "about": "Word Fuse. The refusals above, and the ones here. Everyone plays at once, so how it stands is in bomb in the game's document, live for every member of the chat; there are no results. All times in it are milliseconds on the server's clock: now in every reply tells how far off the phone's own is. The app sends join when the game's screen opens (and again whenever circle doesn't have its user while it is open), leave when it closes, start for the next round, word with a word for turn, and boom a second after endsAt of turn. A word that isn't taken comes back with problem. turn goes up with every word and every boom, and last says which it was. Before the first round the app sends join every 15 seconds, always with lobby, which says that it has the button for the host. bomb.host is who starts the first round: whoever sent the card while they are there, otherwise who came first. Anyone in circle starts the later ones, and the first one too when host is null or missing (nobody's app has the button). Someone whose app said nothing for 40 seconds is taken out of circle. startGame replies with already when a game is being played right now.",
     "startGame": {
       "request": {"chatId": "chat1", "kind": "wordBomb"},
       "reply": {"gameId": "game1"},
       "replyWhenStarted": {"gameId": "game1", "already": "started"}
     },
     "playWordBomb": {
-      "join": {"chatId": "chat1", "gameId": "game1", "action": "join"},
+      "join": {"chatId": "chat1", "gameId": "game1", "action": "join", "lobby": true},
       "leave": {"chatId": "chat1", "gameId": "game1", "action": "leave"},
       "start": {"chatId": "chat1", "gameId": "game1", "action": "start"},
       "word": {"chatId": "chat1", "gameId": "game1", "action": "word", "turn": 1, "word": "station"},
@@ -955,6 +956,11 @@
         "activeAt": 1767268800000
       }
     },
+    "inTheLobby": {
+      "phase": "waiting", "round": 0, "circle": ["ann", "ben"], "players": [], "lives": {}, "turn": 0, "turnUid": null, "combo": null,
+      "startsAt": 0, "endsAt": 0, "usedWords": [], "heard": [], "last": null, "winner": null, "wins": {},
+      "activeAt": 1767268800000, "host": "ann", "seen": {"ann": 1767268800000, "ben": 1767268800000}
+    },
     "afterAWord": {
       "phase": "round", "round": 1, "circle": ["ann", "ben"], "players": ["ann", "ben"], "lives": {"ann": 3, "ben": 3},
       "turn": 2, "turnUid": "ben", "combo": "er", "startsAt": 1767268805300, "endsAt": 1767268819900,
@@ -975,7 +981,7 @@
     }
   },
   "quickDraw": {
-    "about": "Doodle Guess, played live. Refusals are the ones above. startGame replies with already 'started' when a game is still going; there is never 'played'. Everything else is playQuickDraw with an action. join takes a place, and is called again when the app comes back and when this person's turn to draw begins: only the drawer's reply has the word. guess is judged once; without correct in the reply the round was over. next goes on once endsAt has passed by the server's clock (now, in milliseconds). live in the game's document says how it stands, and strokes are written by the drawer's app: a coordinate goes from 0 to 1000 across the square canvas. drafts/{uid} is what someone is typing, written by their app at most every 200 ms while someone else draws, and readable only by the drawer. It is deleted when the box is empty, once a sent guess was judged (unless the next one is being typed), and when the round ends. A right guess brings 50 points, up to 50 for speed and 10 for each round won just before (up to 50); the drawer gets the points for speed too. The most points win, and nobody wins with none.",
+    "about": "Doodle Guess, played live. Refusals are the ones above. startGame replies with already 'started' when a game is still going; there is never 'played'. Everything else is playQuickDraw with an action. join takes a place, and is called again when the app comes back and when this person's turn to draw begins: only the drawer's reply has the word. guess is judged once; without correct in the reply the round was over. next goes on once endsAt has passed by the server's clock (now, in milliseconds). The game begins when the host sends start; until then live.lobby says who is there (here), and who the host is: whoever sent the card while they are there, otherwise who came first. join, next and start have lobby, which says that the app has the button for the host. In the lobby the app sends next every 15 seconds and leave when it closes. With an older app, without lobby, nobody is the host (null), and the game begins with the second person. A game that waits after its first round goes on by itself once two people are there. live in the game's document says how it stands, and strokes are written by the drawer's app: a coordinate goes from 0 to 1000 across the square canvas. drafts/{uid} is what someone is typing, written by their app at most every 200 ms while someone else draws, and readable only by the drawer. It is deleted when the box is empty, once a sent guess was judged (unless the next one is being typed), and when the round ends. A right guess brings 50 points, up to 50 for speed and 10 for each round won just before (up to 50); the drawer gets the points for speed too. The most points win, and nobody wins with none.",
     "startGame": {
       "request": {
         "chatId": "chat1",
@@ -993,7 +999,8 @@
       "request": {
         "chatId": "chat1",
         "gameId": "game1",
-        "action": "join"
+        "action": "join",
+        "lobby": true
       },
       "reply": {
         "now": 1767268800000,
@@ -1032,8 +1039,15 @@
       "request": {
         "chatId": "chat1",
         "gameId": "game1",
-        "action": "next"
+        "action": "next",
+        "lobby": true
       }
+    },
+    "start": {
+      "request": {"chatId": "chat1", "gameId": "game1", "action": "start", "lobby": true}
+    },
+    "leave": {
+      "request": {"chatId": "chat1", "gameId": "game1", "action": "leave"}
     },
     "card": {
       "senderId": "ann",
@@ -1059,6 +1073,22 @@
         "rounds": 10,
         "scores": {},
         "streaks": {}
+      }
+    },
+    "lobbyGame": {
+      "kind": "quickDraw",
+      "status": "open",
+      "playerIds": ["ann", "ben"],
+      "playedIds": [],
+      "createdAt": "2026-01-01T12:00:00Z",
+      "finishBy": "2026-01-01T12:00:00Z",
+      "live": {
+        "phase": "waiting",
+        "round": 0,
+        "rounds": 10,
+        "scores": {},
+        "streaks": {},
+        "lobby": {"host": "ann", "here": ["ann", "ben"], "hosts": ["ann", "ben"]}
       }
     },
     "drawingGame": {

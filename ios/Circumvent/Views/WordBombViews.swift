@@ -108,7 +108,12 @@ struct WordBombScreen: View {
             case .message(let message):
                 ContentUnavailableView(message, systemImage: GameMode.wordBomb.symbol)
             case .waiting(let waiting):
-                BombWaitingView(waiting: waiting, avatar: avatar, onStart: onStart)
+                if waiting.isFirst {
+                    BombWaitingView(waiting: waiting, avatar: avatar, onStart: onStart)
+                        .modifier(LobbyStaysAwake(people: waiting.players))
+                } else {
+                    BombWaitingView(waiting: waiting, avatar: avatar, onStart: onStart)
+                }
             case .round(let round):
                 BombRoundView(round: round, avatar: avatar, now: now, onType: onType, onSend: onSend)
             case .ended(let status, let scores):
@@ -148,43 +153,16 @@ private struct BombWaitingView: View {
                     Text("Every word can be used once a round, the fuse gets shorter, and the letters get harder. You have \(WordBomb.lives) lives. The last one left wins the round.")
                     Text("Up to \(TriviaGame.maxPlayers) people can play. Whoever comes later watches and is in the next round.")
                 }
-                Text("In the next round")
-                    .font(.headline)
-                    .accessibilityAddTraits(.isHeader)
+                LobbyPeople(title: waiting.isFirst ? "Ready to play" : "In the next round", people: waiting.players, avatar: avatar)
                     .padding(.top, 8)
-                if waiting.players.isEmpty {
-                    Text("Nobody yet")
-                        .foregroundStyle(Color.smallPrint)
-                }
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 72), spacing: 12, alignment: .top)], alignment: .leading, spacing: 12) {
-                    ForEach(waiting.players) { player in
-                        VStack(spacing: 4) {
-                            BombAvatar(avatar: avatar(player.id), size: 52)
-                            Text(player.name)
-                                .font(.caption)
-                                .lineLimit(1)
-                        }
-                        .accessibilityElement(children: .ignore)
-                        .accessibilityLabel(player.name)
-                    }
-                }
                 BombScores(scores: waiting.scores)
                     .padding(.top, 8)
             }
         } footer: {
-            VStack(spacing: 8) {
-                if let line = waiting.problem ?? waiting.hint {
-                    Text(line)
-                        .foregroundStyle(waiting.problem == nil ? Color.smallPrint : .red)
-                        .multilineTextAlignment(.center)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                GameButton(title: waiting.isStarting ? "Starting…" : waiting.action, action: onStart)
-                    .disabled(!waiting.canStart)
-            }
-        }
-        .onChange(of: waiting.problem) { _, problem in
-            if let problem { AccessibilityNotification.Announcement(problem).post() }
+            LobbyFooter(
+                problem: waiting.problem, hint: waiting.hint, action: waiting.action, canStart: waiting.canStart,
+                isStarting: waiting.isStarting, onStart: onStart
+            )
         }
         .onAppear {
             if let headline = waiting.headline { AccessibilityNotification.Announcement(headline).post() }
@@ -278,8 +256,7 @@ private struct BombRoundView: View {
             if let problem = round.problem { AccessibilityNotification.Announcement(problem).post() }
         }
         // Nobody touches the screen while the others are thinking.
-        .onAppear { UIApplication.shared.isIdleTimerDisabled = true }
-        .onDisappear { UIApplication.shared.isIdleTimerDisabled = false }
+        .modifier(StaysAwake())
     }
 
     /// Who has the bomb, and what just happened.

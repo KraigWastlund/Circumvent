@@ -31,6 +31,7 @@ import {
 import {gemScoreOf} from "../src/gemBlitz";
 import {puzzleFor, MAX_MISTAKES} from "../src/links";
 import {SPRINT_MS} from "../src/sprint2048";
+import {LOBBY_MS} from "../src/lobby";
 import {GRACE_MS, IDLE_MS, LIVE_MS, type Bomb} from "../src/wordBomb";
 import {handlePlayWordBomb} from "../src/wordBombPlay";
 import {ANSWERS} from "../src/wordGuessWords";
@@ -1486,6 +1487,50 @@ describe("Word Fuse", () => {
     await refused(act(store, "ann", "start"), "needsPlayers");
     // Before the first round it stays open for a day.
     assert.equal(store.state.game!.finishBy, START + GAME_LENGTH_MS);
+  });
+
+  it("lets only the host start the first round", async () => {
+    const store = fakeStore();
+    const lobby = (uid: string) => act(store, uid, "join", {lobby: true});
+    await startBomb(store);
+    await lobby("ben");
+    assert.equal(bombOf(store).host, "ben");
+    await lobby("ann");
+    await act(store, "ben", "leave");
+    await lobby("ben");
+    assert.deepEqual(bombOf(store), contract.wordBomb.inTheLobby);
+    await refused(act(store, "ben", "start"), "notHost");
+    await act(store, "ann", "leave");
+    assert.deepEqual([bombOf(store).host, bombOf(store).circle], ["ben", ["ben"]]);
+    await refused(act(store, "ben", "start"), "needsPlayers");
+    await lobby("cat");
+    await act(store, "ben", "start");
+    assert.deepEqual([bombOf(store).round, "host" in bombOf(store), "seen" in bombOf(store)], [1, false, false]);
+    // From now on it changes nothing, as before.
+    const before = bombOf(store);
+    await lobby("cat");
+    assert.deepEqual(bombOf(store), before);
+  });
+
+  it("doesn't wait for a host whose app is gone, or for one with an older app", async () => {
+    const store = fakeStore();
+    const lobby = (uid: string) => act(store, uid, "join", {lobby: true});
+    await startBomb(store);
+    await lobby("ann");
+    await lobby("ben");
+    store.state.now += LOBBY_MS;
+    await lobby("cat");
+    assert.deepEqual([bombOf(store).host, bombOf(store).circle], ["cat", ["cat"]]);
+    await lobby("ann");
+    assert.deepEqual([bombOf(store).host, bombOf(store).circle], ["ann", ["cat", "ann"]]);
+
+    const old = fakeStore();
+    await startBomb(old);
+    await act(old, "ann", "join");
+    await act(old, "ben", "join");
+    assert.equal(bombOf(old).host, null);
+    await act(old, "ben", "start");
+    assert.equal(bombOf(old).round, 1);
   });
 
   it("plays a word and a boom, and late people wait for the next round", async () => {

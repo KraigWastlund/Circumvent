@@ -273,6 +273,7 @@ const REFUSALS = {
   notJoined: "Tap Play first to take a place in this game.",
   notAWord: "That's not in the word list.",
   needsPlayers: "At least two people need to have the game open.",
+  notHost: "Only the host can start the game.",
 } as const;
 
 export type RefusalReason = keyof typeof REFUSALS;
@@ -543,6 +544,8 @@ interface OpenedGame {
   /** The game's document, and what only the server may read, as they are stored. */
   game: Data;
   secrets: Data;
+  /** Who sent the card. */
+  starterId: unknown;
   chat: Data;
   activeIds: string[];
   playerIds: string[];
@@ -698,6 +701,7 @@ export async function openGame(tx: GameTransaction, chatId: string, gameId: stri
   return {
     game,
     secrets,
+    starterId: card.senderId,
     chat,
     activeIds,
     playerIds: stringList(game.playerIds),

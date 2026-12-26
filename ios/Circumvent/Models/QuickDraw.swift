@@ -55,7 +55,7 @@ enum DrawColor: String, CaseIterable, Sendable {
 /// `live` in the document of a game of Quick Draw: what the whole chat may know about how it stands.
 struct DrawLive: Equatable, Sendable {
     enum Phase: String, Sendable {
-        /// For a second person.
+        /// In the lobby, and later for a second person.
         case waiting
         case drawing
         /// Shows the word before the next round.
@@ -79,6 +79,11 @@ struct DrawLive: Equatable, Sendable {
     var winnerId: String?
     /// What the round brought.
     var points: [String: Int] = [:]
+    /// Nil after the lobby, and until someone has joined.
+    var lobby: DrawLobby?
+
+    /// Before the first round.
+    var isLobby: Bool { phase == .waiting && round == 0 }
 
     func isDrawn(by uid: String) -> Bool { phase == .drawing && drawerId == uid }
 }
@@ -96,9 +101,20 @@ extension DrawLive {
             lengths: data["lengths"] as? [Int] ?? [],
             word: data["word"] as? String,
             winnerId: data["winnerId"] as? String,
-            points: data["points"] as? [String: Int] ?? [:]
+            points: data["points"] as? [String: Int] ?? [:],
+            lobby: (data["lobby"] as? [String: Any]).map {
+                DrawLobby(host: $0["host"] as? String, here: $0["here"] as? [String] ?? [])
+            }
         )
     }
+}
+
+/// Everyone who has the game open before it begins.
+struct DrawLobby: Equatable, Sendable {
+    /// Who starts it. Nil when nobody's app can; then it begins with the second person.
+    var host: String?
+    /// In the order they came.
+    var here: [String]
 }
 
 private func drawMilliseconds(_ value: Any?) -> Int? {
@@ -181,8 +197,12 @@ enum DrawAction: Equatable, Sendable {
     /// Takes a place or gets back to it. The person who draws also gets their word this way.
     case join
     case guess(round: Int, text: String)
-    /// The time is up. Does nothing when someone else was faster.
+    /// The time is up. Does nothing when someone else was faster. In the lobby it says who is still there.
     case next
+    /// The host begins the game.
+    case start
+    /// Closed the game in the lobby, so someone else can be the host at once.
+    case leave
 }
 
 struct DrawReply: Decodable, Equatable, Sendable {
@@ -231,6 +251,8 @@ struct QuickDrawSession: Equatable, Sendable {
 
     /// Has a place, and everything runs.
     var isJoined = false
+    /// This person is the host and tapped Play.
+    var isStarting = false
     /// Why this game can't be played; there is nothing to try again.
     var refusal: String?
     /// Why the last thing didn't work.
@@ -312,6 +334,8 @@ final class QuickDrawPlay {
     @ObservationIgnored private var isHere = false
     @ObservationIgnored private var joining: Task<Void, Never>?
     @ObservationIgnored private var watching: Task<Void, Never>?
+    /// Must reach the server before this person comes back.
+    @ObservationIgnored private var leaving: Task<Void, Never>?
     @ObservationIgnored private var timer: Task<Void, Never>?
     @ObservationIgnored private var fetchingWord: Task<Void, Never>?
     @ObservationIgnored private var penTimer: Task<Void, Never>?
@@ -396,7 +420,27 @@ final class QuickDrawPlay {
         penUp()
         let mustSay = session.isJoined && live != nil
         stop()
-        if mustSay { sayWatching(false, done: done) } else { done() }
+        if mustSay { leave(done: done) } else { done() }
+    }
+
+    private func leave(done: @escaping @MainActor @Sendable () -> Void = {}) {
+        guard live?.isLobby == true else { return sayWatching(false, done: done) }
+        sayWatching(false)
+        leaving = Task {
+            // Without a connection the server notices by itself a little later.
+            _ = try? await server.playQuickDraw(chatId: chatId, gameId: gameId, action: .leave)
+            done()
+        }
+    }
+
+    /// The host has seen enough people come. The game's document says when it has begun.
+    func start() {
+        guard !session.isStarting, session.isJoined, live?.isLobby == true else { return }
+        session.isStarting = true
+        Task {
+            _ = await ask(.start)
+            session.isStarting = false
+        }
     }
 
     private func sayWatching(_ isWatching: Bool, done: @escaping @MainActor @Sendable () -> Void = {}) {
@@ -416,18 +460,20 @@ final class QuickDrawPlay {
         penTimer = nil
         pen = nil
         session.isJoined = false
+        session.isStarting = false
     }
 
     /// Tries until it works.
     private func join() {
         guard isHere, joining == nil, live != nil, session.refusal == nil, !session.isDeleted else { return }
         joining = Task {
+            await leaving?.value
             while !Task.isCancelled, live != nil {
                 let askedAt = clock()
                 let hasJoined = await ask(.join)
                 if Task.isCancelled {
                     // Closed in the meantime, but the server now thinks this person is there.
-                    if hasJoined != nil, !isHere, live != nil { sayWatching(false) }
+                    if hasJoined != nil, !isHere, live != nil { leave() }
                     return
                 }
                 guard hasJoined != nil else {
@@ -509,7 +555,8 @@ final class QuickDrawPlay {
         timer?.cancel()
         if live.phase == .waiting {
             timer = Task {
-                // It begins when someone else joins. This is for someone who lost the connection and was forgotten.
+                // In the lobby the server wants to hear who is still there. Later, this is for someone who
+                // lost the connection and was forgotten.
                 while true {
                     await pause(timing.watching)
                     if Task.isCancelled { return }
@@ -859,12 +906,19 @@ struct GuessPill: Identifiable, Equatable, Sendable {
 
 /// What the screen of a game of Quick Draw shows, as plain values.
 enum QuickDrawContent: Equatable, Sendable {
-    /// For a second person.
+    /// In the lobby, or for a second person to come back.
     struct Waiting: Equatable, Sendable {
         /// Nil before the first round.
         var round: String?
         var scores: [PlayerScore]
         var problem: String?
+        /// Everyone in the lobby. Empty after the first round.
+        var people: [LobbyPerson] = []
+        /// What the lobby waits for. Nil when nobody is the host, so the game begins with a second person.
+        var hint: String?
+        var isHost = false
+        var canStart = false
+        var isStarting = false
     }
 
     enum Role: Equatable, Sendable { case drawer, guesser, reveal }
@@ -917,16 +971,30 @@ enum QuickDrawContent: Equatable, Sendable {
             } else if !session.isJoined {
                 self = session.problem.map(Self.message) ?? .loading
             } else if live.phase == .waiting {
-                self = .waiting(Waiting(
-                    round: live.round > 0 ? QuickDrawText.round(live) : nil,
-                    scores: Self.running(game, live, name), problem: session.problem
-                ))
+                self = .waiting(Self.waiting(session, game, live, uid: uid, name: name))
             } else {
                 self = .round(Self.round(session, game, live, uid: uid, name: name))
             }
         } else {
             self = followed?.isUnavailable == true ? .message("This game can't be opened right now.") : .loading
         }
+    }
+
+    private static func waiting(
+        _ session: QuickDrawSession, _ game: TriviaGame, _ live: DrawLive, uid: String, name: (String) -> String?
+    ) -> Waiting {
+        let here = live.lobby?.here ?? []
+        let host = live.lobby?.host
+        return Waiting(
+            round: live.round > 0 ? QuickDrawText.round(live) : nil,
+            scores: running(game, live, name),
+            problem: session.problem,
+            people: GameLobby.people(here, uid: uid, name: name),
+            hint: host.map { GameLobby.hint(host: $0, uid: uid, count: here.count, name: name) },
+            isHost: host == uid,
+            canStart: host == uid && here.count >= GameLobby.minPlayers && !session.isStarting,
+            isStarting: session.isStarting
+        )
     }
 
     /// Nobody has won yet.
