@@ -184,35 +184,10 @@ struct AttachmentMenu: View, Equatable {
                 Label("Poll", systemImage: "chart.bar.xaxis")
             }
             Menu {
-                if isTriviaReady {
-                    Menu {
-                        ForEach(TriviaLevel.allCases, id: \.self) { level in
-                            Button(level.name) { onGame(.trivia(level)) }
-                        }
-                    } label: {
-                        Label(GameMode.trivia(.mixed).previewText, systemImage: GameMode.trivia(.mixed).symbol)
+                ForEach(GameCategory.allCases, id: \.self) { category in
+                    Section(category.title) {
+                        ForEach(category.games(isTriviaReady: isTriviaReady), id: \.self, content: gameRow)
                     }
-                }
-                Button { onGame(.wordGuess) } label: {
-                    Label(GameMode.wordGuess.previewText, systemImage: GameMode.wordGuess.symbol)
-                }
-                Button { onGame(.gemBlitz) } label: {
-                    Label(GameMode.gemBlitz.previewText, systemImage: GameMode.gemBlitz.symbol)
-                }
-                Button { onGame(.wordHunt) } label: {
-                    Label(GameMode.wordHunt.previewText, systemImage: GameMode.wordHunt.symbol)
-                }
-                Button { onGame(.links) } label: {
-                    Label(GameMode.links.previewText, systemImage: GameMode.links.symbol)
-                }
-                Button { onGame(.sprint2048) } label: {
-                    Label(GameMode.sprint2048.previewText, systemImage: GameMode.sprint2048.symbol)
-                }
-                Button { onGame(.sudokuMini) } label: {
-                    Label(GameMode.sudokuMini.previewText, systemImage: GameMode.sudokuMini.symbol)
-                }
-                Button { onGame(.wordBomb) } label: {
-                    Label(GameMode.wordBomb.previewText, systemImage: GameMode.wordBomb.symbol)
                 }
             } label: {
                 Label("Game", systemImage: "gamecontroller")
@@ -238,6 +213,23 @@ struct AttachmentMenu: View, Equatable {
         }
         .accessibilityLabel("Add photo, GIF, poll, game, list or formatting")
         .accessibilityValue(hasFormatting ? "Draft has formatting" : "")
+    }
+
+    @ViewBuilder
+    private func gameRow(_ game: GameMode) -> some View {
+        if case .trivia = game {
+            Menu {
+                ForEach(TriviaLevel.allCases, id: \.self) { level in
+                    Button(level.name) { onGame(.trivia(level)) }
+                }
+            } label: {
+                Label(game.previewText, systemImage: game.symbol)
+            }
+        } else {
+            Button { onGame(game) } label: {
+                Label(game.previewText, systemImage: game.symbol)
+            }
+        }
     }
 
     /// "Aa" on the + button. Stays inside the button's frame so the menu label doesn't clip it.
