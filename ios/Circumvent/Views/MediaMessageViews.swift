@@ -1,16 +1,16 @@
 import SwiftUI
-import AVKit
 import UIKit
+import FirebaseFirestore
 
 /// What the full-screen media viewer should show.
 enum MediaViewerTarget: Identifiable, Equatable {
     case image(path: String, previewPath: String?)
-    case video(path: String)
+    case video(path: String, previewPath: String? = nil)
 
     var id: String {
         switch self {
         case .image(let path, _): return "image:\(path)"
-        case .video(let path): return "video:\(path)"
+        case .video(let path, _): return "video:\(path)"
         }
     }
 
@@ -30,7 +30,7 @@ enum MediaViewerTarget: Identifiable, Equatable {
         guard !message.isDeleted, let path = message.mediaPath, !path.isEmpty else { return nil }
         switch message.type {
         case .image: self = .image(path: path, previewPath: message.thumbnailPath)
-        case .video: self = .video(path: path)
+        case .video: self = .video(path: path, previewPath: message.thumbnailPath)
         case .text, .audio, .memberAdded, .listChange: return nil
         }
     }
@@ -318,38 +318,39 @@ struct PendingMediaBubble: View {
     }
 }
 
-/// Full-screen viewer: zoomable photo or AVKit video player.
+/// Full-screen viewer for a photo or video. Swiping sideways goes to the others in `items`.
 struct MediaViewer: View {
-    let target: MediaViewerTarget
+    /// Oldest first. More may be added while this is open.
+    let items: [MediaViewerItem]
     @Environment(\.dismiss) private var dismiss
+    @State private var currentId: String
     /// How far a swipe down has pulled the photo or video away from its resting place.
     @State private var swipeOffset: CGSize = .zero
+    @State private var isLeaving = false
+    @State private var containerHeight: CGFloat = 0
     @State private var exporter = MediaExporter()
+
+    init(items: [MediaViewerItem], startId: String) {
+        self.items = items
+        _currentId = State(initialValue: startId)
+    }
 
     var body: some View {
         let chromeOpacity = PhotoSwipeDismiss.backgroundOpacity(for: swipeOffset)
-        ZStack(alignment: .topTrailing) {
+        ZStack(alignment: .top) {
             Color.black
                 .opacity(chromeOpacity)
                 .ignoresSafeArea()
-            switch target {
-            case .image(let path, let previewPath):
-                ZoomableStorageImage(
-                    path: path,
-                    previewPath: previewPath,
-                    swipeOffset: $swipeOffset,
-                    onSwipeAway: closeWithoutAnimation
-                )
-            case .video(let path):
-                StorageVideoPlayer(
-                    path: path,
-                    swipeOffset: $swipeOffset,
-                    onSwipeAway: closeWithoutAnimation
-                )
+            MediaViewerPager(items: items, currentId: $currentId, onSwipe: handleSwipe)
+                .ignoresSafeArea()
+                .offset(swipeOffset)
+                .allowsHitTesting(!isLeaving)
+            if let index = items.firstIndex(where: { $0.id == currentId }) {
+                topBar(index: index)
+                    .opacity(chromeOpacity)
             }
-            controls
-                .opacity(chromeOpacity)
         }
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { containerHeight = $0 }
         .statusBarHidden()
         .sheet(item: $exporter.sharedFile) { file in
             ShareSheet(file: file.url)
@@ -364,17 +365,46 @@ struct MediaViewer: View {
             try? await Task.sleep(for: .seconds(2))
             if !Task.isCancelled { exporter.clearSavedMark() }
         }
+        .onChange(of: currentId) { exporter.cancelShare() }
+        .onChange(of: items) { _, items in
+            // The photo or video on screen was deleted.
+            if !items.contains(where: { $0.id == currentId }) { dismiss() }
+        }
         .onDisappear { exporter.close() }
         // Lets the chat show through as the black background fades during a swipe.
         .presentationBackground(.clear)
     }
 
-    private var controls: some View {
-        HStack(spacing: 4) {
+    private static let buttonsWidth: CGFloat = 140
+
+    private func topBar(index: Int) -> some View {
+        HStack(spacing: 0) {
+            Group {
+                if items.count > 1 {
+                    let label = PositionLabel(text: MediaViewerPages.positionLabel(index: index, count: items.count))
+                    // In the middle of the screen, or of what the buttons leave where that is too narrow.
+                    ViewThatFits(in: .horizontal) {
+                        label.padding(.leading, Self.buttonsWidth)
+                        label
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity)
+            buttons(for: items[index].target)
+                .frame(width: Self.buttonsWidth)
+        }
+        .padding(8)
+    }
+
+    private func buttons(for target: MediaViewerTarget) -> some View {
+        // Another photo's save or share can still be running after a swipe.
+        let isShown = exporter.target == target
+        let didSave = isShown && exporter.didSave
+        return HStack(spacing: 4) {
             ViewerButton(
-                title: exporter.didSave ? "Saved" : "Save",
-                systemImage: exporter.didSave ? "checkmark" : "square.and.arrow.down",
-                isBusy: exporter.activity == .saving
+                title: didSave ? "Saved" : "Save",
+                systemImage: didSave ? "checkmark" : "square.and.arrow.down",
+                isBusy: isShown && exporter.activity == .saving
             ) {
                 Task { await exporter.save(target) }
             }
@@ -382,14 +412,43 @@ struct MediaViewer: View {
             ViewerButton(
                 title: "Share",
                 systemImage: "square.and.arrow.up",
-                isBusy: exporter.activity == .preparingShare
+                isBusy: isShown && exporter.activity == .preparingShare
             ) {
                 Task { await exporter.share(target) }
             }
             .disabled(exporter.activity != nil)
             ViewerButton(title: "Close", systemImage: "xmark") { dismiss() }
         }
-        .padding(8)
+    }
+
+    private func handleSwipe(_ swipe: ViewerSwipe) {
+        guard !isLeaving else { return }
+        switch swipe {
+        case .moved(let translation):
+            swipeOffset = CGSize(width: translation.width, height: max(translation.height, 0))
+        case .ended(let translation, let velocity):
+            if PhotoSwipeDismiss.shouldDismiss(translation: translation, velocity: velocity) {
+                leave()
+            } else {
+                springBack()
+            }
+        case .cancelled:
+            springBack()
+        }
+    }
+
+    private func springBack() {
+        withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) { swipeOffset = .zero }
+    }
+
+    /// Carries the photo or video off the bottom of the screen, then closes the viewer.
+    private func leave() {
+        isLeaving = true
+        withAnimation(.easeOut(duration: 0.2)) {
+            swipeOffset.height = max(containerHeight * 1.2, PhotoSwipeDismiss.fadeDistance)
+        } completion: {
+            closeWithoutAnimation()
+        }
     }
 
     /// The photo or video has already left the screen, so skip the cover's own slide-down.
@@ -397,6 +456,50 @@ struct MediaViewer: View {
         var transaction = Transaction()
         transaction.disablesAnimations = true
         withTransaction(transaction) { dismiss() }
+    }
+}
+
+/// The viewer opened from a chat: swipes through every photo and video in it.
+struct ChatMediaViewer: View {
+    let chatId: String
+    /// The messages loaded in the chat, which may not go back to its first photo.
+    let messages: [Message]
+    let startId: String
+
+    @State private var album: [Message] = []
+    @State private var listener: ListenerRegistration?
+
+    var body: some View {
+        MediaViewer(items: MediaViewerPages.items(thread: messages, album: album), startId: startId)
+            .onAppear {
+                guard listener == nil else { return }
+                listener = ChatRepository().listenToMedia(chatId: chatId) { result in
+                    // Without it, the loaded messages can still be swiped through.
+                    if case .success(let snapshot) = result, snapshot.messages != album { album = snapshot.messages }
+                }
+            }
+            .onDisappear {
+                listener?.remove()
+                listener = nil
+            }
+    }
+}
+
+/// Which photo or video this is, such as "3 of 12".
+private struct PositionLabel: View {
+    let text: String
+
+    var body: some View {
+        Text(text)
+            .font(.footnote.weight(.medium).monospacedDigit())
+            .dynamicTypeSize(...DynamicTypeSize.xLarge)
+            .lineLimit(1)
+            .foregroundStyle(.white)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
+            .background(Color(white: 0.25).opacity(0.6), in: Capsule())
+            .frame(height: 44)
+            .allowsHitTesting(false)
     }
 }
 
@@ -470,364 +573,5 @@ enum PhotoSwipeDismiss {
 
     static func backgroundOpacity(for offset: CGSize) -> Double {
         1 - Double(min(max(offset.height / fadeDistance, 0), 1))
-    }
-}
-
-struct ZoomableStorageImage: View {
-    let path: String
-    let previewPath: String?
-    @Binding var swipeOffset: CGSize
-    /// Called once a swipe down has carried the photo off screen.
-    let onSwipeAway: () -> Void
-
-    /// What the current drag does. Chosen when it starts so it can't change meaning midway.
-    private enum DragMode {
-        case pan, swipeAway, ignored
-    }
-
-    @State private var image: UIImage?
-    /// Set when the photo is an animated GIF; plays over `image`, its first frame.
-    @State private var gif: Data?
-    @State private var failed = false
-    @State private var scale: CGFloat = 1
-    @State private var lastScale: CGFloat = 1
-    @State private var offset: CGSize = .zero
-    @State private var lastOffset: CGSize = .zero
-    @State private var dragMode: DragMode?
-    @State private var isLeaving = false
-    @State private var containerHeight: CGFloat = 0
-    // These reset even when the system cancels a gesture, which skips onEnded.
-    @GestureState private var isDragging = false
-    @GestureState private var isMagnifying = false
-
-    var body: some View {
-        Group {
-            if let image {
-                Image(uiImage: image)
-                    .resizable()
-                    .scaledToFit()
-                    .overlay {
-                        if let gif { AnimatedGifView(data: gif) }
-                    }
-                    .scaleEffect(scale)
-                    .offset(offset)
-                    .accessibilityLabel("Photo")
-            } else if failed {
-                Label("Couldn't load photo", systemImage: "exclamationmark.triangle")
-                    .foregroundStyle(.white)
-            } else {
-                ProgressView().tint(.white)
-            }
-        }
-        .offset(swipeOffset)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        // The whole screen takes gestures, including the black bars around the photo.
-        .contentShape(Rectangle())
-        .gesture(magnify.simultaneously(with: drag))
-        .onTapGesture(count: 2, perform: toggleZoom)
-        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { containerHeight = $0 }
-        .onChange(of: isDragging) { _, dragging in
-            guard !dragging else { return }
-            // Next turn, so a normal release is always judged by onEnded first.
-            DispatchQueue.main.async {
-                if !isDragging { finishDrag() }
-            }
-        }
-        .task(id: path) {
-            if let previewPath, let preview = MediaImageCache.shared.cachedImage(for: previewPath) {
-                image = preview
-            }
-            if MediaPaths.isGif(path) {
-                if let data = await MediaImageCache.shared.gif(for: path), let first = UIImage(data: data) {
-                    image = first
-                    gif = data
-                } else if image == nil {
-                    failed = true
-                }
-            } else if let full = await MediaImageCache.shared.image(for: path) {
-                image = full
-            } else if image == nil {
-                failed = true
-            }
-        }
-    }
-
-    private var magnify: some Gesture {
-        MagnifyGesture()
-            .updating($isMagnifying) { _, state, _ in state = true }
-            .onChanged { value in
-                guard image != nil, !isLeaving else { return }
-                if let dragMode, dragMode != .pan {
-                    // A second finger landed: this is a zoom, not a swipe.
-                    self.dragMode = .pan
-                    springBack()
-                }
-                scale = min(max(lastScale * value.magnification, 1), 5)
-            }
-            .onEnded { _ in
-                lastScale = scale
-                if scale <= 1 { resetPosition() }
-            }
-    }
-
-    private var drag: some Gesture {
-        DragGesture()
-            .updating($isDragging) { _, state, _ in state = true }
-            .onChanged { value in
-                guard !isLeaving else { return }
-                let mode = dragMode ?? startingMode(for: value.translation)
-                dragMode = mode
-                switch mode {
-                case .pan:
-                    guard scale > 1 else { return }
-                    offset = CGSize(
-                        width: lastOffset.width + value.translation.width,
-                        height: lastOffset.height + value.translation.height
-                    )
-                case .swipeAway:
-                    swipeOffset = CGSize(width: value.translation.width, height: max(value.translation.height, 0))
-                case .ignored:
-                    break
-                }
-            }
-            .onEnded { value in
-                if dragMode == .swipeAway,
-                   PhotoSwipeDismiss.shouldDismiss(translation: value.translation, velocity: value.velocity) {
-                    leave()
-                }
-                finishDrag()
-            }
-    }
-
-    private func startingMode(for translation: CGSize) -> DragMode {
-        if scale > 1 || isMagnifying { return .pan }
-        return PhotoSwipeDismiss.shouldBegin(translation: translation, scale: scale) ? .swipeAway : .ignored
-    }
-
-    /// Runs when a drag ends or is cancelled; safe to call twice.
-    private func finishDrag() {
-        dragMode = nil
-        lastOffset = offset
-        if !isLeaving { springBack() }
-    }
-
-    private func springBack() {
-        guard swipeOffset != .zero else { return }
-        withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) { swipeOffset = .zero }
-    }
-
-    /// Carries the photo off the bottom of the screen, then closes the viewer.
-    private func leave() {
-        isLeaving = true
-        withAnimation(.easeOut(duration: 0.2)) {
-            swipeOffset.height = max(containerHeight * 1.2, PhotoSwipeDismiss.fadeDistance)
-        } completion: {
-            onSwipeAway()
-        }
-    }
-
-    private func toggleZoom() {
-        guard image != nil, !isLeaving else { return }
-        withAnimation(.easeInOut(duration: 0.2)) {
-            if scale > 1 {
-                scale = 1
-                lastScale = 1
-                resetPosition()
-            } else {
-                scale = 2.5
-                lastScale = 2.5
-            }
-        }
-    }
-
-    private func resetPosition() {
-        offset = .zero
-        lastOffset = .zero
-    }
-}
-
-struct StorageVideoPlayer: View {
-    let path: String
-    @Binding var swipeOffset: CGSize
-    /// Called once a swipe down has carried the video off screen.
-    let onSwipeAway: () -> Void
-
-    @State private var player: AVPlayer?
-    @State private var failed = false
-    @State private var isLeaving = false
-    @State private var containerHeight: CGFloat = 0
-    private let repository = MediaRepository()
-
-    var body: some View {
-        ZStack {
-            // Present while loading too, so a swipe closes the viewer at any point.
-            SwipeablePlayer(player: player, onSwipe: handleSwipe)
-                .ignoresSafeArea()
-            if player == nil {
-                Group {
-                    if failed {
-                        Label("Couldn't load video", systemImage: "exclamationmark.triangle")
-                            .foregroundStyle(.white)
-                    } else {
-                        ProgressView().tint(.white)
-                    }
-                }
-                .allowsHitTesting(false)
-            }
-        }
-        .offset(swipeOffset)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { containerHeight = $0 }
-        .task(id: path) {
-            do {
-                let url = try await repository.downloadURL(path: path)
-                // Closed while loading: don't start sound with nothing on screen.
-                guard !Task.isCancelled, !isLeaving else { return }
-                try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
-                let player = AVPlayer(url: url)
-                self.player = player
-                player.play()
-            } catch {
-                failed = true
-            }
-        }
-        .onDisappear {
-            player?.pause()
-        }
-    }
-
-    private func handleSwipe(_ swipe: SwipeablePlayer.Swipe) {
-        guard !isLeaving else { return }
-        switch swipe {
-        case .moved(let translation):
-            swipeOffset = CGSize(width: translation.width, height: max(translation.height, 0))
-        case .ended(let translation, let velocity):
-            if PhotoSwipeDismiss.shouldDismiss(translation: translation, velocity: velocity) {
-                leave()
-            } else {
-                springBack()
-            }
-        case .cancelled:
-            springBack()
-        }
-    }
-
-    private func springBack() {
-        withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) { swipeOffset = .zero }
-    }
-
-    /// Carries the video off the bottom of the screen, then closes the viewer.
-    private func leave() {
-        isLeaving = true
-        player?.pause()
-        withAnimation(.easeOut(duration: 0.2)) {
-            swipeOffset.height = max(containerHeight * 1.2, PhotoSwipeDismiss.fadeDistance)
-        } completion: {
-            onSwipeAway()
-        }
-    }
-}
-
-/// The system video player with a swipe down that leaves its own controls alone.
-/// SwiftUI's `VideoPlayer` offers no way to tell a swipe from a drag on the timeline.
-private struct SwipeablePlayer: UIViewControllerRepresentable {
-    enum Swipe {
-        case moved(CGSize)
-        case ended(translation: CGSize, velocity: CGSize)
-        case cancelled
-    }
-
-    let player: AVPlayer?
-    let onSwipe: (Swipe) -> Void
-
-    func makeUIViewController(context: Context) -> SwipeablePlayerController {
-        SwipeablePlayerController()
-    }
-
-    func updateUIViewController(_ controller: SwipeablePlayerController, context: Context) {
-        controller.onSwipe = onSwipe
-        controller.show(player)
-    }
-}
-
-private final class SwipeablePlayerController: UIViewController, UIGestureRecognizerDelegate {
-    var onSwipe: ((SwipeablePlayer.Swipe) -> Void)?
-    private let playerController = AVPlayerViewController()
-
-    func show(_ player: AVPlayer?) {
-        guard playerController.player !== player else { return }
-        playerController.player = player
-        playerController.showsPlaybackControls = player != nil
-    }
-
-    override func viewDidLoad() {
-        super.viewDidLoad()
-        view.backgroundColor = .clear
-        playerController.showsPlaybackControls = playerController.player != nil
-        playerController.allowsPictureInPicturePlayback = false
-        addChild(playerController)
-        // Clear, so the viewer's own black background is what fades during a swipe.
-        playerController.view.backgroundColor = .clear
-        playerController.view.frame = view.bounds
-        playerController.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        view.addSubview(playerController.view)
-        playerController.didMove(toParent: self)
-
-        let pan = UIPanGestureRecognizer(target: self, action: #selector(panned))
-        pan.maximumNumberOfTouches = 1
-        pan.delegate = self
-        view.addGestureRecognizer(pan)
-    }
-
-    @objc private func panned(_ pan: UIPanGestureRecognizer) {
-        // Measured in the window because this view moves with the finger.
-        let translation = pan.translation(in: view.window)
-        let velocity = pan.velocity(in: view.window)
-        let moved = CGSize(width: translation.x, height: translation.y)
-        switch pan.state {
-        case .began, .changed:
-            onSwipe?(.moved(moved))
-        case .ended:
-            onSwipe?(.ended(translation: moved, velocity: CGSize(width: velocity.x, height: velocity.y)))
-        case .cancelled, .failed:
-            onSwipe?(.cancelled)
-        default:
-            break
-        }
-    }
-
-    func gestureRecognizer(_ recognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
-        guard playerController.player != nil else { return true }
-        if PhotoSwipeDismiss.isOnTimeline(
-            y: touch.location(in: view).y,
-            playerHeight: view.bounds.height,
-            bottomInset: view.safeAreaInsets.bottom
-        ) { return false }
-        // Volume and other player controls keep their own drags. A control that covers
-        // most of the screen is only a tap catcher, so it doesn't count.
-        var touched = touch.view
-        while let current = touched, current !== view {
-            if current is UIControl, current.bounds.height < view.bounds.height / 2 { return false }
-            touched = current.superview
-        }
-        return true
-    }
-
-    func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
-        guard let pan = recognizer as? UIPanGestureRecognizer else { return true }
-        var direction = pan.translation(in: view.window)
-        if direction == .zero { direction = pan.velocity(in: view.window) }
-        return PhotoSwipeDismiss.shouldBegin(
-            translation: CGSize(width: direction.x, height: direction.y),
-            scale: 1
-        )
-    }
-
-    /// The player's own recognizers must not block the swipe, but a pinch and a swipe don't mix.
-    func gestureRecognizer(
-        _ recognizer: UIGestureRecognizer,
-        shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer
-    ) -> Bool {
-        !(other is UIPinchGestureRecognizer)
     }
 }

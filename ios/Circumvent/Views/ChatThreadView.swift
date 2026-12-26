@@ -97,7 +97,8 @@ struct ChatThreadView: View {
     @State private var openList: SharedListLink?
     @State private var reportTarget: ReportTarget?
     @State private var showCamera = false
-    @State private var viewerTarget: MediaViewerTarget?
+    /// The photo or video that was tapped. Swiping in the viewer doesn't change it.
+    @State private var viewerTarget: MediaViewerItem?
     /// Per-frame scroll bookkeeping. A plain class so scrolling does not re-render the view.
     @State private var autoScroll = ChatAutoScrollTracker()
     /// Changes to build the list anew; see `checkNewestRowIsShown`.
@@ -561,8 +562,8 @@ struct ChatThreadView: View {
         } message: { message in
             Text(deletionText(for: message))
         }
-        .fullScreenCover(item: $viewerTarget) { target in
-            MediaViewer(target: target)
+        .fullScreenCover(item: $viewerTarget) { opened in
+            ChatMediaViewer(chatId: chatId, messages: messages, startId: opened.id)
         }
         .alert("Microphone Access Needed", isPresented: $showMicDenied) {
             Button("Open Settings") {
@@ -1018,7 +1019,7 @@ struct ChatThreadView: View {
         let onInspect: (TapbackAggregate) -> Void = { inspector = $0 }
         let onOpenMedia = {
             VoicePlayer.shared.pause()
-            viewerTarget = MediaViewerTarget(message: message)
+            viewerTarget = MediaViewerItem(message: message)
         }
         let pollResults = message.isPoll
             ? PollMessage.results(for: message, currentUid: appSession.auth.userId ?? "")
@@ -2331,8 +2332,8 @@ struct ChatThreadView: View {
     }
 
     /// A message deleted (by its sender, maybe on another device) while its reaction picker,
-    /// text selection, edit or poll votes sheet, delete confirmation, or full-screen viewer is open, or while
-    /// a reply to it is being written: close them. An open game isn't among them: its screen
+    /// text selection, edit or poll votes sheet, or delete confirmation is open, or while a reply to it is being
+    /// written: close them. The full-screen viewer closes itself. An open game isn't among them: its screen
     /// says that the game was deleted and closes itself.
     private func dropTargetsDeletedRemotely(_ messages: [Message]) {
         let deletedIds = Set(messages.filter(\.isDeleted).map(\.id))
@@ -2344,15 +2345,6 @@ struct ChatThreadView: View {
         if let target = deleteTarget, deletedIds.contains(target.id) { deleteTarget = nil }
         if let pollVotesTargetId, deletedIds.contains(pollVotesTargetId) { self.pollVotesTargetId = nil }
         if let replyTargetId, deletedIds.contains(replyTargetId) { self.replyTargetId = nil }
-        if let viewerTarget {
-            let livePaths = Set(messages.filter { !$0.isDeleted }.compactMap(\.mediaPath))
-            let path: String
-            switch viewerTarget {
-            case .image(let imagePath, _): path = imagePath
-            case .video(let videoPath): path = videoPath
-            }
-            if !livePaths.contains(path) { self.viewerTarget = nil }
-        }
     }
 
     private func saveEdit(of message: Message, newText: RichText, effect: MessageEffect?) {

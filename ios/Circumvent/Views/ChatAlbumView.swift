@@ -7,8 +7,10 @@ struct ChatAlbumView: View {
 
     @Environment(AppSession.self) private var appSession
     @State private var album: ChatAlbum = .loading
+    /// What the full-screen viewer swipes through; kept while the album reloads.
+    @State private var loadedItems: [Message] = []
     @State private var listener: ListenerRegistration?
-    @State private var viewerTarget: MediaViewerTarget?
+    @State private var viewerTarget: MediaViewerItem?
 
     private let repository = ChatRepository()
     private static let spacing: CGFloat = 2
@@ -21,9 +23,11 @@ struct ChatAlbumView: View {
             .navigationBarTitleDisplayMode(.inline)
             .onAppear(perform: startListening)
             .onDisappear(perform: stopListening)
-            .onChange(of: album) { _, album in closeViewerIfDeleted(album) }
-            .fullScreenCover(item: $viewerTarget) { target in
-                MediaViewer(target: target)
+            .onChange(of: album) { _, album in
+                if case .loaded(let items) = album { loadedItems = items }
+            }
+            .fullScreenCover(item: $viewerTarget) { opened in
+                MediaViewer(items: MediaViewerPages.items(thread: loadedItems), startId: opened.id)
             }
     }
 
@@ -65,7 +69,7 @@ struct ChatAlbumView: View {
                 ForEach(items) { message in
                     Button {
                         VoicePlayer.shared.pause()
-                        viewerTarget = MediaViewerTarget(message: message)
+                        viewerTarget = MediaViewerItem(message: message)
                     } label: {
                         AlbumCell(message: message)
                     }
@@ -100,14 +104,6 @@ struct ChatAlbumView: View {
     private func stopListening() {
         listener?.remove()
         listener = nil
-    }
-
-    /// The sender deleted the photo that is open full screen.
-    private func closeViewerIfDeleted(_ album: ChatAlbum) {
-        guard let viewerTarget, case .loaded(let items) = album else { return }
-        if !items.contains(where: { MediaViewerTarget(message: $0) == viewerTarget }) {
-            self.viewerTarget = nil
-        }
     }
 }
 
