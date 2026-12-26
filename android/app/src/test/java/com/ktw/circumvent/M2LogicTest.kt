@@ -20,7 +20,7 @@ class M2LogicTest {
         val now = 100_000L
         val typingAt = mapOf(
             "brenda" to now - 2_000L,
-            "logan" to now - 7_000L,
+            "logan" to now - 9_000L,
             "me" to now,
         )
         assertEquals(listOf("brenda"), TypingPresence.activeTypistIds(typingAt, "me", now))
@@ -28,7 +28,8 @@ class M2LogicTest {
         assertEquals("2 people are typing…", TypingPresence.indicatorText(listOf("Brenda", "Logan")))
         assertTrue(TypingPresence.shouldPublish(null, now))
         assertFalse(TypingPresence.shouldPublish(now - 1_000L, now))
-        assertTrue(TypingPresence.shouldPublish(now - 3_000L, now))
+        assertFalse(TypingPresence.shouldPublish(now - 4_900L, now))
+        assertTrue(TypingPresence.shouldPublish(now - 5_000L, now))
     }
 
     @Test
