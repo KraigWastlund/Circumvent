@@ -145,11 +145,13 @@
 		7C1A00000000000000000200 /* VoiceMessageLogic.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A00000000000000000201 /* VoiceMessageLogic.swift */; };
 		7D1390000000000001390001 /* AppAppearance.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1390000000000001391001 /* AppAppearance.swift */; };
 		7C1A000000000000000AA001 /* ChatAutoScroll.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A000000000000000AA002 /* ChatAutoScroll.swift */; };
+		7C1A000000000000262AA001 /* ThreadLift.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A000000000000262AA002 /* ThreadLift.swift */; };
 		7D1590000000000001590001 /* UnreadJump.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1590000000000001590002 /* UnreadJump.swift */; };
 		7D22000000000000000A0001 /* ChatSurprise.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D22000000000000000A0002 /* ChatSurprise.swift */; };
 		7D22000000000000000A0005 /* ChatSurpriseWatch.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D22000000000000000A0006 /* ChatSurpriseWatch.swift */; };
 		7C1A000000000000004200A1 /* MessagePager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A000000000000004200A2 /* MessagePager.swift */; };
 		7C1A000000000000000AA003 /* ChatAutoScrollTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A000000000000000AA004 /* ChatAutoScrollTests.swift */; };
+		7C1A000000000000262AA003 /* ThreadLiftTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A000000000000262AA004 /* ThreadLiftTests.swift */; };
 		7D1590000000000001590003 /* UnreadJumpTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1590000000000001590004 /* UnreadJumpTests.swift */; };
 		7C1A000000000000004200A3 /* MessagePagerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A000000000000004200A4 /* MessagePagerTests.swift */; };
 		7C45000000000000000AA001 /* MessageMenuOverlay.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C45000000000000000AA002 /* MessageMenuOverlay.swift */; };
@@ -502,11 +504,13 @@
 		7C1A00000000000000000201 /* VoiceMessageLogic.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceMessageLogic.swift; sourceTree = "<group>"; };
 		7D1390000000000001391001 /* AppAppearance.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppAppearance.swift; sourceTree = "<group>"; };
 		7C1A000000000000000AA002 /* ChatAutoScroll.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatAutoScroll.swift; sourceTree = "<group>"; };
+		7C1A000000000000262AA002 /* ThreadLift.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ThreadLift.swift; sourceTree = "<group>"; };
 		7D1590000000000001590002 /* UnreadJump.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UnreadJump.swift; sourceTree = "<group>"; };
 		7D22000000000000000A0002 /* ChatSurprise.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatSurprise.swift; sourceTree = "<group>"; };
 		7D22000000000000000A0006 /* ChatSurpriseWatch.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatSurpriseWatch.swift; sourceTree = "<group>"; };
 		7C1A000000000000004200A2 /* MessagePager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessagePager.swift; sourceTree = "<group>"; };
 		7C1A000000000000000AA004 /* ChatAutoScrollTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatAutoScrollTests.swift; sourceTree = "<group>"; };
+		7C1A000000000000262AA004 /* ThreadLiftTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ThreadLiftTests.swift; sourceTree = "<group>"; };
 		7D1590000000000001590004 /* UnreadJumpTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UnreadJumpTests.swift; sourceTree = "<group>"; };
 		7C1A000000000000004200A4 /* MessagePagerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessagePagerTests.swift; sourceTree = "<group>"; };
 		7C45000000000000000AA002 /* MessageMenuOverlay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessageMenuOverlay.swift; sourceTree = "<group>"; };
@@ -768,6 +772,7 @@
 				7D1E00000000000000690008 /* SharedListTests.swift */,
 				7D7200000000000000720008 /* OnThisDayTests.swift */,
 				7C1A000000000000000AA004 /* ChatAutoScrollTests.swift */,
+				7C1A000000000000262AA004 /* ThreadLiftTests.swift */,
 				7D1590000000000001590004 /* UnreadJumpTests.swift */,
 				7C1A000000000000004200A4 /* MessagePagerTests.swift */,
 				7C45000000000000000AA004 /* MessageMenuPlacementTests.swift */,
@@ -1041,6 +1046,7 @@
 				7C1A00000000000000000201 /* VoiceMessageLogic.swift */,
 				7D1390000000000001391001 /* AppAppearance.swift */,
 				7C1A000000000000000AA002 /* ChatAutoScroll.swift */,
+				7C1A000000000000262AA002 /* ThreadLift.swift */,
 				7D1590000000000001590002 /* UnreadJump.swift */,
 				7D22000000000000000A0002 /* ChatSurprise.swift */,
 				7C1A000000000000004200A2 /* MessagePager.swift */,
@@ -1424,6 +1430,7 @@
 				7C1A00000000000000000200 /* VoiceMessageLogic.swift in Sources */,
 				7D1390000000000001390001 /* AppAppearance.swift in Sources */,
 				7C1A000000000000000AA001 /* ChatAutoScroll.swift in Sources */,
+				7C1A000000000000262AA001 /* ThreadLift.swift in Sources */,
 				7D1590000000000001590001 /* UnreadJump.swift in Sources */,
 				7D22000000000000000A0001 /* ChatSurprise.swift in Sources */,
 				7D22000000000000000A0005 /* ChatSurpriseWatch.swift in Sources */,
@@ -1544,6 +1551,7 @@
 				7D1E00000000000000690007 /* SharedListTests.swift in Sources */,
 				7D7200000000000000720007 /* OnThisDayTests.swift in Sources */,
 				7C1A000000000000000AA003 /* ChatAutoScrollTests.swift in Sources */,
+				7C1A000000000000262AA003 /* ThreadLiftTests.swift in Sources */,
 				7D1590000000000001590003 /* UnreadJumpTests.swift in Sources */,
 				7C1A000000000000004200A3 /* MessagePagerTests.swift in Sources */,
 				7C45000000000000000AA003 /* MessageMenuPlacementTests.swift in Sources */,
