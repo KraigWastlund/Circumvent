@@ -92,6 +92,10 @@ struct PlayerScoreList: View {
                 .accessibilityLabel(
                     "\(player.name), \(player.spoken)\(player.isWinner ? ", winner" : "")"
                 )
+                if !player.linksPattern.isEmpty {
+                    LinksPatternStrip(pattern: player.linksPattern)
+                        .accessibilityHidden(true)
+                }
             }
         }
     }

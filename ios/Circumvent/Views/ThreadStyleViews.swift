@@ -537,6 +537,8 @@ struct StyledMessageRow: View {
                 )
         } else {
             MediaBubbleContent(message: message, onOpen: onOpenMedia, onLongPress: onLongPress)
+                // The sticky note's paper is only as wide as the photo.
+                .saveButton(for: message, style == .stickyNote ? .onTop : .after)
         }
     }
 

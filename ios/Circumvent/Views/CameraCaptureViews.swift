@@ -202,6 +202,9 @@ struct AttachmentMenu: View, Equatable {
                 Button { onGame(.wordHunt) } label: {
                     Label(GameMode.wordHunt.previewText, systemImage: GameMode.wordHunt.symbol)
                 }
+                Button { onGame(.links) } label: {
+                    Label(GameMode.links.previewText, systemImage: GameMode.links.symbol)
+                }
                 Button { onGame(.sprint2048) } label: {
                     Label(GameMode.sprint2048.previewText, systemImage: GameMode.sprint2048.symbol)
                 }

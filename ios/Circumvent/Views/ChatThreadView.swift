@@ -2795,6 +2795,14 @@ private struct GameSheetPresenter: ViewModifier {
                         name: name,
                         listenToCard: listenToCard
                     )
+                case .links:
+                    LinksSheet(
+                        play: LinksPlay(chatId: chatId, gameId: open.id, server: gameRepository, today: open.today),
+                        followed: follower.games[open.id],
+                        uid: feed.uid,
+                        name: name,
+                        listenToCard: listenToCard
+                    )
                 case .gemBlitz, .wordHunt, .sprint2048:
                     EmptyView()
                 }
@@ -2918,8 +2926,10 @@ struct MessageBubbleView: View {
 
     var body: some View {
         let richText = MessageHelpers.richText(for: message)
+        // A photo's or video's save button goes in the space beside it.
+        let gutter: CGFloat = message.isMedia ? 0 : 48
         HStack(alignment: .bottom, spacing: 6) {
-            if isOutgoing { Spacer(minLength: 48) }
+            if isOutgoing { Spacer(minLength: gutter) }
             if let senderAvatar, !isOutgoing {
                 AvatarView(
                     name: senderAvatar.name,
@@ -2950,6 +2960,7 @@ struct MessageBubbleView: View {
                     MediaBubbleContent(message: message, onOpen: onOpenMedia, onLongPress: onLongPress)
                         .overlay { mediaFrame }
                         .messageMenuTarget(id: message.id)
+                        .saveButton(for: message, isOutgoing ? .before : .after)
                 } else if message.isGif, let gif = message.gif {
                     GifBubbleContent(gif: gif, onLongPress: onLongPress)
                         .overlay { mediaFrame }
@@ -3038,9 +3049,10 @@ struct MessageBubbleView: View {
                     .modifier(PhotoChip())
                 }
             }
-            // Centered text is as wide as it may be: it gets the space before the spacer does.
-            .layoutPriority(!message.isDeleted && richText.needsFullWidth ? 1 : 0)
-            if !isOutgoing { Spacer(minLength: 48) }
+            // Centered text is as wide as it may be, and a save button needs to know if it fits:
+            // they get the space before the spacer does.
+            .layoutPriority(message.isMedia || (!message.isDeleted && richText.needsFullWidth) ? 1 : 0)
+            if !isOutgoing { Spacer(minLength: gutter) }
         }
     }
 }
