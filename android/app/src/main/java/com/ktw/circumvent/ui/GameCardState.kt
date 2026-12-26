@@ -6,6 +6,7 @@ import com.ktw.circumvent.model.GameKind
 import com.ktw.circumvent.model.GameResults
 import com.ktw.circumvent.model.GemBlitzResults
 import com.ktw.circumvent.model.LinksResults
+import com.ktw.circumvent.model.QuickDrawResults
 import com.ktw.circumvent.model.SprintResults
 import com.ktw.circumvent.model.SudokuResults
 import com.ktw.circumvent.model.TriviaResults
@@ -55,6 +56,7 @@ data class GameCardState(
 ) {
     companion object {
         const val PLAY = "Play"
+        const val JOIN = "Join"
         const val CONTINUE = "Continue"
         const val SEE_RESULTS = "See Results"
 
@@ -66,6 +68,7 @@ data class GameCardState(
             return when {
                 game.isFinished && game.playedIds.isEmpty() -> GameCardState(GameTexts.NOBODY_PLAYED, action = SEE_RESULTS)
                 game.isFinished -> ended(game, followed.results, name)
+                game.live != null -> GameCardState(QuickDrawTexts.card(game, uid), action = JOIN.takeIf { game.hasPlace(uid) })
                 uid in game.playedIds -> GameCardState("$played. Waiting for the others.", action = SEE_RESULTS)
                 // Trivia starts again at the first question.
                 uid in game.playerIds && kind !is GameKind.TriviaGame -> GameCardState(played, action = CONTINUE)
@@ -90,6 +93,8 @@ data class GameCardState(
                     SprintTexts.scores(game.playedIds, results, name).let { it to SprintTexts.result(it) }
                 is SudokuResults ->
                     SudokuTexts.scores(game.playedIds, results, name).let { it to SudokuTexts.result(it) }
+                is QuickDrawResults ->
+                    QuickDrawTexts.scores(game.playedIds, results.scores, name).let { it to QuickDrawTexts.result(it) }
                 null -> emptyList<PlayerScore>() to null
             }
             return GameCardState(status?.takeIf { scores.isNotEmpty() } ?: "This game has ended", scores, SEE_RESULTS)

@@ -2,6 +2,7 @@ import {SYSTEM_SOUND} from "./alertSounds";
 import {GEM_BLITZ_KIND, GEM_BLITZ_NAME} from "./gemBlitz";
 import {LINKS_KIND, LINKS_NAME} from "./links";
 import {SPRINT_KIND, SPRINT_NAME} from "./sprint2048";
+import {QUICK_DRAW_KIND, QUICK_DRAW_NAME} from "./quickDraw";
 import {SUDOKU_KIND, SUDOKU_NAME} from "./sudokuMini";
 import {WORD_BOMB_KIND, WORD_BOMB_NAME} from "./wordBomb";
 import {WORD_GUESS_KIND, WORD_GUESS_NAME} from "./wordGuess";
@@ -233,6 +234,9 @@ export function notificationBody(message: ChatMessagePayload): string {
     }
     if (kind === WORD_BOMB_KIND) {
       return `Started a game of ${WORD_BOMB_NAME}`;
+    }
+    if (kind === QUICK_DRAW_KIND) {
+      return `Started a game of ${QUICK_DRAW_NAME}`;
     }
     return `Started a game of ${level.charAt(0).toUpperCase()}${level.slice(1)} Trivia`;
   }

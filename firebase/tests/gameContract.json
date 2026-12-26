@@ -967,5 +967,245 @@
       "usedWords": ["station", "winter", "bring"], "heard": ["ann"], "last": {"kind": "boom", "uid": "ben", "combo": "te"},
       "winner": "ann", "wins": {"ann": 1}, "activeAt": 1767268862300
     }
+  },
+  "quickDraw": {
+    "about": "Quick Draw, played live. Refusals are the ones above. startGame replies with already 'started' when a game is still going; there is never 'played'. Everything else is playQuickDraw with an action. join takes a place, and is called again when the app comes back and when this person's turn to draw begins: only the drawer's reply has the word. guess is judged once; without correct in the reply the round was over. next goes on once endsAt has passed by the server's clock (now, in milliseconds). live in the game's document says how it stands, and strokes are written by the drawer's app: a coordinate goes from 0 to 1000 across the square canvas. A right guess brings 50 points, up to 50 for speed and 10 for each round won just before (up to 50); the drawer gets the points for speed too. The most points win, and nobody wins with none.",
+    "startGame": {
+      "request": {
+        "chatId": "chat1",
+        "kind": "quickDraw"
+      },
+      "reply": {
+        "gameId": "game1"
+      },
+      "replyWhenStarted": {
+        "gameId": "game1",
+        "already": "started"
+      }
+    },
+    "join": {
+      "request": {
+        "chatId": "chat1",
+        "gameId": "game1",
+        "action": "join"
+      },
+      "reply": {
+        "now": 1767268800000,
+        "round": 3
+      },
+      "replyToDrawer": {
+        "now": 1767268800000,
+        "round": 3,
+        "word": "hot dog"
+      }
+    },
+    "guess": {
+      "request": {
+        "chatId": "chat1",
+        "gameId": "game1",
+        "action": "guess",
+        "round": 3,
+        "guess": "Hotdog"
+      },
+      "replyWhenRight": {
+        "now": 1767268800000,
+        "round": 3,
+        "correct": true
+      },
+      "replyWhenWrong": {
+        "now": 1767268800000,
+        "round": 3,
+        "correct": false
+      },
+      "replyWhenOver": {
+        "now": 1767268800000,
+        "round": 3
+      }
+    },
+    "next": {
+      "request": {
+        "chatId": "chat1",
+        "gameId": "game1",
+        "action": "next"
+      }
+    },
+    "card": {
+      "senderId": "ann",
+      "type": "text",
+      "text": "Ann started Quick Draw. Update Yak Yak to play.",
+      "game": {
+        "id": "game1",
+        "kind": "quickDraw"
+      },
+      "createdAt": "2026-01-01T12:00:00Z"
+    },
+    "chatPreview": "Quick Draw",
+    "newGame": {
+      "kind": "quickDraw",
+      "status": "open",
+      "playerIds": [],
+      "playedIds": [],
+      "createdAt": "2026-01-01T12:00:00Z",
+      "finishBy": "2026-01-01T12:00:00Z",
+      "live": {
+        "phase": "waiting",
+        "round": 0,
+        "rounds": 10,
+        "scores": {},
+        "streaks": {}
+      }
+    },
+    "drawingGame": {
+      "kind": "quickDraw",
+      "status": "open",
+      "playerIds": [
+        "ann",
+        "ben"
+      ],
+      "playedIds": [
+        "ann",
+        "ben"
+      ],
+      "createdAt": "2026-01-01T12:00:00Z",
+      "finishBy": "2026-01-01T12:00:00Z",
+      "live": {
+        "phase": "drawing",
+        "round": 3,
+        "rounds": 10,
+        "scores": {
+          "ann": 130,
+          "ben": 80
+        },
+        "streaks": {
+          "ann": 1
+        },
+        "drawerId": "ben",
+        "endsAt": "2026-01-01T12:00:00Z",
+        "lengths": [
+          3,
+          3
+        ]
+      }
+    },
+    "revealGame": {
+      "kind": "quickDraw",
+      "status": "open",
+      "playerIds": [
+        "ann",
+        "ben"
+      ],
+      "playedIds": [
+        "ann",
+        "ben"
+      ],
+      "createdAt": "2026-01-01T12:00:00Z",
+      "finishBy": "2026-01-01T12:00:00Z",
+      "live": {
+        "phase": "reveal",
+        "round": 3,
+        "rounds": 10,
+        "scores": {
+          "ann": 230,
+          "ben": 120
+        },
+        "streaks": {
+          "ann": 2
+        },
+        "drawerId": "ben",
+        "endsAt": "2026-01-01T12:00:00Z",
+        "lengths": [
+          3,
+          3
+        ],
+        "word": "hot dog",
+        "winnerId": "ann",
+        "points": {
+          "ann": 100,
+          "ben": 40
+        }
+      }
+    },
+    "finishedGame": {
+      "kind": "quickDraw",
+      "status": "finished",
+      "playerIds": [
+        "ann",
+        "ben"
+      ],
+      "playedIds": [
+        "ann",
+        "ben"
+      ],
+      "createdAt": "2026-01-01T12:00:00Z",
+      "live": {
+        "phase": "waiting",
+        "round": 10,
+        "rounds": 10,
+        "scores": {
+          "ann": 620,
+          "ben": 410
+        },
+        "streaks": {}
+      }
+    },
+    "stroke": {
+      "id": "3_0_1",
+      "data": {
+        "round": 3,
+        "stroke": 0,
+        "part": 1,
+        "color": "blue",
+        "points": [
+          120,
+          340,
+          125,
+          352,
+          131,
+          360
+        ]
+      }
+    },
+    "wrongGuess": {
+      "round": 3,
+      "uid": "ann",
+      "text": "sausage",
+      "createdAt": "2026-01-01T12:00:00Z"
+    },
+    "watching": {
+      "at": "2026-01-01T12:00:00Z"
+    },
+    "newResults": {
+      "scores": {},
+      "rounds": 0
+    },
+    "results": {
+      "scores": {
+        "ann": 620,
+        "ben": 410
+      },
+      "rounds": 10
+    },
+    "newSecrets": {
+      "chatId": "chat1",
+      "gameId": "game1",
+      "pack": "default",
+      "drewIn": {}
+    },
+    "secrets": {
+      "chatId": "chat1",
+      "gameId": "game1",
+      "pack": "default",
+      "word": "hot dog",
+      "drewIn": {
+        "ann": 2,
+        "ben": 3
+      }
+    },
+    "resultTexts": {
+      "one": "Ann won Quick Draw with 620 points",
+      "two": "Ann and Ben tied at Quick Draw with 620 points",
+      "none": "Quick Draw ended without a winner"
+    },
+    "startedNotification": "Started a game of Quick Draw"
   }
 }

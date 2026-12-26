@@ -2,12 +2,14 @@ package com.ktw.circumvent.data
 
 import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.MetadataChanges
 import com.google.firebase.functions.FirebaseFunctions
 import com.google.firebase.functions.FirebaseFunctionsException
 import com.ktw.circumvent.model.BombAction
 import com.ktw.circumvent.model.BombReply
 import com.ktw.circumvent.model.ChatGame
+import com.ktw.circumvent.model.DrawReply
 import com.ktw.circumvent.model.GameKind
 import com.ktw.circumvent.model.GameResults
 import com.ktw.circumvent.model.GemBlitzEntry
@@ -16,11 +18,13 @@ import com.ktw.circumvent.model.LinksState
 import com.ktw.circumvent.model.Slide
 import com.ktw.circumvent.model.SprintEntry
 import com.ktw.circumvent.model.StartedGame
+import com.ktw.circumvent.model.StrokePart
 import com.ktw.circumvent.model.SudokuEntry
 import com.ktw.circumvent.model.TriviaEntry
 import com.ktw.circumvent.model.TriviaStatus
 import com.ktw.circumvent.model.WordGuessState
 import com.ktw.circumvent.model.WordHuntEntry
+import com.ktw.circumvent.model.WrongGuess
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
@@ -43,7 +47,7 @@ interface GameSource {
     /** Only for people who are done, or once the game has ended. */
     fun observeResults(chatId: String, gameId: String): Flow<Reading<GameResults?>>
 
-    /** Starts a game, which posts its card. For most kinds it can be the one the chat already has today. */
+    /** Starts a game, which posts its card. For every kind but Trivia it can be one the chat already has. */
     suspend fun start(chatId: String, kind: GameKind): StartedGame
 
     /** Takes a place in a game of Word Guess, or gets back to one that was left halfway. */
@@ -96,6 +100,28 @@ interface GameSource {
 
     /** Says what this person does in a game of Word Bomb. What comes of it is in the game. */
     suspend fun playBomb(chatId: String, gameId: String, action: BombAction): BombReply
+
+    /** Takes a place in a game of Quick Draw, or gets back to it. The person who draws also gets their word this way. */
+    suspend fun joinQuickDraw(chatId: String, gameId: String): DrawReply
+
+    suspend fun guessDrawing(chatId: String, gameId: String, round: Int, guess: String): DrawReply
+
+    /** Asks the server to go on because the time is up. It does nothing when someone else was faster. */
+    suspend fun nextQuickDraw(chatId: String, gameId: String): DrawReply
+
+    /** What has been drawn in a round, in the order it was. */
+    fun observeStrokes(chatId: String, gameId: String, round: Int): Flow<Reading<List<StrokePart>>>
+
+    /** Oldest first. */
+    fun observeWrongGuesses(chatId: String, gameId: String, round: Int): Flow<Reading<List<WrongGuess>>>
+
+    /** Doesn't wait: without a connection it goes out later, or never once the round is over. The same for the next two. */
+    fun sendStroke(chatId: String, gameId: String, part: StrokePart)
+
+    fun eraseStrokes(chatId: String, gameId: String, parts: List<StrokePart>)
+
+    /** Says that this person has the game open, or no longer has. */
+    fun setWatching(chatId: String, gameId: String, uid: String, isWatching: Boolean)
 }
 
 /**
@@ -180,6 +206,60 @@ class GameRepository(
     override suspend fun playBomb(chatId: String, gameId: String, action: BombAction): BombReply =
         call("playWordBomb", GameMapper.bombRequest(chatId, gameId, action), GameMapper::bombReply)
 
+    override suspend fun joinQuickDraw(chatId: String, gameId: String): DrawReply =
+        call("playQuickDraw", GameMapper.quickDrawRequest(chatId, gameId, "join"), GameMapper::drawReply)
+
+    override suspend fun guessDrawing(chatId: String, gameId: String, round: Int, guess: String): DrawReply =
+        call("playQuickDraw", GameMapper.drawGuessRequest(chatId, gameId, round, guess), GameMapper::drawReply)
+
+    override suspend fun nextQuickDraw(chatId: String, gameId: String): DrawReply =
+        call("playQuickDraw", GameMapper.quickDrawRequest(chatId, gameId, "next"), GameMapper::drawReply)
+
+    override fun observeStrokes(chatId: String, gameId: String, round: Int): Flow<Reading<List<StrokePart>>> =
+        observeRound(chatId, gameId, "strokes", round) { _, data -> GameMapper.strokePart(data) }
+            .mapValue { parts -> parts.sortedWith(compareBy({ it.stroke }, { it.part })) }
+
+    override fun observeWrongGuesses(chatId: String, gameId: String, round: Int): Flow<Reading<List<WrongGuess>>> =
+        observeRound(chatId, gameId, "guesses", round, GameMapper::wrongGuess)
+            .mapValue { guesses -> guesses.sortedBy { it.at ?: Long.MAX_VALUE } }
+
+    private fun <T : Any> observeRound(
+        chatId: String,
+        gameId: String,
+        name: String,
+        round: Int,
+        map: (String, Map<String, Any>) -> T?,
+    ): Flow<Reading<List<T>>> = callbackFlow {
+        val query = game(chatId, gameId).collection(name).whereEqualTo("round", round)
+        val registration = query.addSnapshotListener(MetadataChanges.INCLUDE) { snapshot, error ->
+            if (snapshot == null) {
+                close(error ?: IllegalStateException("The game is unavailable."))
+                return@addSnapshotListener
+            }
+            trySend(listReading(snapshot.documents.mapNotNull { map(it.id, it.data.orEmpty()) }, snapshot.metadata.isFromCache))
+        }
+        awaitClose { registration.remove() }
+    }.distinctUntilChanged()
+
+    private fun <T> Flow<Reading<T>>.mapValue(change: (T) -> T): Flow<Reading<T>> =
+        map { if (it is Reading.Value) Reading.Value(change(it.value), it.fromCache) else it }
+
+    override fun sendStroke(chatId: String, gameId: String, part: StrokePart) {
+        game(chatId, gameId).collection("strokes").document(part.id).set(GameMapper.strokeFields(part))
+    }
+
+    override fun eraseStrokes(chatId: String, gameId: String, parts: List<StrokePart>) {
+        val strokes = game(chatId, gameId).collection("strokes")
+        parts.chunked(MAX_BATCH).forEach { some ->
+            db.batch().apply { some.forEach { delete(strokes.document(it.id)) } }.commit()
+        }
+    }
+
+    override fun setWatching(chatId: String, gameId: String, uid: String, isWatching: Boolean) {
+        val watching = game(chatId, gameId).collection("watching").document(uid)
+        if (isWatching) watching.set(mapOf("at" to FieldValue.serverTimestamp())) else watching.delete()
+    }
+
     private suspend fun <T : Any> call(name: String, request: Map<String, Any>, map: (Any?) -> T?): T {
         val reply = try {
             functions.getHttpsCallable(name).call(request).await().getData()
@@ -189,6 +269,11 @@ class GameRepository(
             throw GameException.from(error)
         }
         return map(reply) ?: throw GameException(null, GameException.UNKNOWN)
+    }
+
+    private companion object {
+        /** Firestore takes 500 changes in one batch. */
+        const val MAX_BATCH = 400
     }
 }
 

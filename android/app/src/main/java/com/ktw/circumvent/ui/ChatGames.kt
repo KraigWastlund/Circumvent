@@ -103,6 +103,7 @@ class ChatGames(
             ?: Sprint2048Play(gameId, this, sprintMoves(), today = today).also { sprint = it }
         GameKind.SudokuGame -> SudokuPlay(gameId, this, sudokuBoards(), today)
         GameKind.WordBombGame -> WordBombPlay(gameId, this)
+        GameKind.QuickDrawGame -> QuickDrawPlay(gameId, this)
     }
 
     private companion object {

@@ -12,7 +12,10 @@ import com.ktw.circumvent.model.GemMove
 import com.ktw.circumvent.model.LinksState
 import com.ktw.circumvent.model.Slide
 import com.ktw.circumvent.model.SprintEntry
+import com.ktw.circumvent.model.DrawReply
 import com.ktw.circumvent.model.StartedGame
+import com.ktw.circumvent.model.StrokePart
+import com.ktw.circumvent.model.WrongGuess
 import com.ktw.circumvent.model.SudokuEntry
 import com.ktw.circumvent.model.TriviaEntry
 import com.ktw.circumvent.model.WordGuessState
@@ -45,4 +48,12 @@ internal open class FakeGameSource : GameSource {
     override suspend fun submitSudoku(chatId: String, gameId: String, board: List<Int>, mistakes: Int, hints: Int): SudokuEntry.Played =
         error("Not used")
     override suspend fun playBomb(chatId: String, gameId: String, action: BombAction): BombReply = error("Not used")
+    override suspend fun joinQuickDraw(chatId: String, gameId: String): DrawReply = error("Not used")
+    override suspend fun guessDrawing(chatId: String, gameId: String, round: Int, guess: String): DrawReply = error("Not used")
+    override suspend fun nextQuickDraw(chatId: String, gameId: String): DrawReply = error("Not used")
+    override fun observeStrokes(chatId: String, gameId: String, round: Int): Flow<Reading<List<StrokePart>>> = error("Not used")
+    override fun observeWrongGuesses(chatId: String, gameId: String, round: Int): Flow<Reading<List<WrongGuess>>> = error("Not used")
+    override fun sendStroke(chatId: String, gameId: String, part: StrokePart): Unit = error("Not used")
+    override fun eraseStrokes(chatId: String, gameId: String, parts: List<StrokePart>): Unit = error("Not used")
+    override fun setWatching(chatId: String, gameId: String, uid: String, isWatching: Boolean): Unit = error("Not used")
 }

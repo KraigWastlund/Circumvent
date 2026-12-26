@@ -351,6 +351,7 @@ fun ChatThreadScreen(
             is SudokuPlay -> SudokuScreen(play, uid, nameOf, isCardDeleted, onClose = viewModel::closeGame)
             is WordBombPlay ->
                 WordBombScreen(play, uid, { session.profileIn(state.chat, it) }, isCardDeleted, onClose = viewModel::closeGame)
+            is QuickDrawPlay -> QuickDrawScreen(play, uid, nameOf, isCardDeleted, onClose = viewModel::closeGame)
         }
         return
     }
@@ -805,6 +806,9 @@ fun ChatThreadScreen(
                             },
                             onWordBomb = {
                                 viewModel.startGame(GameKind.WordBombGame) { canOpenGame }
+                            },
+                            onQuickDraw = {
+                                viewModel.startGame(GameKind.QuickDrawGame) { canOpenGame }
                             },
                             onLists = {
                                 stopRecording()

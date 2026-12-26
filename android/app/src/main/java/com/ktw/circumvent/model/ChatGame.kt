@@ -54,6 +54,11 @@ sealed interface GameKind {
         override val wire = WordBomb.KIND
         override val name = WordBomb.NAME
     }
+
+    data object QuickDrawGame : GameKind {
+        override val wire = QuickDraw.KIND
+        override val name = QuickDraw.NAME
+    }
 }
 
 /** `chats/{chatId}/games/{gameId}`: who has a place and who is done. */
@@ -64,6 +69,8 @@ data class ChatGame(
     val playedIds: List<String> = emptyList(),
     /** Only in Word Bomb, which everyone plays at the same time. */
     val bomb: BombState? = null,
+    /** Only in Quick Draw. */
+    val live: DrawLive? = null,
 ) {
     /** Whether this person has a place, or can still take one. */
     fun hasPlace(uid: String): Boolean = uid in playerIds || playerIds.size < MAX_PLAYERS
@@ -89,11 +96,14 @@ data class WordHuntResults(val scores: Map<String, Int>, val bestWords: Map<Stri
 /** @param topTiles The highest tile of everyone who has played. */
 data class SprintResults(val scores: Map<String, Int>, val topTiles: Map<String, Int>) : GameResults
 
+/** @param rounds How many there were. */
+data class QuickDrawResults(val scores: Map<String, Int>, val rounds: Int) : GameResults
+
 /** What starting a game gave: its id, and how it stands when it isn't a new one. */
 data class StartedGame(val gameId: String, val today: TodaysGame? = null)
 
 /**
- * A chat has one game a day of every kind but Trivia, the same for everyone. This is how
+ * A chat has one game a day of every kind but Trivia and Quick Draw, the same for everyone. This is how
  * today's stands for someone who asked for a new one. The texts are the same as on iPhone.
  */
 enum class TodaysGame(val wire: String) {
@@ -142,6 +152,10 @@ data class FollowedGame(
     fun isPlaying(uid: String): Boolean =
         game != null && !game.isFinished && uid in game.playerIds && uid !in game.playedIds
 
-    /** Word Bomb has none. Not before: the server refuses, so nobody sees an answer early. */
-    fun canReadResults(uid: String): Boolean = game?.bomb == null && (game?.isFinished == true || hasPlayed(uid))
+    /**
+     * Not before: the server refuses, so nobody sees an answer early. Word Bomb has none, and until
+     * Quick Draw ends, everything is in the game itself.
+     */
+    fun canReadResults(uid: String): Boolean =
+        game?.bomb == null && (game?.isFinished == true || (hasPlayed(uid) && game?.live == null))
 }
