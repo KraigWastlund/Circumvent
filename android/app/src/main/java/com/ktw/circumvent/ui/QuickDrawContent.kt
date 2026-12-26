@@ -6,8 +6,10 @@ import com.ktw.circumvent.model.DrawColor
 import com.ktw.circumvent.model.DrawLive
 import com.ktw.circumvent.model.FollowedGame
 import com.ktw.circumvent.model.GemBlitz
+import com.ktw.circumvent.model.GuessDraft
 import com.ktw.circumvent.model.QuickDraw
 import com.ktw.circumvent.model.StrokePart
+import com.ktw.circumvent.model.WrongGuess
 
 /** One person in the scores of Quick Draw. */
 data class QuickDrawScore(
@@ -60,6 +62,40 @@ object QuickDrawTexts {
         if (lengths.size == 1) "${lengths[0]} letters" else "${lengths.size} words: ${GameTexts.together(lengths.map { it.toString() })} letters"
 }
 
+/** Someone's guess, large enough for the person who draws to read at a glance. */
+data class GuessPill(
+    /** The same while someone types, sends that, and types again, so one turns into the other. */
+    val key: String,
+    val name: String,
+    val text: String,
+    val state: State,
+) {
+    enum class State(val label: String) { TYPING("is typing"), WRONG("guessed"), RIGHT("guessed it") }
+
+    val spoken: String get() = "$name ${state.label}: $text"
+
+    companion object {
+        /** Older guesses would only be in the way. */
+        private const val SHOWN_GUESSES = 6
+
+        /** Who guessed it, then what is being typed, then the wrong guesses with the latest first. */
+        fun of(live: DrawLive, guesses: List<WrongGuess>, drafts: List<GuessDraft>, playerIds: List<String>, name: (String) -> String): List<GuessPill> {
+            val latest = guesses.associateBy { it.uid }
+            val isDrawing = live.phase == DrawLive.Phase.DRAWING
+            // A guess that was judged is there a moment before its draft is gone.
+            val typing = drafts.filter { isDrawing && it.text != latest[it.uid]?.text }.sortedBy { playerIds.indexOf(it.uid) }
+            val right = live.winnerId?.takeUnless { isDrawing }
+            val busy = typing.map { it.uid }.toSet() + setOfNotNull(right)
+            return listOfNotNull(right?.let { GuessPill(it, name(it), live.word.orEmpty(), State.RIGHT) }) +
+                typing.map { GuessPill(it.uid, name(it.uid), it.text, State.TYPING) } +
+                guesses.takeLast(SHOWN_GUESSES).reversed().map {
+                    val key = if (it.id == latest[it.uid]?.id && it.uid !in busy) it.uid else "guess ${it.id}"
+                    GuessPill(key, name(it.uid), it.text, State.WRONG)
+                }
+        }
+    }
+}
+
 /** What the screen of a game of Quick Draw shows. */
 sealed interface QuickDrawContent {
     data object Loading : QuickDrawContent
@@ -96,6 +132,8 @@ sealed interface QuickDrawContent {
         val canErase: Boolean,
         /** "Ann: sausage", the latest last. */
         val guesses: List<String>,
+        /** The same for whoever drew this round, with what is being typed. Null for everyone else. */
+        val pills: List<GuessPill>?,
         val typed: String,
         val message: String?,
         val problem: String?,
@@ -192,6 +230,7 @@ sealed interface QuickDrawContent {
                 color = session.color,
                 canErase = canvas.parts.isNotEmpty(),
                 guesses = session.guesses.takeLast(SHOWN_GUESSES).map { "${if (it.uid == uid) "You" else nameOf(it.uid)}: ${it.text}" },
+                pills = if (live.drawerId == uid) GuessPill.of(live, session.guesses, session.drafts, game.playerIds, nameOf) else null,
                 typed = session.typed,
                 message = session.missed?.let { "“$it” isn't it" },
                 problem = session.problem,

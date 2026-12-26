@@ -245,6 +245,7 @@ private fun RoundPage(round: QuickDrawContent.Round, actions: QuickDrawActions) 
                 DrawingCanvas(round, actions, Modifier.fillMaxHeight().aspectRatio(1f, matchHeightConstraintsFirst = true))
                 Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = spacing) {
                     Heading(round)
+                    round.pills?.let { GuessPills(it) }
                     BelowCanvas(round, actions)
                 }
             }
@@ -257,6 +258,8 @@ private fun RoundPage(round: QuickDrawContent.Round, actions: QuickDrawActions) 
                 verticalArrangement = spacing,
             ) {
                 Heading(round, isTight)
+                // Above the canvas, where no hand is in the way.
+                round.pills?.let { GuessPills(it) }
                 // As large as what is around it allows, also with the keyboard up.
                 Box(Modifier.weight(1f, fill = false), contentAlignment = Alignment.Center) {
                     DrawingCanvas(round, actions, Modifier.aspectRatio(1f))
@@ -382,7 +385,6 @@ private fun BelowCanvas(round: QuickDrawContent.Round, actions: QuickDrawActions
                     Text("Clear", Modifier.padding(start = 8.dp))
                 }
             }
-            Guesses(round.guesses)
         }
         QuickDrawContent.Role.GUESSER -> {
             if (!isTight) Guesses(round.guesses)

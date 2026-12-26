@@ -14,6 +14,7 @@ import com.ktw.circumvent.model.GameKind
 import com.ktw.circumvent.model.GameResults
 import com.ktw.circumvent.model.GemBlitzEntry
 import com.ktw.circumvent.model.GemMove
+import com.ktw.circumvent.model.GuessDraft
 import com.ktw.circumvent.model.LinksState
 import com.ktw.circumvent.model.Slide
 import com.ktw.circumvent.model.SprintEntry
@@ -124,10 +125,16 @@ interface GameSource {
     /** Oldest first. */
     fun observeWrongGuesses(chatId: String, gameId: String, round: Int): Flow<Reading<List<WrongGuess>>>
 
-    /** Doesn't wait: without a connection it goes out later, or never once the round is over. The same for the next two. */
+    /** What the others are typing right now. The rules let only the person who draws ask. */
+    fun observeDrafts(chatId: String, gameId: String, round: Int): Flow<Reading<List<GuessDraft>>>
+
+    /** Doesn't wait: without a connection it goes out later, or never once the round is over. The same for the next three. */
     fun sendStroke(chatId: String, gameId: String, part: StrokePart)
 
     fun eraseStrokes(chatId: String, gameId: String, parts: List<StrokePart>)
+
+    /** Shows the person who draws what this one is typing, or nothing any more. */
+    fun setDraft(chatId: String, gameId: String, uid: String, round: Int, text: String?)
 
     /** Says that this person has the game open, or no longer has. */
     fun setWatching(chatId: String, gameId: String, uid: String, isWatching: Boolean)
@@ -241,6 +248,9 @@ class GameRepository(
         observeRound(chatId, gameId, "guesses", round, GameMapper::wrongGuess)
             .mapValue { guesses -> guesses.sortedBy { it.at ?: Long.MAX_VALUE } }
 
+    override fun observeDrafts(chatId: String, gameId: String, round: Int): Flow<Reading<List<GuessDraft>>> =
+        observeRound(chatId, gameId, "drafts", round, GameMapper::guessDraft)
+
     private fun <T : Any> observeRound(
         chatId: String,
         gameId: String,
@@ -271,6 +281,11 @@ class GameRepository(
         parts.chunked(MAX_BATCH).forEach { some ->
             db.batch().apply { some.forEach { delete(strokes.document(it.id)) } }.commit()
         }
+    }
+
+    override fun setDraft(chatId: String, gameId: String, uid: String, round: Int, text: String?) {
+        val draft = game(chatId, gameId).collection("drafts").document(uid)
+        if (text == null) draft.delete() else draft.set(GameMapper.draftFields(round, text))
     }
 
     override fun setWatching(chatId: String, gameId: String, uid: String, isWatching: Boolean) {

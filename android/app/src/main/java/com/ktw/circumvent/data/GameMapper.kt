@@ -18,6 +18,7 @@ import com.ktw.circumvent.model.GemBlitz
 import com.ktw.circumvent.model.GemBlitzEntry
 import com.ktw.circumvent.model.GemBlitzResults
 import com.ktw.circumvent.model.GemMove
+import com.ktw.circumvent.model.GuessDraft
 import com.ktw.circumvent.model.GuessPattern
 import com.ktw.circumvent.model.HuntGrid
 import com.ktw.circumvent.model.JudgedGuess
@@ -325,6 +326,11 @@ object GameMapper {
         points = (data["points"] as? List<*>)?.map { int(it)?.takeIf { at -> at in 0..QuickDraw.CANVAS_SIZE } ?: return null }
             ?.takeIf { it.size >= 2 && it.size % 2 == 0 } ?: return null,
     )
+
+    fun draftFields(round: Int, text: String): Map<String, Any> = mapOf("round" to round, "text" to text)
+
+    fun guessDraft(uid: String, data: Map<*, *>): GuessDraft? =
+        (data["text"] as? String)?.takeIf { it.isNotBlank() }?.let { GuessDraft(uid, it) }
 
     fun wrongGuess(id: String, data: Map<*, *>): WrongGuess? = WrongGuess(
         id = id,
