@@ -1,5 +1,11 @@
 [
   {
+    "build": 86,
+    "version": "1.1",
+    "date": "2026-12-25",
+    "notes": "New game: Quick Draw, played live together. Tap +, then Game, then Quick Draw. One person gets a secret word and 45 seconds to draw it with a finger, in eight colors, with Undo and Clear. Everyone else watches the drawing appear and types guesses. The first right guess wins the round. Faster guesses bring more points, for the person drawing too, and winning rounds in a row brings extra. Then someone else draws. A game has at least 10 rounds and starts when two people have it open. If you come in the middle of a round, you can guess right away, and you get a turn to draw soon after."
+  },
+  {
     "build": 85,
     "version": "1.1",
     "date": "2026-12-25",
