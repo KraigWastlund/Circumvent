@@ -313,7 +313,7 @@ private struct BombWordField: View {
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
         HStack(spacing: 8) {
-            BombTextField(
+            GameTextField(
                 text: round.typed,
                 placeholder: hasBomb ? "Word with \(round.turn.combo.uppercased())" : "Wait for the bomb…",
                 onType: onType, onSend: onSend
@@ -347,9 +347,10 @@ private struct BombWordField: View {
 
 /// Unlike `TextField`, its Send key leaves the keyboard open, so no time is lost after a word that
 /// wasn't taken.
-private struct BombTextField: UIViewRepresentable {
+struct GameTextField: UIViewRepresentable {
     let text: String
     let placeholder: String
+    var capitalization = UITextAutocapitalizationType.allCharacters
     let onType: (String) -> Void
     let onSend: () -> Void
 
@@ -362,9 +363,9 @@ private struct BombTextField: UIViewRepresentable {
     }
 
     final class Coordinator: NSObject, UITextFieldDelegate {
-        var parent: BombTextField
+        var parent: GameTextField
 
-        init(_ parent: BombTextField) { self.parent = parent }
+        init(_ parent: GameTextField) { self.parent = parent }
 
         @objc func changed(_ field: UITextField) { parent.onType(field.text ?? "") }
 
@@ -382,7 +383,7 @@ private struct BombTextField: UIViewRepresentable {
         field.addTarget(context.coordinator, action: #selector(Coordinator.changed), for: .editingChanged)
         field.font = .preferredFont(forTextStyle: .title3)
         field.adjustsFontForContentSizeCategory = true
-        field.autocapitalizationType = .allCharacters
+        field.autocapitalizationType = capitalization
         field.autocorrectionType = .no
         field.spellCheckingType = .no
         field.inlinePredictionType = .no

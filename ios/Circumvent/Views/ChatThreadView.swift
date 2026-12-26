@@ -2987,7 +2987,7 @@ private struct GameSheetPresenter: ViewModifier {
                         name: name,
                         listenToCard: listenToCard
                     )
-                case .gemBlitz, .wordHunt, .sprint2048, .wordBomb:
+                case .gemBlitz, .wordHunt, .sprint2048, .wordBomb, .quickDraw:
                     EmptyView()
                 }
             }
@@ -3022,6 +3022,13 @@ private struct GameSheetPresenter: ViewModifier {
                         followed: follower.games[open.id],
                         name: name,
                         avatar: avatar,
+                        listenToCard: cardListener(open.id)
+                    )
+                case .quickDraw:
+                    QuickDrawCover(
+                        play: QuickDrawPlay(chatId: chatId, gameId: open.id, uid: feed.uid, server: gameRepository),
+                        followed: follower.games[open.id],
+                        name: name,
                         listenToCard: cardListener(open.id)
                     )
                 default:
