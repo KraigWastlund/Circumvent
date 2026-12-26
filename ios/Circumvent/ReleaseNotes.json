@@ -1,5 +1,11 @@
 [
   {
+    "build": 89,
+    "version": "1.1",
+    "date": "2026-12-25",
+    "notes": "Six games have new names. Word Guess is now Daily Word, Word Hunt is Word Rush, Links is Four of a Kind, Sudoku Mini is Mini Sudoku, Word Bomb is Word Fuse, and Quick Draw is Doodle Guess. The games play the same as before, and games you already started are still there. Game in the + menu is now called Games."
+  },
+  {
     "build": 88,
     "version": "1.1",
     "date": "2026-12-25",
