@@ -8,6 +8,8 @@ import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaMetadataRetriever
 import android.net.Uri
+import android.os.Build
+import android.util.Size
 import androidx.annotation.OptIn
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.media3.common.Effect
@@ -84,6 +86,46 @@ class MediaProcessor(private val context: Context) {
             throw MediaException.unreadable(error)
         } catch (error: SecurityException) {
             throw MediaException.unreadable(error)
+        } finally {
+            copy.delete()
+        }
+    }
+
+    /** A small picture of something that was picked, for the message box. Null when there is none. */
+    suspend fun pickedThumbnail(source: Uri, kind: MediaKind): Bitmap? = withContext(Dispatchers.IO) {
+        try {
+            systemThumbnail(source) ?: if (kind == MediaKind.VIDEO) firstFrame(source) else smallPhoto(source)
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            // Sending it says what is wrong.
+            null
+        }
+    }
+
+    private fun systemThumbnail(source: Uri): Bitmap? {
+        if (Build.VERSION.SDK_INT < 29) return null
+        val size = Size(PICKED_THUMBNAIL_PIXELS, PICKED_THUMBNAIL_PIXELS)
+        return runCatching { context.contentResolver.loadThumbnail(source, size, null) }.getOrNull()
+    }
+
+    private fun firstFrame(source: Uri): Bitmap? {
+        var frame: Bitmap? = null
+        info {
+            setDataSource(context, source)
+            frame = frameAtTime?.let(::thumbnail)
+        }
+        return frame
+    }
+
+    private fun smallPhoto(source: Uri): Bitmap? {
+        val copy = newFile("photo")
+        try {
+            val input = context.contentResolver.openInputStream(source) ?: return null
+            input.use { from -> copy.outputStream().use { from.copyTo(it) } }
+            return ProfilePhotoProcessor.decodeUpright(copy) { width, height ->
+                ImageSizing.fittingScale(width, height, PICKED_THUMBNAIL_PIXELS)
+            }
         } finally {
             copy.delete()
         }
@@ -296,6 +338,7 @@ class MediaProcessor(private val context: Context) {
         val PHOTO_QUALITIES = listOf(80, 65, 50, 35)
         const val THUMBNAIL_QUALITY = 80
         const val SIZE_CHECK_MS = 500L
+        const val PICKED_THUMBNAIL_PIXELS = 320
     }
 }
 

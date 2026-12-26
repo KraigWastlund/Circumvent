@@ -24,9 +24,11 @@ import com.ktw.circumvent.util.ChatAutoScroll
 import com.ktw.circumvent.util.ChatListGeometry
 import com.ktw.circumvent.util.PendingMedia
 import com.ktw.circumvent.util.ReadReceiptLogic
+import com.ktw.circumvent.util.ThreadLift
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -52,11 +54,18 @@ class ChatAutoScrollController(
     private var scrollScheduled by mutableStateOf(false)
     private var isTouching by mutableStateOf(false)
     private var ownScrolls by mutableIntStateOf(0)
+    private var closingLift: Job? = null
+
+    /** Messages pushed up past the newest one, to look at the background. */
+    internal val lift = ThreadLift()
 
     /** A scroll to the bottom that is under way, and the row it goes to. */
     private class BottomScroll(val rowId: String?)
 
     private var bottomScroll: BottomScroll? = null
+
+    private val newestRowId: String?
+        get() = pendingRows.lastOrNull()?.id ?: messages.lastOrNull()?.id
 
     /** False once the user scrolled up. New rows that aren't scrolled to yet don't change it. */
     var isAtBottom by mutableStateOf(true)
@@ -82,6 +91,9 @@ class ChatAutoScrollController(
     val touchModifier: Modifier = Modifier.pointerInput(this) {
         awaitEachGesture {
             awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            lift.measured(listState.layoutInfo)
+            // Backward is toward the newest message.
+            lift.touched(isAtBottom = !listState.canScrollBackward)
             isTouching = true
             try {
                 do {
@@ -100,6 +112,7 @@ class ChatAutoScrollController(
         snapshotFlow { listState.layoutInfo to isUserManipulating }.collect { (layout, manipulating) ->
             // A touch starts before what it scrolls, and ends after it.
             if (manipulating) perform(rules.setUserManipulating(true, now()), scope)
+            lift.measured(layout)
             val height = layout.viewportEndOffset - layout.viewportStartOffset
             if (height > 0) {
                 val rows = layout.visibleItemsInfo.map { item ->
@@ -128,7 +141,13 @@ class ChatAutoScrollController(
             }
             if (!manipulating) perform(rules.setUserManipulating(false, now()), scope)
             isAtBottom = rules.isAtBottom
+            if (!manipulating && lift.shouldClose(density.density)) closeLift(scope)
         }
+    }
+
+    private fun closeLift(scope: CoroutineScope) {
+        if (closingLift?.isActive == true) return
+        closingLift = scope.launch { lift.close(isStopped = { isUserManipulating }) }
     }
 
     fun menuChanged(isOpen: Boolean, scope: CoroutineScope) {
@@ -146,7 +165,8 @@ class ChatAutoScrollController(
         isAtBottom = false
         ownScrolls++
         try {
-            scroll()
+            // First, because the scroll works out where to go from where the messages are.
+            if (lift.close(isStopped = { isTouching })) scroll()
         } finally {
             ownScrolls--
             perform(rules.endJump(now()), scope)
@@ -166,11 +186,14 @@ class ChatAutoScrollController(
         val changed = ChatAutoScroll.changedIds(messages, newMessages, Message::id) +
             ChatAutoScroll.changedIds(pendingRows, newPendingRows, PendingRow::id) +
             statusChangedIds(newMessages, chat, newChat, currentUid, names)
+        val oldNewestRowId = newestRowId
         messages = newMessages
         pendingRows = newPendingRows
         chat = newChat
         val orderedIds = newMessages.map { it.id } + newPendingRows.map { it.id }
-        if (ChatAutoScroll.hasChangesBelowFold(changed, orderedIds, geometry.rowBelowFold)) {
+        // With the messages pushed up, a new one can land in the empty space, in full view.
+        val arrivedInSpace = lift.isOpen && newestRowId != oldNewestRowId
+        if (arrivedInSpace || ChatAutoScroll.hasChangesBelowFold(changed, orderedIds, geometry.rowBelowFold)) {
             perform(rules.newInformationBelowFold(now()), scope)
         }
     }
@@ -226,7 +249,7 @@ class ChatAutoScrollController(
             if (isUserManipulating) rules.setUserManipulating(true, now())
             // Or picked a message to go to.
             if (rules.jumpInFlight || !rules.beginScrollToBottom()) return@launch
-            val newestRowId = pendingRows.lastOrNull()?.id ?: messages.lastOrNull()?.id
+            val newestRowId = newestRowId
             // Already on the way there. A row that grows smoothly asks again with every frame, and
             // starting over each time would hold the scroll back until the row is done.
             if (bottomScroll?.let { it.rowId == newestRowId } == true) return@launch
@@ -234,7 +257,10 @@ class ChatAutoScrollController(
             bottomScroll = scroll
             ownScrolls++
             try {
-                listState.animateScrollToItem(0)
+                coroutineScope {
+                    launch { lift.close(isStopped = { isTouching }) }
+                    listState.animateScrollToItem(0)
+                }
             } finally {
                 ownScrolls--
                 if (bottomScroll === scroll) bottomScroll = null
