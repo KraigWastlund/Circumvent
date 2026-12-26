@@ -206,6 +206,9 @@ rules_version = '2';
 //   - reactions: map of uid -> 'thumbsUp' | 'heart' | 'laugh' | any single emoji
 //   - tapbacks: legacy alias of reactions (optional)
 //   - readBy: map of uid -> timestamp (optional)
+//   - playedBy: map of uid -> timestamp (audio only, never on create): when each person first
+//       played a voice message. Everyone but the sender adds only their own entry, with the
+//       server time, and never changes it. The sender's app shows it as "Played by".
 //   - deleted: bool (tombstone only; true once the sender deleted it for everyone)
 //   - deletedAt: timestamp (tombstone only; server time of the deletion)
 //   - deletedBy: uid string (tombstone only; must equal senderId for now)
@@ -213,7 +216,7 @@ rules_version = '2';
 //   deletedAt and deletedBy. All content (text, media paths and metadata, polls, reactions,
 //   read markers) is removed, and a tombstone can never be edited or un-deleted. (App
 //   versions from before editing, formatting, celebrations, replies, mentions or games may
-//   leave editedAt, formatting, celebration, replyTo, mentions or game behind.)
+//   leave editedAt, formatting, celebration, replyTo, mentions, game or playedBy behind.)
 //   Message documents are never hard-deleted so everyone keeps seeing the tombstone.
 //
 //   System messages (type 'memberAdded', e.g. "Kraig added Logan") are written only by the
@@ -1058,7 +1061,7 @@ service cloud.firestore {
           'reactions', 'tapbacks', 'readBy',
           'thumbnailPath', 'contentType', 'width', 'height', 'durationSeconds', 'sizeBytes',
           'waveform', 'editedAt', 'formatting', 'gif', 'replyTo', 'poll', 'votes', 'mentions',
-          'celebration', 'game'
+          'celebration', 'game', 'playedBy'
         ])
         && data.keys().hasAll(['senderId', 'type', 'createdAt'])
         && isValidUid(data.senderId)
@@ -1190,6 +1193,19 @@ service cloud.firestore {
         && isValidMessage(request.resource.data);
     }
 
+    // Played a voice message for the first time: only the caller's own entry, not the sender's.
+    function isPlayedUpdate() {
+      let played = mapField(request.resource.data, 'playedBy');
+      let before = mapField(resource.data, 'playedBy');
+      return resource.data.type == 'audio'
+        && resource.data.senderId != request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['playedBy'])
+        && played is map
+        && !(request.auth.uid in before)
+        && played.diff(before).affectedKeys().hasOnly([request.auth.uid])
+        && played[request.auth.uid] == request.time;
+    }
+
     // Vote, change a vote or take it back: only the caller's own entry, only for a choice the
     // poll has, and nothing else in the same write.
     function isPollVoteUpdate() {
@@ -1228,18 +1244,19 @@ service cloud.firestore {
 
     // Delete for everyone: only the sender, only once, and the result must be a bare
     // tombstone (every content field cleared, server time, deleter = sender). An existing
-    // editedAt, formatting, celebration, replyTo, mentions or game may stay, unchanged: app versions from
+    // editedAt, formatting, celebration, replyTo, mentions, game or playedBy may stay, unchanged: app versions from
     // before those features don't clear them. (None of them has the message's words in it.)
     function isSoftDeleteBySender() {
       let after = request.resource.data;
       return resource.data.senderId == request.auth.uid
-        && after.keys().hasOnly(['senderId', 'type', 'createdAt', 'deleted', 'deletedAt', 'deletedBy', 'editedAt', 'formatting', 'celebration', 'replyTo', 'mentions', 'game'])
+        && after.keys().hasOnly(['senderId', 'type', 'createdAt', 'deleted', 'deletedAt', 'deletedBy', 'editedAt', 'formatting', 'celebration', 'replyTo', 'mentions', 'game', 'playedBy'])
         && (!('editedAt' in after) || after.editedAt == resource.data.editedAt)
         && (!('formatting' in after) || after.formatting == resource.data.formatting)
         && (!('celebration' in after) || after.celebration == resource.data.celebration)
         && (!('replyTo' in after) || after.replyTo == resource.data.replyTo)
         && (!('mentions' in after) || after.mentions == resource.data.mentions)
         && (!('game' in after) || after.game == resource.data.game)
+        && (!('playedBy' in after) || after.playedBy == resource.data.playedBy)
         && after.keys().hasAll(['senderId', 'type', 'createdAt', 'deleted', 'deletedAt', 'deletedBy'])
         && after.deleted == true
         && after.deletedAt == request.time
@@ -1496,8 +1513,8 @@ service cloud.firestore {
           && request.resource.data.senderId == request.auth.uid
           && isOwnMediaLocation(chatId, request.resource.data)
           && request.resource.data.createdAt == request.time
-          // One check for all three, because create is close to the 1000-expression limit.
-          && !request.resource.data.keys().hasAny(['editedAt', 'votes', 'game'])
+          // One check for all four, because create is close to the 1000-expression limit.
+          && !request.resource.data.keys().hasAny(['editedAt', 'votes', 'game', 'playedBy'])
           && isValidFormatting(request.resource.data)
           && isValidCelebration(request.resource.data)
           && isValidReplyTo(request.resource.data)
@@ -1513,7 +1530,7 @@ service cloud.firestore {
           && request.resource.data.createdAt == resource.data.createdAt
           && request.resource.data.type == resource.data.type
           && !isDeletedMessage(resource.data)
-          && (((isPollVoteUpdate() || isTapbackOrReadReceiptUpdate() || isTextEditBySender()) && isOpenChat(chatDoc(chatId).data))
+          && (((isPollVoteUpdate() || isPlayedUpdate() || isTapbackOrReadReceiptUpdate() || isTextEditBySender()) && isOpenChat(chatDoc(chatId).data))
             || isSoftDeleteBySender());
         // Hard deletes would erase the "deleted by" tombstone; deletion is the
         // soft-delete update above. (The app never hard-deletes message documents.)
