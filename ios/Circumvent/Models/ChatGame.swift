@@ -57,6 +57,29 @@ enum GameCard: Codable, Equatable, Hashable, Sendable {
     }
 }
 
+/// The sections of the game menu, in its order. The same as on Android.
+enum GameCategory: CaseIterable, Sendable {
+    /// Everyone plays at the same time.
+    case live
+    /// Each plays in their own time, within a day.
+    case daily
+
+    var title: String {
+        switch self {
+        case .live: return "Live"
+        case .daily: return "Daily"
+        }
+    }
+
+    /// Without enough questions there is no Trivia.
+    func games(isTriviaReady: Bool) -> [GameMode] {
+        GameMode.menu.filter { game in
+            if case .trivia = game, !isTriviaReady { return false }
+            return game.category == self
+        }
+    }
+}
+
 /// A game someone can start, as chosen in the + menu.
 enum GameMode: Equatable, Hashable, Sendable {
     case trivia(TriviaLevel)
@@ -68,6 +91,20 @@ enum GameMode: Equatable, Hashable, Sendable {
     case sudokuMini
     case wordBomb
     case quickDraw
+
+    /// Every game in the + menu, in its order within a category. Trivia is there once: its row opens the levels.
+    static let menu: [GameMode] = [
+        .trivia(.mixed), .wordGuess, .gemBlitz, .wordHunt, .links, .sprint2048, .sudokuMini,
+        .wordBomb, .quickDraw,
+    ]
+
+    /// The section of the + menu that has it.
+    var category: GameCategory {
+        switch self {
+        case .trivia, .wordGuess, .gemBlitz, .wordHunt, .links, .sprint2048, .sudokuMini: return .daily
+        case .wordBomb, .quickDraw: return .live
+        }
+    }
 
     /// For the card and the game's screens.
     var title: String {
