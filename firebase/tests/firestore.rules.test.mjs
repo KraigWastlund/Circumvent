@@ -3366,6 +3366,80 @@ describe("games", () => {
     }
   });
 
+  describe("Quick Draw", () => {
+    const line = (round = 3, stroke = 0, part = 1) => ({round, stroke, part, color: "blue", points: [120, 340, 125, 352]});
+    const stroke = (uid, id = "3_0_1") => at(as(uid), "games", "g1", "strokes", id);
+    const watching = (uid, of = uid) => at(as(uid), "games", "g1", "watching", of);
+    const live = (extra = {}) => seeded((db) => updateDoc(at(db, "games", "g1"), {
+      kind: "quickDraw",
+      status: "open",
+      live: {phase: "drawing", round: 3, rounds: 16, drawerId: PLAYED, endsAt: new Date(Date.now() + 30_000), scores: {}, streaks: {}},
+      ...extra,
+    }));
+    beforeEach(() => live());
+
+    it("lets only the drawer draw and undo, and every member watch", async () => {
+      await assertSucceeds(setDoc(stroke(PLAYED), line()));
+      for (const uid of [STARTER, IDLE]) {
+        await assertSucceeds(getDocs(query(collection(as(uid), "chats", "games", "games", "g1", "strokes"), where("round", "==", 3))));
+        await assertFails(setDoc(stroke(uid, "3_1_0"), line(3, 1, 0)));
+        await assertFails(deleteDoc(stroke(uid)));
+      }
+      for (const uid of [LEFT, "outsider"]) {
+        await assertFails(getDocs(collection(as(uid), "chats", "games", "games", "g1", "strokes")));
+      }
+      await assertFails(updateDoc(stroke(PLAYED), {color: "red"}));
+      await assertSucceeds(deleteDoc(stroke(PLAYED)));
+      // Clearing a full canvas is one batch.
+      const db = as(PLAYED);
+      const ids = Array.from({length: 60}, (_, part) => `3_2_${part}`);
+      const drawing = writeBatch(db);
+      ids.forEach((id, part) => drawing.set(at(db, "games", "g1", "strokes", id), line(3, 2, part)));
+      await assertSucceeds(drawing.commit());
+      const clearing = writeBatch(db);
+      ids.forEach((id) => clearing.delete(at(db, "games", "g1", "strokes", id)));
+      await assertSucceeds(clearing.commit());
+    });
+
+    it("takes no strokes of another round, phase or shape", async () => {
+      await assertFails(setDoc(stroke(PLAYED, "2_0_1"), line(2)));
+      await assertFails(setDoc(stroke(PLAYED, "3_0_2"), line()));
+      for (const wrong of [{color: "pink"}, {points: []}, {points: Array(201).fill(1)}, {points: "1,2"}, {uid: PLAYED}, {part: 1.5}, {stroke: -1}]) {
+        await assertFails(setDoc(stroke(PLAYED), {...line(), ...wrong}));
+      }
+      for (const change of [
+        {"live.phase": "reveal"}, {status: "finished"}, {"live.endsAt": new Date(Date.now() - 10_000)}, {kind: "trivia"},
+      ]) {
+        await live();
+        await seeded((db) => updateDoc(at(db, "games", "g1"), change));
+        await assertFails(setDoc(stroke(PLAYED), line()));
+      }
+    });
+
+    it("lets people say only for themselves, and now, that they are watching", async () => {
+      await assertSucceeds(setDoc(watching(IDLE), {at: serverTimestamp()}));
+      await assertSucceeds(setDoc(watching(IDLE), {at: serverTimestamp()}));
+      await assertSucceeds(getDocs(collection(as(STARTER), "chats", "games", "games", "g1", "watching")));
+      await assertFails(setDoc(watching(STARTER, IDLE), {at: serverTimestamp()}));
+      await assertFails(deleteDoc(watching(STARTER, IDLE)));
+      await assertFails(setDoc(watching(IDLE), {at: new Date(Date.now() + 3_600_000)}));
+      await assertFails(setDoc(watching(IDLE), {at: serverTimestamp(), more: 1}));
+      await assertFails(setDoc(watching("outsider"), {at: serverTimestamp()}));
+      await assertSucceeds(deleteDoc(watching(IDLE)));
+      await live({status: "finished"});
+      await assertFails(setDoc(watching(IDLE), {at: serverTimestamp()}));
+    });
+
+    it("shows wrong guesses to members, and only the server writes them", async () => {
+      const guess = (uid) => at(as(uid), "games", "g1", "guesses", "x1");
+      await seeded((db) => setDoc(at(db, "games", "g1", "guesses", "x1"), {round: 3, uid: IDLE, text: "house"}));
+      await assertSucceeds(getDoc(guess(STARTER)));
+      await assertFails(getDoc(guess("outsider")));
+      await assertFails(setDoc(guess(IDLE), {round: 3, uid: IDLE, text: "word"}));
+      await assertFails(updateDoc(game(PLAYED), {"live.scores": {[PLAYED]: 999}}));
+    });
+  });
+
   it("lets no app create or change a game or its scores", async () => {
     await assertFails(setDoc(at(as(STARTER), "games", "g2"), {kind: "trivia", status: "open", playerIds: [], playedIds: []}));
     await assertFails(updateDoc(game(JOINED), {playedIds: [PLAYED, LEFT, JOINED]}));
@@ -3378,7 +3452,7 @@ describe("games", () => {
 
   it("keeps the server's collections closed", async () => {
     for (const path of [["gameSecrets", "games_g1"], ["triviaQuestions", "q1"], ["config", "trivia"],
-      ["triviaHistory", "games"], ["wordGuessHistory", "games"], ["gemBlitzHistory", "games"], ["wordHuntHistory", "games"], ["linksHistory", "games"], ["sprint2048History", "games"], ["sudokuMiniHistory", "games"],
+      ["triviaHistory", "games"], ["wordGuessHistory", "games"], ["gemBlitzHistory", "games"], ["wordHuntHistory", "games"], ["linksHistory", "games"], ["sprint2048History", "games"], ["sudokuMiniHistory", "games"], ["quickDrawHistory", "games"],
       ["gameRateLimits", PLAYED]]) {
       await seeded((db) => setDoc(doc(db, ...path), {placeholder: true}));
       await assertFails(getDoc(doc(as(PLAYED), ...path)));

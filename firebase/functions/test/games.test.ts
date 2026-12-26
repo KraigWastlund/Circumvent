@@ -72,7 +72,7 @@ function fakeStore(options: {
     wordHistory: {words: []} as {words: string[]; latest?: DailyGame},
     /** The word of each game of Word Guess that started. */
     words: [] as string[],
-    latest: {} as Partial<Record<DailyKind, DailyGame>>,
+    latest: {} as Partial<Record<DailyKind | "quickDraw", DailyGame>>,
     card: undefined as Data | undefined,
     game: undefined as Data | undefined,
     results: undefined as Data | undefined,
@@ -151,6 +151,9 @@ function fakeStore(options: {
               state.results = {puzzle, solution, seconds: {}, mistakes: {}, hints: {}};
               state.secrets = {puzzle, solution, startedAt: {}};
               return;
+            }
+            if (game.kind === "quickDraw") {
+              throw new Error("quickDraw.test.ts has its own store.");
             }
             const {questions} = game;
             state.asked.push(asking);

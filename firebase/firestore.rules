@@ -187,7 +187,7 @@ rules_version = '2';
 //       Membership isn't checked: someone may leave while a message waits to be sent, and the
 //       function only notifies members.
 //   - game: map (optional, text only, never changed): id (the same as the message's), kind
-//       ('trivia', 'wordGuess', 'gemBlitz', 'wordHunt', 'links', 'sprint2048' or 'sudokuMini'), level (trivia only: 'easy', 'medium', 'hard' or 'mixed').
+//       ('trivia', 'wordGuess', 'gemBlitz', 'wordHunt', 'links', 'sprint2048', 'sudokuMini' or 'quickDraw'), level (trivia only: 'easy', 'medium', 'hard' or 'mixed').
 //       Makes the message a game card. Written only by the startGame Cloud Function, so
 //       nobody can fake one; the text is for app versions from before games. A game card can't
 //       be edited. Deleting it also closes the game's results.
@@ -231,12 +231,37 @@ rules_version = '2';
 // Document ID: ID of the game's card in messages
 // Written only by the game Cloud Functions. Readable by members.
 // Fields:
-//   - kind: 'trivia' | 'wordGuess' | 'gemBlitz' | 'wordHunt' | 'links' | 'sprint2048' | 'sudokuMini'
+//   - kind: 'trivia' | 'wordGuess' | 'gemBlitz' | 'wordHunt' | 'links' | 'sprint2048' | 'sudokuMini' | 'quickDraw'
 //   - status: 'open' | 'finished'
 //   - playerIds: list of the uids that have a place (max 16, as many as a chat has members)
 //   - playedIds: list of the uids that have sent their answers, or are done guessing
 //   - createdAt: timestamp
 //   - finishBy: timestamp (only while open; when the finishGames function ends it)
+//   - live: map (only in a game of Quick Draw): how it stands. phase ('waiting' | 'drawing' |
+//       'reveal'), round and rounds (ints), scores and streaks (maps of uid -> int). From the first
+//       drawing on, except while waiting: drawerId, endsAt (timestamp, when the phase is over), and
+//       lengths (list of ints, the letters of each word). In the reveal also word, points (map of
+//       uid -> int, what the round brought), and winnerId (missing when nobody guessed it).
+//
+// Subcollection: chats/{chatId}/games/{gameId}/strokes (only in a game of Quick Draw)
+// Document ID: {round}_{stroke}_{part}
+// A piece of a line. The drawer's app writes one about every quarter of a second, so the others see
+// the line grow, and deletes the pieces to undo a stroke or clear the canvas. Never changed.
+// Readable by members.
+// Fields:
+//   - round, stroke, part: ints. A stroke is one line, from finger down to finger up. A later
+//       stroke has a higher number, and its parts count from 0. Each part begins where the last ended.
+//   - color: 'black' | 'red' | 'orange' | 'yellow' | 'green' | 'blue' | 'purple' | 'brown'
+//   - points: list of 2 to 200 ints, x and y in turn, from 0 to 1000 across the square canvas
+//
+// Subcollection: chats/{chatId}/games/{gameId}/guesses (only in a game of Quick Draw)
+// Wrong guesses, for everyone to see: round (int), uid, text (max 40), createdAt. Written only by
+// playQuickDraw. Readable by members.
+//
+// Subcollection: chats/{chatId}/games/{gameId}/watching/{uid} (only in a game of Quick Draw)
+// Fields: at (timestamp). The app sets it every 15 seconds while the game is on the screen, and
+//   deletes it after. Only people who are watching get a turn to draw. Readable by members.
+//   All three are deleted when the game ends, and strokes and guesses after each round.
 //
 // Subcollection: chats/{chatId}/games/{gameId}/results
 // Document ID: 'current'
@@ -253,18 +278,21 @@ rules_version = '2';
 //   (map of uid -> the highest tile that person reached).
 //   For a game of Sudoku Mini: puzzle and solution (36 digits, row by row, 0 for an empty cell),
 //   and seconds (with penalties), mistakes and hints (each a map of uid -> int).
+//   For a game of Quick Draw: scores and rounds (int, how many there were).
 //   The right answers and the scores so far. Readable by members who have played, and by every
 //   member once the game is finished, but only while the game's card isn't deleted.
 //
 // Collections: gameSecrets/{chatId}_{gameId}, triviaQuestions/{id}, triviaHistory/{chatId},
-//              wordGuessHistory/{chatId}, gemBlitzHistory/{chatId}, wordHuntHistory/{chatId}, linksHistory/{chatId}, sprint2048History/{chatId}, sudokuMiniHistory/{chatId}, gameRateLimits/{uid}, and the document config/trivia
+//              wordGuessHistory/{chatId}, gemBlitzHistory/{chatId}, wordHuntHistory/{chatId}, linksHistory/{chatId}, sprint2048History/{chatId}, sudokuMiniHistory/{chatId}, quickDrawHistory/{chatId}, gameRateLimits/{uid}, and the document config/trivia
 //   A game's right answers and everyone's picks (or its secret word and everyone's guesses, its seed, or its grid,
 //   everyone's words and when each one's 90 seconds began, or its groups, everyone's tries and when each one began, its seed and when each one began, or its Sudoku and when each one began),
 //   the question bank, the questions and secret words a chat has had, how many games someone
 //   started, and the IDs of the questions in use. triviaHistory and config/trivia have a
 //   list of question IDs for each difficulty: easy, medium and hard. wordGuessHistory has words
 //   and latest ({day, gameId}), the chat's one game of Word Guess of that day.
-//   gemBlitzHistory, wordHuntHistory, linksHistory, sprint2048History and sudokuMiniHistory have only latest, for those games. No client access.
+//   gemBlitzHistory, wordHuntHistory, linksHistory, sprint2048History and sudokuMiniHistory have only latest, for those games.
+//   quickDrawHistory has words and latest, the game that is or was played last. Its secrets have the word, its pack
+//   and the round each person last drew in. No client access.
 //
 // Document: gameStatus/trivia
 // Written only by firebase/scripts/publish-trivia.mjs. Readable by anyone signed in.
@@ -433,6 +461,35 @@ service cloud.firestore {
 
     // Groups are always open. A 1:1 chat is open while neither person blocked the other.
     // (Nobody can block themselves, so the caller's own uid in memberIds never matches.)
+    function gameData(chatId, gameId) {
+      return get(/databases/$(database)/documents/chats/$(chatId)/games/$(gameId)).data;
+    }
+
+    function isOpenQuickDraw(chatId, gameId) {
+      return gameData(chatId, gameId).kind == 'quickDraw' && gameData(chatId, gameId).status == 'open';
+    }
+
+    // Whether it's this person's turn to draw, in this round. The last line may arrive a little late.
+    function isDrawing(chatId, gameId, round) {
+      let game = gameData(chatId, gameId);
+      return game.kind == 'quickDraw'
+        && game.status == 'open'
+        && game.live.phase == 'drawing'
+        && game.live.drawerId == request.auth.uid
+        && game.live.round == round
+        && request.time <= game.live.endsAt + duration.value(2, 's');
+    }
+
+    function isValidStroke(data, strokeId) {
+      return data.keys().hasOnly(['round', 'stroke', 'part', 'color', 'points'])
+        && data.round is int
+        && data.stroke is int && data.stroke >= 0 && data.stroke < 1000
+        && data.part is int && data.part >= 0 && data.part < 1000
+        && strokeId == string(data.round) + '_' + string(data.stroke) + '_' + string(data.part)
+        && data.color in ['black', 'red', 'orange', 'yellow', 'green', 'blue', 'purple', 'brown']
+        && data.points is list && data.points.size() >= 2 && data.points.size() <= 200;
+    }
+
     function isOpenChat(chat) {
       return chat.isGroup == true
         || !(isBlockedByAny(chat.memberIds) || hasBlockedAny(chat.memberIds));
@@ -1378,6 +1435,31 @@ service cloud.firestore {
             && (game().status == 'finished' || request.auth.uid in game().playedIds)
             && !isDeletedMessage(messageDoc(chatId, gameId).data);
           allow write: if false;
+        }
+
+        match /guesses/{guessId} {
+          allow read: if isChatMember(chatId);
+          allow write: if false;
+        }
+
+        match /watching/{uid} {
+          allow read: if isChatMember(chatId);
+          allow create, update: if isChatMember(chatId)
+            && request.auth.uid == uid
+            && request.resource.data.keys().hasOnly(['at'])
+            && request.resource.data.at == request.time
+            && isOpenQuickDraw(chatId, gameId);
+          allow delete: if isChatMember(chatId) && request.auth.uid == uid;
+        }
+
+        match /strokes/{strokeId} {
+          allow read: if isChatMember(chatId);
+          allow create: if isChatMember(chatId)
+            && isValidStroke(request.resource.data, strokeId)
+            && isDrawing(chatId, gameId, request.resource.data.round)
+            && isOpenChat(chatDoc(chatId).data);
+          allow update: if false;
+          allow delete: if isChatMember(chatId) && isDrawing(chatId, gameId, resource.data.round);
         }
       }
 

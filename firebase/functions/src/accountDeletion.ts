@@ -15,10 +15,18 @@
  * Messages and photos already sent are not touched.
  */
 import type {Auth} from "firebase-admin/auth";
-import {FieldPath, FieldValue, type Firestore} from "firebase-admin/firestore";
+import {
+  FieldPath,
+  FieldValue,
+  Timestamp,
+  type DocumentReference,
+  type Firestore,
+  type Transaction,
+} from "firebase-admin/firestore";
 import {HttpsError} from "firebase-functions/https";
 import {gameSecretsId} from "./games";
 import {LINKS_KIND} from "./links";
+import {QUICK_DRAW_KIND} from "./quickDraw";
 import {SPRINT_KIND} from "./sprint2048";
 import {SUDOKU_KIND} from "./sudokuMini";
 import {WORD_GUESS_KIND} from "./wordGuess";
@@ -142,7 +150,21 @@ const FIELDS_BY_PERSON: Record<string, [string[], string[]]> = {
   [LINKS_KIND]: [["patterns", "seconds"], ["guesses", "startedAt"]],
   [SPRINT_KIND]: [["scores", "topTiles"], ["startedAt"]],
   [SUDOKU_KIND]: [["seconds", "mistakes", "hints"], ["startedAt"]],
+  [QUICK_DRAW_KIND]: [["scores"], ["drewIn"]],
 };
+
+/** Takes the person out of what everyone sees of a game of Quick Draw. Their round ends when they draw. */
+function leaveQuickDraw(tx: Transaction, ref: DocumentReference, uid: string, live: Record<string, unknown>): void {
+  for (const field of ["scores", "streaks", "points"].filter((name) => name in live)) {
+    tx.update(ref, new FieldPath("live", field, uid), FieldValue.delete());
+  }
+  if (live.drawerId === uid) {
+    tx.update(ref, {"live.drawerId": FieldValue.delete(), "live.endsAt": Timestamp.now()});
+  }
+  if (live.winnerId === uid) {
+    tx.update(ref, {"live.winnerId": FieldValue.delete()});
+  }
+}
 
 /**
  * Removes the person's place, score and answers, guesses or words from every game, including those in chats they
@@ -161,6 +183,9 @@ export async function leaveGames(db: Firestore, uid: string): Promise<void> {
       const [inResults, inSecrets] = FIELDS_BY_PERSON[kind] ?? [["scores"], ["picks"]];
       if (game.exists) {
         tx.update(ref, {playerIds: FieldValue.arrayRemove(uid), playedIds: FieldValue.arrayRemove(uid)});
+        if (kind === QUICK_DRAW_KIND) {
+          leaveQuickDraw(tx, ref, uid, game.get("live"));
+        }
       }
       if (results.exists) {
         inResults.forEach((field) => tx.update(resultsRef, new FieldPath(field, uid), FieldValue.delete()));
@@ -169,6 +194,9 @@ export async function leaveGames(db: Firestore, uid: string): Promise<void> {
         inSecrets.forEach((field) => tx.update(secretsRef, new FieldPath(field, uid), FieldValue.delete()));
       }
     });
+    // After it, so a guess that was just being judged is deleted too.
+    const guesses = await ref.collection("guesses").where("uid", "==", uid).get();
+    await Promise.all([ref.collection("watching").doc(uid).delete(), ...guesses.docs.map((guess) => guess.ref.delete())]);
   }
 }
 
