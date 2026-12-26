@@ -83,7 +83,10 @@ private fun SignedInNav(appViewModel: AppViewModel) {
     val session by appViewModel.state.collectAsStateWithLifecycle()
 
     val sideBySide = windowSize().let { ChatSplitLayout.isSideBySide(it.width.value, it.height.value) }
-    val openChat = { chatId: String -> navController.openChat(chatId, replacesOpen = sideBySide) }
+    val openChat = { chatId: String ->
+        navController.openChat(chatId, replacesOpen = sideBySide)
+        appViewModel.unhideOpenedChat(chatId)
+    }
 
     androidx.compose.runtime.LaunchedEffect(session.pendingChatId) {
         val chatId = session.pendingChatId ?: return@LaunchedEffect
@@ -95,10 +98,10 @@ private fun SignedInNav(appViewModel: AppViewModel) {
     // Not on every change to a chat, such as someone typing.
     val appContext = LocalContext.current
     val myUid = session.uid.orEmpty()
-    val readAndMuted = remember(session.chats, myUid) {
-        session.chats.map { Triple(it.id, it.lastReadAtEpochMs[myUid], it.isMutedBy(myUid)) }
+    val notificationState = remember(session.chats, myUid) {
+        session.chats.map { listOf(it.id, it.lastReadAtEpochMs[myUid], it.hiddenAtEpochMs[myUid], it.isMutedBy(myUid)) }
     }
-    LifecycleResumeEffect(myUid, readAndMuted) {
+    LifecycleResumeEffect(myUid, notificationState) {
         PushNotifications.clearStale(appContext, session.chats, myUid)
         onPauseOrDispose {}
     }
@@ -117,6 +120,17 @@ private fun SignedInNav(appViewModel: AppViewModel) {
                 navController.openFromList("settings")
             },
             onRefresh = appViewModel::refreshChats,
+            onBookmarks = { navController.openFromList("bookmarks") },
+            onSetUnread = appViewModel::setUnread,
+            onSetPinned = appViewModel::setPinned,
+            onReorderPins = appViewModel::reorderPins,
+            onFollowUnread = appViewModel::followUnread,
+            onDelete = { chatId ->
+                // Beside the list the chat may be open; it closes, as it would be in no list.
+                if (current?.threadChatId == chatId) navController.popBackStack()
+                appViewModel.hideChat(chatId)
+            },
+            onUndoDelete = appViewModel::unhideChat,
             openChatId = if (sideBySide) current?.threadChatId else null,
         )
     }
@@ -142,6 +156,21 @@ private fun SignedInNav(appViewModel: AppViewModel) {
                 },
             )
         }
+        composable("bookmarks") {
+            BookmarksScreen(
+                session = session,
+                titleFor = appViewModel::titleFor,
+                messageFor = appViewModel::bookmarkedMessage,
+                onOpen = { bookmark ->
+                    appViewModel.startOpeningBookmark(bookmark)
+                    openChat(bookmark.chatId)
+                },
+                onRemove = appViewModel::removeBookmark,
+                onShowPeople = appViewModel::followProfiles,
+                onRetry = appViewModel::retryBookmarks,
+                onBack = { navController.popBackStack() },
+            )
+        }
         composable("settings") {
             val context = LocalContext.current
             SettingsScreen(
@@ -152,6 +181,7 @@ private fun SignedInNav(appViewModel: AppViewModel) {
                 onPhotoError = appViewModel::showError,
                 onSignOut = { appViewModel.signOut(context) },
                 onDeleteAccount = appViewModel::deleteAccount,
+                onPinnedColumns = appViewModel::setPinnedColumns,
                 onMyBirthday = { navController.navigate("myBirthday") { launchSingleTop = true } },
                 onBlockedPeople = { navController.navigate("blockedPeople") { launchSingleTop = true } },
                 onWhatsNew = { navController.navigate("whatsNew") { launchSingleTop = true } },
@@ -195,6 +225,13 @@ private fun SignedInNav(appViewModel: AppViewModel) {
                 },
                 onSetBlocked = appViewModel::setBlocked,
                 onError = appViewModel::showNotice,
+                bookmarking = ThreadBookmarks(
+                    ids = session.bookmarkedIds,
+                    onAdd = appViewModel::addBookmark,
+                    onRemove = appViewModel::removeBookmark,
+                    opening = session.openingBookmark?.takeIf { it.chatId == chatId },
+                    onOpened = appViewModel::finishOpeningBookmark,
+                ),
                 onBack = if (sideBySide) null else ({ navController.popBackStack() }),
             )
         }

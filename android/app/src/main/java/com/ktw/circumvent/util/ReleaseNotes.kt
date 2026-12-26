@@ -20,6 +20,26 @@ object ReleaseNotes {
     /** Every build's notes, newest first. */
     val all: List<ReleaseNote> = listOf(
         ReleaseNote(
+            build = 6,
+            version = "1.1",
+            date = LocalDate.of(2026, 12, 25),
+            notes = """
+                • Play Trivia in a chat: everyone answers the same questions, and the scores are shown at the end. Trivia shows in the + menu once its questions are ready.
+                • Play Word Guess in a chat: one word a day for everyone, and you get six tries. Enter is on the right of the keyboard.
+                • Play Gem Blitz in a chat: match gems in 20 moves, with the same board for everyone.
+                • Mention someone in a group: type their name or @, pick them from the suggestions, and they get a notification.
+                • Add a Display Name that others see, for every chat or just one.
+                • Pick the font color of your message bubbles in your profile.
+                • A message of just one to three emoji is shown big, without a bubble.
+                • Photos you pick from the gallery now wait in the message box, so you can add text before sending.
+                • Fixed a crash right after sending a photo.
+                • Fixed the phone number box on the sign-in screen moving its cursor while you type.
+                • Less empty space between the keyboard and the message box.
+                • A quick video that reaches 5 seconds now waits for you to tap Send or Cancel.
+                • In My Birthday, the birthday row has an orange icon and a chevron to show it can be edited.
+            """.trimIndent(),
+        ),
+        ReleaseNote(
             build = 5,
             version = "1.0",
             date = LocalDate.of(2026, 12, 24),

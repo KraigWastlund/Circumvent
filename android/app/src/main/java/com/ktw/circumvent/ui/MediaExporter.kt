@@ -9,6 +9,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.ktw.circumvent.data.ExportFiles
 import com.ktw.circumvent.data.Gallery
 import com.ktw.circumvent.util.ExportedMedia
+import com.ktw.circumvent.util.MediaKind
 import com.ktw.circumvent.util.MediaViewerTarget
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -18,6 +19,16 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import java.io.File
+
+/** Why saving a photo or video didn't work, in words for the user. */
+internal object ExportMessages {
+    const val NOT_ALLOWED = "To save photos and videos, allow Yak Yak to use storage in your phone's Settings."
+
+    fun downloadFailed(kind: MediaKind) =
+        "Couldn't download the ${kind.noun}. Check your connection and try again."
+
+    fun saveFailed(kind: MediaKind) = "Couldn't save the ${kind.noun}. Make sure your phone has free space."
+}
 
 /**
  * Saves the photo or video open in the full-screen viewer to the gallery, or gets it ready for the
@@ -53,7 +64,7 @@ class MediaExporter(
         } catch (error: CancellationException) {
             throw error
         } catch (_: Exception) {
-            announce("Couldn't save the ${media.kind.noun}. Make sure your phone has free space.")
+            announce(ExportMessages.saveFailed(media.kind))
         }
     }
 
@@ -75,8 +86,7 @@ class MediaExporter(
         announce("Couldn't share the ${media.kind.noun}.")
     }
 
-    fun onSavingNotAllowed() =
-        announce("To save photos and videos, allow Yak Yak to use storage in your phone's Settings.")
+    fun onSavingNotAllowed() = announce(ExportMessages.NOT_ALLOWED)
 
     /** The viewer went away: don't open a share sheet over whatever came next. */
     fun onViewerClosed() {
@@ -101,7 +111,7 @@ class MediaExporter(
     } catch (error: CancellationException) {
         throw error
     } catch (_: Exception) {
-        announce("Couldn't download the ${media.kind.noun}. Check your connection and try again.")
+        announce(ExportMessages.downloadFailed(media.kind))
         null
     }
 

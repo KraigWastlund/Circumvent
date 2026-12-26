@@ -22,6 +22,7 @@ import androidx.compose.material.icons.outlined.Checklist
 import androidx.compose.material.icons.outlined.GifBox
 import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.PhotoLibrary
+import androidx.compose.material.icons.outlined.SportsEsports
 import androidx.compose.material.icons.outlined.TextFormat
 import androidx.compose.material.icons.outlined.Videocam
 import androidx.compose.material3.DropdownMenu
@@ -50,18 +51,28 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.ktw.circumvent.model.GameKind
 import com.ktw.circumvent.model.MessageEffect
 import kotlin.math.floor
 import kotlinx.coroutines.flow.drop
 
-/** One row of the + menu. */
-class ComposerMenuItem(val label: String, val icon: ImageVector, val onClick: () -> Unit)
+/** One row of the + menu. With [choices] it shows those instead, and [onClick] does nothing. */
+class ComposerMenuItem(
+    val label: String,
+    val icon: ImageVector? = null,
+    val choices: List<ComposerMenuItem> = emptyList(),
+    /** Shown as a heading above the first row that has it. */
+    val section: String? = null,
+    val onClick: () -> Unit = {},
+)
 
 /** What the + button offers. Leave out what doesn't work (yet); with nothing left there is no button. */
 class ComposerMenu(
@@ -69,12 +80,16 @@ class ComposerMenu(
     private val onTakePhoto: (() -> Unit)? = null,
     private val onTakeVideo: (() -> Unit)? = null,
     private val onGif: (() -> Unit)? = null,
+    /** Starts a game. */
+    private val onGame: ((GameKind) -> Unit)? = null,
     private val onLists: (() -> Unit)? = null,
     private val onFormat: (() -> Unit)? = null,
     /** The draft has formatting, which the message box itself doesn't show. */
     val hasFormatting: Boolean = false,
     /** Goes with the draft; was chosen in the formatting editor. */
     private val effect: MessageEffect? = null,
+    /** Enough questions are loaded (`GameRepository.observeTriviaReady`). Without them there is no Trivia row. */
+    private val isTriviaReady: Boolean = false,
 ) {
     /** Marks the + button when the draft has more than the message box shows. */
     val badge: String? get() = effect?.symbol ?: "Aa".takeIf { hasFormatting }
@@ -84,18 +99,39 @@ class ComposerMenu(
         get() = listOfNotNull("formatting".takeIf { hasFormatting }, effect?.let { "the ${it.label} effect" })
             .takeIf { it.isNotEmpty() }?.joinToString(" and ", prefix = "Draft has ")
 
+    /** By category. A game with levels has one row, with the levels behind it. */
+    private val games: List<ComposerMenuItem>
+        get() {
+            val start = onGame ?: return emptyList()
+            return GameKind.all
+                .filter { isTriviaReady || it !is GameKind.TriviaGame }
+                .sortedBy { it.category }
+                .groupBy { it.name }
+                .map { (name, kinds) ->
+                    val kind = kinds.first()
+                    val levels = kinds.filterIsInstance<GameKind.TriviaGame>()
+                        .map { ComposerMenuItem(it.level.label) { start(it) } }
+                    ComposerMenuItem(name, kind.icon, levels, kind.category.label) { if (levels.isEmpty()) start(kind) }
+                }
+        }
+
     val items: List<ComposerMenuItem>
         get() = listOfNotNull(
-            onPhotoLibrary?.let { ComposerMenuItem("Photo Library", Icons.Outlined.PhotoLibrary, it) },
+            onPhotoLibrary?.let { ComposerMenuItem("Photo Library", Icons.Outlined.PhotoLibrary, onClick = it) },
             // Two rows: Android's camera apps take either photos or videos for another app.
-            onTakePhoto?.let { ComposerMenuItem("Take Photo", Icons.Outlined.PhotoCamera, it) },
-            onTakeVideo?.let { ComposerMenuItem("Take Video", Icons.Outlined.Videocam, it) },
-            onGif?.let { ComposerMenuItem("GIF", Icons.Outlined.GifBox, it) },
-            onLists?.let { ComposerMenuItem("Lists", Icons.Outlined.Checklist, it) },
+            onTakePhoto?.let { ComposerMenuItem("Take Photo", Icons.Outlined.PhotoCamera, onClick = it) },
+            onTakeVideo?.let { ComposerMenuItem("Take Video", Icons.Outlined.Videocam, onClick = it) },
+            onGif?.let { ComposerMenuItem("GIF", Icons.Outlined.GifBox, onClick = it) },
+            games.takeIf { it.isNotEmpty() }?.let { ComposerMenuItem("Games", Icons.Outlined.SportsEsports, it) },
+            onLists?.let { ComposerMenuItem("Lists", Icons.Outlined.Checklist, onClick = it) },
             onFormat?.let {
-                ComposerMenuItem(if (badge != null) "Edit Formatting" else "Format Text", Icons.Outlined.TextFormat, it)
+                ComposerMenuItem(if (badge != null) "Edit Formatting" else "Format Text", Icons.Outlined.TextFormat, onClick = it)
             },
         )
+
+    /** The choices behind the [rows] that were tapped, or the whole menu when one of them is gone meanwhile. */
+    fun itemsBehind(rows: List<String>): List<ComposerMenuItem> =
+        rows.fold(items) { shown, label -> shown.firstOrNull { it.label == label }?.choices ?: return items }
 }
 
 internal const val COMPOSER_MAX_LINES = 7
@@ -126,6 +162,8 @@ fun MessageComposer(
     onSend: () -> Unit,
     onPastePictures: (PastedPictures) -> Unit,
     modifier: Modifier = Modifier,
+    /** Picked photos or videos are above the message box, and can be sent without text. */
+    hasMedia: Boolean = false,
     /** Null when voice messages can't be recorded. */
     voice: VoiceControls? = null,
     /** Null without a front camera. */
@@ -140,7 +178,7 @@ fun MessageComposer(
         // Only changes: coming back to a chat with a draft isn't typing.
         snapshotFlow { draft.text }.drop(1).collect { currentOnDraftChanged(it) }
     }
-    val canSend by remember(draft) { derivedStateOf { draft.fieldState.text.isNotBlank() } }
+    val hasText by remember(draft) { derivedStateOf { draft.fieldState.text.isNotBlank() } }
 
     Row(modifier.composerBar().fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.Bottom) {
         val isRecordingVoice = voice?.recorder?.isActive == true
@@ -181,7 +219,7 @@ fun MessageComposer(
             enabled = when {
                 isRecordingVideo -> !video.recorder.isHeld
                 isRecordingVoice -> !voice.recorder.isHeld
-                else -> canSend
+                else -> hasText || hasMedia
             },
             onClick = {
                 when {
@@ -190,7 +228,7 @@ fun MessageComposer(
                     else -> onSend()
                 }
             },
-            onLongClick = onChooseEffect.takeUnless { isRecording },
+            onLongClick = onChooseEffect.takeIf { hasText && !isRecording },
         )
     }
 }
@@ -244,10 +282,16 @@ private fun MessageBox(
         ComposerContentListener(resolver, onText = draft::willPaste, onPictures = { currentOnPastePictures(it) })
     }
 
+    val accent = MaterialTheme.colorScheme.primary
+    val mentionHighlight = remember(draft, accent) {
+        draft.mentionHighlight(SpanStyle(color = accent, background = accent.copy(alpha = 0.12f)))
+    }
+
     BasicTextField(
         state = draft.fieldState,
         modifier = modifier.contentReceiver(contentListener),
         inputTransformation = draft.inputFilter,
+        outputTransformation = mentionHighlight,
         textStyle = style,
         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
         lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = maxLines),
@@ -275,9 +319,14 @@ private fun AttachmentButton(menu: ComposerMenu) {
     val items = menu.items
     if (items.isEmpty()) return
     var isOpen by remember { mutableStateOf(false) }
+    // The rows that were tapped to get to the choices that show, in place of the whole menu.
+    var openRows by remember { mutableStateOf(emptyList<String>()) }
     Box {
         IconButton(
-            onClick = { isOpen = true },
+            onClick = {
+                openRows = emptyList()
+                isOpen = true
+            },
             modifier = Modifier.composerButtonBacking().semantics {
                 menu.draftState?.let { stateDescription = it }
             },
@@ -301,16 +350,30 @@ private fun AttachmentButton(menu: ComposerMenu) {
             )
         }
         DropdownMenu(expanded = isOpen, onDismissRequest = { isOpen = false }) {
-            items.forEach { item ->
+            val rows = menu.itemsBehind(openRows)
+            rows.forEachIndexed { index, item ->
+                item.section?.takeIf { it != rows.getOrNull(index - 1)?.section }?.let { MenuHeading(it) }
                 DropdownMenuItem(
                     text = { Text(item.label) },
-                    leadingIcon = { Icon(item.icon, contentDescription = null) },
+                    leadingIcon = item.icon?.let { icon -> { Icon(icon, contentDescription = null) } },
                     onClick = {
-                        isOpen = false
-                        item.onClick()
+                        if (item.choices.isNotEmpty()) {
+                            openRows = openRows + item.label
+                        } else {
+                            isOpen = false
+                            item.onClick()
+                        }
                     },
                 )
             }
         }
     }
 }
+
+@Composable
+private fun MenuHeading(text: String) = Text(
+    text,
+    style = MaterialTheme.typography.labelLarge,
+    color = MaterialTheme.colorScheme.primary,
+    modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 4.dp).semantics { heading() },
+)

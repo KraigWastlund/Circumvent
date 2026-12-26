@@ -14,8 +14,8 @@ data class MessageCursor(val id: String, val createdAt: Timestamp)
 
 /** Which part of a chat one listener covers. */
 sealed interface MessageRange {
-    /** The newest messages; the range moves along as messages arrive. */
-    data class Newest(val limit: Int) : MessageRange
+    /** The newest messages, only those after [afterEpochMs] if given; the range moves along as messages arrive. */
+    data class Newest(val limit: Int, val afterEpochMs: Long? = null) : MessageRange
 
     /** This message and everything after it. */
     data class From(val start: MessageCursor) : MessageRange
