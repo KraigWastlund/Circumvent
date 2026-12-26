@@ -236,6 +236,14 @@ It needs `gcloud auth login` with access to the project. By hand in the Firebase
 
 The chat list shows photos sent in the user's chats on today's date in earlier years, and nothing when there are none. For each chat and earlier year since the chat was created, `OnThisDayPhotos` listens to that one day's messages (a `createdAt` range, so no composite index is needed). Only photos the server has confirmed are shown, so a photo deleted while the phone was offline never comes back. Photos from blocked people are left out.
 
+## Apple Watch app (watchOS 10 or later)
+
+- The target `WatchApp` (`com.ktw.circumvent.watchkitapp`) is embedded in the iPhone app and installs with it. `WatchWidget` in it is the complication and Smart Stack widget with the unread count. The version numbers of both must match the app's; `WatchPayloadTests` checks that.
+- The watch never signs in and has no Firebase. It asks the iPhone over WatchConnectivity (`ios/Shared/WatchLink.swift`), and `WatchBridge` answers with the iPhone's own sign-in and message keys, also when iOS only woke the app in the background. While a chat is open on the watch, the iPhone listens to it, sends changes, and marks it read.
+- The chat list and the last chats opened stay on the watch, so they can be read without the iPhone, until sign-out. A message written without the iPhone nearby waits and is sent later. The watch picks the message's ID, so one that arrives twice is sent once.
+- Pushes go to the iPhone, and iOS passes them on to the watch. Reply and the three reactions on a message notification are handled by the iPhone app, wherever they are tapped, so they are on the iPhone's notifications too.
+- Pushes with a badge set `content-available`, which wakes the iPhone app for a moment to pass the count on to the complication.
+
 ## Direct message notifications (iOS)
 
 - Messages in 1:1 chats arrive as iOS communication notifications: the sender's profile photo (or colored initials) with a small app icon on it. Group messages and reminders look as before.

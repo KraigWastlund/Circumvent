@@ -27,6 +27,15 @@ final class NotificationReplySender {
         var removeNotice: (_ id: String) -> Void
     }
 
+    enum Outcome: Equatable {
+        case sent
+        /// No connection. Goes out later.
+        case waiting
+        case failed
+        /// Signed out, or nothing to send.
+        case unavailable
+    }
+
     private let store: NotificationReplyStore
     private let actions: Actions
     /// iOS gives about 30 seconds in the background to handle a notification action.
@@ -42,14 +51,18 @@ final class NotificationReplySender {
 
     /// Returns when the reply was sent or refused, or after `timeout`, having told the person
     /// if it isn't sent.
-    func send(_ typed: String, chatId: String?, uid: String?) async {
+    /// - Parameter messageId: For a message from the watch, which already has an ID.
+    @discardableResult
+    func send(_ typed: String, chatId: String?, uid: String?, messageId: String? = nil) async -> Outcome {
         let text = typed.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { return }
+        guard !text.isEmpty else { return .unavailable }
         guard let chatId, let uid else {
             actions.showNotice(UUID().uuidString, chatId, text, .unavailable)
-            return
+            return .unavailable
         }
-        let reply = NotificationReply(id: actions.newMessageId(chatId), chatId: chatId, uid: uid, text: text)
+        let reply = NotificationReply(
+            id: messageId ?? actions.newMessageId(chatId), chatId: chatId, uid: uid, text: text
+        )
         store.save(reply)
         inProgress.insert(reply.id)
 
@@ -68,7 +81,9 @@ final class NotificationReplySender {
         timer.cancel()
         if inProgress.contains(reply.id) {
             actions.showNotice(reply.id, chatId, text, .waiting)
+            return .waiting
         }
+        return store.all.contains { $0.id == reply.id && $0.state == .failed } ? .failed : .sent
     }
 
     private func deliver(_ reply: NotificationReply, deadline: Date) async {
@@ -130,7 +145,7 @@ final class NotificationReplySender {
 
 /// Lets one caller wait for whichever of several tasks finishes first.
 @MainActor
-private final class Wait {
+final class Wait {
     private var isFinished = false
     private var continuation: CheckedContinuation<Void, Never>?
 
@@ -146,6 +161,19 @@ private final class Wait {
     }
 }
 
+extension NotificationReplySender {
+    /// Whoever answers or reacts has read the chat. The badge still has the push's count.
+    static func markRead(chatId: String, uid: String) async {
+        let chats = ChatRepository()
+        try? await chats.markRead(chatId: chatId, uid: uid)
+        guard let list = try? await chats.fetchChats(uid: uid) else { return }
+        PushNotificationService.shared.updateBadge(count: ReadReceiptLogic.badgeCount(chats: list, currentUid: uid))
+        PushNotificationService.shared.clearReadNotifications(
+            readAt: ReadReceiptLogic.readTimes(chats: list, currentUid: uid)
+        )
+    }
+}
+
 extension NotificationReplySender.Actions {
     static var live: Self {
         let chats = ChatRepository()
@@ -158,16 +186,7 @@ extension NotificationReplySender.Actions {
             },
             wasSent: { await chats.wasMessageSent(chatId: $0.chatId, messageId: $0.id) },
             afterSending: { reply in
-                // Whoever answers has read the chat. The badge still has the push's count.
-                try? await chats.markRead(chatId: reply.chatId, uid: reply.uid)
-                if let list = try? await chats.fetchChats(uid: reply.uid) {
-                    PushNotificationService.shared.updateBadge(
-                        count: ReadReceiptLogic.badgeCount(chats: list, currentUid: reply.uid)
-                    )
-                    PushNotificationService.shared.clearReadNotifications(
-                        readAt: ReadReceiptLogic.readTimes(chats: list, currentUid: reply.uid)
-                    )
-                }
+                await NotificationReplySender.markRead(chatId: reply.chatId, uid: reply.uid)
             },
             showNotice: { id, chatId, text, notice in
                 let content = UNMutableNotificationContent()

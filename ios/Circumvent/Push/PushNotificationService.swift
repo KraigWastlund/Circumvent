@@ -18,6 +18,9 @@ final class PushNotificationService: NSObject, UNUserNotificationCenterDelegate,
     private let deviceIdKey = "circumvent.deviceId"
     var onOpenChat: ((String) -> Void)?
 
+    /// iOS shows at most four buttons, and Reply is the first.
+    static let reactions: [Tapback] = [.heart, .thumbsUp, .laugh]
+
     private override init() {
         super.init()
     }
@@ -45,7 +48,14 @@ final class PushNotificationService: NSObject, UNUserNotificationCenterDelegate,
                         textInputButtonTitle: "Send",
                         textInputPlaceholder: "Yak"
                     )
-                ],
+                ] + Self.reactions.map {
+                    // Also the buttons on Apple Watch, where iOS hands them to this app.
+                    UNNotificationAction(
+                        identifier: NotificationRouting.reactionAction($0.emoji),
+                        title: $0.emoji,
+                        options: [.authenticationRequired]
+                    )
+                },
                 intentIdentifiers: []
             )
         ])
@@ -91,6 +101,7 @@ final class PushNotificationService: NSObject, UNUserNotificationCenterDelegate,
 
     func updateBadge(count: Int) {
         UNUserNotificationCenter.current().setBadgeCount(count)
+        Task { @MainActor in WatchBridge.shared.unreadChanged(count) }
     }
 
     /// Takes a chat's notifications off the lock screen and out of Notification Center.
@@ -170,10 +181,13 @@ final class PushNotificationService: NSObject, UNUserNotificationCenterDelegate,
         _ center: UNUserNotificationCenter,
         didReceive response: UNNotificationResponse
     ) async {
-        let chatId = NotificationRouting.chatId(from: response.notification.request.content.userInfo)
+        let userInfo = response.notification.request.content.userInfo
+        let chatId = NotificationRouting.chatId(from: userInfo)
         if let reply = response as? UNTextInputNotificationResponse,
            reply.actionIdentifier == NotificationRouting.replyAction {
             await sendReply(reply.userText, chatId: chatId)
+        } else if let emoji = NotificationRouting.reaction(fromAction: response.actionIdentifier) {
+            await react(emoji, chatId: chatId, messageId: NotificationRouting.messageId(from: userInfo))
         } else if let chatId {
             await MainActor.run {
                 onOpenChat?(chatId)
@@ -188,11 +202,32 @@ final class PushNotificationService: NSObject, UNUserNotificationCenterDelegate,
         await NotificationReplySender.shared.send(text, chatId: chatId, uid: Auth.auth().currentUser?.uid)
         task.end()
     }
+
+    /// Like a reply, a reaction means that the chat was read.
+    @MainActor
+    private func react(_ emoji: String, chatId: String?, messageId: String?) async {
+        let task = BackgroundTask(name: "Notification reaction")
+        defer { task.end() }
+        guard let chatId, let messageId, let tapback = Tapback(rawValue: emoji),
+              let uid = Auth.auth().currentUser?.uid,
+              await MessageReactionSender.set(tapback, chatId: chatId, messageId: messageId, uid: uid)
+        else {
+            let content = UNMutableNotificationContent()
+            content.title = "Reaction not saved"
+            content.body = "Open the chat to try again."
+            if let chatId { content.userInfo = [NotificationRouting.chatIdKey: chatId] }
+            try? await UNUserNotificationCenter.current().add(
+                UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)
+            )
+            return
+        }
+        await NotificationReplySender.markRead(chatId: chatId, uid: uid)
+    }
 }
 
 /// Background time from iOS, given back by `end` or when it runs out.
 @MainActor
-private final class BackgroundTask {
+final class BackgroundTask {
     private var id = UIBackgroundTaskIdentifier.invalid
 
     init(name: String) {
