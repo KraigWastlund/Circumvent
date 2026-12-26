@@ -21,6 +21,7 @@ import {gameSecretsId} from "./games";
 import {LINKS_KIND} from "./links";
 import {SPRINT_KIND} from "./sprint2048";
 import {SUDOKU_KIND} from "./sudokuMini";
+import {withoutPerson, WORD_BOMB_KIND, type Bomb} from "./wordBomb";
 import {WORD_GUESS_KIND} from "./wordGuess";
 import {WORD_HUNT_KIND} from "./wordHunt";
 import {requireAuthUid, type CallableRequestLike} from "./members";
@@ -159,6 +160,11 @@ export async function leaveGames(db: Firestore, uid: string): Promise<void> {
       // Read first, so this takes turns with someone else's answers to the same game.
       const [game, results, secrets] = await tx.getAll(ref, resultsRef, secretsRef);
       const kind = game.get("kind");
+      if (kind === WORD_BOMB_KIND) {
+        const bomb = withoutPerson(game.get("bomb") as Bomb, uid, Date.now(), Math.random);
+        tx.update(ref, {bomb, playerIds: FieldValue.arrayRemove(uid), playedIds: FieldValue.arrayRemove(uid)});
+        return;
+      }
       const [inResults, inSecrets] = FIELDS_BY_PERSON[kind] ?? [["scores"], ["picks"]];
       if (game.exists) {
         tx.update(ref, {playerIds: FieldValue.arrayRemove(uid), playedIds: FieldValue.arrayRemove(uid)});

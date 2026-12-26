@@ -11,6 +11,7 @@ enum GameCard: Codable, Equatable, Hashable, Sendable {
     case links(gameId: String)
     case sprint2048(gameId: String)
     case sudokuMini(gameId: String)
+    case wordBomb(gameId: String)
     /// Broken, or a kind or level of game this app version doesn't know: shows the message's text.
     case unsupported
 
@@ -22,6 +23,7 @@ enum GameCard: Codable, Equatable, Hashable, Sendable {
     static let linksKind = "links"
     static let sprint2048Kind = "sprint2048"
     static let sudokuMiniKind = "sudokuMini"
+    static let wordBombKind = "wordBomb"
 
     static func decode(_ value: Any?) -> GameCard? {
         guard let value else { return nil }
@@ -43,6 +45,8 @@ enum GameCard: Codable, Equatable, Hashable, Sendable {
             return .sprint2048(gameId: id)
         case sudokuMiniKind:
             return .sudokuMini(gameId: id)
+        case wordBombKind:
+            return .wordBomb(gameId: id)
         default:
             return .unsupported
         }
@@ -58,6 +62,7 @@ enum GameMode: Equatable, Hashable, Sendable {
     case links
     case sprint2048
     case sudokuMini
+    case wordBomb
 
     /// For the card and the game's screens.
     var title: String {
@@ -69,6 +74,7 @@ enum GameMode: Equatable, Hashable, Sendable {
         case .links: return Links.title
         case .sprint2048: return Sprint2048.title
         case .sudokuMini: return SudokuMini.title
+        case .wordBomb: return WordBomb.title
         }
     }
 
@@ -82,6 +88,7 @@ enum GameMode: Equatable, Hashable, Sendable {
         case .links: return Links.title
         case .sprint2048: return Sprint2048.title
         case .sudokuMini: return SudokuMini.title
+        case .wordBomb: return WordBomb.title
         }
     }
 
@@ -94,22 +101,24 @@ enum GameMode: Equatable, Hashable, Sendable {
         case .links: return "link"
         case .sprint2048: return "square.grid.2x2"
         case .sudokuMini: return "number.square"
+        case .wordBomb: return "flame"
         }
     }
 
-    /// Swiping is part of these, so they cover the screen instead of being a sheet.
-    var coversScreen: Bool { self == .gemBlitz || self == .wordHunt || self == .sprint2048 }
+    /// These cover the screen instead of being a sheet: swiping is part of them, or in Word Bomb,
+    /// pulling the sheet away by accident would cost a life.
+    var coversScreen: Bool { self == .gemBlitz || self == .wordHunt || self == .sprint2048 || self == .wordBomb }
 
     /// Someone who left goes on where they were, unlike in Trivia, which starts over.
     var canGoOn: Bool {
         switch self {
         case .trivia: return false
-        case .wordGuess, .gemBlitz, .wordHunt, .links, .sprint2048, .sudokuMini: return true
+        case .wordGuess, .gemBlitz, .wordHunt, .links, .sprint2048, .sudokuMini, .wordBomb: return true
         }
     }
 }
 
-/// A chat has one game each of every kind but Trivia a day. This is how today's stands for
+/// A chat has one game each of every kind but Trivia and Word Bomb a day. This is how today's stands for
 /// someone who asked for a new one. The names are what the server sends.
 enum TodaysGame: String, Sendable {
     /// They can still play it.
@@ -148,6 +157,8 @@ struct TriviaGame: Equatable, Sendable {
     var playerIds: [String] = []
     /// In the order they played.
     var playedIds: [String] = []
+    /// Only in Word Bomb, which everyone plays at the same time.
+    var bomb: BombState?
 
     /// Whether this person has a place, or can still take one.
     func hasPlace(for uid: String) -> Bool {
@@ -168,11 +179,17 @@ extension TriviaGame {
               [
                   GameCard.triviaKind, GameCard.wordGuessKind, GameCard.gemBlitzKind, GameCard.wordHuntKind,
                   GameCard.linksKind, GameCard.sprint2048Kind, GameCard.sudokuMiniKind,
+                  GameCard.wordBombKind,
               ].contains(kind),
               let status = data["status"] as? String, ["open", "finished"].contains(status),
               let playerIds = data["playerIds"] as? [String],
               let playedIds = data["playedIds"] as? [String] else { return nil }
-        self.init(isFinished: status == "finished", playerIds: playerIds, playedIds: playedIds)
+        var bomb: BombState?
+        if kind == GameCard.wordBombKind {
+            bomb = BombState(data: data["bomb"])
+            if bomb == nil { return nil }
+        }
+        self.init(isFinished: status == "finished", playerIds: playerIds, playedIds: playedIds, bomb: bomb)
     }
 }
 
@@ -310,7 +327,7 @@ enum GameEntry: Decodable, Equatable, Sendable {
 enum GameFailure: Error, Equatable, Sendable {
     /// Codes the server sends in the error's details.
     enum Reason: String, CaseIterable, Sendable {
-        case full, ended, deleted, notReady, nobodyToPlay, unavailable, notJoined, notAWord
+        case full, ended, deleted, notReady, nobodyToPlay, unavailable, notJoined, notAWord, needsPlayers
     }
 
     case refused(Reason)
@@ -332,6 +349,7 @@ enum GameFailure: Error, Equatable, Sendable {
         case .refused(.unavailable): return "Games aren't available in this chat right now."
         case .refused(.notJoined): return "You don't have a place in this game any more. Close it and tap Play again."
         case .refused(.notAWord): return "That's not in the word list."
+        case .refused(.needsPlayers): return "At least two people need to have the game open."
         case .offline: return "Games need a connection. Check yours and try again."
         case .signedOut: return "Sign in again to continue."
         case .notAMember: return "You're no longer in this chat."
@@ -359,7 +377,8 @@ struct FollowedGame: Equatable, Sendable {
     var areResultsUnavailable = false
 
     func hasPlayed(_ uid: String) -> Bool { game?.playedIds.contains(uid) == true }
-    func canReadResults(_ uid: String) -> Bool { game?.isFinished == true || hasPlayed(uid) }
+    /// Word Bomb has none: how it stands is in the game itself.
+    func canReadResults(_ uid: String) -> Bool { game?.bomb == nil && (game?.isFinished == true || hasPlayed(uid)) }
 }
 
 /// Where games come from. Each function starts listening and returns how to stop, and reports
@@ -548,6 +567,10 @@ struct GameCardState: Equatable, Sendable {
     init(_ followed: FollowedGame?, mode: GameMode = .trivia(.mixed), uid: String, name: (String) -> String?) {
         guard let game = followed?.game else {
             self.init(status: followed?.isUnavailable == true ? "This game can't be opened right now" : "Loading…")
+            return
+        }
+        if let bomb = game.bomb {
+            self = WordBombText.card(game, bomb: bomb, uid: uid, name: name)
             return
         }
         let count = game.playedIds.count

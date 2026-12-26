@@ -134,7 +134,10 @@ final class ChatGameTests: XCTestCase {
     }
 
     func testEveryRefusalIsKnownAndHasAMessage() throws {
-        let refusals = try XCTUnwrap(Self.contract()["refusals"] as? [String: String])
+        let contract = try Self.contract()
+        var refusals = try XCTUnwrap(contract["refusals"] as? [String: String])
+        let wordBomb = try XCTUnwrap(contract["wordBomb"] as? [String: Any])
+        refusals.merge(try XCTUnwrap(wordBomb["refusals"] as? [String: String])) { first, _ in first }
         XCTAssertEqual(Set(refusals.keys), Set(GameFailure.Reason.allCases.map(\.rawValue)))
         for (code, sentence) in refusals {
             let failure = GameFailure(functionsError(.failedPrecondition, sentence, reason: code))
@@ -701,7 +704,7 @@ final class ChatGameTests: XCTestCase {
     func testMenuOffersTriviaAtEveryLevel() async throws {
         try await open(menu()) { menu in
             let game = try XCTUnwrap(menu.children.first { $0.title == "Game" } as? UIMenu)
-            XCTAssertEqual(game.children.map(\.title), ["Trivia", "Word Guess", "Gem Blitz", "Word Hunt", "Links", "2048 Sprint", "Sudoku Mini"])
+            XCTAssertEqual(game.children.map(\.title), ["Trivia", "Word Guess", "Gem Blitz", "Word Hunt", "Links", "2048 Sprint", "Sudoku Mini", "Word Bomb"])
             let trivia = try XCTUnwrap(game.children.first as? UIMenu)
             XCTAssertEqual(trivia.children.map(\.title), ["Easy", "Medium", "Hard", "Mixed"])
         }
@@ -711,7 +714,7 @@ final class ChatGameTests: XCTestCase {
     func testMenuLeavesOutTriviaWithoutQuestions() async throws {
         try await open(menu(trivia: false)) { menu in
             let game = try XCTUnwrap(menu.children.first { $0.title == "Game" } as? UIMenu)
-            XCTAssertEqual(game.children.map(\.title), ["Word Guess", "Gem Blitz", "Word Hunt", "Links", "2048 Sprint", "Sudoku Mini"])
+            XCTAssertEqual(game.children.map(\.title), ["Word Guess", "Gem Blitz", "Word Hunt", "Links", "2048 Sprint", "Sudoku Mini", "Word Bomb"])
         }
     }
 

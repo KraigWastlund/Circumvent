@@ -529,7 +529,8 @@ struct ChatThreadView: View {
         .modifier(GameSheetPresenter(
             openGame: $openGame, chatId: chatId, feed: gameFeed, follower: gameFollower,
             repository: repository, gameRepository: gameRepository,
-            name: { displayName(for: $0) }
+            name: { displayName(for: $0) },
+            avatar: { gameAvatar(for: $0) }
         ))
         .sheet(isPresented: $showPaywall) { PaywallView() }
         .sheet(item: $advancedDraft) { advanced in
@@ -2047,6 +2048,16 @@ struct ChatThreadView: View {
         )
     }
 
+    /// For the circle of players in Word Bomb.
+    private func gameAvatar(for uid: String) -> MessageSenderAvatar {
+        let profile = appSession.profile(for: uid)
+        return MessageSenderAvatar(
+            name: TriviaText.shownName(displayName(for: uid)),
+            colorHex: profile?.avatarColor ?? AvatarPalette.colors[0],
+            photoURL: profile?.photoURL
+        )
+    }
+
     private func gameCardAppeared(_ message: Message) {
         if let gameId = message.gameId { gameFollower.cardAppeared(gameId, feed: gameFeed) }
     }
@@ -2918,6 +2929,7 @@ private struct GameSheetPresenter: ViewModifier {
     let repository: ChatRepository
     let gameRepository: GameRepository
     let name: (String) -> String?
+    let avatar: (String) -> MessageSenderAvatar
 
     /// The open game while it is one of these, so each kind of presentation has its own.
     private func opened(_ includes: @escaping (GameMode) -> Bool) -> Binding<OpenGame?> {
@@ -2975,7 +2987,7 @@ private struct GameSheetPresenter: ViewModifier {
                         name: name,
                         listenToCard: listenToCard
                     )
-                case .gemBlitz, .wordHunt, .sprint2048:
+                case .gemBlitz, .wordHunt, .sprint2048, .wordBomb:
                     EmptyView()
                 }
             }
@@ -3002,6 +3014,14 @@ private struct GameSheetPresenter: ViewModifier {
                         followed: follower.games[open.id],
                         uid: feed.uid,
                         name: name,
+                        listenToCard: cardListener(open.id)
+                    )
+                case .wordBomb:
+                    WordBombCover(
+                        play: WordBombPlay(chatId: chatId, gameId: open.id, uid: feed.uid, server: gameRepository),
+                        followed: follower.games[open.id],
+                        name: name,
+                        avatar: avatar,
                         listenToCard: cardListener(open.id)
                     )
                 default:

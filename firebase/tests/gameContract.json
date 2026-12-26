@@ -908,5 +908,64 @@
       "three": "Ann, Ben and Cat tied at Sudoku Mini in 2:00:09"
     },
     "startedNotification": "Started a game of Sudoku Mini"
+  },
+  "wordBomb": {
+    "about": "Word Bomb. The refusals above, and the ones here. Everyone plays at once, so how it stands is in bomb in the game's document, live for every member of the chat; there are no results. All times in it are milliseconds on the server's clock: now in every reply tells how far off the phone's own is. The app sends join when the game's screen opens (and again whenever circle doesn't have its user while it is open), leave when it closes, start for the next round, word with a word for turn, and boom a second after endsAt of turn. A word that isn't taken comes back with problem. turn goes up with every word and every boom, and last says which it was. startGame replies with already when a game is being played right now.",
+    "startGame": {
+      "request": {"chatId": "chat1", "kind": "wordBomb"},
+      "reply": {"gameId": "game1"},
+      "replyWhenStarted": {"gameId": "game1", "already": "started"}
+    },
+    "playWordBomb": {
+      "join": {"chatId": "chat1", "gameId": "game1", "action": "join"},
+      "leave": {"chatId": "chat1", "gameId": "game1", "action": "leave"},
+      "start": {"chatId": "chat1", "gameId": "game1", "action": "start"},
+      "word": {"chatId": "chat1", "gameId": "game1", "action": "word", "turn": 1, "word": "station"},
+      "boom": {"chatId": "chat1", "gameId": "game1", "action": "boom", "turn": 1},
+      "reply": {"now": 1767268800000},
+      "replyWithProblem": {"now": 1767268800000, "problem": "notAWord"}
+    },
+    "problems": ["missesCombo", "usedWord", "notAWord", "tooLate"],
+    "refusals": {"needsPlayers": "At least two people need to have the game open."},
+    "card": {
+      "senderId": "ann",
+      "type": "text",
+      "text": "Ann started Word Bomb. Update Yak Yak to play.",
+      "game": {"id": "game1", "kind": "wordBomb"},
+      "createdAt": "2026-01-01T12:00:00Z"
+    },
+    "chatPreview": "Word Bomb",
+    "startedNotification": "Started a game of Word Bomb",
+    "newGame": {
+      "kind": "wordBomb",
+      "status": "open",
+      "playerIds": [],
+      "playedIds": [],
+      "createdAt": "2026-01-01T12:00:00Z",
+      "finishBy": "2026-01-02T12:00:00Z",
+      "bomb": {
+        "phase": "waiting", "round": 0, "circle": [], "players": [], "lives": {}, "turn": 0, "turnUid": null, "combo": null,
+        "startsAt": 0, "endsAt": 0, "usedWords": [], "heard": [], "last": null, "winner": null, "wins": {},
+        "activeAt": 1767268800000
+      }
+    },
+    "afterAWord": {
+      "phase": "round", "round": 1, "circle": ["ann", "ben"], "players": ["ann", "ben"], "lives": {"ann": 3, "ben": 3},
+      "turn": 2, "turnUid": "ben", "combo": "er", "startsAt": 1767268805300, "endsAt": 1767268819900,
+      "usedWords": ["station"], "heard": ["ann"], "last": {"kind": "word", "uid": "ann", "word": "station"},
+      "winner": null, "wins": {}, "activeAt": 1767268805000
+    },
+    "afterABoom": {
+      "phase": "round", "round": 1, "circle": ["ann", "ben"], "players": ["ann", "ben"], "lives": {"ann": 3, "ben": 2},
+      "turn": 3, "turnUid": "ann", "combo": "in", "startsAt": 1767268822900, "endsAt": 1767268837500,
+      "usedWords": ["station"], "heard": ["ann"], "last": {"kind": "boom", "uid": "ben", "combo": "er"},
+      "winner": null, "wins": {}, "activeAt": 1767268820900
+    },
+    "afterTheRound": {
+      "phase": "waiting", "round": 1, "circle": ["ann", "cat"], "players": ["ann", "ben"], "lives": {"ann": 3, "ben": 0},
+      "turn": 7, "turnUid": null, "combo": null, "startsAt": 1767268857300, "endsAt": 1767268861300,
+      "usedWords": ["station", "winter", "bring"], "heard": ["ann"], "last": {"kind": "boom", "uid": "ben", "combo": "te"},
+      "winner": "ann", "wins": {"ann": 1}, "activeAt": 1767268862300
+    }
   }
 }
