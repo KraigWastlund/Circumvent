@@ -6,20 +6,27 @@ import androidx.lifecycle.viewModelScope
 import com.google.firebase.auth.FirebaseAuth
 import com.ktw.circumvent.data.AvatarImages
 import com.ktw.circumvent.data.BirthdayRepository
+import com.ktw.circumvent.data.BookmarkRepository
 import com.ktw.circumvent.data.ChatKeys
 import com.ktw.circumvent.data.ChatRepository
+import com.ktw.circumvent.data.GemMoves
+import com.ktw.circumvent.data.HuntWords
 import com.ktw.circumvent.data.MediaOutbox
 import com.ktw.circumvent.data.MessageDrafts
 import com.ktw.circumvent.data.ModerationRepository
 import com.ktw.circumvent.data.PublicProfileListeners
 import com.ktw.circumvent.data.Reading
 import com.ktw.circumvent.data.ServerErrors
+import com.ktw.circumvent.data.SprintMoves
+import com.ktw.circumvent.data.SudokuBoards
 import com.ktw.circumvent.data.UserRepository
 import com.ktw.circumvent.data.keepAsking
 import com.ktw.circumvent.data.keepListening
 import com.ktw.circumvent.model.Birthday
+import com.ktw.circumvent.model.Bookmark
 import com.ktw.circumvent.model.Chat
 import com.ktw.circumvent.model.GroupInvite
+import com.ktw.circumvent.model.Message
 import com.ktw.circumvent.model.ProfileEdit
 import com.ktw.circumvent.model.PublicProfile
 import com.ktw.circumvent.model.UserProfile
@@ -27,6 +34,7 @@ import com.ktw.circumvent.model.publicCard
 import com.ktw.circumvent.push.PushNotifications
 import com.ktw.circumvent.util.AccountDeletion
 import com.ktw.circumvent.util.ChatIdentity
+import com.ktw.circumvent.util.shownIn
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -36,6 +44,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
@@ -74,7 +83,15 @@ data class SessionState(
     /** Shown in a dialog, whatever screen is open. */
     val notice: String? = null,
     val pendingChatId: String? = null,
+    /** Newest first. Null until they have been read. */
+    val bookmarks: List<Bookmark>? = null,
+    /** Why the bookmarks can't be read. They are retried, and [bookmarks] keeps what it had. */
+    val bookmarksError: String? = null,
+    /** The bookmarked message to show in its chat, until the chat has gone to it. */
+    val openingBookmark: Bookmark? = null,
 ) {
+    val bookmarkedIds: Set<String> by lazy { bookmarks.orEmpty().mapTo(HashSet()) { it.messageId } }
+
     val isSignedIn: Boolean get() = !uid.isNullOrBlank()
     val needsProfileSetup: Boolean get() = isSignedIn && profileLoaded && profile == null
 
@@ -102,9 +119,15 @@ data class SessionState(
     fun profileFor(uid: String?): PublicProfile? =
         if (profile != null && profile.uid == uid) profile.publicCard() else publicProfiles[uid]
 
+    /** The same, but with the name they go by in [chat]. For everything that shows people in a chat. */
+    fun profileIn(chat: Chat?, uid: String?): PublicProfile? = profileFor(uid)?.shownIn(chat)
+
+    /** The chat list: without the chats the user deleted from it. */
+    val listedChats: List<Chat> by lazy { chats.filterNot { it.isHiddenFor(uid.orEmpty()) } }
+
     val chatListStatus: ChatListStatus
         get() = when {
-            chats.isNotEmpty() || invites.isNotEmpty() -> ChatListStatus.LIST
+            listedChats.isNotEmpty() || invites.isNotEmpty() -> ChatListStatus.LIST
             chatsError != null -> ChatListStatus.FAILED
             !chatsLoaded -> ChatListStatus.LOADING
             else -> ChatListStatus.EMPTY
@@ -119,6 +142,7 @@ class AppViewModel(
     private val chats: ChatRepository = ChatRepository(),
     private val moderation: ModerationRepository = ModerationRepository(),
     private val birthdays: BirthdayRepository = BirthdayRepository(),
+    private val bookmarks: BookmarkRepository = BookmarkRepository(),
 ) : ViewModel() {
     private val _state = MutableStateFlow(
         SessionState(uid = auth.currentUser?.uid, phoneNumber = auth.currentUser?.phoneNumber),
@@ -130,6 +154,7 @@ class AppViewModel(
     private var invitesJob: Job? = null
     private var refreshJob: Job? = null
     private var blocksJob: Job? = null
+    private var bookmarksJob: Job? = null
 
     private val publicProfileListeners = PublicProfileListeners(viewModelScope, users::observePublicProfile) { uid, profile ->
         _state.update { it.copy(publicProfiles = it.publicProfiles + (uid to profile)) }
@@ -150,8 +175,10 @@ class AppViewModel(
     fun titleFor(chat: Chat): String =
         ChatIdentity.displayTitle(chat, _state.value.uid.orEmpty(), _state.value.publicProfiles)
 
-    /** [newPhoto] is the finished JPEG chosen during profile setup. */
-    fun saveProfile(displayName: String, avatarColor: String, newPhoto: ByteArray? = null) {
+    /**
+     * [newPhoto] is the finished JPEG chosen during profile setup. [bubbleTextColor] is null for Auto.
+     */
+    fun saveProfile(displayName: String, avatarColor: String, bubbleTextColor: String?, newPhoto: ByteArray? = null) {
         val uid = _state.value.uid ?: return
         val phone = _state.value.phoneNumber
         if (phone.isNullOrBlank()) {
@@ -171,7 +198,7 @@ class AppViewModel(
                     .onFailure { photoProblem = it.message.orEmpty() }
             }
             runCatching {
-                users.saveProfile(uid, phone, displayName, avatarColor, existing, photoURL)
+                users.saveProfile(uid, phone, displayName, avatarColor, bubbleTextColor, existing, photoURL)
             }.onSuccess {
                 photoProblem?.let { problem ->
                     val notice = "Your profile was saved, but the photo couldn't be uploaded. $problem " +
@@ -204,7 +231,15 @@ class AppViewModel(
         }
         launchToTheEnd {
             runCatching {
-                users.saveProfile(uid, phone, changed.displayName, changed.avatarColor, saved)
+                users.saveProfile(
+                    uid,
+                    phone,
+                    changed.displayName,
+                    changed.avatarColor,
+                    changed.bubbleTextColor,
+                    saved,
+                    chatDisplayName = changed.chatDisplayName,
+                )
             }.onSuccess {
                 // Not worth an error: saving the birthday again also corrects the name.
                 if (changed.displayName != saved.displayName) {
@@ -347,6 +382,80 @@ class AppViewModel(
         return chatId
     }
 
+    /** The chat list shows the result right away, and a problem pops up on any screen. */
+    fun setUnread(chatId: String, unread: Boolean) {
+        val uid = _state.value.uid ?: return
+        viewModelScope.launch {
+            runCatching { if (unread) chats.markUnread(chatId, uid) else chats.markRead(chatId, uid) }.onFailure {
+                val notice = "Couldn't mark the chat as ${if (unread) "unread" else "read"}. Please try again."
+                updateIfSignedIn(uid) { it.copy(notice = notice) }
+            }
+        }
+    }
+
+    /** Deletes the chat from the user's own list until its next message. The list shows the result right away. */
+    fun hideChat(chatId: String) {
+        val uid = _state.value.uid ?: return
+        val chat = _state.value.chats.firstOrNull { it.id == chatId } ?: return
+        viewModelScope.launch {
+            runCatching { chats.hide(chat, uid) }.onFailure {
+                updateIfSignedIn(uid) { it.copy(notice = "Couldn't delete the chat. Please try again.") }
+            }
+        }
+    }
+
+    fun unhideChat(chatId: String) {
+        val uid = _state.value.uid ?: return
+        viewModelScope.launch {
+            runCatching { chats.unhide(chatId, uid) }.onFailure {
+                updateIfSignedIn(uid) { it.copy(notice = "Couldn't bring the chat back to your list. Please try again.") }
+            }
+        }
+    }
+
+    /** Opening a chat that was deleted from the list, such as from New Chat, brings it back. */
+    fun unhideOpenedChat(chatId: String) {
+        val uid = _state.value.uid ?: return
+        viewModelScope.launch {
+            // A notification can open a chat before the chats are read.
+            val session = state.first { it.uid != uid || it.chatsLoaded }
+            if (session.uid != uid) return@launch
+            if (session.chats.any { it.id == chatId && it.isHiddenFor(uid) }) unhideChat(chatId)
+        }
+    }
+
+    /** The bookmarks listener shows the result right away, and a problem pops up on any screen. */
+    fun addBookmark(message: Message) = changeBookmark("save") { uid -> add(uid, message) }
+
+    fun removeBookmark(messageId: String) = changeBookmark("remove") { uid -> remove(uid, messageId) }
+
+    private fun changeBookmark(what: String, change: suspend BookmarkRepository.(String) -> Unit) {
+        val uid = _state.value.uid ?: return
+        viewModelScope.launch {
+            runCatching { bookmarks.change(uid) }.onFailure {
+                updateIfSignedIn(uid) { it.copy(notice = "Couldn't $what that bookmark. Please try again.") }
+            }
+        }
+    }
+
+    fun retryBookmarks() {
+        val uid = _state.value.uid ?: return
+        _state.update { it.copy(bookmarksError = null) }
+        startBookmarks(uid)
+    }
+
+    fun bookmarkedMessage(bookmark: Bookmark): Flow<Reading<Message?>> =
+        chats.observeMessage(bookmark.chatId, bookmark.messageId)
+
+    /** Call before opening the chat, which then goes to the message. */
+    fun startOpeningBookmark(bookmark: Bookmark) {
+        _state.update { it.copy(openingBookmark = bookmark) }
+    }
+
+    fun finishOpeningBookmark(bookmark: Bookmark) {
+        _state.update { if (it.openingBookmark == bookmark) it.copy(openingBookmark = null) else it }
+    }
+
     /** Joins the group or declines; [onJoined] gets the chat id. */
     fun answerInvite(invite: GroupInvite, accept: Boolean, onJoined: (String) -> Unit) {
         if (_state.value.answeringInvite != null) return
@@ -442,9 +551,14 @@ class AppViewModel(
         invitesJob?.cancel()
         refreshJob?.cancel()
         blocksJob?.cancel()
+        bookmarksJob?.cancel()
         publicProfileListeners.stop()
         MediaOutbox.shared.keepOnly(uid)
         MessageDrafts.shared.keepOnly(uid)
+        GemMoves.shared.keepOnly(uid)
+        HuntWords.shared.keepOnly(uid)
+        SprintMoves.shared.keepOnly(uid)
+        SudokuBoards.shared.keepOnly(uid)
         _state.value = SessionState(uid = uid, phoneNumber = phone, profileLoaded = uid == null)
         if (uid.isNullOrBlank()) {
             ChatKeys.shared.forget()
@@ -454,6 +568,16 @@ class AppViewModel(
         ChatKeys.shared.refresh()
         startProfile(uid)
         startBlocks(uid)
+        startBookmarks(uid)
+    }
+
+    private fun startBookmarks(uid: String) {
+        bookmarksJob?.cancel()
+        bookmarksJob = viewModelScope.launch {
+            bookmarks.observe(uid)
+                .keepListening { problem -> _state.update { it.copy(bookmarksError = problem) } }
+                .collect { list -> _state.update { it.copy(bookmarks = list) } }
+        }
     }
 
     private fun startBlocks(uid: String) {

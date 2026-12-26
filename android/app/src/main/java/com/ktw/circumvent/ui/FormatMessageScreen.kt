@@ -30,6 +30,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.ktw.circumvent.util.MessageEditing
+import com.ktw.circumvent.util.MessageMentions
 import kotlinx.coroutines.flow.drop
 
 /**
@@ -39,6 +40,8 @@ import kotlinx.coroutines.flow.drop
 @Composable
 internal fun FormatMessageScreen(
     editor: FormattedTextEditor,
+    /** Knows who can be mentioned. */
+    draft: ComposerDraft,
     /** Gets the words, for "is typing". */
     onTextChanged: (String) -> Unit,
     onSend: () -> Unit,
@@ -62,6 +65,19 @@ internal fun FormatMessageScreen(
                 Text("Send")
             }
         },
+        aboveTools = {
+            val help = remember(editor.text, editor.selectionStart, editor.selectionEnd, draft.mentionPeople, draft.plainNames) {
+                if (editor.selectionStart != editor.selectionEnd) return@remember null
+                MessageMentions.help(editor.text.text, editor.selectionEnd, draft.mentionPeople, draft.plainNames)
+            }
+            help?.let {
+                MentionStrip(
+                    it,
+                    onPick = { person -> editor.insertMention(it, person) },
+                    onKeepPlain = { detected -> draft.plainNames += detected.uids },
+                )
+            }
+        },
     )
 }
 
@@ -75,6 +91,8 @@ internal fun FormattedEditorScreen(
     doneButton: @Composable () -> Unit,
     /** Shown unless the text has a problem of its own. */
     errorText: String? = null,
+    /** Between the words and the tools. */
+    aboveTools: @Composable () -> Unit = {},
 ) {
     Scaffold(
         topBar = {
@@ -99,6 +117,7 @@ internal fun FormattedEditorScreen(
                 )
             }
             FormattedTextField(editor, Modifier.weight(1f).fillMaxWidth())
+            aboveTools()
             HorizontalDivider()
             FormattingToolbar(editor)
         }

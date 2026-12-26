@@ -153,6 +153,10 @@ describe("notificationBody", () => {
     assert.equal(notificationBody(wordHunt), "Started a game of Word Hunt");
     const links = {type: "text", text: "Ann started Links. Update Yak Yak to play.", game: {id: "g", kind: "links"}};
     assert.equal(notificationBody(links), "Started a game of Links");
+    const sprint = {type: "text", text: "Ann started 2048 Sprint. Update Yak Yak to play.", game: {id: "g", kind: "sprint2048"}};
+    assert.equal(notificationBody(sprint), "Started a game of 2048 Sprint");
+    const sudoku = {type: "text", text: "Ann started Sudoku Mini. Update Yak Yak to play.", game: {id: "g", kind: "sudokuMini"}};
+    assert.equal(notificationBody(sudoku), "Started a game of Sudoku Mini");
     assert.equal(notificationBody({type: "text", text, game: null}), text);
   });
 

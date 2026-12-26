@@ -7,6 +7,8 @@ import com.ktw.circumvent.util.MediaKind
 import com.ktw.circumvent.util.MediaLimits
 import com.ktw.circumvent.util.MediaMessageDraft
 import com.ktw.circumvent.util.PendingMedia
+import com.ktw.circumvent.util.PendingText
+import com.ktw.circumvent.util.StagedMedia
 import com.ktw.circumvent.util.UploadProgress
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -59,13 +61,16 @@ interface MediaSendSteps {
     /** [onProgress] gets how much of the thumbnail and of the photo or video is uploaded, each 0 to 1. */
     suspend fun upload(media: PreparedMedia, draft: MediaMessageDraft, onProgress: (Double, Double) -> Unit)
     suspend fun send(draft: MediaMessageDraft)
+
+    /** Writes a text message with the id of [item]. */
+    suspend fun sendText(item: PendingMedia, text: PendingText)
     fun close(source: String, prepared: PreparedMedia?)
 }
 
 /**
  * Sends photos, videos and voice messages: prepare, upload, then write the message. It belongs to the app rather
  * than to a screen, so leaving the chat doesn't stop a send. It is in memory only: what isn't sent
- * when the app is closed is gone. Used on the main thread.
+ * when the app is closed is gone, also what is still at the message box ([staged]). Used on the main thread.
  */
 class MediaOutbox(private val steps: MediaSendSteps, private val scope: CoroutineScope) {
     private class Send(val source: String, val isClip: Boolean = false) {
@@ -79,8 +84,68 @@ class MediaOutbox(private val steps: MediaSendSteps, private val scope: Coroutin
 
     private val sends = mutableMapOf<String, Send>()
 
+    /** Text that was sent with photos or videos, and goes out once those are settled. */
+    private class Caption(val mediaIds: MutableSet<String>) {
+        var hasSentMedia = false
+        var work: Job? = null
+    }
+
+    /** By the id of the text's item. */
+    private val captions = mutableMapOf<String, Caption>()
+
+    private val _staged = MutableStateFlow<List<StagedMedia>>(emptyList())
+    /** Picked, in order, but not sent yet. */
+    val staged: StateFlow<List<StagedMedia>> = _staged.asStateFlow()
+
     /** One at a time: phones can convert few videos at once, and big photos take much memory. */
     private val preparing = Mutex()
+
+    /**
+     * Adds photos and videos to the message box of a chat, up to [MediaLimits.MAX_PICKED] of them.
+     * False when some didn't fit.
+     */
+    fun stage(sources: List<String>, chatId: String, senderId: String): Boolean {
+        val before = stagedIn(chatId)
+        val new = sources.distinct() - before.map { it.source }.toSet()
+        val fitting = new.take(MediaLimits.MAX_PICKED - before.size)
+        val added = fitting.map { StagedMedia(it, chatId, senderId, steps.open(it)) }
+        _staged.update { it + added }
+        return fitting.size == new.size
+    }
+
+    fun unstage(item: StagedMedia) {
+        if (item !in _staged.value) return
+        _staged.update { it - item }
+        steps.close(item.source, null)
+    }
+
+    fun unstageAll(chatId: String) = stagedIn(chatId).forEach(::unstage)
+
+    fun hasStaged(chatId: String): Boolean = stagedIn(chatId).isNotEmpty()
+
+    private fun stagedIn(chatId: String) = _staged.value.filter { it.chatId == chatId }
+
+    /** Sends what is at the message box of a chat. [text] follows as its own message, so it shows below them. */
+    fun sendStaged(chatId: String, senderId: String, text: PendingText?) {
+        val picked = stagedIn(chatId)
+        if (picked.isEmpty()) return
+        _staged.update { it - picked.toSet() }
+        val media = picked.map { PendingMedia(steps.newMessageId(chatId), chatId, senderId, it.kind) }
+        media.zip(picked) { item, from -> sends[item.id] = Send(from.source) }
+        val caption = text?.let {
+            PendingMedia(
+                steps.newMessageId(chatId),
+                chatId,
+                senderId,
+                picked.last().kind,
+                PendingMedia.Phase.Waiting,
+                text = it,
+            )
+        }
+        if (caption != null) captions[caption.id] = Caption(media.mapTo(mutableSetOf()) { it.id })
+        _items.update { it + media + listOfNotNull(caption) }
+        media.forEach { start(it.id) }
+    }
 
     fun send(source: String, chatId: String, senderId: String) = send(Send(source), chatId, senderId)
 
@@ -123,17 +188,22 @@ class MediaOutbox(private val steps: MediaSendSteps, private val scope: Coroutin
 
     fun retry(id: String) {
         val phase = item(id)?.phase as? PendingMedia.Phase.Failed ?: return
-        if (phase.canRetry) start(id)
+        if (!phase.canRetry) return
+        if (id in captions) startCaption(id) else start(id)
     }
 
     fun discard(id: String) {
         sends[id]?.work?.cancel()
+        captions.remove(id)?.work?.cancel()
         remove(id)
+        mediaSettled(id, wasSent = false)
     }
 
     /** Drops what someone else was sending: they signed out. */
     fun keepOnly(uid: String?) {
-        _items.value.filter { it.senderId != uid }.forEach { discard(it.id) }
+        // Texts first: one must not go out because its photos are gone.
+        _items.value.filter { it.senderId != uid }.sortedBy { it.text == null }.forEach { discard(it.id) }
+        _staged.value.filter { it.senderId != uid }.forEach(::unstage)
     }
 
     private fun start(id: String) {
@@ -144,12 +214,47 @@ class MediaOutbox(private val steps: MediaSendSteps, private val scope: Coroutin
             try {
                 process(item, send)
                 remove(id)
+                mediaSettled(id, wasSent = true)
             } catch (error: CancellationException) {
                 throw error
             } catch (error: MediaException) {
                 setPhase(id, PendingMedia.Phase.Failed(error.message.orEmpty(), error.canRetry))
             } catch (error: Exception) {
                 val message = ChatAccess.errorText("send that ${item.kind.noun}", error)
+                setPhase(id, PendingMedia.Phase.Failed(message, canRetry = true))
+            }
+        }
+    }
+
+    /** Sends the text that waited for this photo or video, if it was the last one. */
+    private fun mediaSettled(id: String, wasSent: Boolean) {
+        val (captionId, caption) = captions.entries.firstOrNull { id in it.value.mediaIds } ?: return
+        caption.mediaIds -= id
+        if (wasSent) caption.hasSentMedia = true
+        when {
+            caption.mediaIds.isNotEmpty() -> Unit
+            caption.hasSentMedia -> startCaption(captionId)
+            // On its own it may make no sense, so that is up to the user.
+            else -> change(captionId) {
+                val message = "The ${it.kind.noun} wasn't sent. Retry sends only this text."
+                it.copy(phase = PendingMedia.Phase.Failed(message, canRetry = true))
+            }
+        }
+    }
+
+    private fun startCaption(id: String) {
+        val item = item(id) ?: return
+        val text = item.text ?: return
+        setPhase(id, PendingMedia.Phase.Sending)
+        captions[id]?.work = scope.launch {
+            try {
+                steps.sendText(item, text)
+                captions.remove(id)
+                remove(id)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                val message = ChatAccess.errorText("send that message", error)
                 setPhase(id, PendingMedia.Phase.Failed(message, canRetry = true))
             }
         }
