@@ -376,7 +376,7 @@ final class Sprint2048Tests: XCTestCase {
         guard case .results(let results) = content(open(FakeSprintServer(msLeft: 0), today: .played), followed) else {
             return XCTFail("Not results")
         }
-        XCTAssertEqual(results.notice, "Today's 2048 Sprint is already played — come back tomorrow.")
+        XCTAssertEqual(results.notice, "Today's 2048 Sprint is already played.")
         XCTAssertEqual(results.own, "You scored 92 points")
     }
 

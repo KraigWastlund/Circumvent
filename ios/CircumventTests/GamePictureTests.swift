@@ -462,6 +462,18 @@ final class GamePictureTests: XCTestCase {
         }
     }
 
+    func testPlayAgain() async throws {
+        let scores = QuickDrawText.scores(playedIds: ["ann", "ben"], scores: ["ann": 340, "ben": 220]) { Self.names[$0] }
+        for look in Look.allCases {
+            for (name, button) in [
+                ("play-again", PlayAgain()), ("play-again-failed", PlayAgain(problem: GameFailure.offline.message)),
+            ] {
+                let screen = QuickDrawScreen(content: .ended(status: QuickDrawText.result(scores), scores: scores))
+                try await keep(NavigationStack { screen }.environment(\.playAgain, button), name: name, look: look)
+            }
+        }
+    }
+
     private struct ThreadPreview<Rows: View>: View {
         @ViewBuilder let rows: Rows
 

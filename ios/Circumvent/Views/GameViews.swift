@@ -352,7 +352,7 @@ private struct GameResultsView: View {
     let results: GameScreenContent.Results
 
     var body: some View {
-        ScrollView {
+        GameResultsPage {
             VStack(alignment: .leading, spacing: 20) {
                 VStack(alignment: .leading, spacing: 8) {
                     if let notice = results.notice {
@@ -379,9 +379,6 @@ private struct GameResultsView: View {
                     }
                 }
             }
-            .frame(maxWidth: 600, alignment: .leading)
-            .frame(maxWidth: .infinity)
-            .padding()
         }
     }
 

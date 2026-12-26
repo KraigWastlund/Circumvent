@@ -159,6 +159,14 @@ enum GameMode: Equatable, Hashable, Sendable {
         }
     }
 
+    /// Its results have Play Again. The others are played once a day. Keep the same as `REMATCH_KINDS` in `games.ts`.
+    var canPlayAgain: Bool {
+        switch self {
+        case .trivia, .gemBlitz, .wordHunt, .sprint2048, .wordBomb, .quickDraw: return true
+        case .wordGuess, .links, .sudokuMini: return false
+        }
+    }
+
     /// Someone who left goes on where they were, unlike in Trivia, which starts over.
     var canGoOn: Bool {
         switch self {
@@ -176,9 +184,11 @@ enum TodaysGame: String, Sendable {
     /// They are done with it, or it has ended.
     case played
 
-    func message(for title: String) -> String {
+    /// - Parameter canPlayAgain: Play Again is right below, so nobody has to wait for tomorrow.
+    func message(for title: String, canPlayAgain: Bool = false) -> String {
         switch self {
         case .started: return "Today's \(title) is already in this chat."
+        case .played where canPlayAgain: return "Today's \(title) is already played."
         case .played: return "Today's \(title) is already played — come back tomorrow."
         }
     }

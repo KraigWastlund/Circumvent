@@ -112,16 +112,13 @@ struct WordBombScreen: View {
             case .round(let round):
                 BombRoundView(round: round, avatar: avatar, now: now, onType: onType, onSend: onSend)
             case .ended(let status, let scores):
-                ScrollView {
+                GameResultsPage {
                     VStack(alignment: .leading, spacing: 20) {
                         Text(status)
                             .font(.title2.bold())
                             .accessibilityAddTraits(.isHeader)
                         BombScores(scores: scores)
                     }
-                    .frame(maxWidth: 600, alignment: .leading)
-                    .frame(maxWidth: .infinity)
-                    .padding()
                 }
             }
         }

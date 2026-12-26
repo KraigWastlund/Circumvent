@@ -1029,7 +1029,7 @@ struct ChatThreadView: View {
                 state: GameCardState(gameFollower.games[gameId], mode: mode, uid: appSession.auth.userId ?? "") {
                     displayName(for: $0)
                 },
-                onOpen: { if !accessLost { openGame = OpenGame(id: gameId, mode: mode) } }
+                onOpen: { if !accessLost { openGame = OpenGame(gameId: gameId, mode: mode) } }
             )
         }
         let canVote = !accessLost && blockedUid == nil
@@ -2072,7 +2072,7 @@ struct ChatThreadView: View {
                 let started = try await gameRepository.start(chatId: chatId, mode: mode)
                 // The card is in the thread for whoever is busy with something else by now.
                 guard ActiveChatTracker.shared.viewingChatId == chatId, !accessLost, !isAnythingOpen, !isRecording else { return }
-                openGame = OpenGame(id: started.gameId, mode: mode, today: started.today)
+                openGame = OpenGame(gameId: started.gameId, mode: mode, today: started.today)
             } catch {
                 errorMessage = error.localizedDescription
             }
@@ -2912,14 +2912,6 @@ private struct SendIcon: View {
     }
 }
 
-/// The game shown in the thread's game sheet.
-private struct OpenGame: Identifiable, Equatable {
-    let id: String
-    let mode: GameMode
-    /// Set when a new game was asked for and this is the one the chat already has today.
-    var today: TodaysGame?
-}
-
 /// The thread's game sheet, which keeps its game up to date while it is open.
 private struct GameSheetPresenter: ViewModifier {
     @Binding var openGame: OpenGame?
@@ -2930,6 +2922,7 @@ private struct GameSheetPresenter: ViewModifier {
     let gameRepository: GameRepository
     let name: (String) -> String?
     let avatar: (String) -> MessageSenderAvatar
+    @State var rematches = Rematches()
 
     /// The open game while it is one of these, so each kind of presentation has its own.
     private func opened(_ includes: @escaping (GameMode) -> Bool) -> Binding<OpenGame?> {
@@ -2946,106 +2939,125 @@ private struct GameSheetPresenter: ViewModifier {
         }
     }
 
+    /// Opens the next game in place of the last, unless that was closed meanwhile.
+    private func playAgain(_ open: OpenGame) -> PlayAgain? {
+        rematches.button(chatId: chatId, gameId: open.gameId, mode: open.mode, server: gameRepository) { started in
+            guard let current = openGame, current.gameId == open.gameId else { return }
+            openGame = current.rematch(started)
+            AccessibilityNotification.ScreenChanged().post()
+        }
+    }
+
     func body(content: Content) -> some View {
         content
             .sheet(item: opened { !$0.coversScreen }) { open in
-                let listenToCard = cardListener(open.id)
-                switch open.mode {
-                case .trivia(let level):
-                    GameSheet(
-                        play: GamePlay(chatId: chatId, gameId: open.id, server: gameRepository),
-                        level: level,
-                        followed: follower.games[open.id],
-                        uid: feed.uid,
-                        name: name,
-                        listenToCard: listenToCard
-                    )
-                case .wordGuess:
-                    WordGuessSheet(
-                        play: WordGuessPlay(chatId: chatId, gameId: open.id, server: gameRepository, today: open.today),
-                        followed: follower.games[open.id],
-                        uid: feed.uid,
-                        name: name,
-                        listenToCard: listenToCard
-                    )
-                case .links:
-                    LinksSheet(
-                        play: LinksPlay(chatId: chatId, gameId: open.id, server: gameRepository, today: open.today),
-                        followed: follower.games[open.id],
-                        uid: feed.uid,
-                        name: name,
-                        listenToCard: listenToCard
-                    )
-                case .sudokuMini:
-                    SudokuSheet(
-                        play: SudokuPlay(
-                            chatId: chatId, gameId: open.id, server: gameRepository,
-                            saved: SudokuStore(uid: feed.uid, gameId: open.id), today: open.today
-                        ),
-                        followed: follower.games[open.id],
-                        uid: feed.uid,
-                        name: name,
-                        listenToCard: listenToCard
-                    )
-                case .gemBlitz, .wordHunt, .sprint2048, .wordBomb, .quickDraw:
-                    EmptyView()
+                let listenToCard = cardListener(open.gameId)
+                Group {
+                    switch open.mode {
+                    case .trivia(let level):
+                        GameSheet(
+                            play: GamePlay(chatId: chatId, gameId: open.gameId, server: gameRepository),
+                            level: level,
+                            followed: follower.games[open.gameId],
+                            uid: feed.uid,
+                            name: name,
+                            listenToCard: listenToCard
+                        )
+                    case .wordGuess:
+                        WordGuessSheet(
+                            play: WordGuessPlay(chatId: chatId, gameId: open.gameId, server: gameRepository, today: open.today),
+                            followed: follower.games[open.gameId],
+                            uid: feed.uid,
+                            name: name,
+                            listenToCard: listenToCard
+                        )
+                    case .links:
+                        LinksSheet(
+                            play: LinksPlay(chatId: chatId, gameId: open.gameId, server: gameRepository, today: open.today),
+                            followed: follower.games[open.gameId],
+                            uid: feed.uid,
+                            name: name,
+                            listenToCard: listenToCard
+                        )
+                    case .sudokuMini:
+                        SudokuSheet(
+                            play: SudokuPlay(
+                                chatId: chatId, gameId: open.gameId, server: gameRepository,
+                                saved: SudokuStore(uid: feed.uid, gameId: open.gameId), today: open.today
+                            ),
+                            followed: follower.games[open.gameId],
+                            uid: feed.uid,
+                            name: name,
+                            listenToCard: listenToCard
+                        )
+                    case .gemBlitz, .wordHunt, .sprint2048, .wordBomb, .quickDraw:
+                        EmptyView()
+                    }
                 }
+                // A rematch starts from the beginning.
+                .id(open.gameId)
+                .environment(\.playAgain, playAgain(open))
             }
             .fullScreenCover(item: opened(\.coversScreen)) { open in
-                switch open.mode {
-                case .wordHunt:
-                    WordHuntCover(
-                        play: .open(
-                            chatId: chatId, gameId: open.id, server: gameRepository,
-                            saved: HuntWordStore(uid: feed.uid, gameId: open.id), today: open.today
-                        ),
-                        followed: follower.games[open.id],
-                        uid: feed.uid,
-                        name: name,
-                        listenToCard: cardListener(open.id)
-                    )
-                case .sprint2048:
-                    Sprint2048Cover(
-                        play: .open(
-                            chatId: chatId, gameId: open.id, server: gameRepository,
-                            saved: GemMoveStore(key: GemMoveStore.sprintKey, uid: feed.uid, gameId: open.id),
-                            today: open.today
-                        ),
-                        followed: follower.games[open.id],
-                        uid: feed.uid,
-                        name: name,
-                        listenToCard: cardListener(open.id)
-                    )
-                case .wordBomb:
-                    WordBombCover(
-                        play: WordBombPlay(chatId: chatId, gameId: open.id, uid: feed.uid, server: gameRepository),
-                        followed: follower.games[open.id],
-                        name: name,
-                        avatar: avatar,
-                        listenToCard: cardListener(open.id)
-                    )
-                case .quickDraw:
-                    QuickDrawCover(
-                        play: QuickDrawPlay(chatId: chatId, gameId: open.id, uid: feed.uid, server: gameRepository),
-                        followed: follower.games[open.id],
-                        name: name,
-                        listenToCard: cardListener(open.id)
-                    )
-                default:
-                    GemBlitzCover(
-                        play: GemBlitzPlay(
-                            chatId: chatId, gameId: open.id, server: gameRepository,
-                            saved: GemMoveStore(uid: feed.uid, gameId: open.id), today: open.today
-                        ),
-                        followed: follower.games[open.id],
-                        uid: feed.uid,
-                        name: name,
-                        listenToCard: cardListener(open.id)
-                    )
+                Group {
+                    switch open.mode {
+                    case .wordHunt:
+                        WordHuntCover(
+                            play: .open(
+                                chatId: chatId, gameId: open.gameId, server: gameRepository,
+                                saved: HuntWordStore(uid: feed.uid, gameId: open.gameId), today: open.today
+                            ),
+                            followed: follower.games[open.gameId],
+                            uid: feed.uid,
+                            name: name,
+                            listenToCard: cardListener(open.gameId)
+                        )
+                    case .sprint2048:
+                        Sprint2048Cover(
+                            play: .open(
+                                chatId: chatId, gameId: open.gameId, server: gameRepository,
+                                saved: GemMoveStore(key: GemMoveStore.sprintKey, uid: feed.uid, gameId: open.gameId),
+                                today: open.today
+                            ),
+                            followed: follower.games[open.gameId],
+                            uid: feed.uid,
+                            name: name,
+                            listenToCard: cardListener(open.gameId)
+                        )
+                    case .wordBomb:
+                        WordBombCover(
+                            play: WordBombPlay(chatId: chatId, gameId: open.gameId, uid: feed.uid, server: gameRepository),
+                            followed: follower.games[open.gameId],
+                            name: name,
+                            avatar: avatar,
+                            listenToCard: cardListener(open.gameId)
+                        )
+                    case .quickDraw:
+                        QuickDrawCover(
+                            play: QuickDrawPlay(chatId: chatId, gameId: open.gameId, uid: feed.uid, server: gameRepository),
+                            followed: follower.games[open.gameId],
+                            name: name,
+                            listenToCard: cardListener(open.gameId)
+                        )
+                    default:
+                        GemBlitzCover(
+                            play: GemBlitzPlay(
+                                chatId: chatId, gameId: open.gameId, server: gameRepository,
+                                saved: GemMoveStore(uid: feed.uid, gameId: open.gameId), today: open.today
+                            ),
+                            followed: follower.games[open.gameId],
+                            uid: feed.uid,
+                            name: name,
+                            listenToCard: cardListener(open.gameId)
+                        )
+                    }
                 }
+                // A rematch starts from the beginning.
+                .id(open.gameId)
+                .environment(\.playAgain, playAgain(open))
             }
             .onChange(of: openGame) { _, open in
-                follower.setOpen(open?.id, feed: feed)
+                follower.setOpen(open?.gameId, feed: feed)
             }
     }
 }
