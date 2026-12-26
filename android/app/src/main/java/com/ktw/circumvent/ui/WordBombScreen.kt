@@ -80,6 +80,8 @@ internal fun WordBombScreen(
         onStopOrDispose { play.setHere(false) }
     }
     val followed by play.followed.collectAsStateWithLifecycle()
+    val sounds = rememberGameSounds()
+    if (!isCardDeleted) LiveSounds(sounds, play) { wordBombSounds(play, sounds::play) }
     WordBombPage(
         content = if (isCardDeleted) {
             WordBombContent.Message(Reason.DELETED.text)
@@ -92,6 +94,7 @@ internal fun WordBombScreen(
         onStart = play::start,
         onType = play::type,
         onSend = play::send,
+        actions = { SoundToggle(sounds.isOn, sounds::turn) },
     )
 }
 
@@ -105,7 +108,8 @@ internal fun WordBombPage(
     onStart: () -> Unit = {},
     onType: (String) -> Unit = {},
     onSend: () -> Unit = {},
-) = GameScaffold(WordBomb.NAME, onClose) {
+    actions: @Composable () -> Unit = {},
+) = GameScaffold(WordBomb.NAME, onClose, actions) {
     when (content) {
         WordBombContent.Loading -> LoadingMessage("Loading…")
         is WordBombContent.Message -> CenteredMessage(content.text, "")

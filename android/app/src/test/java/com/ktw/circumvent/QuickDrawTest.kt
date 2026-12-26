@@ -1,5 +1,6 @@
 package com.ktw.circumvent
 
+import androidx.compose.runtime.snapshots.Snapshot
 import com.google.firebase.Timestamp
 import com.ktw.circumvent.data.GameException
 import com.ktw.circumvent.data.GameException.Reason
@@ -23,12 +24,15 @@ import com.ktw.circumvent.ui.GameCardState
 import com.ktw.circumvent.ui.QuickDrawContent
 import com.ktw.circumvent.ui.QuickDrawPlay
 import com.ktw.circumvent.ui.QuickDrawTexts
+import com.ktw.circumvent.ui.quickDrawSounds
+import com.ktw.circumvent.util.GameSound
 import java.util.Date
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.currentTime
@@ -356,6 +360,37 @@ class QuickDrawPlayTest {
         advanceTimeBy(2_100)
         assertTrue(later.content() is QuickDrawContent.Waiting)
         later.stop()
+    }
+
+    @Test
+    fun soundsFollowTheGame() = runTest {
+        val source = server(this)
+        val play = play(source)
+        play.resume()
+        runCurrent()
+        val heard = mutableListOf<GameSound>()
+        backgroundScope.launch { quickDrawSounds(play) { heard += it } }
+        fun pass(seconds: Int) = repeat(seconds) {
+            advanceTimeBy(1_000)
+            runCurrent()
+            // Compose does this in the app.
+            Snapshot.sendApplyNotifications()
+            runCurrent()
+        }
+        runCurrent()
+        source.draw("ben")
+        pass(40)
+        assertEquals(listOf(GameSound.ROUND_START), heard)
+        pass(10)
+        assertEquals(List(5) { GameSound.TICK }, heard.drop(1))
+        heard.clear()
+        source.show(source.game.value.live!!.copy(phase = Phase.REVEAL, word = "hot dog", winnerId = "ben", endsAt = AHEAD + currentTime + 6_000))
+        pass(3)
+        assertEquals(listOf(GameSound.CORRECT), heard)
+        source.game.value = source.game.value.copy(isFinished = true, live = DrawLive(Phase.WAITING, 10, 10, mapOf("ben" to 620)))
+        pass(3)
+        assertEquals(listOf(GameSound.CORRECT, GameSound.WIN), heard)
+        play.stop()
     }
 
     @Test
