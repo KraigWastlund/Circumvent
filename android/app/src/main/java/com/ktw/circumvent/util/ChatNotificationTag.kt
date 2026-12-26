@@ -14,12 +14,13 @@ data class ChatNotificationTag(val chatId: String, val sentAtEpochMs: Long?, val
 
     /**
      * True when the notification no longer stands for something unread: its message was read
-     * (maybe on another device), or it counts on the app icon ([badged]) and the chat is
-     * now muted.
+     * (maybe on another device), the chat was deleted from the list since, or it counts on the
+     * app icon ([badged]) and the chat is now muted.
      */
     fun isStale(chat: Chat, uid: String, badged: Boolean): Boolean {
         if (chat.id != chatId || sentAtEpochMs == null) return false
         if (badged && chat.isMutedBy(uid)) return true
+        if ((chat.hiddenAtEpochMs[uid] ?: Long.MIN_VALUE) >= sentAtEpochMs) return true
         val readAt = chat.lastReadAtEpochMs[uid] ?: return false
         return readAt >= sentAtEpochMs
     }

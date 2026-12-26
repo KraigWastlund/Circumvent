@@ -25,15 +25,18 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.Cake
 import androidx.compose.material.icons.outlined.Contrast
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.PrivacyTip
+import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.Science
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.AlertDialog
@@ -70,6 +73,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleStartEffect
@@ -83,11 +87,13 @@ import com.ktw.circumvent.data.LabsFlag
 import com.ktw.circumvent.data.SavedVoiceSettings
 import com.ktw.circumvent.diagnostics
 import com.ktw.circumvent.model.AvatarPalette
+import com.ktw.circumvent.model.PinnedChats
 import com.ktw.circumvent.model.ProfileEdit
 import com.ktw.circumvent.util.AccountDeletion
 import com.ktw.circumvent.util.AppLinks
 import com.ktw.circumvent.util.PhoneNumberNormalizer
 import com.ktw.circumvent.util.RgbColor
+import com.ktw.circumvent.util.ThreadNames
 
 @Composable
 fun ProfileSetupScreen(appViewModel: AppViewModel) {
@@ -95,6 +101,7 @@ fun ProfileSetupScreen(appViewModel: AppViewModel) {
     // Saved, because Android may close the app while the camera is open.
     var name by rememberSaveable { mutableStateOf("") }
     var color by rememberSaveable { mutableStateOf(AvatarPalette.colors.first()) }
+    var textColor by rememberSaveable { mutableStateOf<String?>(null) }
     var photo by rememberSaveable { mutableStateOf<ByteArray?>(null) }
     var photoError by remember { mutableStateOf<String?>(null) }
     val preview = remember(photo) { photo?.let(AvatarImages::decode) }
@@ -121,17 +128,18 @@ fun ProfileSetupScreen(appViewModel: AppViewModel) {
         OutlinedTextField(
             value = name,
             onValueChange = { name = it },
-            label = { Text("Display name") },
+            label = { Text("Name") },
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(top = 20.dp),
         )
         ProfileColorPicker(name = name.ifBlank { "You" }, selected = color, onSelect = { color = it })
+        FontColorPicker(bubbleHex = color, selected = textColor, onSelect = { textColor = it })
         session.error?.let {
             Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 12.dp))
         }
         Button(
-            onClick = { appViewModel.saveProfile(name, color, photo) },
+            onClick = { appViewModel.saveProfile(name, color, textColor, photo) },
             enabled = name.trim().isNotEmpty() && !session.isSavingProfile,
             modifier = Modifier
                 .fillMaxWidth()
@@ -151,6 +159,7 @@ fun SettingsScreen(
     onPhotoError: (String) -> Unit,
     onSignOut: () -> Unit,
     onDeleteAccount: () -> Unit,
+    onPinnedColumns: (Int) -> Unit,
     onMyBirthday: () -> Unit,
     onBlockedPeople: () -> Unit,
     onWhatsNew: () -> Unit,
@@ -159,8 +168,15 @@ fun SettingsScreen(
     // Null until touched, so leaving never puts back something changed on another device.
     var editedName by rememberSaveable { mutableStateOf<String?>(null) }
     var editedColor by rememberSaveable { mutableStateOf<String?>(null) }
+    // ProfileEdit.AUTO for a change back to Auto.
+    var editedTextColor by rememberSaveable { mutableStateOf<String?>(null) }
+    // Blank to remove it.
+    var editedChatName by rememberSaveable { mutableStateOf<String?>(null) }
     val name = editedName ?: session.profile?.displayName.orEmpty()
+    val chatName = editedChatName ?: session.profile?.chatDisplayName.orEmpty()
+    val hasValidChatName = ProfileEdit(chatDisplayName = editedChatName).hasValidChatName
     val color = editedColor ?: session.profile?.avatarColor ?: AvatarPalette.colors.first()
+    val textColor = ProfileEdit(bubbleTextColor = editedTextColor).textColorOver(session.profile?.bubbleTextColor)
     val hasValidName = ProfileEdit(displayName = editedName).hasValidName
     val activity = LocalActivity.current
     val context = LocalContext.current
@@ -172,10 +188,12 @@ fun SettingsScreen(
         onStopOrDispose {
             // Turning the phone isn't leaving: the edits carry over.
             if (activity?.isChangingConfigurations != true) {
-                val edit = ProfileEdit(editedName, editedColor)
+                val edit = ProfileEdit(editedName, editedColor, editedTextColor, editedChatName)
                 onSaveChanges(edit)
                 if (edit.hasValidName) editedName = null
+                if (edit.hasValidChatName) editedChatName = null
                 editedColor = null
+                editedTextColor = null
             }
         }
     }
@@ -215,7 +233,7 @@ fun SettingsScreen(
                 OutlinedTextField(
                     value = name,
                     onValueChange = { editedName = it },
-                    label = { Text("Display name") },
+                    label = { Text("Name") },
                     isError = !hasValidName,
                     supportingText = if (hasValidName) {
                         null
@@ -226,7 +244,33 @@ fun SettingsScreen(
                         .fillMaxWidth()
                         .padding(top = 16.dp),
                 )
+                OutlinedTextField(
+                    value = chatName,
+                    onValueChange = { editedChatName = it },
+                    label = { Text("Display Name (optional)") },
+                    isError = !hasValidChatName,
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
+                    supportingText = {
+                        Text(
+                            if (hasValidChatName) {
+                                "People see your Display Name in chats. Leave it blank to use your regular name. " +
+                                    "To change it for one chat, open the chat's info."
+                            } else {
+                                "${ThreadNames.TOO_LONG} Until then, your old Display Name is kept."
+                            },
+                        )
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 12.dp),
+                )
                 ProfileColorPicker(name = name.ifBlank { "You" }, selected = color, onSelect = { editedColor = it })
+                FontColorPicker(
+                    bubbleHex = color,
+                    selected = textColor,
+                    onSelect = { editedTextColor = it ?: ProfileEdit.AUTO },
+                )
                 session.profile?.phoneNumber?.let {
                     Text(
                         "Phone ${PhoneNumberNormalizer.prettyE164(it)}",
@@ -236,6 +280,7 @@ fun SettingsScreen(
                 }
             }
             AppearanceRow()
+            PinnedChatsRow(session.pins.columns, onPinnedColumns)
             VoiceSettingsSection()
             SettingsRow("My Birthday", Icons.Outlined.Cake, onClick = onMyBirthday)
             SettingsRow("Blocked People", Icons.Outlined.Block, onClick = onBlockedPeople)
@@ -317,6 +362,26 @@ private fun AppearanceRow() {
                 isOpen = false
                 appearance = it
                 setting.change(it, activity)
+            },
+            onDismiss = { isOpen = false },
+        )
+    }
+}
+
+/** How many pinned chats go side by side above the chat list. */
+@Composable
+private fun PinnedChatsRow(columns: Int, onSelect: (Int) -> Unit) {
+    var isOpen by rememberSaveable { mutableStateOf(false) }
+    SettingsRow("Pinned Chats", Icons.Outlined.PushPin, subtitle = "$columns across") { isOpen = true }
+    if (isOpen) {
+        ChoiceDialog(
+            title = "Pinned Chats",
+            choices = PinnedChats.COLUMN_CHOICES,
+            selection = columns,
+            titleOf = { "$it across" },
+            onSelect = {
+                isOpen = false
+                if (it != columns) onSelect(it)
             },
             onDismiss = { isOpen = false },
         )
@@ -469,8 +534,16 @@ internal fun SettingsSwitchRow(
     }
 }
 
+/** With [isEditable], an orange icon and a chevron show that the row's own value can be changed. */
 @Composable
-fun SettingsRow(title: String, icon: ImageVector, subtitle: String? = null, onClick: () -> Unit) {
+fun SettingsRow(
+    title: String,
+    icon: ImageVector,
+    subtitle: String? = null,
+    isEditable: Boolean = false,
+    onClick: () -> Unit,
+) {
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -480,8 +553,11 @@ fun SettingsRow(title: String, icon: ImageVector, subtitle: String? = null, onCl
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-        SettingsRowText(title, subtitle)
+        Icon(icon, contentDescription = null, tint = if (isEditable) MaterialTheme.colorScheme.primary else muted)
+        SettingsRowText(title, subtitle, Modifier.weight(1f))
+        if (isEditable) {
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = muted)
+        }
     }
 }
 

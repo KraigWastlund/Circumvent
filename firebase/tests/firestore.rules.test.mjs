@@ -11,6 +11,7 @@ import {
 import {
   FieldPath,
   arrayRemove,
+  arrayUnion,
   collection,
   collectionGroup,
   deleteDoc,
@@ -980,6 +981,24 @@ describe("M2 typing, read receipts, mute, and reactions", () => {
     await assertFails(setDoc(at(bob, BOB), {...bookmark, createdAt: new Date(2000, 1)}));
     await assertFails(setDoc(at(bob, BOB), {createdAt: serverTimestamp()}));
     await assertSucceeds(deleteDoc(at(bob, BOB)));
+  });
+
+  it("keeps pinned chats and their layout for the person alone", async () => {
+    const at = (db, uid = BOB, id = "chatList") => doc(db, "users", uid, "settings", id);
+    const bob = authed(BOB, BOB_PHONE);
+    const merge = (data, ref = at(bob)) => setDoc(ref, data, {merge: true});
+    await assertSucceeds(getDoc(at(bob)));
+    await assertSucceeds(merge({pinnedChatIds: arrayUnion(chatId)}));
+    await assertSucceeds(merge({pinnedColumns: 5}));
+    await assertSucceeds(merge({pinnedChatIds: Array.from({length: 1000}, (_, i) => `chat${i}`)}));
+    await assertSucceeds(merge({pinnedChatIds: arrayRemove("chat1")}));
+    for (const pinnedColumns of [2, 6, "4", null]) await assertFails(merge({pinnedColumns}));
+    await assertFails(merge({pinnedChatIds: chatId}));
+    await assertFails(merge({theme: "dark"}));
+    await assertFails(merge({pinnedColumns: 4}, at(bob, BOB, "other")));
+    const cara = authed(CARA, CARA_PHONE);
+    await assertFails(getDoc(at(cara)));
+    await assertFails(merge({pinnedColumns: 4}, at(cara)));
   });
 
   it("lets a member set, switch, and clear only their own reaction", async () => {
