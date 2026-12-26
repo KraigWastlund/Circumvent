@@ -1,5 +1,11 @@
 [
   {
+    "build": 84,
+    "version": "1.1",
+    "date": "2026-12-25",
+    "notes": "New game: Word Bomb, played live by everyone at once. Tap +, then Game, then Word Bomb. A bomb goes around the circle with a few letters on it. When you have it, type a word with those letters in it before the fuse burns down. No word counts twice in a round, the fuse gets shorter, and the letters get harder. Everyone has 3 lives, and the last one left wins the round. You need at least two people with the game open. If you come in the middle of a round, you can watch, and you are in when the next one starts. Play as many rounds as you like."
+  },
+  {
     "build": 83,
     "version": "1.1",
     "date": "2026-12-25",
