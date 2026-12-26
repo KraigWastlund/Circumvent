@@ -122,6 +122,8 @@ private fun SignedInNav(appViewModel: AppViewModel) {
             onRefresh = appViewModel::refreshChats,
             onBookmarks = { navController.openFromList("bookmarks") },
             onSetUnread = appViewModel::setUnread,
+            onSetPinned = appViewModel::setPinned,
+            onReorderPins = appViewModel::reorderPins,
             onDelete = { chatId ->
                 // Beside the list the chat may be open; it closes, as it would be in no list.
                 if (current?.threadChatId == chatId) navController.popBackStack()
@@ -178,6 +180,7 @@ private fun SignedInNav(appViewModel: AppViewModel) {
                 onPhotoError = appViewModel::showError,
                 onSignOut = { appViewModel.signOut(context) },
                 onDeleteAccount = appViewModel::deleteAccount,
+                onPinnedColumns = appViewModel::setPinnedColumns,
                 onMyBirthday = { navController.navigate("myBirthday") { launchSingleTop = true } },
                 onBlockedPeople = { navController.navigate("blockedPeople") { launchSingleTop = true } },
                 onWhatsNew = { navController.navigate("whatsNew") { launchSingleTop = true } },

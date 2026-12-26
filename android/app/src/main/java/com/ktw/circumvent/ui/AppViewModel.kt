@@ -14,6 +14,7 @@ import com.ktw.circumvent.data.HuntWords
 import com.ktw.circumvent.data.MediaOutbox
 import com.ktw.circumvent.data.MessageDrafts
 import com.ktw.circumvent.data.ModerationRepository
+import com.ktw.circumvent.data.PinnedChatsRepository
 import com.ktw.circumvent.data.PublicProfileListeners
 import com.ktw.circumvent.data.Reading
 import com.ktw.circumvent.data.ServerErrors
@@ -27,6 +28,7 @@ import com.ktw.circumvent.model.Bookmark
 import com.ktw.circumvent.model.Chat
 import com.ktw.circumvent.model.GroupInvite
 import com.ktw.circumvent.model.Message
+import com.ktw.circumvent.model.PinnedChats
 import com.ktw.circumvent.model.ProfileEdit
 import com.ktw.circumvent.model.PublicProfile
 import com.ktw.circumvent.model.UserProfile
@@ -89,6 +91,7 @@ data class SessionState(
     val bookmarksError: String? = null,
     /** The bookmarked message to show in its chat, until the chat has gone to it. */
     val openingBookmark: Bookmark? = null,
+    val pins: PinnedChats = PinnedChats(),
 ) {
     val bookmarkedIds: Set<String> by lazy { bookmarks.orEmpty().mapTo(HashSet()) { it.messageId } }
 
@@ -125,6 +128,18 @@ data class SessionState(
     /** The chat list: without the chats the user deleted from it. */
     val listedChats: List<Chat> by lazy { chats.filterNot { it.isHiddenFor(uid.orEmpty()) } }
 
+    /** The listed chats in the grid at the top, in its order. */
+    val pinnedChats: List<Chat> by lazy {
+        val listed = listedChats.associateBy { it.id }
+        pins.chatIds.mapNotNull(listed::get)
+    }
+
+    /** The listed chats below the grid. */
+    val unpinnedChats: List<Chat> by lazy {
+        val pinned = pins.chatIds.toSet()
+        listedChats.filterNot { it.id in pinned }
+    }
+
     val chatListStatus: ChatListStatus
         get() = when {
             listedChats.isNotEmpty() || invites.isNotEmpty() -> ChatListStatus.LIST
@@ -143,6 +158,7 @@ class AppViewModel(
     private val moderation: ModerationRepository = ModerationRepository(),
     private val birthdays: BirthdayRepository = BirthdayRepository(),
     private val bookmarks: BookmarkRepository = BookmarkRepository(),
+    private val pinnedChats: PinnedChatsRepository = PinnedChatsRepository(),
 ) : ViewModel() {
     private val _state = MutableStateFlow(
         SessionState(uid = auth.currentUser?.uid, phoneNumber = auth.currentUser?.phoneNumber),
@@ -155,6 +171,7 @@ class AppViewModel(
     private var refreshJob: Job? = null
     private var blocksJob: Job? = null
     private var bookmarksJob: Job? = null
+    private var pinsJob: Job? = null
 
     private val publicProfileListeners = PublicProfileListeners(viewModelScope, users::observePublicProfile) { uid, profile ->
         _state.update { it.copy(publicProfiles = it.publicProfiles + (uid to profile)) }
@@ -424,6 +441,30 @@ class AppViewModel(
         }
     }
 
+    /** The pins listener shows the result right away, and a problem pops up on any screen. */
+    fun setPinned(chatId: String, pinned: Boolean) = changePins("${if (pinned) "pin" else "unpin"} the chat") { uid ->
+        if (pinned) pin(uid, chatId) else unpin(uid, chatId)
+    }
+
+    /** [shownOrder] has the chats in the grid. */
+    fun reorderPins(shownOrder: List<String>) {
+        val pins = _state.value.pins.reordered(shownOrder)
+        // Not only once the listener has it, or the tile would jump back for a moment.
+        _state.update { it.copy(pins = pins) }
+        changePins("move the pinned chat") { uid -> setOrder(uid, pins.chatIds) }
+    }
+
+    fun setPinnedColumns(columns: Int) = changePins("change the layout") { uid -> setColumns(uid, columns) }
+
+    private fun changePins(what: String, change: suspend PinnedChatsRepository.(String) -> Unit) {
+        val uid = _state.value.uid ?: return
+        viewModelScope.launch {
+            runCatching { pinnedChats.change(uid) }.onFailure {
+                updateIfSignedIn(uid) { it.copy(notice = "Couldn't $what. Please try again.") }
+            }
+        }
+    }
+
     /** The bookmarks listener shows the result right away, and a problem pops up on any screen. */
     fun addBookmark(message: Message) = changeBookmark("save") { uid -> add(uid, message) }
 
@@ -552,6 +593,7 @@ class AppViewModel(
         refreshJob?.cancel()
         blocksJob?.cancel()
         bookmarksJob?.cancel()
+        pinsJob?.cancel()
         publicProfileListeners.stop()
         MediaOutbox.shared.keepOnly(uid)
         MessageDrafts.shared.keepOnly(uid)
@@ -569,6 +611,13 @@ class AppViewModel(
         startProfile(uid)
         startBlocks(uid)
         startBookmarks(uid)
+        startPins(uid)
+    }
+
+    private fun startPins(uid: String) {
+        pinsJob = viewModelScope.launch {
+            pinnedChats.observe(uid).keepListening().collect { pins -> _state.update { it.copy(pins = pins) } }
+        }
     }
 
     private fun startBookmarks(uid: String) {

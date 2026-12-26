@@ -11,6 +11,7 @@ import com.ktw.circumvent.model.Message
 import com.ktw.circumvent.model.MessageEffect
 import com.ktw.circumvent.model.MessageType
 import com.ktw.circumvent.model.PhoneLookup
+import com.ktw.circumvent.model.PinnedChats
 import com.ktw.circumvent.model.PublicProfile
 import com.ktw.circumvent.model.ReadReceipt
 import com.ktw.circumvent.model.SharedList
@@ -118,6 +119,14 @@ object FirestoreMapper {
         val chatId = (data["chatId"] as? String)?.takeIf { it.isNotEmpty() } ?: return null
         return Bookmark(messageId, chatId, epochMs(data["createdAt"]) ?: return null)
     }
+
+    /** Unknown column counts, such as from a later version, fall back to the default. */
+    fun pinnedChats(data: Map<String, *>): PinnedChats = PinnedChats(
+        chatIds = (data[PinnedChatsRepository.CHAT_IDS] as? List<*>).orEmpty()
+            .filterIsInstance<String>().filter { it.isNotEmpty() }.distinct(),
+        columns = (data[PinnedChatsRepository.COLUMNS] as? Number)?.toInt()
+            ?.takeIf { it in PinnedChats.COLUMN_CHOICES } ?: PinnedChats.DEFAULT_COLUMNS,
+    )
 
     fun groupInvite(data: Map<String, *>): GroupInvite? {
         val chatId = (data["chatId"] as? String)?.takeIf { it.isNotEmpty() } ?: return null

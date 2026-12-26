@@ -36,6 +36,7 @@ import androidx.compose.material.icons.outlined.Cake
 import androidx.compose.material.icons.outlined.Contrast
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.PrivacyTip
+import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.Science
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.AlertDialog
@@ -86,6 +87,7 @@ import com.ktw.circumvent.data.LabsFlag
 import com.ktw.circumvent.data.SavedVoiceSettings
 import com.ktw.circumvent.diagnostics
 import com.ktw.circumvent.model.AvatarPalette
+import com.ktw.circumvent.model.PinnedChats
 import com.ktw.circumvent.model.ProfileEdit
 import com.ktw.circumvent.util.AccountDeletion
 import com.ktw.circumvent.util.AppLinks
@@ -157,6 +159,7 @@ fun SettingsScreen(
     onPhotoError: (String) -> Unit,
     onSignOut: () -> Unit,
     onDeleteAccount: () -> Unit,
+    onPinnedColumns: (Int) -> Unit,
     onMyBirthday: () -> Unit,
     onBlockedPeople: () -> Unit,
     onWhatsNew: () -> Unit,
@@ -277,6 +280,7 @@ fun SettingsScreen(
                 }
             }
             AppearanceRow()
+            PinnedChatsRow(session.pins.columns, onPinnedColumns)
             VoiceSettingsSection()
             SettingsRow("My Birthday", Icons.Outlined.Cake, onClick = onMyBirthday)
             SettingsRow("Blocked People", Icons.Outlined.Block, onClick = onBlockedPeople)
@@ -358,6 +362,26 @@ private fun AppearanceRow() {
                 isOpen = false
                 appearance = it
                 setting.change(it, activity)
+            },
+            onDismiss = { isOpen = false },
+        )
+    }
+}
+
+/** How many pinned chats go side by side above the chat list. */
+@Composable
+private fun PinnedChatsRow(columns: Int, onSelect: (Int) -> Unit) {
+    var isOpen by rememberSaveable { mutableStateOf(false) }
+    SettingsRow("Pinned Chats", Icons.Outlined.PushPin, subtitle = "$columns across") { isOpen = true }
+    if (isOpen) {
+        ChoiceDialog(
+            title = "Pinned Chats",
+            choices = PinnedChats.COLUMN_CHOICES,
+            selection = columns,
+            titleOf = { "$it across" },
+            onSelect = {
+                isOpen = false
+                if (it != columns) onSelect(it)
             },
             onDismiss = { isOpen = false },
         )

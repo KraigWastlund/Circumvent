@@ -4,25 +4,32 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridItemSpanScope
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.NotificationsOff
+import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.outlined.Bookmarks
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.MarkChatRead
 import androidx.compose.material.icons.outlined.MarkChatUnread
+import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -55,6 +62,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.Measured
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
@@ -97,21 +105,26 @@ fun ChatListScreen(
     onRefresh: () -> Unit,
     onBookmarks: () -> Unit,
     onSetUnread: (chatId: String, unread: Boolean) -> Unit,
+    onSetPinned: (chatId: String, pinned: Boolean) -> Unit,
+    /** Takes the chats in the grid in their new order. */
+    onReorderPins: (List<String>) -> Unit,
     /** Takes the chat off this person's list until its next message. */
     onDelete: (chatId: String) -> Unit,
     onUndoDelete: (chatId: String) -> Unit,
     /** The chat open beside the list, which is highlighted. */
     openChatId: String? = null,
 ) {
-    val listState = rememberLazyListState()
+    val gridState = rememberLazyGridState()
+    val pins = rememberPinnedChatsDrag(gridState, session.pinnedChats.map { it.id }, onReorderPins)
     // The list otherwise stays with the row that was first, so a chat moving up to the top, such as
     // the one being written in beside the list, would go out of sight.
-    remember(session.invites.map { it.chatId }, session.listedChats.map { it.id }) {
+    remember(session.invites.map { it.chatId }, session.pinnedChats.map { it.id }, session.unpinnedChats.map { it.id }) {
         Snapshot.withoutReadObservation {
-            val isAtTop = listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0
-            if (isAtTop) listState.requestScrollToItem(0)
+            val isAtTop = gridState.firstVisibleItemIndex == 0 && gridState.firstVisibleItemScrollOffset == 0
+            if (isAtTop) gridState.requestScrollToItem(0)
         }
     }
+    val haptics = LocalHapticFeedback.current
     val snackbars = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val delete = { chatId: String ->
@@ -158,10 +171,22 @@ fun ChatListScreen(
                 modifier = Modifier.fillMaxSize(),
             ) {
                 // Also a list without chats, because only something that scrolls can be pulled down.
-                LazyColumn(Modifier.fillMaxSize(), state = listState) {
+                BoxWithConstraints {
+                val viewportHeight = maxHeight
+                val columns = session.pins.columns
+                val avatarSize = pinnedAvatarSize(maxWidth / columns)
+                val pinnedChats = session.pinnedChats.associateBy { it.id }
+                val pinnedOrder = pins.order(session.pinnedChats.map { it.id })
+                // The pinned chats use the columns; everything else is as wide as the list.
+                val fullWidth: LazyGridItemSpanScope.() -> GridItemSpan = { GridItemSpan(maxLineSpan) }
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(columns),
+                    modifier = Modifier.fillMaxSize().dragsPinnedChats(pins, haptics),
+                    state = gridState,
+                ) {
                     // First, because the invite it is about can be gone, leaving an empty list.
                     session.inviteError?.let { error ->
-                        item {
+                        item(span = fullWidth) {
                             Text(
                                 error,
                                 color = MaterialTheme.colorScheme.error,
@@ -172,20 +197,35 @@ fun ChatListScreen(
                         }
                     }
                     if (status != ChatListStatus.LIST) {
-                        item {
-                            Box(Modifier.fillParentMaxSize(), contentAlignment = Alignment.Center) {
+                        item(span = fullWidth) {
+                            Box(Modifier.fillMaxWidth().height(viewportHeight), contentAlignment = Alignment.Center) {
                                 NoChats(status, session.chatsError, onRefresh)
                             }
                         }
                     }
-                    items(session.invites, key = { "invite-${it.chatId}" }) { invite ->
+                    items(session.invites, key = { "invite-${it.chatId}" }, span = { fullWidth() }) { invite ->
                         InviteRow(
                             invite = invite,
                             enabled = session.answeringInvite == null,
                             onAnswer = { accept -> onAnswerInvite(invite, accept) },
                         )
                     }
-                    items(session.listedChats, key = { it.id }) { chat ->
+                    items(pinnedOrder, key = ::pinKey) { chatId ->
+                        val chat = pinnedChats.getValue(chatId)
+                        PinnedChatTile(
+                            chat = chat,
+                            title = titleFor(chat),
+                            session = session,
+                            isOpen = chatId == openChatId,
+                            size = avatarSize,
+                            drag = pins,
+                            onClick = { onOpenChat(chatId) },
+                            onUnpin = { onSetPinned(chatId, false) },
+                            onSetUnread = { unread -> onSetUnread(chatId, unread) },
+                            onDelete = { delete(chatId) },
+                        )
+                    }
+                    items(session.unpinnedChats, key = { it.id }, span = { fullWidth() }) { chat ->
                         SwipeToDelete(onDelete = { delete(chat.id) }) {
                             ChatRow(
                                 chat = chat,
@@ -193,11 +233,13 @@ fun ChatListScreen(
                                 session = session,
                                 isOpen = chat.id == openChatId,
                                 onClick = { onOpenChat(chat.id) },
+                                onSetPinned = { pinned -> onSetPinned(chat.id, pinned) },
                                 onSetUnread = { unread -> onSetUnread(chat.id, unread) },
                                 onDelete = { delete(chat.id) },
                             )
                         }
                     }
+                }
                 }
             }
         }
@@ -314,6 +356,7 @@ private fun ChatRow(
     session: SessionState,
     isOpen: Boolean,
     onClick: () -> Unit,
+    onSetPinned: (Boolean) -> Unit,
     onSetUnread: (Boolean) -> Unit,
     onDelete: () -> Unit,
 ) {
@@ -335,7 +378,7 @@ private fun ChatRow(
             .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        RowAvatar(chat, title, session, background)
+        ChatAvatar(chat, title, session, background)
         Column(
             modifier = Modifier.padding(start = 14.dp).weight(1f),
             verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -381,7 +424,44 @@ private fun ChatRow(
             }
         }
     }
-    DropdownMenu(expanded = isMenuOpen, onDismissRequest = { isMenuOpen = false }, offset = DpOffset(16.dp, 0.dp)) {
+    ChatMenu(
+        chat = chat,
+        isOpen = isMenuOpen,
+        unread = unread,
+        isPinned = false,
+        onDismiss = { isMenuOpen = false },
+        onSetPinned = onSetPinned,
+        onSetUnread = onSetUnread,
+        onDelete = onDelete,
+        offset = DpOffset(16.dp, 0.dp),
+    )
+    }
+}
+
+/** What a long press on a chat offers, in the list and in the grid above it. */
+@Composable
+internal fun ChatMenu(
+    chat: Chat,
+    isOpen: Boolean,
+    unread: Boolean,
+    isPinned: Boolean,
+    onDismiss: () -> Unit,
+    onSetPinned: (Boolean) -> Unit,
+    onSetUnread: (Boolean) -> Unit,
+    onDelete: () -> Unit,
+    offset: DpOffset = DpOffset.Zero,
+) {
+    DropdownMenu(expanded = isOpen, onDismissRequest = onDismiss, offset = offset) {
+        DropdownMenuItem(
+            text = { Text(if (isPinned) "Unpin" else "Pin") },
+            leadingIcon = {
+                Icon(if (isPinned) Icons.Filled.PushPin else Icons.Outlined.PushPin, contentDescription = null)
+            },
+            onClick = {
+                onDismiss()
+                onSetPinned(!isPinned)
+            },
+        )
         // A chat without messages has nothing to be unread.
         if (chat.lastMessageAtEpochMs != null) {
             DropdownMenuItem(
@@ -393,7 +473,7 @@ private fun ChatRow(
                     )
                 },
                 onClick = {
-                    isMenuOpen = false
+                    onDismiss()
                     onSetUnread(!unread)
                 },
             )
@@ -404,23 +484,22 @@ private fun ChatRow(
                 Icon(Icons.Outlined.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error)
             },
             onClick = {
-                isMenuOpen = false
+                onDismiss()
                 onDelete()
             },
         )
     }
-    }
 }
 
 @Composable
-private fun RowAvatar(chat: Chat, title: String, session: SessionState, background: Color) {
+internal fun ChatAvatar(chat: Chat, title: String, session: SessionState, background: Color, size: Int = ROW_AVATAR_SIZE) {
     if (chat.isGroup) {
         val currentUid = session.uid.orEmpty()
         val description = ChatListRowLogic.clusterDescription(chat, currentUid) { session.profileIn(chat, it)?.displayName }
         GroupAvatar(
             cluster = ChatListRowLogic.cluster(chat, currentUid),
             profileFor = { session.profileIn(chat, it) },
-            size = ROW_AVATAR_SIZE,
+            size = size,
             modifier = Modifier.clearAndSetSemantics { contentDescription = description },
             background = background,
         )
@@ -428,7 +507,7 @@ private fun RowAvatar(chat: Chat, title: String, session: SessionState, backgrou
         val other = otherMember(chat, session)
         // Silent in TalkBack: the title right next to it is the same name.
         Box(Modifier.clearAndSetSemantics {}) {
-            AvatarCircle(title, other?.avatarColor ?: AvatarPalette.colors.first(), ROW_AVATAR_SIZE, other?.photoURL)
+            AvatarCircle(title, other?.avatarColor ?: AvatarPalette.colors.first(), size, other?.photoURL)
         }
     }
 }
