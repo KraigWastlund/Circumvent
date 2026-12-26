@@ -9,6 +9,7 @@ import com.ktw.circumvent.data.Reading
 import com.ktw.circumvent.model.ChatGame
 import com.ktw.circumvent.model.DrawColor
 import com.ktw.circumvent.model.DrawLive
+import com.ktw.circumvent.model.DrawLobby
 import com.ktw.circumvent.model.DrawLive.Phase
 import com.ktw.circumvent.model.DrawReply
 import com.ktw.circumvent.model.FollowedGame
@@ -21,6 +22,7 @@ import com.ktw.circumvent.model.TodaysGame
 import com.ktw.circumvent.model.WrongGuess
 import com.ktw.circumvent.ui.ChatGames
 import com.ktw.circumvent.ui.GameCardState
+import com.ktw.circumvent.ui.LobbyPerson
 import com.ktw.circumvent.ui.QuickDrawContent
 import com.ktw.circumvent.ui.QuickDrawPlay
 import com.ktw.circumvent.ui.QuickDrawTexts
@@ -78,6 +80,8 @@ private class FakeQuickDraw(private val now: () -> Long) : FakeGameSource() {
 
     override suspend fun joinQuickDraw(chatId: String, gameId: String) = reply("join")
     override suspend fun nextQuickDraw(chatId: String, gameId: String) = reply("next")
+    override suspend fun startQuickDraw(chatId: String, gameId: String) = reply("start")
+    override suspend fun leaveQuickDraw(chatId: String, gameId: String) = reply("leave")
     override suspend fun guessDrawing(chatId: String, gameId: String, round: Int, guess: String) = reply("$round $guess", isRight)
     override fun sendStroke(chatId: String, gameId: String, part: StrokePart) { sent += part }
     override fun eraseStrokes(chatId: String, gameId: String, parts: List<StrokePart>) { erased += parts }
@@ -105,7 +109,9 @@ class QuickDrawMapperTest {
         assertEquals(GameContract.quickDraw("startGame", "request"), GameMapper.startRequest("chat1", GameKind.QuickDrawGame))
         assertEquals(StartedGame("game1", TodaysGame.STARTED), GameMapper.started(GameContract.quickDraw("startGame", "replyWhenStarted")))
         assertEquals(GameContract.quickDraw("join", "request"), GameMapper.quickDrawRequest("chat1", "game1", "join"))
-        assertEquals(GameContract.quickDraw("next", "request"), GameMapper.quickDrawRequest("chat1", "game1", "next"))
+        for (action in listOf("next", "start", "leave")) {
+            assertEquals(GameContract.quickDraw(action, "request"), GameMapper.quickDrawRequest("chat1", "game1", action))
+        }
         assertEquals(GameContract.quickDraw("guess", "request"), GameMapper.drawGuessRequest("chat1", "game1", 3, "Hotdog"))
         val now = 1_767_268_800_000
         assertEquals(DrawReply(now, 3), GameMapper.drawReply(GameContract.quickDraw("join", "reply")))
@@ -119,6 +125,9 @@ class QuickDrawMapperTest {
     @Test
     fun documents() {
         assertEquals(DrawLive(Phase.WAITING, 0, 10), GameMapper.game(stored("newGame"))!!.live)
+        assertEquals(
+            DrawLive(Phase.WAITING, 0, 10, lobby = DrawLobby("ann", listOf("ann", "ben"))), GameMapper.game(stored("lobbyGame"))!!.live,
+        )
         val drawing = DrawLive(
             Phase.DRAWING, 3, 10, mapOf("ann" to 130, "ben" to 80), "ben", 1_767_268_800_000, listOf(3, 3),
         )
@@ -175,8 +184,73 @@ class QuickDrawPlayTest {
         play.stop()
         assertEquals(listOf(true, true, false), source.watching)
         advanceTimeBy(60_000)
-        assertEquals(2, source.calls.size)
+        assertEquals(listOf("join", "next", "leave"), source.calls)
         assertEquals(3, source.watching.size)
+    }
+
+    @Test
+    fun theHostStartsTheGame() = runTest {
+        val source = server(this)
+        fun lobby(host: String?, vararg here: String) {
+            source.show(FakeQuickDraw.waiting.copy(lobby = DrawLobby(host, here.toList())))
+            runCurrent()
+        }
+        val play = play(source)
+        val waiting = { play.content() as QuickDrawContent.Waiting }
+        play.resume()
+        lobby("ann", "ann")
+        waiting().let {
+            assertEquals("Waiting for someone else to open the game…", it.hint)
+            assertEquals(true to false, it.isHost to it.canStart)
+        }
+        lobby("ann", "ann", "ben")
+        waiting().let {
+            assertEquals("Tap Play when everyone is here.", it.hint)
+            assertEquals(listOf(LobbyPerson("ann", "You"), LobbyPerson("ben", "Ben")), it.people)
+            assertTrue(it.canStart)
+        }
+        source.latency = 100
+        play.start()
+        play.start()
+        runCurrent()
+        assertEquals(true to false, waiting().isStarting to waiting().canStart)
+        advanceTimeBy(300)
+        assertEquals(1, source.calls.count { it == "start" })
+        source.failure = GameException(Reason.NOT_HOST)
+        play.start()
+        advanceTimeBy(300)
+        assertEquals("Only the host can start the game.", waiting().problem)
+        source.failure = null
+        lobby("ben", "ben", "ann")
+        waiting().let {
+            assertEquals("Waiting for Ben to start…", it.hint)
+            assertEquals(false to false, it.isHost to it.canStart)
+        }
+        // Only people with older apps, or an older server: it begins by itself.
+        lobby(null, "ben", "ann")
+        assertNull(waiting().hint)
+        source.draw("ben")
+        runCurrent()
+        source.calls.clear()
+        play.start()
+        play.stop()
+        advanceTimeBy(1_000)
+        assertEquals(emptyList<String>(), source.calls)
+    }
+
+    @Test
+    fun comingBackWaitsUntilTheServerKnowsAboutLeaving() = runTest {
+        val source = server(this)
+        val play = play(source)
+        play.resume()
+        runCurrent()
+        source.latency = 500
+        play.pause()
+        play.resume()
+        advanceTimeBy(900)
+        assertEquals(listOf("join", "leave"), source.calls)
+        advanceTimeBy(200)
+        assertEquals("join", source.calls.last())
     }
 
     @Test

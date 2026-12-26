@@ -10,6 +10,7 @@ import com.ktw.circumvent.model.BombTurn
 import com.ktw.circumvent.model.ChatGame
 import com.ktw.circumvent.model.DrawColor
 import com.ktw.circumvent.model.DrawLive
+import com.ktw.circumvent.model.DrawLobby
 import com.ktw.circumvent.model.DrawReply
 import com.ktw.circumvent.model.GameKind
 import com.ktw.circumvent.model.GameResults
@@ -97,7 +98,8 @@ object GameMapper {
         joinRequest(chatId, gameId) + ("action" to action.wire) + when (action) {
             is BombAction.Word -> mapOf("turn" to action.turn, "word" to action.word)
             is BombAction.Boom -> mapOf("turn" to action.turn)
-            BombAction.Join, BombAction.Leave, BombAction.Start -> emptyMap()
+            BombAction.Join -> HAS_LOBBY
+            BombAction.Leave, BombAction.Start -> emptyMap()
         }
 
     /** A problem this version doesn't know is one with the word. */
@@ -109,12 +111,15 @@ object GameMapper {
         )
     }
 
-    /** Joining Quick Draw, or going on once the time is up. */
+    /** This app has the button for the host of a live game. */
+    private val HAS_LOBBY = mapOf("lobby" to true)
+
+    /** Joining Quick Draw, starting it, leaving it before it began, or going on once the time is up. */
     fun quickDrawRequest(chatId: String, gameId: String, action: String): Map<String, Any> =
-        joinRequest(chatId, gameId) + mapOf("action" to action)
+        joinRequest(chatId, gameId) + mapOf("action" to action) + if (action == "leave") emptyMap() else HAS_LOBBY
 
     fun drawGuessRequest(chatId: String, gameId: String, round: Int, guess: String): Map<String, Any> =
-        quickDrawRequest(chatId, gameId, "guess") + mapOf("round" to round, "guess" to guess)
+        joinRequest(chatId, gameId) + mapOf("action" to "guess", "round" to round, "guess" to guess)
 
     fun started(reply: Any?): StartedGame? {
         val fields = reply as? Map<*, *>
@@ -302,6 +307,7 @@ object GameMapper {
         word = data?.get("word") as? String,
         winnerId = data?.get("winnerId") as? String,
         points = numbers(data?.get("points")).orEmpty(),
+        lobby = (data?.get("lobby") as? Map<*, *>)?.let { DrawLobby(it["host"] as? String, strings(it["here"]).orEmpty()) },
     )
 
     internal fun millis(value: Any?): Long? = (value as? Timestamp)?.toDate()?.time
@@ -421,6 +427,7 @@ object GameMapper {
             last = bombEvent(data["last"]),
             winner = data["winner"] as? String,
             wins = numbers(data["wins"]) ?: return null,
+            host = data["host"] as? String,
         )
     }
 

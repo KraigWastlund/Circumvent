@@ -52,6 +52,8 @@ internal open class FakeGameSource : GameSource {
     override suspend fun joinQuickDraw(chatId: String, gameId: String): DrawReply = error("Not used")
     override suspend fun guessDrawing(chatId: String, gameId: String, round: Int, guess: String): DrawReply = error("Not used")
     override suspend fun nextQuickDraw(chatId: String, gameId: String): DrawReply = error("Not used")
+    override suspend fun startQuickDraw(chatId: String, gameId: String): DrawReply = error("Not used")
+    override suspend fun leaveQuickDraw(chatId: String, gameId: String): DrawReply = error("Not used")
     override fun observeStrokes(chatId: String, gameId: String, round: Int): Flow<Reading<List<StrokePart>>> = error("Not used")
     override fun observeWrongGuesses(chatId: String, gameId: String, round: Int): Flow<Reading<List<WrongGuess>>> = error("Not used")
     override fun sendStroke(chatId: String, gameId: String, part: StrokePart): Unit = error("Not used")

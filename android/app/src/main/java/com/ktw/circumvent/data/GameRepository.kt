@@ -112,6 +112,12 @@ interface GameSource {
     /** Asks the server to go on because the time is up. It does nothing when someone else was faster. */
     suspend fun nextQuickDraw(chatId: String, gameId: String): DrawReply
 
+    /** The host begins the game. */
+    suspend fun startQuickDraw(chatId: String, gameId: String): DrawReply
+
+    /** Closed the game before it began, so someone else can be the host. */
+    suspend fun leaveQuickDraw(chatId: String, gameId: String): DrawReply
+
     /** What has been drawn in a round, in the order it was. */
     fun observeStrokes(chatId: String, gameId: String, round: Int): Flow<Reading<List<StrokePart>>>
 
@@ -221,6 +227,12 @@ class GameRepository(
     override suspend fun nextQuickDraw(chatId: String, gameId: String): DrawReply =
         call("playQuickDraw", GameMapper.quickDrawRequest(chatId, gameId, "next"), GameMapper::drawReply)
 
+    override suspend fun startQuickDraw(chatId: String, gameId: String): DrawReply =
+        call("playQuickDraw", GameMapper.quickDrawRequest(chatId, gameId, "start"), GameMapper::drawReply)
+
+    override suspend fun leaveQuickDraw(chatId: String, gameId: String): DrawReply =
+        call("playQuickDraw", GameMapper.quickDrawRequest(chatId, gameId, "leave"), GameMapper::drawReply)
+
     override fun observeStrokes(chatId: String, gameId: String, round: Int): Flow<Reading<List<StrokePart>>> =
         observeRound(chatId, gameId, "strokes", round) { _, data -> GameMapper.strokePart(data) }
             .mapValue { parts -> parts.sortedWith(compareBy({ it.stroke }, { it.part })) }
@@ -302,6 +314,7 @@ class GameException(val reason: Reason?, message: String) : Exception(message) {
         NOT_JOINED("notJoined", "You don't have a place in this game any more. Close it and tap Play again."),
         NOT_A_WORD("notAWord", "That's not in the word list."),
         NEEDS_PLAYERS("needsPlayers", "At least two people need to have the game open."),
+        NOT_HOST("notHost", "Only the host can start the game."),
     }
 
     constructor(reason: Reason) : this(reason, reason.text)

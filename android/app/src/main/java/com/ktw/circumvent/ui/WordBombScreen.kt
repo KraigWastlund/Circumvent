@@ -7,8 +7,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -22,14 +20,12 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
-import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -41,9 +37,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
@@ -58,7 +52,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ktw.circumvent.data.GameException.Reason
-import com.ktw.circumvent.model.AvatarPalette
 import com.ktw.circumvent.model.ChatGame
 import com.ktw.circumvent.model.PublicProfile
 import com.ktw.circumvent.model.WordBomb
@@ -135,30 +128,12 @@ private fun Buzz(round: WordBombContent.Round) {
     LaunchedEffect(round.moment) {
         if (round.role == Role.HAS_BOMB) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
     }
-    val view = LocalView.current
-    DisposableEffect(view) {
-        view.keepScreenOn = true
-        onDispose { view.keepScreenOn = false }
-    }
+    KeepScreenOn(true)
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun WaitingPage(waiting: WordBombContent.Waiting, profile: (String) -> PublicProfile?, onStart: () -> Unit) = GamePage(
-    footer = {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            (waiting.problem ?: waiting.hint)?.let {
-                Text(
-                    it,
-                    color = if (waiting.problem != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                )
-            }
-            Button(onStart, Modifier.fillMaxWidth().heightIn(min = 52.dp), enabled = waiting.canStart) {
-                Text(if (waiting.isStarting) "Starting…" else waiting.action)
-            }
-        }
-    },
+    footer = { LobbyFooter(waiting.problem, waiting.hint, waiting.action, waiting.canStart, waiting.isStarting, onStart) },
 ) {
     waiting.headline?.let {
         Text(
@@ -178,20 +153,14 @@ private fun WaitingPage(waiting: WordBombContent.Waiting, profile: (String) -> P
         )
         Text("Up to ${ChatGame.MAX_PLAYERS} people can play. Whoever comes later watches and is in the next round.")
     }
-    Text("In the next round", style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
+    Text(
+        if (waiting.isFirst) "Ready to play" else "In the next round",
+        style = MaterialTheme.typography.titleMedium,
+        modifier = Modifier.semantics { heading() },
+    )
     if (waiting.players.isEmpty()) Text("Nobody yet", color = MaterialTheme.colorScheme.onSurfaceVariant)
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        waiting.players.forEach { player ->
-            Column(
-                Modifier.widthIn(min = 64.dp, max = 88.dp).clearAndSetSemantics { contentDescription = player.name },
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                val known = profile(player.uid)
-                AvatarCircle(known?.displayName ?: player.name, known?.avatarColor ?: AvatarPalette.colors.first(), 52, known?.photoURL)
-                Text(player.name, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-        }
-    }
+    LobbyPeople(waiting.players, profile)
+    if (waiting.isFirst) KeepScreenOn(isLobbyAwake(waiting.players))
     Scores(waiting.scores)
 }
 

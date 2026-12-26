@@ -66,12 +66,19 @@ sealed interface QuickDrawContent {
 
     data class Message(val text: String) : QuickDrawContent
 
-    /** For a second person. */
+    /** In the lobby, or for a second person to come back. */
     data class Waiting(
         /** Null before the first round. */
         val round: String?,
         val scores: List<QuickDrawScore>,
         val problem: String?,
+        /** Everyone in the lobby. Empty after the first round. */
+        val people: List<LobbyPerson> = emptyList(),
+        /** What the lobby waits for. Null when nobody is the host, so the game begins with a second person. */
+        val hint: String? = null,
+        val isHost: Boolean = false,
+        val canStart: Boolean = false,
+        val isStarting: Boolean = false,
     ) : QuickDrawContent
 
     data class Round(
@@ -116,13 +123,30 @@ sealed interface QuickDrawContent {
                 }
                 !session.isJoined && session.problem == null -> Loading
                 !session.isJoined -> Message(session.problem.orEmpty())
-                live.phase == DrawLive.Phase.WAITING -> Waiting(
-                    round = QuickDrawTexts.round(live).takeIf { live.round > 0 },
-                    scores = running(game, live, name),
-                    problem = session.problem,
-                )
+                live.phase == DrawLive.Phase.WAITING -> waiting(session, game, live, uid, name)
                 else -> round(session, game, live, uid, name)
             }
+        }
+
+        private fun waiting(
+            session: QuickDrawSession,
+            game: ChatGame,
+            live: DrawLive,
+            uid: String,
+            name: (String) -> String?,
+        ): Waiting {
+            val here = live.lobby?.here.orEmpty()
+            val host = live.lobby?.host
+            return Waiting(
+                round = QuickDrawTexts.round(live).takeIf { live.round > 0 },
+                scores = running(game, live, name),
+                problem = session.problem,
+                people = GameLobby.people(here, uid, name),
+                hint = host?.let { GameLobby.hint(it, uid, here.size, name) },
+                isHost = host == uid,
+                canStart = host == uid && here.size >= GameLobby.MIN_PLAYERS && !session.isStarting,
+                isStarting = session.isStarting,
+            )
         }
 
         /** Nobody has won yet. */

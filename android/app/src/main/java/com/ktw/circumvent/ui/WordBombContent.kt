@@ -131,12 +131,12 @@ sealed interface WordBombContent {
         /** Who won the last round; null before the first one. */
         val headline: String?,
         /** Who is in the next round. */
-        val players: List<BombPlayer>,
+        val players: List<LobbyPerson>,
         val scores: List<WordBombScore>,
-        /** "Start Round 1". */
-        val action: String,
+        /** "Play" or "Start Round 2". Null for those who wait for the host. */
+        val action: String?,
         val canStart: Boolean,
-        /** Why nobody can start yet. */
+        /** What everyone waits for. */
         val hint: String?,
         val isStarting: Boolean,
         val problem: String?,
@@ -194,11 +194,16 @@ sealed interface WordBombContent {
             name: (String) -> String?,
         ) = Waiting(
             headline = WordBombTexts.roundWinner(bomb, uid, name),
-            players = bomb.circle.map { BombPlayer(it, person(it, uid, name), lives = null, hasBomb = false) },
+            players = GameLobby.people(bomb.circle, uid, name),
             scores = scores.takeIf { bomb.wins.isNotEmpty() }.orEmpty(),
-            action = "Start Round ${bomb.round + 1}",
-            canStart = uid in bomb.circle && bomb.circle.size >= WordBomb.MIN_PLAYERS && !session.isStarting,
-            hint = "Waiting for someone else to open the game…".takeIf { bomb.circle.size < WordBomb.MIN_PLAYERS },
+            action = when (bomb.host) {
+                null -> "Start Round ${bomb.round + 1}"
+                uid -> GameLobby.PLAY
+                else -> null
+            },
+            canStart = (bomb.host == null || bomb.host == uid) && uid in bomb.circle && bomb.circle.size >= WordBomb.MIN_PLAYERS && !session.isStarting,
+            hint = bomb.host?.let { GameLobby.hint(it, uid, bomb.circle.size, name) }
+                ?: "Waiting for someone else to open the game…".takeIf { bomb.circle.size < WordBomb.MIN_PLAYERS },
             isStarting = session.isStarting,
             problem = session.problem,
             isFirst = bomb.round == 0,

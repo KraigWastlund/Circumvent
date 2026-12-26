@@ -57,6 +57,8 @@ data class BombState(
     val winner: String? = null,
     /** How many rounds everyone has won. */
     val wins: Map<String, Int> = emptyMap(),
+    /** Who starts the first round. Null after that, and when anyone may. */
+    val host: String? = null,
 ) {
     fun isAlive(uid: String): Boolean = (lives[uid] ?: 0) > 0
 
@@ -81,7 +83,7 @@ enum class BombProblem(val wire: String) {
 sealed interface BombAction {
     val wire: String
 
-    /** Has the game open, so is in from the next round on. */
+    /** Has the game open, so is in from the next round on. Said again while waiting for the host. */
     data object Join : BombAction {
         override val wire = "join"
     }

@@ -86,6 +86,15 @@ class WordBombPlay(
                 .distinctUntilChanged()
                 .collectLatest { fuse -> fuse?.second?.let { burn(fuse.first, it) } }
         }
+        launch {
+            // Until the first round the server wants to hear who is still there, so nobody waits for a host who is gone.
+            combine(followed, isHere) { _, here -> here && !isOnlyWatching && bomb?.round == 0 }.distinctUntilChanged().collectLatest {
+                while (it) {
+                    delay(GameLobby.SEEN_MS)
+                    presence.withLock { if (isHere.value && !isOnlyWatching) quietly { ask(BombAction.Join) } }
+                }
+            }
+        }
     }
 
     /** The server's time, which fuses go by. */

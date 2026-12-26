@@ -58,12 +58,25 @@ data class DrawLive(
     val winnerId: String? = null,
     /** What the round brought. */
     val points: Map<String, Int> = emptyMap(),
+    /** Who is waiting for the first round. Null after that, and until someone has joined. */
+    val lobby: DrawLobby? = null,
 ) {
-    /** [WAITING] for a second person. [REVEAL] shows the word before the next round. */
+    /** [WAITING] in the lobby, and later for a second person. [REVEAL] shows the word before the next round. */
     enum class Phase(val wire: String) { WAITING("waiting"), DRAWING("drawing"), REVEAL("reveal") }
+
+    /** Before the first round. */
+    val isLobby: Boolean get() = phase == Phase.WAITING && round == 0
 
     fun isDrawnBy(uid: String): Boolean = phase == Phase.DRAWING && drawerId == uid
 }
+
+/** Everyone who has the game open before it begins. */
+data class DrawLobby(
+    /** Who starts it. Null when that person's app is too old for it; then it begins with the second person. */
+    val host: String?,
+    /** In the order they came. */
+    val here: List<String>,
+)
 
 /** A piece of a line, which is how the others get to see it grow. */
 data class StrokePart(

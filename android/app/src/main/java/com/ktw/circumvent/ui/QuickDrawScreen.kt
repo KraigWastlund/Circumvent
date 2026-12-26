@@ -44,7 +44,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -59,7 +58,6 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -115,14 +113,11 @@ internal fun QuickDrawScreen(
     val voice = play.voice.takeIf { it.hasMicrophone }
     val voiceActions = voice?.let { rememberVoiceActions(it, mayTalk) }
     val voiceState = voice?.state?.takeIf { mayTalk }
-    // Nobody touches the screen while watching, or while talking until someone else comes. At the
+    // Nobody touches the screen while watching, in the lobby, or while talking until someone else comes. At the
     // scores it turns off as usual, which also ends the voice chat of a phone left lying around.
-    val view = LocalView.current
-    val isLive = content is QuickDrawContent.Round || (content is QuickDrawContent.Waiting && voiceState?.isOn == true)
-    DisposableEffect(view, isLive) {
-        view.keepScreenOn = isLive
-        onDispose { view.keepScreenOn = false }
-    }
+    val isLobbyAwake = isLobbyAwake((content as? QuickDrawContent.Waiting)?.people.orEmpty())
+    val isWaitingAwake = content is QuickDrawContent.Waiting && (isLobbyAwake || voiceState?.isOn == true)
+    KeepScreenOn(content is QuickDrawContent.Round || isWaitingAwake)
     val isDrawing = content is QuickDrawContent.Round && content.role != QuickDrawContent.Role.REVEAL
     QuickDrawPage(
         content = content,
@@ -140,6 +135,8 @@ internal fun QuickDrawScreen(
             if (voiceState != null && voiceActions != null && isRoomy) VoiceStrip(voiceState, voiceActions, uid, profile)
         },
         playAgain = playAgain,
+        profile = profile,
+        onStart = play::start,
     )
 }
 
@@ -153,6 +150,8 @@ internal fun QuickDrawPage(
     /** Above everything else, where there is room for it. */
     voice: @Composable () -> Unit = {},
     playAgain: PlayAgain? = null,
+    profile: (String) -> PublicProfile? = { null },
+    onStart: () -> Unit = {},
 ) = GameScaffold(QuickDraw.NAME, onClose, titleActions) {
     Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
         voice()
@@ -160,7 +159,7 @@ internal fun QuickDrawPage(
             when (content) {
                 QuickDrawContent.Loading -> LoadingMessage("Joining…")
                 is QuickDrawContent.Message -> CenteredMessage(content.text, "")
-                is QuickDrawContent.Waiting -> WaitingPage(content)
+                is QuickDrawContent.Waiting -> WaitingPage(content, profile, onStart)
                 is QuickDrawContent.Round -> RoundPage(content, actions)
                 is QuickDrawContent.Results -> GamePage(playAgainFooter(playAgain)) {
                     Text(content.status, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.semantics { heading() })
@@ -180,17 +179,31 @@ private fun isShortLandscape(): Boolean =
     LocalConfiguration.current.let { it.orientation == Configuration.ORIENTATION_LANDSCAPE && it.screenHeightDp < 480 }
 
 @Composable
-private fun WaitingPage(waiting: QuickDrawContent.Waiting) = GamePage {
-    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-        CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
-        Text(
-            if (waiting.round == null) "Waiting for someone to join" else "Waiting for someone to come back",
-            style = MaterialTheme.typography.headlineSmall,
-            modifier = Modifier.semantics { heading() },
-        )
+private fun WaitingPage(waiting: QuickDrawContent.Waiting, profile: (String) -> PublicProfile?, onStart: () -> Unit) = GamePage(
+    footer = waiting.hint?.let { hint ->
+        {
+            LobbyFooter(
+                waiting.problem, hint, GameLobby.PLAY.takeIf { waiting.isHost }, waiting.canStart, waiting.isStarting, onStart,
+            )
+        }
+    },
+) {
+    if (waiting.hint == null) {
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
+            Text(
+                if (waiting.round == null) "Waiting for someone to join" else "Waiting for someone to come back",
+                style = MaterialTheme.typography.headlineSmall,
+                modifier = Modifier.semantics { heading() },
+            )
+        }
+        waiting.round?.let { Text("$it is over. The game goes on as soon as two people are here.") }
+            ?: Text("The game starts as soon as someone else in the chat opens it.")
     }
-    waiting.round?.let { Text("$it is over. The game goes on as soon as two people are here.") }
-        ?: Text("The game starts as soon as someone else in the chat opens it.")
+    if (waiting.people.isNotEmpty()) {
+        Text("Ready to play", style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
+        LobbyPeople(waiting.people, profile)
+    }
     Text(
         "One person gets a secret word and ${QuickDraw.DRAW_SECONDS} seconds to draw it. Everyone else watches and types guesses. " +
             "The first right guess wins the round.",
@@ -199,7 +212,8 @@ private fun WaitingPage(waiting: QuickDrawContent.Waiting) = GamePage {
         "The faster the guess, the more points, for the one who draws too. Winning rounds in a row brings extra. " +
             "Then it's the next person's turn to draw.",
     )
-    waiting.problem?.let { Problem(it) }
+    // Otherwise it is above the button.
+    if (waiting.hint == null) waiting.problem?.let { Problem(it) }
     Scores(waiting.scores)
 }
 

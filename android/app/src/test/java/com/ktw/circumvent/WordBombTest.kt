@@ -81,6 +81,8 @@ class WordBombMapperTest {
         assertEquals(BombTurn("ben", "er", 1767268805300, 1767268819900), word.now)
         assertEquals(BombEvent.Found("ann", "station"), word.last)
         assertEquals(BombEvent.Boom("ben", "er"), bombOf("afterABoom").last)
+        assertEquals(BombState(circle = listOf("ann", "ben"), host = "ann"), bombOf("inTheLobby"))
+        assertNull(word.host)
         val over = bombOf("afterTheRound")
         assertNull(over.now)
         assertEquals(listOf("ann", mapOf("ann" to 1), listOf("ann", "cat")), listOf(over.winner, over.wins, over.circle))
@@ -149,6 +151,22 @@ class WordBombContentTest {
         assertEquals(listOf("You won round 2!", "Start Round 3", true, null), listOf(next.headline, next.action, next.canStart, next.hint))
         assertEquals(listOf("Ann" to "1", "Ben" to "0"), next.scores.map { it.name to it.points })
         assertFalse((content(round.copy(now = null), "eve") as WordBombContent.Waiting).canStart)
+    }
+
+    @Test
+    fun theHostStartsTheFirstRound() {
+        fun waiting(uid: String, vararg circle: String) =
+            content(BombState(circle = circle.toList(), host = "ann"), uid) as WordBombContent.Waiting
+        waiting("ann", "ann").let {
+            assertEquals(listOf("Play", false, "Waiting for someone else to open the game…"), listOf(it.action, it.canStart, it.hint))
+        }
+        waiting("ann", "ann", "ben").let {
+            assertEquals(listOf("Play", true, "Tap Play when everyone is here."), listOf(it.action, it.canStart, it.hint))
+            assertEquals(listOf("You", "Ben"), it.players.map { player -> player.name })
+        }
+        waiting("ben", "ann", "ben").let {
+            assertEquals(listOf(null, false, "Waiting for Ann to start…"), listOf(it.action, it.canStart, it.hint))
+        }
     }
 
     @Test
@@ -278,8 +296,26 @@ class WordBombPlayTest {
         advanceTimeBy(1_500)
         assertNull(play.session.problem)
         assertTrue("ann" in server.game.value.bomb!!.circle)
+        advanceTimeBy(1_000)
+        assertEquals(3, server.asked.size)
+    }
+
+    @Test
+    fun saysItIsThereUntilTheFirstRound() = runTest {
+        val server = server()
+        val play = open(server)
+        play.setHere(true)
+        advanceTimeBy(30_100)
+        assertEquals(List(3) { BombAction.Join }, server.actions)
+        server.change(burning("ben"))
+        advanceTimeBy(9_000)
+        server.change { it.copy(now = null, turn = 2) }
         advanceTimeBy(60_000)
         assertEquals(3, server.asked.size)
+        play.setHere(false)
+        advanceTimeBy(60_000)
+        assertEquals(BombAction.Leave, server.actions.last())
+        assertEquals(4, server.asked.size)
     }
 
     @Test

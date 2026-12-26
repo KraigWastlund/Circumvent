@@ -53,6 +53,8 @@ data class DrawCanvas(
 data class QuickDrawSession(
     /** Has a place, and everything runs. */
     val isJoined: Boolean = false,
+    /** This person is the host and tapped Play. */
+    val isStarting: Boolean = false,
     /** Why this game can't be played; there is nothing to try again. */
     val refusal: String? = null,
     /** Why the last thing didn't work. */
@@ -101,6 +103,9 @@ class QuickDrawPlay(
 
     private var watching: Job? = null
 
+    /** Telling the server that this person left the lobby, which mustn't get there after they came back. */
+    private var leaving: Job? = null
+
     /** From [clock] to the server's time. */
     private var ahead = 0L
 
@@ -114,6 +119,7 @@ class QuickDrawPlay(
         if (watching?.isActive == true) return
         session = session.copy(refusal = null, problem = null)
         watching = games.scope.launch {
+            leaving?.join()
             if (followed.mapNotNull { it.game }.first().isFinished || !join()) return@launch
             val jobs = listOf(
                 launch { keepWatching() },
@@ -134,7 +140,26 @@ class QuickDrawPlay(
         watching?.cancel()
         watching = null
         if (session.isJoined && live != null) games.source.setWatching(games.chatId, gameId, games.uid, false)
-        session = session.copy(isJoined = false, pen = null)
+        if (session.isJoined && live?.isLobby == true) {
+            leaving = games.scope.launch {
+                try {
+                    games.source.leaveQuickDraw(games.chatId, gameId)
+                } catch (_: GameException) {
+                    // The server notices by itself a little later.
+                }
+            }
+        }
+        session = session.copy(isJoined = false, isStarting = false, pen = null)
+    }
+
+    /** The host has seen enough people come. The game's document says when it has begun. */
+    fun start() {
+        if (session.isStarting || !session.isJoined || live?.isLobby != true) return
+        session = session.copy(isStarting = true)
+        games.scope.launch {
+            ask { games.source.startQuickDraw(games.chatId, gameId) }
+            session = session.copy(isStarting = false)
+        }
     }
 
     override fun stop() {
@@ -194,7 +219,8 @@ class QuickDrawPlay(
     private suspend fun keepTime() = followed.map { it.game?.live }.distinctUntilChanged().collectLatest { live ->
         when (live?.phase) {
             null -> Unit
-            // It begins when someone else joins. This is for someone who lost the connection and was forgotten.
+            // In the lobby the server wants to hear who is still there. Later, this is for someone who lost
+            // the connection and was forgotten.
             DrawLive.Phase.WAITING -> while (true) {
                 delay(WATCHING_MS)
                 next()
