@@ -1201,6 +1201,19 @@
         ]
       }
     },
+    "eraserStroke": {
+      "id": "3_1_0",
+      "data": {
+        "round": 3,
+        "stroke": 1,
+        "part": 0,
+        "color": "white",
+        "points": [
+          120,
+          340
+        ]
+      }
+    },
     "wrongGuess": {
       "round": 3,
       "uid": "ann",
