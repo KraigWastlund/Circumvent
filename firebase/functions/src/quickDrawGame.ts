@@ -69,7 +69,7 @@ export interface QuickDrawDeps {
   random(): number;
   /** Must not throw, like the next one: the round is already saved. */
   announce(ending: GameEnding): Promise<void>;
-  /** Deletes strokes and guesses of the rounds before this one; without one, everything but the results. */
+  /** Deletes strokes, guesses and drafts of the rounds before this one; without one, everything but the results. */
   cleanUp(chatId: string, gameId: string, beforeRound?: number): Promise<void>;
 }
 
