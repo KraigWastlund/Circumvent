@@ -49,9 +49,7 @@ fun MediaExportButtons(target: MediaViewerTarget, modifier: Modifier = Modifier)
     val context = LocalContext.current
     val window = LocalActivity.current
 
-    val askToSave = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { isAllowed ->
-        if (isAllowed) exporter.save() else exporter.onSavingNotAllowed()
-    }
+    val save = rememberGallerySave(onDenied = exporter::onSavingNotAllowed, onAllowed = exporter::save)
     LaunchedEffect(fileToShare) {
         val file = fileToShare ?: return@LaunchedEffect
         try {
@@ -73,13 +71,7 @@ fun MediaExportButtons(target: MediaViewerTarget, modifier: Modifier = Modifier)
             busyLabel = "Saving",
             isBusy = activity == MediaExporter.Activity.SAVING,
             enabled = activity == null,
-            onClick = {
-                if (canAddToGallery(context)) {
-                    exporter.save()
-                } else {
-                    askToSave.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
-                }
-            },
+            onClick = save,
         )
         ViewerButton(
             Icons.Filled.Share,
@@ -123,6 +115,18 @@ fun ViewerButton(
         } else {
             Icon(icon, contentDescription = label)
         }
+    }
+}
+
+/** For a save button's tap: calls [onAllowed], after asking for permission where Android wants that. */
+@Composable
+internal fun rememberGallerySave(onDenied: () -> Unit, onAllowed: () -> Unit): () -> Unit {
+    val context = LocalContext.current
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { isAllowed ->
+        if (isAllowed) onAllowed() else onDenied()
+    }
+    return {
+        if (canAddToGallery(context)) onAllowed() else ask.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
     }
 }
 

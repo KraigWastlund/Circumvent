@@ -502,6 +502,35 @@ service cloud.firestore {
 
     // Groups are always open. A 1:1 chat is open while neither person blocked the other.
     // (Nobody can block themselves, so the caller's own uid in memberIds never matches.)
+    function gameData(chatId, gameId) {
+      return get(/databases/$(database)/documents/chats/$(chatId)/games/$(gameId)).data;
+    }
+
+    function isOpenQuickDraw(chatId, gameId) {
+      return gameData(chatId, gameId).kind == 'quickDraw' && gameData(chatId, gameId).status == 'open';
+    }
+
+    // Whether it's this person's turn to draw, in this round. The last line may arrive a little late.
+    function isDrawing(chatId, gameId, round) {
+      let game = gameData(chatId, gameId);
+      return game.kind == 'quickDraw'
+        && game.status == 'open'
+        && game.live.phase == 'drawing'
+        && game.live.drawerId == request.auth.uid
+        && game.live.round == round
+        && request.time <= game.live.endsAt + duration.value(2, 's');
+    }
+
+    function isValidStroke(data, strokeId) {
+      return data.keys().hasOnly(['round', 'stroke', 'part', 'color', 'points'])
+        && data.round is int
+        && data.stroke is int && data.stroke >= 0 && data.stroke < 1000
+        && data.part is int && data.part >= 0 && data.part < 1000
+        && strokeId == string(data.round) + '_' + string(data.stroke) + '_' + string(data.part)
+        && data.color in ['black', 'red', 'orange', 'yellow', 'green', 'blue', 'purple', 'brown']
+        && data.points is list && data.points.size() >= 2 && data.points.size() <= 200;
+    }
+
     function isOpenChat(chat) {
       return chat.isGroup == true
         || !(isBlockedByAny(chat.memberIds) || hasBlockedAny(chat.memberIds));
