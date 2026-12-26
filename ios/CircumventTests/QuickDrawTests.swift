@@ -111,6 +111,12 @@ final class QuickDrawTests: XCTestCase {
             broken[key] = value
             XCTAssertNil(StrokePart(data: broken), "\(key) \(value)")
         }
+        let eraser = try example("eraserStroke", "data")
+        let erased = try XCTUnwrap(StrokePart(data: eraser))
+        XCTAssertEqual(erased, StrokePart(round: 3, stroke: 1, part: 0, color: .eraser, points: [120, 340]))
+        XCTAssertEqual(erased.data as NSDictionary, eraser as NSDictionary)
+        XCTAssertFalse(DrawColor.pens.contains(.eraser))
+        XCTAssertEqual(DrawColor.pens.count, 8)
         let earlier = StrokePart(round: 3, stroke: 0, part: 0, color: .red, points: [1, 1])
         XCTAssertTrue(StrokePart.isEarlier(earlier, part))
     }
@@ -681,6 +687,45 @@ final class QuickDrawPlayTests: XCTestCase {
         play.clear()
         play.undo()
         XCTAssertEqual(server.erased.count, 3)
+        play.setHere(false)
+    }
+
+    func testErasesWithALineThatCanBeUndone() async {
+        let play = await openDrawing()
+        func dot(_ at: Int) {
+            play.penDown(x: at, y: at)
+            play.penUp()
+        }
+        play.choose(.red)
+        dot(10)
+        play.toggleEraser()
+        XCTAssertTrue(play.session.isErasing)
+        play.penDown(x: 10, y: 10)
+        play.penMove(x: 30, y: 30)
+        XCTAssertEqual(play.pen?.color, .eraser, "Seen at once by the one who draws too")
+        play.penUp()
+        XCTAssertEqual(server.sent.last, StrokePart(round: 1, stroke: 1, part: 0, color: .eraser, points: [10, 10, 30, 30]))
+        play.undo()
+        XCTAssertEqual(server.erased, ["1_1_0"])
+        XCTAssertEqual(play.session.canvas.parts.map(\.color), [.red])
+        XCTAssertTrue(play.session.isErasing)
+        // Off again: the pen has the color it had.
+        play.toggleEraser()
+        dot(20)
+        XCTAssertEqual(server.sent.last?.color, .red)
+        // A color takes the pen, also the one it had.
+        play.toggleEraser()
+        play.choose(.red)
+        XCTAssertFalse(play.session.isErasing)
+        // An empty canvas has nothing to erase.
+        play.toggleEraser()
+        play.clear()
+        XCTAssertFalse(play.session.isErasing)
+        // Nor has a new round.
+        play.toggleEraser()
+        server.draw("ann", round: 2)
+        XCTAssertFalse(play.session.isErasing)
+        XCTAssertEqual(play.session.color, .red)
         play.setHere(false)
     }
 

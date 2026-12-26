@@ -3420,6 +3420,13 @@ describe("games", () => {
       await assertSucceeds(clearing.commit());
     });
 
+    it("lets only the drawer erase, with a white line that can be undone", async () => {
+      const eraser = {...line(3, 1, 0), color: "white"};
+      await assertFails(setDoc(stroke(IDLE, "3_1_0"), eraser));
+      await assertSucceeds(setDoc(stroke(PLAYED, "3_1_0"), eraser));
+      await assertSucceeds(deleteDoc(stroke(PLAYED, "3_1_0")));
+    });
+
     it("takes no strokes of another round, phase or shape", async () => {
       await assertFails(setDoc(stroke(PLAYED, "2_0_1"), line(2)));
       await assertFails(setDoc(stroke(PLAYED, "3_0_2"), line()));

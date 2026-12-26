@@ -41,7 +41,8 @@ struct QuickDrawCover: View {
                     pen: { play.pen },
                     actions: QuickDrawActions(
                         onPenDown: play.penDown, onPenMove: play.penMove, onPenUp: play.penUp, onColor: play.choose,
-                        onUndo: play.undo, onClear: play.clear, onType: play.type, onGuess: play.guess, onStart: play.start
+                        onEraser: play.toggleEraser, onUndo: play.undo, onClear: play.clear, onType: play.type,
+                        onGuess: play.guess, onStart: play.start
                     )
                 )
             }
@@ -125,6 +126,7 @@ struct QuickDrawActions {
     var onPenMove: (Int, Int) -> Void = { _, _ in }
     var onPenUp: () -> Void = {}
     var onColor: (DrawColor) -> Void = { _ in }
+    var onEraser: () -> Void = {}
     var onUndo: () -> Void = {}
     var onClear: () -> Void = {}
     var onType: (String) -> Void = { _ in }
@@ -357,17 +359,12 @@ private struct DrawRoundView: View {
         switch round.role {
         case .drawer:
             DrawColors(selected: round.color, onColor: actions.onColor)
-            HStack(spacing: 24) {
-                Button(action: actions.onUndo) {
-                    Label("Undo", systemImage: "arrow.uturn.backward")
-                        .frame(minHeight: 44)
-                }
-                Button(action: actions.onClear) {
-                    Label("Clear", systemImage: "trash")
-                        .frame(minHeight: 44)
-                }
+            // Large text on a narrow phone leaves room for the symbols only. Never a second row: that
+            // would make the canvas smaller.
+            ViewThatFits(in: .horizontal) {
+                DrawTools(round: round, actions: actions)
+                DrawTools(round: round, actions: actions).labelStyle(.iconOnly)
             }
-            .disabled(!round.canErase)
         case .guesser:
             // On a phone on its side the text field is above the keyboard, whatever else has room.
             if !isLow { DrawGuesses(guesses: round.guesses, room: isTight ? 1 : QuickDrawContent.shownGuesses) }
@@ -525,13 +522,50 @@ private struct DrawGuessField: View {
     }
 }
 
+private struct DrawTools: View {
+    let round: QuickDrawContent.Round
+    let actions: QuickDrawActions
+
+    private var isErasing: Bool { round.color == nil }
+
+    var body: some View {
+        HStack(spacing: 20) {
+            Button(action: actions.onEraser) {
+                Label("Eraser", systemImage: isErasing ? "eraser.fill" : "eraser")
+                    .lineLimit(1)
+                    .padding(.horizontal, 12)
+                    .frame(minHeight: 44)
+                    // Marked like the chosen color.
+                    .background(isErasing ? Color.accentColor.opacity(0.15) : .clear, in: Capsule())
+                    .overlay { Capsule().strokeBorder(isErasing ? Color.accentColor : .clear, lineWidth: 3) }
+                    .contentShape(Capsule())
+            }
+            .accessibilityAddTraits(isErasing ? .isSelected : [])
+            Group {
+                Button(action: actions.onUndo) {
+                    Label("Undo", systemImage: "arrow.uturn.backward")
+                        .lineLimit(1)
+                        .frame(minWidth: 44, minHeight: 44)
+                }
+                Button(action: actions.onClear) {
+                    Label("Clear", systemImage: "trash")
+                        .lineLimit(1)
+                        .frame(minWidth: 44, minHeight: 44)
+                }
+            }
+            .disabled(!round.canErase)
+        }
+    }
+}
+
 private struct DrawColors: View {
-    let selected: DrawColor
+    /// Nil while erasing.
+    let selected: DrawColor?
     let onColor: (DrawColor) -> Void
 
     var body: some View {
         HStack(spacing: 0) {
-            ForEach(DrawColor.allCases, id: \.self) { color in
+            ForEach(DrawColor.pens, id: \.self) { color in
                 let isSelected = color == selected
                 Button { onColor(color) } label: {
                     Circle()
@@ -598,8 +632,8 @@ private struct StrokeLayer: View, Equatable {
     var body: some View {
         Canvas { context, size in
             let scale = size.width / CGFloat(QuickDraw.canvasSize)
-            let width = size.width * QuickDraw.lineWidth
             for part in parts {
+                let width = size.width * part.color.lineWidth
                 let points = stride(from: 0, to: part.points.count - 1, by: 2).map {
                     CGPoint(x: CGFloat(part.points[$0]) * scale, y: CGFloat(part.points[$0 + 1]) * scale)
                 }
