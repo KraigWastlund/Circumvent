@@ -1,5 +1,11 @@
 [
   {
+    "build": 77,
+    "version": "1.1",
+    "date": "2026-12-25",
+    "notes": "New game: Links. Tap +, then Game, then Links. Everyone in the chat gets the same 16 words and sorts them into four groups of four that belong together. Tap four words, then Submit. You can make up to four mistakes, and it tells you when you are one away. Most groups wins, then fewest mistakes, then fastest time. The clock starts when you tap Play and keeps running, even if you close the game. There is one game a day in each chat, and it stays open for 24 hours or until everyone has played.\n\nAlso new: save photos and videos with one tap. Tap the arrow button beside a photo or video in a chat and it goes straight to your Photos. A checkmark shows when it is saved."
+  },
+  {
     "build": 76,
     "version": "1.1",
     "date": "2026-12-25",
