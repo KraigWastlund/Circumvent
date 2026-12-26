@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 
 /// The favorite chats in the grid above the chat list, and how many go side by side. In
 /// `users/{uid}/settings/chatList`, so iPhone and Android show the same.
@@ -48,6 +49,84 @@ extension Array {
         var copy = self
         copy.insert(copy.remove(at: from), at: to)
         return copy
+    }
+}
+
+/// How many new messages each unread pinned chat has, for the badge on its avatar. Chats don't
+/// store that number, so this listens to their new messages, only while the chat is unread.
+@Observable
+final class PinnedUnreadCounts {
+    /// Listens to a chat's messages after a time (nil for all of them) and returns how to stop.
+    /// Reports nil when it failed, which ends it.
+    typealias Listen = (_ chatId: String, _ start: Date?, _ onCount: @escaping (Int?) -> Void) -> () -> Void
+
+    /// No more are loaded: the badge then says "99+".
+    static let limit = 100
+
+    /// By chat id. Without an entry the number isn't known (yet).
+    private(set) var counts: [String: Int] = [:]
+    @ObservationIgnored private var running: [String: (start: Date?, stop: () -> Void)] = [:]
+    @ObservationIgnored private let listen: Listen
+
+    init(listen: @escaping Listen) {
+        self.listen = listen
+    }
+
+    /// Call when the chats or the pins change.
+    func update(pinned: [Chat], currentUid: String) {
+        let unread = pinned.filter { ReadReceiptLogic.isUnread(chat: $0, currentUid: currentUid) }
+        let starts = Dictionary(
+            unread.map { ($0.id, ReadReceiptLogic.unreadStart(chat: $0, currentUid: currentUid)) },
+            uniquingKeysWith: { first, _ in first }
+        )
+        for (chatId, listener) in running {
+            if let start = starts[chatId], start == listener.start { continue }
+            end(chatId)
+        }
+        for (chatId, start) in starts where running[chatId] == nil {
+            running[chatId] = (start, {})
+            let stop = listen(chatId, start) { [weak self] count in
+                // Not from a listener that was replaced.
+                guard let self, let current = self.running[chatId], current.start == start else { return }
+                guard let count else { return self.end(chatId) }
+                if self.counts[chatId] != count { self.counts[chatId] = count }
+            }
+            running[chatId]?.stop = stop
+        }
+    }
+
+    func stopAll() {
+        running.keys.forEach(end)
+    }
+
+    private func end(_ chatId: String) {
+        running.removeValue(forKey: chatId)?.stop()
+        if counts[chatId] != nil { counts[chatId] = nil }
+    }
+}
+
+/// What the badge on an unread pinned chat shows.
+enum PinnedUnreadBadge: Equatable {
+    /// Marked as unread without new messages, or the number isn't known yet.
+    case dot
+    case count(Int)
+
+    /// Nil for a chat that isn't unread.
+    init?(isUnread: Bool, count: Int?) {
+        guard isUnread else { return nil }
+        self = count.map { $0 > 0 ? .count($0) : .dot } ?? .dot
+    }
+
+    /// Nil for the dot.
+    var text: String? {
+        guard case .count(let count) = self else { return nil }
+        return count >= PinnedUnreadCounts.limit ? "\(PinnedUnreadCounts.limit - 1)+" : "\(count)"
+    }
+
+    /// For VoiceOver.
+    var spokenText: String {
+        guard let text else { return "Unread" }
+        return "\(text) unread \(self == .count(1) ? "message" : "messages")"
     }
 }
 

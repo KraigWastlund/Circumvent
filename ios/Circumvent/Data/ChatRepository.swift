@@ -170,6 +170,31 @@ final class ChatRepository {
         })
     }
 
+    /// How many of the messages after `start` (nil for all of them) are unread for this person,
+    /// looking at no more than the newest `limit`. Reports nil when it failed, which ends it.
+    func listenToUnreadCount(
+        chatId: String,
+        after start: Date?,
+        uid: String,
+        limit: Int,
+        onChange: @escaping (Int?) -> Void
+    ) -> ListenerRegistration {
+        var query: Query = db.collection("chats").document(chatId).collection("messages").order(by: "createdAt")
+        if let start { query = query.whereField("createdAt", isGreaterThan: Timestamp(date: start)) }
+        return query.limit(toLast: limit).addSnapshotListener { snapshot, error in
+            guard let snapshot else {
+                print("Unread messages couldn't be counted: \(error?.localizedDescription ?? "unknown error")")
+                onChange(nil)
+                return
+            }
+            onChange(snapshot.documents.filter { document in
+                guard let senderId = document.get("senderId") as? String,
+                      let type = (document.get("type") as? String).flatMap(MessageType.init) else { return false }
+                return ReadReceiptLogic.canBeUnread(senderId: senderId, type: type, currentUid: uid)
+            }.count)
+        }
+    }
+
     /// Listens to one message, for the quote of an original that isn't loaded with the thread.
     /// Reports nil once the server says it doesn't exist.
     func listenToMessage(
