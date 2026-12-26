@@ -975,7 +975,7 @@
     }
   },
   "quickDraw": {
-    "about": "Doodle Guess, played live. Refusals are the ones above. startGame replies with already 'started' when a game is still going; there is never 'played'. Everything else is playQuickDraw with an action. join takes a place, and is called again when the app comes back and when this person's turn to draw begins: only the drawer's reply has the word. guess is judged once; without correct in the reply the round was over. next goes on once endsAt has passed by the server's clock (now, in milliseconds). live in the game's document says how it stands, and strokes are written by the drawer's app: a coordinate goes from 0 to 1000 across the square canvas. A right guess brings 50 points, up to 50 for speed and 10 for each round won just before (up to 50); the drawer gets the points for speed too. The most points win, and nobody wins with none.",
+    "about": "Doodle Guess, played live. Refusals are the ones above. startGame replies with already 'started' when a game is still going; there is never 'played'. Everything else is playQuickDraw with an action. join takes a place, and is called again when the app comes back and when this person's turn to draw begins: only the drawer's reply has the word. guess is judged once; without correct in the reply the round was over. next goes on once endsAt has passed by the server's clock (now, in milliseconds). live in the game's document says how it stands, and strokes are written by the drawer's app: a coordinate goes from 0 to 1000 across the square canvas. drafts/{uid} is what someone is typing, written by their app at most every 200 ms while someone else draws, and readable only by the drawer. It is deleted when the box is empty, once a sent guess was judged (unless the next one is being typed), and when the round ends. A right guess brings 50 points, up to 50 for speed and 10 for each round won just before (up to 50); the drawer gets the points for speed too. The most points win, and nobody wins with none.",
     "startGame": {
       "request": {
         "chatId": "chat1",
@@ -1176,6 +1176,13 @@
       "uid": "ann",
       "text": "sausage",
       "createdAt": "2026-01-01T12:00:00Z"
+    },
+    "draft": {
+      "id": "ann",
+      "data": {
+        "round": 3,
+        "text": "saus"
+      }
     },
     "watching": {
       "at": "2026-01-01T12:00:00Z"
