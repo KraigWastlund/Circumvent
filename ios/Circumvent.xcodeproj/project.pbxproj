@@ -48,6 +48,7 @@
 		7D7A00000000000002530003 /* SudokuMini.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D7A00000000000002530004 /* SudokuMini.swift */; };
 		7D7A00000000000002660003 /* WordBomb.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D7A00000000000002660004 /* WordBomb.swift */; };
 		7D7A00000000000002680003 /* QuickDraw.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D7A00000000000002680004 /* QuickDraw.swift */; };
+		7D7A00000000000002780001 /* GameVoice.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D7A00000000000002780002 /* GameVoice.swift */; };
 		7D7A00000000000002510001 /* SprintGame.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D7A00000000000002510002 /* SprintGame.swift */; };
 		7D7A000000000000000A0027 /* GemGame.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D7A000000000000000A0028 /* GemGame.swift */; };
 		7C1A00000000000000000067 /* MessageHelpers.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A00000000000000000108 /* MessageHelpers.swift */; };
@@ -66,6 +67,7 @@
 		7C1A00000000000000000053 /* FirebaseStorage in Frameworks */ = {isa = PBXBuildFile; productRef = 7C1A00000000000000000043 /* FirebaseStorage */; };
 		7C1A00000000000000000054 /* FirebaseMessaging in Frameworks */ = {isa = PBXBuildFile; productRef = 7C1A00000000000000000044 /* FirebaseMessaging */; };
 		7C1A00000000000000000055 /* FirebaseCrashlytics in Frameworks */ = {isa = PBXBuildFile; productRef = 7C1A00000000000000000045 /* FirebaseCrashlytics */; };
+		7D7A00000000000002780092 /* WebRTC in Frameworks */ = {isa = PBXBuildFile; productRef = 7D7A00000000000002780091 /* WebRTC */; };
 		7C1A00000000000000000056 /* FirebaseFunctions in Frameworks */ = {isa = PBXBuildFile; productRef = 7C1A00000000000000000047 /* FirebaseFunctions */; };
 		7C1A000000000000000BB001 /* MemberSearchLogic.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A000000000000000BB004 /* MemberSearchLogic.swift */; };
 		7D6600000000000000660001 /* MessageSearchLogic.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D6600000000000000660101 /* MessageSearchLogic.swift */; };
@@ -208,6 +210,7 @@
 		7D7A00000000000002660007 /* WordBombTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D7A00000000000002660008 /* WordBombTests.swift */; };
 		7D7A00000000000002680007 /* QuickDrawTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D7A00000000000002680008 /* QuickDrawTests.swift */; };
 		7D7A00000000000002740007 /* LiveGameSoundsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D7A00000000000002740008 /* LiveGameSoundsTests.swift */; };
+		7D7A00000000000002780009 /* GameVoiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D7A00000000000002780010 /* GameVoiceTests.swift */; };
 		7D680000000000000000B003 /* MessagePinsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D680000000000000000B004 /* MessagePinsTests.swift */; };
 		7D235000000000000000A003 /* MessageBookmarksTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D235000000000000000A004 /* MessageBookmarksTests.swift */; };
 		7D264000000000000000A003 /* PinnedChatsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D264000000000000000A004 /* PinnedChatsTests.swift */; };
@@ -242,6 +245,8 @@
 		7D7A00000000000002570001 /* MediaQuickSaver.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D7A00000000000002570002 /* MediaQuickSaver.swift */; };
 		7C1A00000000000000000204 /* VoicePlayer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A00000000000000000205 /* VoicePlayer.swift */; };
 		7D7A00000000000002740003 /* GameSounds.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D7A00000000000002740004 /* GameSounds.swift */; };
+		7D7A00000000000002780005 /* WebRTCVoice.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D7A00000000000002780006 /* WebRTCVoice.swift */; };
+		7D7A00000000000002780003 /* GameVoiceChat.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D7A00000000000002780004 /* GameVoiceChat.swift */; };
 		7C1A00000000000000000202 /* VoiceRecorder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A00000000000000000203 /* VoiceRecorder.swift */; };
 		7D2010000000000000201005 /* VideoMessageRecorder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D2010000000000000201006 /* VideoMessageRecorder.swift */; };
 		7D2010000000000000201003 /* VideoMessageWriter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D2010000000000000201004 /* VideoMessageWriter.swift */; };
@@ -281,6 +286,7 @@
 		7D7A00000000000002660005 /* WordBombViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D7A00000000000002660006 /* WordBombViews.swift */; };
 		7D7A00000000000002680005 /* QuickDrawViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D7A00000000000002680006 /* QuickDrawViews.swift */; };
 		7D7A00000000000002740005 /* LiveGameSoundViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D7A00000000000002740006 /* LiveGameSoundViews.swift */; };
+		7D7A00000000000002780007 /* GameVoiceViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D7A00000000000002780008 /* GameVoiceViews.swift */; };
 		7D1E00000000000000300009 /* FormattedMessageText.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1E00000000000000300008 /* FormattedMessageText.swift */; };
 		7D1E00000000000000300007 /* AdvancedComposerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1E00000000000000300006 /* AdvancedComposerView.swift */; };
 		7D1E0000000000000187000A /* MessageEffectPicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1E00000000000001870009 /* MessageEffectPicker.swift */; };
@@ -487,6 +493,7 @@
 		7D7A00000000000002530004 /* SudokuMini.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SudokuMini.swift; sourceTree = "<group>"; };
 		7D7A00000000000002660004 /* WordBomb.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WordBomb.swift; sourceTree = "<group>"; };
 		7D7A00000000000002680004 /* QuickDraw.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuickDraw.swift; sourceTree = "<group>"; };
+		7D7A00000000000002780002 /* GameVoice.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameVoice.swift; sourceTree = "<group>"; };
 		7D7A00000000000002510002 /* SprintGame.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SprintGame.swift; sourceTree = "<group>"; };
 		7D7A000000000000000A0028 /* GemGame.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GemGame.swift; sourceTree = "<group>"; };
 		7C1A00000000000000000108 /* MessageHelpers.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessageHelpers.swift; sourceTree = "<group>"; };
@@ -643,6 +650,7 @@
 		7D7A00000000000002660008 /* WordBombTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WordBombTests.swift; sourceTree = "<group>"; };
 		7D7A00000000000002680008 /* QuickDrawTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuickDrawTests.swift; sourceTree = "<group>"; };
 		7D7A00000000000002740008 /* LiveGameSoundsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveGameSoundsTests.swift; sourceTree = "<group>"; };
+		7D7A00000000000002780010 /* GameVoiceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameVoiceTests.swift; sourceTree = "<group>"; };
 		7D680000000000000000B004 /* MessagePinsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessagePinsTests.swift; sourceTree = "<group>"; };
 		7D235000000000000000A004 /* MessageBookmarksTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessageBookmarksTests.swift; sourceTree = "<group>"; };
 		7D264000000000000000A004 /* PinnedChatsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PinnedChatsTests.swift; sourceTree = "<group>"; };
@@ -677,6 +685,8 @@
 		7D7A00000000000002570002 /* MediaQuickSaver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaQuickSaver.swift; sourceTree = "<group>"; };
 		7C1A00000000000000000205 /* VoicePlayer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoicePlayer.swift; sourceTree = "<group>"; };
 		7D7A00000000000002740004 /* GameSounds.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameSounds.swift; sourceTree = "<group>"; };
+		7D7A00000000000002780006 /* WebRTCVoice.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebRTCVoice.swift; sourceTree = "<group>"; };
+		7D7A00000000000002780004 /* GameVoiceChat.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameVoiceChat.swift; sourceTree = "<group>"; };
 		7C1A00000000000000000203 /* VoiceRecorder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceRecorder.swift; sourceTree = "<group>"; };
 		7D2010000000000000201006 /* VideoMessageRecorder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoMessageRecorder.swift; sourceTree = "<group>"; };
 		7D2010000000000000201004 /* VideoMessageWriter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoMessageWriter.swift; sourceTree = "<group>"; };
@@ -716,6 +726,7 @@
 		7D7A00000000000002660006 /* WordBombViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WordBombViews.swift; sourceTree = "<group>"; };
 		7D7A00000000000002680006 /* QuickDrawViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuickDrawViews.swift; sourceTree = "<group>"; };
 		7D7A00000000000002740006 /* LiveGameSoundViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveGameSoundViews.swift; sourceTree = "<group>"; };
+		7D7A00000000000002780008 /* GameVoiceViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameVoiceViews.swift; sourceTree = "<group>"; };
 		7D1E00000000000000300008 /* FormattedMessageText.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FormattedMessageText.swift; sourceTree = "<group>"; };
 		7D1E00000000000000300006 /* AdvancedComposerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AdvancedComposerView.swift; sourceTree = "<group>"; };
 		7D1E00000000000001870009 /* MessageEffectPicker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessageEffectPicker.swift; sourceTree = "<group>"; };
@@ -790,6 +801,7 @@
 				7C1A00000000000000000054 /* FirebaseMessaging in Frameworks */,
 				7C1A00000000000000000055 /* FirebaseCrashlytics in Frameworks */,
 				7C1A00000000000000000056 /* FirebaseFunctions in Frameworks */,
+				7D7A00000000000002780092 /* WebRTC in Frameworks */,
 				7C1A00000000000000000191 /* KraigLogging in Frameworks */,
 				7C1A00000000000000000193 /* KraigCrashlytics in Frameworks */,
 				7C1A00000000000000000195 /* KraigFirebase in Frameworks */,
@@ -924,6 +936,7 @@
 				7D7A00000000000002660008 /* WordBombTests.swift */,
 				7D7A00000000000002680008 /* QuickDrawTests.swift */,
 				7D7A00000000000002740008 /* LiveGameSoundsTests.swift */,
+				7D7A00000000000002780010 /* GameVoiceTests.swift */,
 				7D680000000000000000B004 /* MessagePinsTests.swift */,
 				7D235000000000000000A004 /* MessageBookmarksTests.swift */,
 				7D264000000000000000A004 /* PinnedChatsTests.swift */,
@@ -974,6 +987,7 @@
 				7D7A00000000000002530004 /* SudokuMini.swift */,
 				7D7A00000000000002660004 /* WordBomb.swift */,
 				7D7A00000000000002680004 /* QuickDraw.swift */,
+				7D7A00000000000002780002 /* GameVoice.swift */,
 				7D7A00000000000002510002 /* SprintGame.swift */,
 				7D7A000000000000000A0028 /* GemGame.swift */,
 				7C1A00000000000000000108 /* MessageHelpers.swift */,
@@ -1054,6 +1068,7 @@
 				7D7A00000000000002660006 /* WordBombViews.swift */,
 				7D7A00000000000002680006 /* QuickDrawViews.swift */,
 				7D7A00000000000002740006 /* LiveGameSoundViews.swift */,
+				7D7A00000000000002780008 /* GameVoiceViews.swift */,
 				7D1E00000000000000300008 /* FormattedMessageText.swift */,
 				7D1E00000000000000300006 /* AdvancedComposerView.swift */,
 				7D1E00000000000001870009 /* MessageEffectPicker.swift */,
@@ -1113,6 +1128,8 @@
 				7D7A00000000000002570002 /* MediaQuickSaver.swift */,
 				7C1A00000000000000000205 /* VoicePlayer.swift */,
 				7D7A00000000000002740004 /* GameSounds.swift */,
+				7D7A00000000000002780006 /* WebRTCVoice.swift */,
+				7D7A00000000000002780004 /* GameVoiceChat.swift */,
 				7C1A00000000000000000203 /* VoiceRecorder.swift */,
 				7D2010000000000000201006 /* VideoMessageRecorder.swift */,
 				7D2010000000000000201004 /* VideoMessageWriter.swift */,
@@ -1341,6 +1358,7 @@
 				7C1A00000000000000000044 /* FirebaseMessaging */,
 				7C1A00000000000000000045 /* FirebaseCrashlytics */,
 				7C1A00000000000000000047 /* FirebaseFunctions */,
+				7D7A00000000000002780091 /* WebRTC */,
 			);
 			productName = Circumvent;
 			productReference = 7C1A00000000000000000012 /* Yak Yak.app */;
@@ -1478,6 +1496,7 @@
 			packageReferences = (
 				7C1A00000000000000000040 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */,
 				7C1A0000000000000000018F /* XCRemoteSwiftPackageReference "KraigKit" */,
+				7D7A00000000000002780090 /* XCRemoteSwiftPackageReference "WebRTC" */,
 			);
 			productRefGroup = 7C1A00000000000000000003 /* Products */;
 			projectDirPath = "";
@@ -1593,6 +1612,7 @@
 				7D7A00000000000002530003 /* SudokuMini.swift in Sources */,
 				7D7A00000000000002660003 /* WordBomb.swift in Sources */,
 				7D7A00000000000002680003 /* QuickDraw.swift in Sources */,
+				7D7A00000000000002780001 /* GameVoice.swift in Sources */,
 				7D7A00000000000002510001 /* SprintGame.swift in Sources */,
 				7D7A000000000000000A0027 /* GemGame.swift in Sources */,
 				7C1A00000000000000000067 /* MessageHelpers.swift in Sources */,
@@ -1721,6 +1741,8 @@
 				7D7A00000000000002570001 /* MediaQuickSaver.swift in Sources */,
 				7C1A00000000000000000204 /* VoicePlayer.swift in Sources */,
 				7D7A00000000000002740003 /* GameSounds.swift in Sources */,
+				7D7A00000000000002780005 /* WebRTCVoice.swift in Sources */,
+				7D7A00000000000002780003 /* GameVoiceChat.swift in Sources */,
 				7C1A00000000000000000202 /* VoiceRecorder.swift in Sources */,
 				7D2010000000000000201005 /* VideoMessageRecorder.swift in Sources */,
 				7D2010000000000000201003 /* VideoMessageWriter.swift in Sources */,
@@ -1762,6 +1784,7 @@
 				7D7A00000000000002660005 /* WordBombViews.swift in Sources */,
 				7D7A00000000000002680005 /* QuickDrawViews.swift in Sources */,
 				7D7A00000000000002740005 /* LiveGameSoundViews.swift in Sources */,
+				7D7A00000000000002780007 /* GameVoiceViews.swift in Sources */,
 				7D1E00000000000000300009 /* FormattedMessageText.swift in Sources */,
 				7D1E00000000000000300007 /* AdvancedComposerView.swift in Sources */,
 				7D1E0000000000000187000A /* MessageEffectPicker.swift in Sources */,
@@ -1838,6 +1861,7 @@
 				7D7A00000000000002660007 /* WordBombTests.swift in Sources */,
 				7D7A00000000000002680007 /* QuickDrawTests.swift in Sources */,
 				7D7A00000000000002740007 /* LiveGameSoundsTests.swift in Sources */,
+				7D7A00000000000002780009 /* GameVoiceTests.swift in Sources */,
 				7D680000000000000000B003 /* MessagePinsTests.swift in Sources */,
 				7D235000000000000000A003 /* MessageBookmarksTests.swift in Sources */,
 				7D264000000000000000A003 /* PinnedChatsTests.swift in Sources */,
@@ -2416,6 +2440,14 @@
 				version = 0.3.5;
 			};
 		};
+		7D7A00000000000002780090 /* XCRemoteSwiftPackageReference "WebRTC" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/stasel/WebRTC";
+			requirement = {
+				kind = exactVersion;
+				version = 159.0.0;
+			};
+		};
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
@@ -2508,6 +2540,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = 7C1A00000000000000000040 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
 			productName = FirebaseStorage;
+		};
+		7D7A00000000000002780091 /* WebRTC */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 7D7A00000000000002780090 /* XCRemoteSwiftPackageReference "WebRTC" */;
+			productName = WebRTC;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

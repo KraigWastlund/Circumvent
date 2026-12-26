@@ -739,6 +739,9 @@ describe("Doodle Guess", () => {
   const strokes = (gameId) => game(gameId).collection("strokes");
   const guesses = (gameId) => game(gameId).collection("guesses");
   const watching = (gameId) => game(gameId).collection("watching");
+  const voice = (gameId) => game(gameId).collection("voice");
+  const signals = (gameId) => game(gameId).collection("voiceSignals");
+  const ids = async (collection) => (await collection.get()).docs.map(({id}) => id).sort();
   const timeUp = (gameId) => game(gameId).update({"live.endsAt": Timestamp.fromMillis(Date.now() - 5)});
   /** The names of the fields: maps by person have no fixed ones. */
   const fields = (document) => [Object.keys(document).sort(), Object.keys(document.live ?? {}).sort()];
@@ -819,8 +822,31 @@ describe("Doodle Guess", () => {
     assert.equal((await strokes(gameId).get()).size, 0);
   });
 
+  it("deletes signals when a game ends, and what is left of its voice chat when the next one starts", async () => {
+    await setMembers(["ann", "ben"]);
+    const gameId = await startDraw();
+    const old = Timestamp.fromMillis(Date.now() - 90_000);
+    await voice(gameId).doc("ann").set({...draw.voice, at: Timestamp.now()});
+    await voice(gameId).doc("ben").set({...draw.voice, at: old});
+    await signals(gameId).doc("x1").set({...draw.voiceSignals.offer, createdAt: Timestamp.now()});
+    await makeDue(gameId);
+    await runJob();
+    // Ann still talks at the scores.
+    assert.deepEqual([await ids(signals(gameId)), await ids(voice(gameId))], [[], ["ann", "ben"]]);
+    await signals(gameId).doc("new").set({...draw.voiceSignals.offer, createdAt: Timestamp.now()});
+    await signals(gameId).doc("old").set({...draw.voiceSignals.candidate, createdAt: old});
+    assert.notEqual(await startDraw(), gameId);
+    assert.deepEqual([await ids(signals(gameId)), await ids(voice(gameId))], [["new"], ["ann"]]);
+  });
+
   it("forgets everything of someone who deletes their account, and goes on without them", async () => {
     const gameId = await startDraw();
+    for (const uid of ["ann", "ben"]) {
+      await voice(gameId).doc(uid).set({...draw.voice, at: Timestamp.now()});
+    }
+    for (const [from, to] of [["ann", "ben"], ["ben", "ann"], ["ann", "cat"]]) {
+      await signals(gameId).doc(`${from}-${to}`).set({...draw.voiceSignals.offer, from, to});
+    }
     for (const uid of ["ann", "ben", "cat"]) {
       await play(uid, gameId, "join");
     }
@@ -833,6 +859,7 @@ describe("Doodle Guess", () => {
     const after = await Promise.all([game, results, secrets].map((ref) => read(ref(gameId))));
     assert.doesNotMatch(JSON.stringify(after), /"ben"/);
     assert.equal((await guesses(gameId).get()).size, 0);
+    assert.deepEqual([await ids(voice(gameId)), await ids(signals(gameId))], [["ann"], ["ann-cat"]]);
     assert.deepEqual((await watching(gameId).get()).docs.map(({id}) => id).sort(), ["ann", "cat"]);
     await play("ann", gameId, "next");
     await timeUp(gameId);

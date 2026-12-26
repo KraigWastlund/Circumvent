@@ -1254,11 +1254,53 @@ async function announceResult({kind, chatId, gameId, title, recipients, winners,
 
 /** Starts a game of Trivia, or today's Word Guess, Gem Blitz, Word Hunt, Links, 2048 Sprint or Sudoku Mini, or a game of Word Bomb or Quick Draw, in a chat the caller is in. onMessageCreated tells the others. See games.ts. */
 export const startGame = onCall({secrets: [messageKey]}, async (request) => {
-  const [starterName, encrypt] = await Promise.all([displayNameFor(request.auth?.uid ?? "", undefined), isEncryptionOn()]);
+  const {chatId, kind} = request.data ?? {};
+  const [starterName, encrypt, lastDrawing] = await Promise.all([
+    displayNameFor(request.auth?.uid ?? "", undefined),
+    isEncryptionOn(),
+    kind === QUICK_DRAW_KIND ? lastQuickDraw(chatId) : undefined,
+  ]);
   const response = await handleStartGame(request, gameDeps({starterName, encrypt}));
-  logger.info("startGame", {chatId: request.data.chatId, ...response});
+  logger.info("startGame", {chatId, ...response});
+  if (lastDrawing && lastDrawing !== response.gameId) {
+    await cleanUpOldVoice(chatId, lastDrawing);
+  }
   return response;
 });
+
+async function lastQuickDraw(chatId: unknown): Promise<string | undefined> {
+  try {
+    const history = await getFirestore().collection(`${QUICK_DRAW_KIND}History`).doc(chatId as string).get();
+    return (history.get("latest") as {gameId: string} | undefined)?.gameId;
+  } catch {
+    // Not the ID of a chat, which handleStartGame says better.
+    return undefined;
+  }
+}
+
+/** Long enough for an app to have said again that it is there, or to have picked up a signal. */
+const OLD_VOICE_MS = 60_000;
+
+/**
+ * Deletes what the voice chat of an earlier game of Quick Draw left behind: people whose app was
+ * closed without leaving, and signals nobody picked up. Others may still be talking there, at the
+ * scores, so only what is old goes. A failure is only logged.
+ */
+async function cleanUpOldVoice(chatId: string, gameId: string): Promise<void> {
+  const game = getFirestore().collection("chats").doc(chatId).collection("games").doc(gameId);
+  const before = Timestamp.fromMillis(Date.now() - OLD_VOICE_MS);
+  try {
+    const old = await Promise.all([
+      game.collection("voice").where("at", "<", before).get(),
+      game.collection("voiceSignals").where("createdAt", "<", before).get(),
+    ]);
+    await Promise.all(old.flatMap(({docs}) => docs).map(({ref}) => ref.delete()));
+  } catch (error) {
+    logger.warn("cleanUpOldVoice: could not delete", {
+      chatId, gameId, error: error instanceof Error ? error.message : String(error),
+    });
+  }
+}
 
 /** Gives the caller a place and the questions without the answers, their board of Word Guess or Links, the seed of Gem Blitz or 2048 Sprint, the grid of Word Hunt or the puzzle of Sudoku Mini. */
 export const joinGame = onCall(async (request) => {
@@ -1318,13 +1360,16 @@ export const playWordBomb = onCall(async (request) => {
   return response;
 });
 
-/** Deletes the strokes and guesses of a game of Quick Draw. A failure is only logged: they do no harm. */
+/**
+ * Deletes the strokes and guesses of a game of Quick Draw. A failure is only logged: they do no harm.
+ * `voice` stays at the end, because people talk on while they look at the scores.
+ */
 async function cleanUpQuickDraw(chatId: string, gameId: string, beforeRound?: number): Promise<void> {
   const db = getFirestore();
   const game = db.collection("chats").doc(chatId).collection("games").doc(gameId);
   try {
     if (beforeRound === undefined) {
-      await Promise.all(["strokes", "guesses", "watching"].map((name) => db.recursiveDelete(game.collection(name))));
+      await Promise.all(["strokes", "guesses", "watching", "voiceSignals"].map((name) => db.recursiveDelete(game.collection(name))));
       return;
     }
     const old = await Promise.all(
