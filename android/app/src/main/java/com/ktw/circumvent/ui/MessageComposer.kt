@@ -17,20 +17,11 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
-import androidx.compose.material.icons.outlined.Abc
 import androidx.compose.material.icons.outlined.AddCircleOutline
 import androidx.compose.material.icons.outlined.Checklist
-import androidx.compose.material.icons.outlined.Diamond
 import androidx.compose.material.icons.outlined.GifBox
-import androidx.compose.material.icons.outlined.Draw
-import androidx.compose.material.icons.outlined.Grid4x4
-import androidx.compose.material.icons.outlined.GridView
-import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.PhotoCamera
-import androidx.compose.material.icons.outlined.LocalFireDepartment
-import androidx.compose.material.icons.outlined.Pin
 import androidx.compose.material.icons.outlined.PhotoLibrary
-import androidx.compose.material.icons.outlined.Quiz
 import androidx.compose.material.icons.outlined.SportsEsports
 import androidx.compose.material.icons.outlined.TextFormat
 import androidx.compose.material.icons.outlined.Videocam
@@ -60,6 +51,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.SpanStyle
@@ -67,17 +59,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.ktw.circumvent.model.GemBlitz
-import com.ktw.circumvent.model.Links
+import com.ktw.circumvent.model.GameKind
 import com.ktw.circumvent.model.MessageEffect
-import com.ktw.circumvent.model.QuickDraw
-import com.ktw.circumvent.model.Sprint2048
-import com.ktw.circumvent.model.SudokuMini
-import com.ktw.circumvent.model.Trivia
-import com.ktw.circumvent.model.TriviaLevel
-import com.ktw.circumvent.model.WordBomb
-import com.ktw.circumvent.model.WordGuess
-import com.ktw.circumvent.model.WordHunt
 import kotlin.math.floor
 import kotlinx.coroutines.flow.drop
 
@@ -86,6 +69,8 @@ class ComposerMenuItem(
     val label: String,
     val icon: ImageVector? = null,
     val choices: List<ComposerMenuItem> = emptyList(),
+    /** Shown as a heading above the first row that has it. */
+    val section: String? = null,
     val onClick: () -> Unit = {},
 )
 
@@ -95,24 +80,16 @@ class ComposerMenu(
     private val onTakePhoto: (() -> Unit)? = null,
     private val onTakeVideo: (() -> Unit)? = null,
     private val onGif: (() -> Unit)? = null,
-    private val onWordGuess: (() -> Unit)? = null,
+    /** Starts a game. */
+    private val onGame: ((GameKind) -> Unit)? = null,
     private val onLists: (() -> Unit)? = null,
     private val onFormat: (() -> Unit)? = null,
     /** The draft has formatting, which the message box itself doesn't show. */
     val hasFormatting: Boolean = false,
     /** Goes with the draft; was chosen in the formatting editor. */
     private val effect: MessageEffect? = null,
-    /** Starts a game of Trivia of a level. */
-    private val onTrivia: ((TriviaLevel) -> Unit)? = null,
     /** Enough questions are loaded (`GameRepository.observeTriviaReady`). Without them there is no Trivia row. */
     private val isTriviaReady: Boolean = false,
-    private val onGemBlitz: (() -> Unit)? = null,
-    private val onWordHunt: (() -> Unit)? = null,
-    private val onLinks: (() -> Unit)? = null,
-    private val onSprint: (() -> Unit)? = null,
-    private val onSudoku: (() -> Unit)? = null,
-    private val onWordBomb: (() -> Unit)? = null,
-    private val onQuickDraw: (() -> Unit)? = null,
 ) {
     /** Marks the + button when the draft has more than the message box shows. */
     val badge: String? get() = effect?.symbol ?: "Aa".takeIf { hasFormatting }
@@ -122,24 +99,21 @@ class ComposerMenu(
         get() = listOfNotNull("formatting".takeIf { hasFormatting }, effect?.let { "the ${it.label} effect" })
             .takeIf { it.isNotEmpty() }?.joinToString(" and ", prefix = "Draft has ")
 
+    /** By category. A game with levels has one row, with the levels behind it. */
     private val games: List<ComposerMenuItem>
-        get() = listOfNotNull(
-            onTrivia?.takeIf { isTriviaReady }?.let { start ->
-                ComposerMenuItem(
-                    Trivia.NAME,
-                    Icons.Outlined.Quiz,
-                    TriviaLevel.entries.map { level -> ComposerMenuItem(level.label) { start(level) } },
-                )
-            },
-            onWordGuess?.let { ComposerMenuItem(WordGuess.NAME, Icons.Outlined.Abc, onClick = it) },
-            onGemBlitz?.let { ComposerMenuItem(GemBlitz.NAME, Icons.Outlined.Diamond, onClick = it) },
-            onWordHunt?.let { ComposerMenuItem(WordHunt.NAME, Icons.Outlined.GridView, onClick = it) },
-            onLinks?.let { ComposerMenuItem(Links.NAME, Icons.Outlined.Link, onClick = it) },
-            onSprint?.let { ComposerMenuItem(Sprint2048.NAME, Icons.Outlined.Grid4x4, onClick = it) },
-            onSudoku?.let { ComposerMenuItem(SudokuMini.NAME, Icons.Outlined.Pin, onClick = it) },
-            onWordBomb?.let { ComposerMenuItem(WordBomb.NAME, Icons.Outlined.LocalFireDepartment, onClick = it) },
-            onQuickDraw?.let { ComposerMenuItem(QuickDraw.NAME, Icons.Outlined.Draw, onClick = it) },
-        )
+        get() {
+            val start = onGame ?: return emptyList()
+            return GameKind.all
+                .filter { isTriviaReady || it !is GameKind.TriviaGame }
+                .sortedBy { it.category }
+                .groupBy { it.name }
+                .map { (name, kinds) ->
+                    val kind = kinds.first()
+                    val levels = kinds.filterIsInstance<GameKind.TriviaGame>()
+                        .map { ComposerMenuItem(it.level.label) { start(it) } }
+                    ComposerMenuItem(name, kind.icon, levels, kind.category.label) { if (levels.isEmpty()) start(kind) }
+                }
+        }
 
     val items: List<ComposerMenuItem>
         get() = listOfNotNull(
@@ -376,7 +350,9 @@ private fun AttachmentButton(menu: ComposerMenu) {
             )
         }
         DropdownMenu(expanded = isOpen, onDismissRequest = { isOpen = false }) {
-            menu.itemsBehind(openRows).forEach { item ->
+            val rows = menu.itemsBehind(openRows)
+            rows.forEachIndexed { index, item ->
+                item.section?.takeIf { it != rows.getOrNull(index - 1)?.section }?.let { MenuHeading(it) }
                 DropdownMenuItem(
                     text = { Text(item.label) },
                     leadingIcon = item.icon?.let { icon -> { Icon(icon, contentDescription = null) } },
@@ -393,3 +369,11 @@ private fun AttachmentButton(menu: ComposerMenu) {
         }
     }
 }
+
+@Composable
+private fun MenuHeading(text: String) = Text(
+    text,
+    style = MaterialTheme.typography.labelLarge,
+    color = MaterialTheme.colorScheme.primary,
+    modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 4.dp).semantics { heading() },
+)

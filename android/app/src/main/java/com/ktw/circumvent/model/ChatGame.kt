@@ -1,5 +1,14 @@
 package com.ktw.circumvent.model
 
+/** The sections of the game menu, in its order. */
+enum class GameCategory(val label: String) {
+    /** Everyone plays at the same time. */
+    LIVE("Live"),
+
+    /** Each plays in their own time, within a day. */
+    DAILY("Daily"),
+}
+
 /**
  * The game that a message is the card of. The game has the message's id. A message with a kind or
  * level this app doesn't know has none, and shows its text.
@@ -14,50 +23,69 @@ sealed interface GameKind {
     /** For the card and the game's screens. */
     val title: String get() = name
 
+    /** Where the game menu has it. */
+    val category: GameCategory
+
     data object WordGuessGame : GameKind {
         override val wire = WordGuess.KIND
         override val name = WordGuess.NAME
+        override val category = GameCategory.DAILY
     }
 
     data class TriviaGame(val level: TriviaLevel) : GameKind {
         override val wire = Trivia.KIND
         override val name = Trivia.NAME
+        override val category = GameCategory.DAILY
         override val title = "${level.label} ${Trivia.NAME}"
     }
 
     data object GemBlitzGame : GameKind {
         override val wire = GemBlitz.KIND
         override val name = GemBlitz.NAME
+        override val category = GameCategory.DAILY
     }
 
     data object WordHuntGame : GameKind {
         override val wire = WordHunt.KIND
         override val name = WordHunt.NAME
+        override val category = GameCategory.DAILY
     }
 
     data object LinksGame : GameKind {
         override val wire = Links.KIND
         override val name = Links.NAME
+        override val category = GameCategory.DAILY
     }
 
     data object SprintGame : GameKind {
         override val wire = Sprint2048.KIND
         override val name = Sprint2048.NAME
+        override val category = GameCategory.DAILY
     }
 
     data object SudokuGame : GameKind {
         override val wire = SudokuMini.KIND
         override val name = SudokuMini.NAME
+        override val category = GameCategory.DAILY
     }
 
     data object WordBombGame : GameKind {
         override val wire = WordBomb.KIND
         override val name = WordBomb.NAME
+        override val category = GameCategory.LIVE
     }
 
     data object QuickDrawGame : GameKind {
         override val wire = QuickDraw.KIND
         override val name = QuickDraw.NAME
+        override val category = GameCategory.LIVE
+    }
+
+    companion object {
+        /** Every game that can be started, in the order of the menu within a category. Trivia is there once for each level. */
+        val all: List<GameKind>
+            get() = TriviaLevel.entries.map(::TriviaGame) +
+                listOf(WordGuessGame, GemBlitzGame, WordHuntGame, LinksGame, SprintGame, SudokuGame, WordBombGame, QuickDrawGame)
     }
 }
 

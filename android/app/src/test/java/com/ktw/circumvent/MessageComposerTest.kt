@@ -1,5 +1,6 @@
 package com.ktw.circumvent
 
+import com.ktw.circumvent.model.GameKind
 import com.ktw.circumvent.model.TriviaLevel
 import com.ktw.circumvent.ui.ComposerDraft
 import com.ktw.circumvent.ui.ComposerMenu
@@ -116,45 +117,46 @@ class MessageComposerTest {
 
     @Test
     fun gamesAreBehindTheirOwnRow() {
-        var started = 0
-        val items = ComposerMenu(onGif = {}, onWordGuess = { started++ }, onLists = {}).items
-        assertEquals(listOf("GIF", "Game", "Lists"), items.map { it.label })
-        val game = items[1].choices.single()
-        assertEquals("Word Guess", game.label)
-        game.onClick()
-        assertEquals(1, started)
-        assertEquals(listOf("Lists"), ComposerMenu(onLists = {}).items.map { it.label })
+        val started = mutableListOf<GameKind>()
+        val menu = ComposerMenu(onGif = {}, onGame = { started += it }, onLists = {}, isTriviaReady = true)
+        assertEquals(listOf("GIF", "Game", "Lists"), menu.items.map { it.label })
+        assertTrue(menu.items.all { it.section == null })
+        menu.itemsBehind(listOf("Game")).forEach { it.onClick() }
+        // Trivia starts from its levels only.
+        assertEquals(GameKind.all.filter { it !is GameKind.TriviaGame }.toSet(), started.toSet())
+        assertEquals(8, started.size)
+        assertEquals(listOf("Lists"), ComposerMenu(onLists = {}, isTriviaReady = true).items.map { it.label })
+    }
+
+    @Test
+    fun liveGamesHaveTheirOwnSection() {
+        val games = ComposerMenu(onGame = {}, isTriviaReady = true).itemsBehind(listOf("Game"))
+        assertEquals(
+            listOf(
+                "Live" to listOf("Word Bomb", "Quick Draw"),
+                "Daily" to listOf("Trivia", "Word Guess", "Gem Blitz", "Word Hunt", "Links", "2048 Sprint", "Sudoku Mini"),
+            ),
+            games.groupBy { it.section }.map { (section, rows) -> section to rows.map { it.label } },
+        )
+        // Each section is in one piece, so its heading shows once.
+        assertEquals(1, games.zipWithNext().count { (above, below) -> above.section != below.section })
     }
 
     @Test
     fun triviaIsThereOnlyWhileQuestionsAreLoaded() {
-        val started = mutableListOf<TriviaLevel>()
-        fun menu(isReady: Boolean) = ComposerMenu(onWordGuess = {}, onLists = {}, onTrivia = { started += it }, isTriviaReady = isReady)
+        val started = mutableListOf<GameKind>()
+        fun menu(isReady: Boolean) = ComposerMenu(onGame = { started += it }, onLists = {}, isTriviaReady = isReady)
         val menu = menu(isReady = true)
         assertEquals(listOf("Game", "Lists"), menu.itemsBehind(emptyList()).map { it.label })
-        assertEquals(listOf("Trivia", "Word Guess"), menu.itemsBehind(listOf("Game")).map { it.label })
+        assertTrue("Trivia" in menu.itemsBehind(listOf("Game")).map { it.label })
         val levels = menu.itemsBehind(listOf("Game", "Trivia"))
         assertEquals(listOf("Easy", "Medium", "Hard", "Mixed"), levels.map { it.label })
         levels.forEach { it.onClick() }
-        assertEquals(TriviaLevel.entries.toList(), started)
-        assertEquals(listOf("Word Guess"), menu(isReady = false).itemsBehind(listOf("Game")).map { it.label })
+        assertEquals(TriviaLevel.entries.map { GameKind.TriviaGame(it) }, started)
+        assertFalse("Trivia" in menu(isReady = false).itemsBehind(listOf("Game")).map { it.label })
         // Taken away while its levels show.
         assertEquals(listOf("Game", "Lists"), menu(isReady = false).itemsBehind(listOf("Game", "Trivia")).map { it.label })
         assertTrue(ComposerMenu(isTriviaReady = true).items.isEmpty())
-    }
-
-    @Test
-    fun dailyGamesComeAfterTrivia() {
-        var started = 0
-        val menu = ComposerMenu(
-            onWordGuess = {}, onTrivia = {}, isTriviaReady = true, onGemBlitz = {}, onWordHunt = {},
-            onLinks = {}, onSprint = {}, onSudoku = {}, onWordBomb = {}, onQuickDraw = { started++ },
-        )
-        val games = menu.itemsBehind(listOf("Game"))
-        val names = listOf("Trivia", "Word Guess", "Gem Blitz", "Word Hunt", "Links", "2048 Sprint", "Sudoku Mini", "Word Bomb", "Quick Draw")
-        assertEquals(names, games.map { it.label })
-        games.last().onClick()
-        assertEquals(1, started)
     }
 
     @Test

@@ -782,34 +782,8 @@ fun ChatThreadScreen(
                             onTakePhoto = camera?.takePhoto,
                             onTakeVideo = camera?.takeVideo,
                             onGif = if (KlipyClient.shared != null) viewModel::openGifs else null,
-                            onWordGuess = {
-                                viewModel.startGame(GameKind.WordGuessGame) { canOpenGame }
-                            },
-                            onTrivia = { level ->
-                                viewModel.startGame(GameKind.TriviaGame(level)) { canOpenGame }
-                            },
+                            onGame = { kind -> viewModel.startGame(kind) { canOpenGame } },
                             isTriviaReady = isTriviaReady,
-                            onGemBlitz = {
-                                viewModel.startGame(GameKind.GemBlitzGame) { canOpenGame }
-                            },
-                            onWordHunt = {
-                                viewModel.startGame(GameKind.WordHuntGame) { canOpenGame }
-                            },
-                            onLinks = {
-                                viewModel.startGame(GameKind.LinksGame) { canOpenGame }
-                            },
-                            onSprint = {
-                                viewModel.startGame(GameKind.SprintGame) { canOpenGame }
-                            },
-                            onSudoku = {
-                                viewModel.startGame(GameKind.SudokuGame) { canOpenGame }
-                            },
-                            onWordBomb = {
-                                viewModel.startGame(GameKind.WordBombGame) { canOpenGame }
-                            },
-                            onQuickDraw = {
-                                viewModel.startGame(GameKind.QuickDrawGame) { canOpenGame }
-                            },
                             onLists = {
                                 stopRecording()
                                 viewModel.openLists()
