@@ -1,5 +1,11 @@
 [
   {
+    "build": 82,
+    "version": "1.1",
+    "date": "2026-12-25",
+    "notes": "New: pin your favorite chats. Swipe right on a chat, or hold it, and tap Pin. Pinned chats move to a grid of round photos above your other chats, with the name below and a dot when there is something unread. Pin as many as you like. Hold a pinned chat to unpin it, mark it as read or unread, or delete it. To change the order, hold a pinned chat and move it. In Settings, Pinned Chats lets you choose 3, 4 or 5 across. Your pins and layout are saved with your account, so they follow you to your other devices."
+  },
+  {
     "build": 81,
     "version": "1.1",
     "date": "2026-12-25",
