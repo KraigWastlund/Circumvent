@@ -51,6 +51,7 @@ internal fun WordHuntScreen(
     name: (String) -> String?,
     /** The starter deleted the card, which closes the game for everyone. */
     isCardDeleted: Boolean,
+    playAgain: PlayAgain?,
     onClose: () -> Unit,
 ) {
     BackHandler(onBack = onClose)
@@ -65,6 +66,7 @@ internal fun WordHuntScreen(
         onPlay = play::play,
         onEnter = play::enter,
         onRetry = play::retry,
+        playAgain = playAgain,
     )
 }
 
@@ -76,6 +78,7 @@ internal fun WordHuntPage(
     onPlay: () -> Unit = {},
     onEnter: (List<Int>) -> Unit = {},
     onRetry: () -> Unit = {},
+    playAgain: PlayAgain? = null,
 ) = GameScaffold(WordHunt.NAME, onClose) {
     when (content) {
         WordHuntContent.Loading -> LoadingMessage("Loading…")
@@ -84,7 +87,7 @@ internal fun WordHuntPage(
         is WordHuntContent.Board -> BoardPage(content, onEnter)
         WordHuntContent.Sending -> LoadingMessage("Time's up! Sending your words…")
         is WordHuntContent.SendFailed -> LoadFailedMessage("Your words weren't sent", content.why, onRetry)
-        is WordHuntContent.Results -> ResultsPage(content)
+        is WordHuntContent.Results -> ResultsPage(content, playAgain)
     }
 }
 
@@ -240,7 +243,7 @@ private fun ColumnScope.FoundWords(board: WordHuntContent.Board) = Column(
 }
 
 @Composable
-private fun ResultsPage(results: WordHuntContent.Results) = GamePage {
+private fun ResultsPage(results: WordHuntContent.Results, playAgain: PlayAgain?) = GamePage(playAgainFooter(playAgain)) {
     results.notice?.let { Text(it) }
     val large = MaterialTheme.typography.headlineSmall
     results.own?.let { Text(it, style = large, modifier = Modifier.semantics { heading() }) }

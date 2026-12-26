@@ -48,6 +48,7 @@ internal fun Sprint2048Screen(
     name: (String) -> String?,
     /** The starter deleted the card, which closes the game for everyone. */
     isCardDeleted: Boolean,
+    playAgain: PlayAgain?,
     onClose: () -> Unit,
 ) {
     BackHandler(onBack = onClose)
@@ -62,6 +63,7 @@ internal fun Sprint2048Screen(
         onPlay = play::play,
         onSlide = play::slide,
         onRetry = play::retry,
+        playAgain = playAgain,
     )
 }
 
@@ -73,6 +75,7 @@ internal fun Sprint2048Page(
     onPlay: () -> Unit = {},
     onSlide: (Slide) -> Unit = {},
     onRetry: () -> Unit = {},
+    playAgain: PlayAgain? = null,
 ) = GameScaffold(Sprint2048.NAME, onClose) {
     when (content) {
         SprintContent.Loading -> LoadingMessage("Loading…")
@@ -81,7 +84,7 @@ internal fun Sprint2048Page(
         is SprintContent.Board -> BoardPage(content, onSlide)
         SprintContent.Sending -> LoadingMessage("Sending your score…")
         is SprintContent.SendFailed -> LoadFailedMessage("Your score wasn't sent", content.why, onRetry)
-        is SprintContent.Results -> ResultsPage(content)
+        is SprintContent.Results -> ResultsPage(content, playAgain)
     }
 }
 
@@ -191,7 +194,7 @@ private fun Hint(board: SprintContent.Board) = Text(
 )
 
 @Composable
-private fun ResultsPage(results: SprintContent.Results) = GamePage {
+private fun ResultsPage(results: SprintContent.Results, playAgain: PlayAgain?) = GamePage(playAgainFooter(playAgain)) {
     results.notice?.let { Text(it) }
     val large = MaterialTheme.typography.headlineSmall
     results.own?.let { Text(it, style = large, modifier = Modifier.semantics { heading() }) }

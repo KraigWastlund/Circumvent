@@ -1146,6 +1146,9 @@ function gameDeps(card: CardSettings = {starterName: "", encrypt: false}) {
       setStartCount: (uid, state) => {
         tx.set(startCountRef(uid), {...state, updatedAt: FieldValue.serverTimestamp()});
       },
+      setRematch: (chatId, gameId, rematchGameId) => {
+        tx.update(gameRef(chatId, gameId), {rematchGameId});
+      },
       addPlayer: (chatId, gameId, uid) => {
         tx.update(gameRef(chatId, gameId), {playerIds: FieldValue.arrayUnion(uid)});
       },

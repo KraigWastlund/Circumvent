@@ -99,6 +99,7 @@ internal fun QuickDrawScreen(
     profile: (String) -> PublicProfile?,
     /** The starter deleted the card, which closes the game for everyone. */
     isCardDeleted: Boolean,
+    playAgain: PlayAgain?,
     onClose: () -> Unit,
 ) {
     BackHandler(onBack = onClose)
@@ -138,6 +139,7 @@ internal fun QuickDrawScreen(
             val isRoomy = !isDrawing || (voiceState?.isOn == true && !isKeyboardUp() && !isShortLandscape())
             if (voiceState != null && voiceActions != null && isRoomy) VoiceStrip(voiceState, voiceActions, uid, profile)
         },
+        playAgain = playAgain,
     )
 }
 
@@ -150,6 +152,7 @@ internal fun QuickDrawPage(
     titleActions: @Composable () -> Unit = {},
     /** Above everything else, where there is room for it. */
     voice: @Composable () -> Unit = {},
+    playAgain: PlayAgain? = null,
 ) = GameScaffold(QuickDraw.NAME, onClose, titleActions) {
     Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
         voice()
@@ -159,7 +162,7 @@ internal fun QuickDrawPage(
                 is QuickDrawContent.Message -> CenteredMessage(content.text, "")
                 is QuickDrawContent.Waiting -> WaitingPage(content)
                 is QuickDrawContent.Round -> RoundPage(content, actions)
-                is QuickDrawContent.Results -> GamePage {
+                is QuickDrawContent.Results -> GamePage(playAgainFooter(playAgain)) {
                     Text(content.status, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.semantics { heading() })
                     Scores(content.scores)
                 }

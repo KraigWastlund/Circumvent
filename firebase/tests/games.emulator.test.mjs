@@ -1009,6 +1009,76 @@ describe("Word Fuse", () => {
   });
 });
 
+describe("Play Again", () => {
+  const {playAgain} = contract;
+  const again = (uid, rematchOf, kind = "trivia") => (
+    call("startGame", uid, {kind, rematchOf, ...(kind === "trivia" ? {level: "easy"} : {})})
+  );
+  const finish = (gameId) => game(gameId).update({status: "finished", finishBy: FieldValue.delete()});
+  const cards = async () => (await chat.collection("messages").get()).size;
+
+  it("gives everyone the same new game, of every kind", RACE, async () => {
+    for (const kind of ["trivia", "gemBlitz", "wordHunt", "sprint2048", "wordBomb", "quickDraw"]) {
+      const {gameId} = await call("startGame", "ann", {kind, level: "easy"});
+      await finish(gameId);
+      const before = await cards();
+      const replies = await Promise.all(["ann", "ben", "cat"].map((uid) => again(uid, gameId, kind)));
+      const rematch = replies[0].gameId;
+      assert.notEqual(rematch, gameId);
+      for (const reply of replies) {
+        assert.deepEqual(shape(reply), shape(playAgain.reply));
+        assert.equal(reply.gameId, rematch);
+      }
+      assert.equal(await cards(), before + 1);
+      assert.equal((await read(game(gameId))).rematchGameId, rematch);
+      assert.equal((await read(game(rematch))).status, "open");
+    }
+  });
+
+  it("leaves the chat's game of the day as it was", async () => {
+    const gameId = await startGems();
+    await playGems("ann", gameId);
+    const {gameId: rematch} = await again("ann", gameId, "gemBlitz");
+    assert.notEqual(rematch, gameId);
+    assert.deepEqual(await call("startGame", "ann", {kind: "gemBlitz"}), {gameId, already: "played"});
+    // Ben is still at the first one, and comes along once he is done.
+    await playGems("ben", gameId);
+    assert.equal((await again("ben", gameId, "gemBlitz")).gameId, rematch);
+  });
+
+  it("goes on to the last rematch that someone can still play", async () => {
+    const first = await start();
+    await finish(first);
+    const {gameId: second} = await again("ann", first);
+    await play("ann", second);
+    const {gameId: third} = await again("ann", first);
+    assert.equal((await read(game(first))).rematchGameId, second);
+    assert.equal((await read(game(second))).rematchGameId, third);
+    assert.equal((await again("ben", first)).gameId, second);
+    await finish(second);
+    assert.equal((await again("ben", first)).gameId, third);
+  });
+
+  it("replaces a rematch whose card was deleted", async () => {
+    const first = await start();
+    await finish(first);
+    const {gameId: gone} = await again("ann", first);
+    await deleteCard(gone);
+    const {gameId: next} = await again("ben", first);
+    assert.notEqual(next, gone);
+    assert.equal((await again("ann", first)).gameId, next);
+  });
+
+  it("joins the live game a chat is playing already", async () => {
+    for (const kind of ["wordBomb", "quickDraw"]) {
+      const {gameId: old} = await call("startGame", "ann", {kind});
+      await finish(old);
+      const {gameId: current} = await call("startGame", "ben", {kind});
+      assert.equal((await again("ann", old, kind)).gameId, current);
+    }
+  });
+});
+
 describe("the job that ends games", () => {
   it("ends only what is due, once", async () => {
     const [due, later] = [await start(), await start()];

@@ -80,6 +80,8 @@ function fakeStore(options: {
     results: undefined as Data | undefined,
     secrets: undefined as Data | undefined,
     announced: [] as GameEnding[],
+    /** Which game came of Play Again in which. */
+    rematches: {} as Record<string, string>,
   };
   const deps = {
     now: () => new Date(state.now),
@@ -171,6 +173,7 @@ function fakeStore(options: {
         },
         setHistory: (_, lists) => writes.push(() => { state.history = {...state.history, ...lists}; }),
         setStartCount: (uid, count) => writes.push(() => { state.startCounts[uid] = {...count}; }),
+        setRematch: (_, gameId, rematchGameId) => writes.push(() => { state.rematches[gameId] = rematchGameId; }),
         addPlayer: (_chat, _game, uid) => change("game", (game) => ({playerIds: [...game.playerIds as string[], uid]})),
         saveAnswers: (_chat, _game, uid, picks, score) => {
           change("game", (game) => ({playedIds: [...game.playedIds as string[], uid]}));
@@ -318,6 +321,41 @@ describe("picking questions", () => {
       assert.equal(question.choices[question.answer], "C");
       assert.deepEqual([...question.choices].sort(), ["A", "B", "C", "D"]);
     }
+  });
+});
+
+describe("Play Again", () => {
+  // The emulator tests have more than one game, so the rest is there.
+  const again = (store: ReturnType<typeof fakeStore>, uid: string, data: Data) => (
+    handleStartGame(as(uid, {rematchOf: "game1", ...data}), store.deps)
+  );
+  const TRIVIA = {kind: "trivia", level: "easy"};
+
+  it("needs a game that is over for the caller", async () => {
+    const store = await started();
+    await rejectsWith(again(store, "ann", TRIVIA), "failed-precondition");
+    await store.play("ann");
+    await rejectsWith(again(store, "ben", TRIVIA), "failed-precondition");
+    assert.deepEqual(store.state.rematches, {});
+    await again(store, "ann", TRIVIA);
+    assert.deepEqual(Object.keys(store.state.rematches), ["game1"]);
+  });
+
+  it("isn't there for games there is one of a day, or as another kind", async () => {
+    const store = await started();
+    await store.play("ann");
+    for (const kind of ["wordGuess", "links", "sudokuMini", "gemBlitz"]) {
+      await rejectsWith(again(store, "ann", {kind}), "invalid-argument");
+    }
+    await rejectsWith(again(store, "ann", {...TRIVIA, rematchOf: "a/b"}), "invalid-argument");
+  });
+
+  it("follows the same rules as starting a game", async () => {
+    const store = await started();
+    await store.play("ann");
+    await rejectsWith(again(store, "eve", TRIVIA), "permission-denied");
+    store.state.card = {deleted: true};
+    await refused(again(store, "ann", TRIVIA), "deleted");
   });
 });
 

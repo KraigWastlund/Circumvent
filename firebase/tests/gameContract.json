@@ -1,6 +1,12 @@
 {
   "about": "Made-up examples of what the game functions and the iOS app exchange. firebase/functions/test/games.test.ts and firebase/tests/games.emulator.test.mjs check the functions against them, and ios/CircumventTests/ChatGameTests.swift checks the app. Times are Firestore timestamps, written as text here.",
   "startGame": {"request": {"chatId": "chat1", "kind": "trivia", "level": "easy"}, "reply": {"gameId": "game1"}},
+  "playAgain": {
+    "about": "Play Again in the results of game1: startGame with rematchOf, for trivia (with its level), gemBlitz, wordHunt, sprint2048, wordBomb and quickDraw. The game has to be over for the caller: ended, or in a game that isn't live, played by them. Everyone who asks gets the same new game (rematchGameId in the document of game1), or the live game the chat is playing already. The reply has no already, except for such a live game. Refusals are the ones below.",
+    "request": {"chatId": "chat1", "kind": "quickDraw", "rematchOf": "game1"},
+    "requestForTrivia": {"chatId": "chat1", "kind": "trivia", "level": "easy", "rematchOf": "game1"},
+    "reply": {"gameId": "game2"}
+  },
   "joinGame": {
     "request": {"chatId": "chat1", "gameId": "game1"},
     "replyBeforePlaying": {

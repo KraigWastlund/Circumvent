@@ -341,18 +341,26 @@ fun ChatThreadScreen(
         val uid = session.uid.orEmpty()
         val nameOf = { player: String -> session.profileIn(state.chat, player)?.displayName }
         val isCardDeleted = state.messages.any { it.id == play.gameId && it.isDeleted }
-        when (play) {
-            is WordGuessPlay -> WordGuessScreen(play, uid, nameOf, isCardDeleted, onClose = viewModel::closeGame)
-            is TriviaPlay -> TriviaScreen(play, uid, nameOf, isCardDeleted, onClose = viewModel::closeGame)
-            is GemBlitzPlay -> GemBlitzScreen(play, uid, nameOf, isCardDeleted, onClose = viewModel::closeGame)
-            is WordHuntPlay -> WordHuntScreen(play, uid, nameOf, isCardDeleted, onClose = viewModel::closeGame)
-            is LinksPlay -> LinksScreen(play, uid, nameOf, isCardDeleted, onClose = viewModel::closeGame)
-            is Sprint2048Play -> Sprint2048Screen(play, uid, nameOf, isCardDeleted, onClose = viewModel::closeGame)
-            is SudokuPlay -> SudokuScreen(play, uid, nameOf, isCardDeleted, onClose = viewModel::closeGame)
-            is WordBombPlay ->
-                WordBombScreen(play, uid, { session.profileIn(state.chat, it) }, isCardDeleted, onClose = viewModel::closeGame)
-            is QuickDrawPlay ->
-                QuickDrawScreen(play, uid, { session.profileIn(state.chat, it) }, isCardDeleted, onClose = viewModel::closeGame)
+        val playAgain = viewModel.rematches.of(play)
+        // A rematch is a screen of its own.
+        key(play.gameId) {
+            when (play) {
+                is WordGuessPlay -> WordGuessScreen(play, uid, nameOf, isCardDeleted, onClose = viewModel::closeGame)
+                is TriviaPlay -> TriviaScreen(play, uid, nameOf, isCardDeleted, playAgain, onClose = viewModel::closeGame)
+                is GemBlitzPlay -> GemBlitzScreen(play, uid, nameOf, isCardDeleted, playAgain, onClose = viewModel::closeGame)
+                is WordHuntPlay -> WordHuntScreen(play, uid, nameOf, isCardDeleted, playAgain, onClose = viewModel::closeGame)
+                is LinksPlay -> LinksScreen(play, uid, nameOf, isCardDeleted, onClose = viewModel::closeGame)
+                is Sprint2048Play -> Sprint2048Screen(play, uid, nameOf, isCardDeleted, playAgain, onClose = viewModel::closeGame)
+                is SudokuPlay -> SudokuScreen(play, uid, nameOf, isCardDeleted, onClose = viewModel::closeGame)
+                is WordBombPlay ->
+                    WordBombScreen(
+                        play, uid, { session.profileIn(state.chat, it) }, isCardDeleted, playAgain, onClose = viewModel::closeGame,
+                    )
+                is QuickDrawPlay ->
+                    QuickDrawScreen(
+                        play, uid, { session.profileIn(state.chat, it) }, isCardDeleted, playAgain, onClose = viewModel::closeGame,
+                    )
+            }
         }
         return
     }
