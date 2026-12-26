@@ -794,6 +794,28 @@ describe("Doodle Guess", () => {
     assert.match(sent[0].notification.body, /^Ben won Doodle Guess with \d+ points$/);
   });
 
+  it("waits in the lobby for the host, in the agreed shapes", async () => {
+    const lobby = (uid, action) => play(uid, gameId, action, {lobby: true});
+    const gameId = await startDraw();
+    for (const uid of ["ann", "ben", "cat"]) {
+      await lobby(uid, "join");
+    }
+    await play("cat", gameId, "leave");
+    const waiting = await read(game(gameId));
+    assert.deepEqual(waiting.live, draw.lobbyGame.live);
+    assert.deepEqual(fields(waiting), fields(draw.lobbyGame));
+    assert.deepEqual(await ids(watching(gameId)), ["ann", "ben"]);
+    await assert.rejects(lobby("ben", "start"), ({details}) => details.reason === "notHost");
+    await lobby("cat", "join");
+    await deleteAccount("ann");
+    const after = await read(game(gameId));
+    assert.deepEqual(after.live.lobby, {host: null, here: ["ben", "cat"], hosts: ["ben", "cat"]});
+    await lobby("cat", "next");
+    assert.equal((await read(game(gameId))).live.lobby.host, "ben");
+    await lobby("ben", "start");
+    assert.deepEqual(fields(await read(game(gameId))), fields(draw.drawingGame));
+  });
+
   it("starts one game, begins each round once, and has one winner when calls meet", RACE, async () => {
     const replies = await Promise.all(["ann", "ben"].map((uid) => call("startGame", uid, {kind: "quickDraw"})));
     assert.deepEqual(replies.map(({already}) => already ?? "new").sort(), ["new", "started"]);
@@ -975,6 +997,18 @@ describe("Word Fuse", () => {
     await runJob();
     assert.equal((await read(game(gameId))).status, "finished");
     assert.deepEqual(sent, []);
+  });
+
+  it("waits in the lobby for the host, in the agreed shapes", async () => {
+    const {gameId} = await startBomb();
+    await act("ann", gameId, "join", {lobby: true});
+    await act("ben", gameId, "join", {lobby: true});
+    const {bomb: waiting} = await read(game(gameId));
+    assert.deepEqual(shape(waiting), shape(bomb.inTheLobby));
+    assert.equal(waiting.host, "ann");
+    await assert.rejects(act("ben", gameId, "start"), ({details}) => details.reason === "notHost");
+    await act("ann", gameId, "start");
+    assert.deepEqual(Object.keys((await read(game(gameId))).bomb).sort(), Object.keys(bomb.afterAWord).sort());
   });
 
   it("takes one life when every app says at once that it went off", RACE, async () => {

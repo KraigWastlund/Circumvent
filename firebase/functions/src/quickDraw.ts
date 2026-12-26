@@ -34,7 +34,7 @@ const MAX_STREAK_POINTS = 50;
 
 /** `live` in the game's document: everything the whole chat may see. Times are in milliseconds here. */
 export interface LiveState {
-  /** "waiting" until two people watch. */
+  /** "waiting" in the lobby, and later while fewer than two people watch. */
   phase: "waiting" | "drawing" | "reveal";
   /** 1 for the first; 0 before it. */
   round: number;
@@ -55,6 +55,18 @@ export interface LiveState {
   winnerId?: string;
   /** What this round brought the winner and the drawer. */
   points?: Record<string, number>;
+  /** Only before the first round, once someone has joined. */
+  lobby?: DrawLobby;
+}
+
+/** Who is waiting for the game to begin. */
+export interface DrawLobby {
+  /** Who starts it. Null when nobody's app can: then it begins with the second person. */
+  host: string | null;
+  /** Everyone who is there, in the order they came. */
+  here: string[];
+  /** Those of them whose app has the host's button. See lobby.ts. */
+  hosts: string[];
 }
 
 export const NEW_LIVE: LiveState = {phase: "waiting", round: 0, rounds: MIN_ROUNDS, scores: {}, streaks: {}};

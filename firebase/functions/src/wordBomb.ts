@@ -7,7 +7,10 @@
  * Nothing runs on the server between calls. Once a fuse has burned down, any app that shows the
  * game says so ("boom"), and the server checks that against its own clock. With nobody there,
  * the game simply stands still.
+ *
+ * The host starts the first round (see lobby.ts), and anyone in the circle the ones after it.
  */
+import {hostOf, LOBBY_MS} from "./lobby";
 import {memberLabel} from "./systemMessages";
 import {isDictionaryWord} from "./wordHunt";
 
@@ -82,6 +85,10 @@ export interface Bomb {
   /** How many rounds everyone has won. */
   wins: Record<string, number>;
   activeAt: number;
+  /** Who starts the first round, and only before it. Null or missing: anyone in the circle. */
+  host?: string | null;
+  /** Only before the first round: when each app that has the lobby last said it is there. */
+  seen?: Record<string, number>;
 }
 
 /** Why a word wasn't taken. The bomb stays where it is. */
@@ -116,6 +123,25 @@ export function leaveCircle(bomb: Bomb, uid: string, now: number): Bomb {
   return bomb.turnUid === uid
     ? {...bomb, circle, endsAt: Math.min(bomb.endsAt, Math.max(now, bomb.startsAt) + AWAY_FUSE_MS)}
     : {...bomb, circle};
+}
+
+/** Someone's app says it is there, and that it knows about hosts. */
+export function seeInLobby(bomb: Bomb, uid: string, now: number): Bomb {
+  return bomb.round > 0 ? bomb : {...bomb, seen: {...bomb.seen, [uid]: now}, activeAt: now};
+}
+
+/**
+ * Before the first round, says who the host is, and takes out whose app was closed without a word:
+ * nobody should wait for them. An app that is still open joins again. After that there is no host.
+ */
+export function withHost(bomb: Bomb, starterId: unknown, now: number): Bomb {
+  const {host: _host, seen = {}, ...rest} = bomb;
+  if (bomb.round > 0) {
+    return rest;
+  }
+  const circle = bomb.circle.filter((uid) => !(uid in seen) || seen[uid] > now - LOBBY_MS);
+  const here = circle.filter((uid) => uid in seen);
+  return {...rest, circle, host: hostOf(starterId, here), seen: Object.fromEntries(here.map((uid) => [uid, seen[uid]]))};
 }
 
 /** Undefined with too few people. `players` is in the order the bomb goes around. */
@@ -242,6 +268,9 @@ export function withoutPerson(bomb: Bomb, uid: string, now: number, random: () =
     last: left.last?.uid === uid ? null : left.last,
     winner: left.winner === uid ? null : left.winner,
     wins: without(left.wins),
+    // Someone else becomes the host the next time an app says it is there.
+    ...(left.host === uid ? {host: null} : {}),
+    ...(left.seen ? {seen: without(left.seen)} : {}),
   };
 }
 

@@ -9,7 +9,9 @@ import {
   joinCircle,
   leaveCircle,
   playWord,
+  seeInLobby,
   startRound,
+  withHost,
   WORD_BOMB_KIND,
   type Bomb,
   type WordProblem,
@@ -26,27 +28,29 @@ export interface BombReply {
   problem?: WordProblem;
 }
 
-function parseAction(body: Record<string, unknown>): {action: Action; turn: number; word: string} {
-  const {action, turn, word} = body;
+function parseAction(body: Record<string, unknown>): {action: Action; turn: number; word: string; hasLobby: boolean} {
+  const {action, turn, word, lobby} = body;
   const needsTurn = action === "word" || action === "boom";
   if (!ACTIONS.includes(action as Action) || (needsTurn && !Number.isInteger(turn))
     || (action === "word" && (typeof word !== "string" || word.length > 40))) {
     throw new HttpsError("invalid-argument", "That's not how this game is played.");
   }
-  return {action: action as Action, turn: turn as number, word: String(word).toLowerCase()};
+  return {action: action as Action, turn: turn as number, word: String(word).toLowerCase(), hasLobby: lobby === true};
 }
 
 /**
- * - join: is in from the next round on. Asking again changes nothing, and gives the time.
+ * - join: is in from the next round on. Asking again changes nothing, and gives the time. With
+ *   `lobby`, the app has the host's button, and asks again every 15 seconds until the first round.
  * - leave: closed the game.
- * - start: starts the next round with everyone in the circle, unless one is going on.
+ * - start: starts the next round with everyone in the circle, unless one is going on. Only the host
+ *   can start the first one.
  * - word: `word` for turn `turn`.
  * - boom: the fuse of turn `turn` has burned down. Anyone in the chat can say so. Too early, or a
  *   second time, changes nothing.
  */
 export async function handlePlayWordBomb(request: CallableRequestLike, deps: GameDeps): Promise<BombReply> {
   const {uid, chatId, gameId, body} = parseGame(request);
-  const {action, turn, word} = parseAction(body);
+  const {action, turn, word, hasLobby} = parseAction(body);
   return deps.runTransaction(async (tx) => {
     const {chat, activeIds} = await openChat(tx, chatId, uid);
     const [card, game] = await Promise.all([tx.getCard(chatId, gameId), tx.getGame(chatId, gameId)]);
@@ -67,21 +71,24 @@ export async function handlePlayWordBomb(request: CallableRequestLike, deps: Gam
     const playedIds = stringList(game.playedIds);
     const now = deps.now().getTime();
     const save = (next: Bomb, people = {playerIds, playedIds}) => tx.saveBomb(chatId, gameId, {
-      bomb: next,
+      bomb: withHost(next, card.senderId, now),
       ...people,
       // Before the first round, the card stays open for a day like any other.
       ...(next.round > 0 ? {finishBy: new Date(now + IDLE_MS)} : {}),
     });
     switch (action) {
-    case "join":
-      if (!bomb.circle.includes(uid)) {
+    case "join": {
+      const isIn = bomb.circle.includes(uid);
+      if (!isIn || (hasLobby && bomb.round === 0)) {
         const isNew = !playerIds.includes(uid);
         if (isNew && playerIds.length >= MAX_PLAYERS) {
           throw refusal("full");
         }
-        save(joinCircle(bomb, uid, now), {playerIds: isNew ? [...playerIds, uid] : playerIds, playedIds});
+        const joined = isIn ? bomb : joinCircle(bomb, uid, now);
+        save(hasLobby ? seeInLobby(joined, uid, now) : joined, {playerIds: isNew ? [...playerIds, uid] : playerIds, playedIds});
       }
       return {now};
+    }
     case "leave":
       if (bomb.circle.includes(uid)) {
         save(leaveCircle(bomb, uid, now));
@@ -94,8 +101,12 @@ export async function handlePlayWordBomb(request: CallableRequestLike, deps: Gam
       if (!bomb.circle.includes(uid)) {
         throw refusal("notJoined");
       }
-      const players = shuffled(bomb.circle.filter((other) => activeIds.includes(other)), deps.random);
-      const next = startRound(bomb, players, now, deps.random);
+      const {circle, host} = withHost(bomb, card.senderId, now);
+      if (host && host !== uid) {
+        throw refusal("notHost");
+      }
+      const players = shuffled(circle.filter((other) => activeIds.includes(other)), deps.random);
+      const next = startRound({...bomb, circle}, players, now, deps.random);
       if (!next) {
         throw refusal("needsPlayers");
       }

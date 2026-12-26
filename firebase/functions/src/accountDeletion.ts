@@ -26,7 +26,7 @@ import {
 import {HttpsError} from "firebase-functions/https";
 import {gameSecretsId} from "./games";
 import {LINKS_KIND} from "./links";
-import {QUICK_DRAW_KIND} from "./quickDraw";
+import {QUICK_DRAW_KIND, type DrawLobby} from "./quickDraw";
 import {SPRINT_KIND} from "./sprint2048";
 import {SUDOKU_KIND} from "./sudokuMini";
 import {withoutPerson, WORD_BOMB_KIND, type Bomb} from "./wordBomb";
@@ -162,6 +162,17 @@ function leaveQuickDraw(tx: Transaction, ref: DocumentReference, uid: string, li
   }
   if (live.drawerId === uid) {
     tx.update(ref, {"live.drawerId": FieldValue.delete(), "live.endsAt": Timestamp.now()});
+  }
+  const lobby = live.lobby as DrawLobby | undefined;
+  if (lobby) {
+    // Someone else becomes the host the next time an app says it is there.
+    tx.update(ref, {
+      "live.lobby": {
+        host: lobby.host === uid ? null : lobby.host,
+        here: lobby.here.filter((other) => other !== uid),
+        hosts: lobby.hosts.filter((other) => other !== uid),
+      },
+    });
   }
   if (live.winnerId === uid) {
     tx.update(ref, {"live.winnerId": FieldValue.delete()});

@@ -4,12 +4,18 @@
  *
  * - "join": takes a place, says someone is watching, and gives the drawer their word. Apps call it
  *   when the game opens or comes back, and when their player's turn to draw begins.
+ * - "start": the host begins the game. Until then everyone waits in the lobby (see lobby.ts).
+ * - "leave": closed the game in the lobby, so someone else can be the host at once.
  * - "guess": judges one guess. The first right one ends the round.
  * - "next": goes on when the time of a round or its reveal is up. Anyone may ask, also several at once.
+ *
+ * Apps that have the lobby say so with `lobby: true` in "join", "start" and "next". While they wait
+ * there they ask for "next" every 15 seconds, which also notices who is gone.
  *
  * Everyone follows `live` in the game's document, and the strokes, which the drawer's app writes
  * itself. See firestore.rules for both, and quickDraw.ts for the rules of the game.
  */
+import {isDeepStrictEqual} from "node:util";
 import {HttpsError} from "firebase-functions/https";
 import {
   endingOf,
@@ -22,6 +28,7 @@ import {
   type GameEnding,
   type GameTransaction,
 } from "./games";
+import {hostOf} from "./lobby";
 import type {CallableRequestLike} from "./members";
 import {
   IDLE_MS,
@@ -34,6 +41,7 @@ import {
   QUICK_DRAW_KIND,
   revealed,
   WATCHING_MS,
+  type DrawLobby,
   type DrawSecrets,
   type LiveState,
 } from "./quickDraw";
@@ -57,6 +65,7 @@ export interface QuickDrawTransaction extends GameTransaction {
   getDrawnWords(chatId: string): Promise<string[]>;
   setDrawnWords(chatId: string, words: string[]): void;
   setWatching(chatId: string, gameId: string, uid: string): void;
+  stopWatching(chatId: string, gameId: string, uid: string): void;
   /** Also keeps the scores and the number of rounds in the results. */
   saveDraw(chatId: string, gameId: string, change: DrawChange): void;
   /** A wrong guess, for everyone to see. */
@@ -135,8 +144,32 @@ async function sitDown(
   };
 }
 
+/** Before the first round. */
+function isInLobby(live: LiveState): boolean {
+  return live.phase === "waiting" && live.round === 0;
+}
+
+/** `watching` can be fewer people than at the table. */
+function lobbyWith({opened, live}: Table, watching: string[], hosts: string[]): DrawLobby {
+  // Someone who comes back is the last, so the host doesn't change for them.
+  const stayed = (live.lobby?.here ?? []).filter((id) => watching.includes(id));
+  const here = [...stayed, ...watching.filter((id) => !stayed.includes(id))];
+  const able = here.filter((id) => hosts.includes(id) || live.lobby?.hosts.includes(id));
+  return {host: hostOf(opened.starterId, able), here, hosts: able};
+}
+
+/** Keeps who is waiting, unless nothing changed. */
+function stayInLobby(table: Table, lobby: DrawLobby): LiveState {
+  if (isDeepStrictEqual(lobby, table.live.lobby)) {
+    return table.live;
+  }
+  const next = {...table.live, lobby};
+  write(table, {live: next});
+  return next;
+}
+
 /** Goes on with the game if it is time to. Everything else has been read by now, except the words. */
-async function goOn(table: Table, random: () => number): Promise<Outcome> {
+async function goOn(table: Table, random: () => number, ask: {hasLobby: boolean; isStart: boolean}): Promise<Outcome> {
   const {tx, chatId, gameId, uid, opened, playerIds, live, secrets, watching, now} = table;
   if (live.phase !== "waiting" && (live.endsAt ?? 0) > now) {
     return {live, word: secrets.word};
@@ -157,6 +190,19 @@ async function goOn(table: Table, random: () => number): Promise<Outcome> {
       // The others who are watching see it on their screen.
       ending: ending && {...ending, recipients: ending.recipients.filter((id) => !watching.includes(id))},
     };
+  }
+  if (isInLobby(live)) {
+    const lobby = lobbyWith(table, watching, ask.hasLobby ? [uid] : []);
+    if (ask.isStart) {
+      if (lobby.host !== null && lobby.host !== uid) {
+        throw refusal("notHost");
+      }
+      if (watching.length < 2) {
+        throw refusal("needsPlayers");
+      }
+    } else if (lobby.host !== null || watching.length < 2) {
+      return {live: stayInLobby(table, lobby)};
+    }
   }
   if (watching.length < 2) {
     if (live.phase === "waiting") {
@@ -196,7 +242,7 @@ function parseTurn(body: Data): {guess: string; round: number} {
 export async function handlePlayQuickDraw(request: CallableRequestLike, deps: QuickDrawDeps): Promise<QuickDrawReply> {
   const {uid, chatId, gameId, body} = parseGame(request);
   const {action} = body;
-  if (action !== "join" && action !== "guess" && action !== "next") {
+  if (action !== "join" && action !== "guess" && action !== "next" && action !== "start" && action !== "leave") {
     throw new HttpsError("invalid-argument", "That's not how this game is played.");
   }
   const turn = action === "guess" ? parseTurn(body) : undefined;
@@ -211,6 +257,12 @@ export async function handlePlayQuickDraw(request: CallableRequestLike, deps: Qu
       throw refusal("ended");
     }
     const isPlayer = opened.playerIds.includes(uid);
+    if (action === "leave") {
+      const others = table.watching.filter((id) => id !== uid);
+      const stays = isPlayer && isInLobby(live) ? stayInLobby(table, lobbyWith(table, others, [])) : live;
+      tx.stopWatching(chatId, gameId, uid);
+      return {before: live, outcome: {live: stays}, reply: {now, round: live.round}};
+    }
     if (turn) {
       if (!isPlayer) {
         throw refusal("notJoined");
@@ -234,14 +286,14 @@ export async function handlePlayQuickDraw(request: CallableRequestLike, deps: Qu
       return {before: live, outcome: {live: next}, reply: {now, round: live.round, correct}};
     }
     if (!isPlayer) {
-      if (action === "next") {
+      if (action !== "join") {
         throw refusal("notJoined");
       }
       if (opened.playerIds.length >= MAX_PLAYERS) {
         throw refusal("full");
       }
     }
-    const result = await goOn(table, deps.random);
+    const result = await goOn(table, deps.random, {hasLobby: body.lobby === true, isStart: action === "start"});
     if (!isPlayer) {
       tx.addPlayer(chatId, gameId, uid);
     }
