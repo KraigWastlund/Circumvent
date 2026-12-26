@@ -247,6 +247,8 @@ rules_version = '2';
 //   - playedIds: list of the uids that have sent their answers, or are done guessing
 //   - createdAt: timestamp
 //   - finishBy: timestamp (only while open; when the finishGames function ends it)
+//   - rematchGameId: string (only once someone tapped Play Again): the game that came of it, so
+//       everyone who taps it gets the same one. It can be deleted.
 //   - bomb: map (Word Bomb only): how the game stands, live for every member of the chat. See
 //       `Bomb` in functions/src/wordBomb.ts. Such a game has no results and no secrets.
 //   - live: map (only in a game of Quick Draw): how it stands. phase ('waiting' | 'drawing' |
