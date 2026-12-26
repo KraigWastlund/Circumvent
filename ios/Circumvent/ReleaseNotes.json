@@ -1,5 +1,11 @@
 [
   {
+    "build": 97,
+    "version": "1.1",
+    "date": "2026-12-26",
+    "notes": "The save button next to photos and videos has a new icon. It is now the standard Save icon, an arrow pointing down into a box, the same one you see when you open a photo or video. It works as before: tap it to save to Photos, and it turns into a checkmark when done."
+  },
+  {
     "build": 96,
     "version": "1.1",
     "date": "2026-12-26",
