@@ -18,7 +18,7 @@ struct ChatListView: View {
     @State private var messageSearch = MessageSearch()
     @State private var onThisDay = OnThisDayPhotos()
     /// "On This Day" photo that is open full screen.
-    @State private var openMemory: MediaViewerTarget?
+    @State private var openMemory: MediaViewerItem?
     /// Open chat on iPad.
     @State private var selectedChatId: String?
     @State private var columnVisibility: NavigationSplitViewVisibility = .all
@@ -113,11 +113,11 @@ struct ChatListView: View {
         }
         .onChange(of: memories) { _, memories in
             // The photo that is open full screen was deleted.
-            if let openMemory, !memories.contains(where: { MediaViewerTarget(message: $0) == openMemory }) {
+            if let openMemory, !memories.contains(where: { $0.id == openMemory.id }) {
                 self.openMemory = nil
             }
         }
-        .fullScreenCover(item: $openMemory) { MediaViewer(target: $0) }
+        .fullScreenCover(item: $openMemory) { MediaViewer(items: [$0], startId: $0.id) }
         // This whole screen: an open chat doesn't count, only signing out.
         .onDisappear {
             messageSearch.reset()
@@ -327,7 +327,7 @@ struct ChatListView: View {
         if !memories.isEmpty {
             OnThisDayRow(photos: memories) { photo in
                 VoicePlayer.shared.pause()
-                openMemory = MediaViewerTarget(message: photo)
+                openMemory = MediaViewerItem(message: photo)
             }
             .selectionDisabled()
         }

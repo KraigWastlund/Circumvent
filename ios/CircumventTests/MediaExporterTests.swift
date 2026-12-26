@@ -83,6 +83,30 @@ final class MediaExporterTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
     }
 
+    func testEachPhotoHasItsOwnFile() async throws {
+        let exporter = makeExporter()
+        await exporter.save(photo)
+        XCTAssertEqual(exporter.target, photo)
+        let other = MediaViewerTarget.image(path: "chats/c/media/u/other.jpg", previewPath: nil)
+        await exporter.save(other)
+        XCTAssertEqual(exporter.target, other)
+        XCTAssertEqual(downloads, 2)
+        XCTAssertNotEqual(saved[0].url, saved[1].url)
+        exporter.close()
+    }
+
+    func testSwipingAwayCancelsTheShareSheet() async {
+        var exporter: MediaExporter!
+        exporter = MediaExporter(download: { _, file in
+            try Data("media".utf8).write(to: file)
+            await exporter.cancelShare()
+        })
+        await exporter.share(photo)
+        XCTAssertNil(exporter.sharedFile)
+        XCTAssertNil(exporter.activity)
+        exporter.close()
+    }
+
     func testClosingDuringSaveStillSavesThenCleansUp() async throws {
         var exporter: MediaExporter!
         exporter = makeExporter(beforeSave: { exporter.close() })

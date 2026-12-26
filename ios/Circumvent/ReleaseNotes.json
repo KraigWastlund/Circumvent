@@ -1,5 +1,11 @@
 [
   {
+    "build": 95,
+    "version": "1.1",
+    "date": "2026-12-26",
+    "notes": "Swipe through photos and videos. Open a photo or video in a chat, then swipe left or right to see all the others in that chat, oldest first. A label such as 3 of 12 shows where you are. It also works from the Photos & Videos album. When you are zoomed in, a swipe moves the photo until you reach its edge. A video pauses when you swipe away and goes on when you come back. Swiping down still closes it, and Save and Share are for the one on screen."
+  },
+  {
     "build": 94,
     "version": "1.1",
     "date": "2026-12-26",
