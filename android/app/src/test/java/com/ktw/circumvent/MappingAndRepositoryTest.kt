@@ -148,6 +148,18 @@ class MappingAndRepositoryTest {
     }
 
     @Test
+    fun profilesReadTheFontColor() {
+        val data = mapOf("phoneNumber" to "+15550100100", "displayName" to "Dad", "createdAt" to 1L, "updatedAt" to 1L)
+        val picked = data + ("bubbleTextColor" to "#FFE680")
+        assertEquals("#FFE680", FirestoreMapper.userProfile("u", picked)?.bubbleTextColor)
+        assertEquals("#FFE680", FirestoreMapper.publicProfile("u", picked)?.bubbleTextColor)
+        for (auto in listOf(data, data + ("bubbleTextColor" to null))) {
+            assertNull(FirestoreMapper.userProfile("u", auto)!!.bubbleTextColor)
+            assertNull(FirestoreMapper.publicProfile("u", auto)!!.bubbleTextColor)
+        }
+    }
+
+    @Test
     fun profileReadsReactionCounts() {
         val data = mapOf("phoneNumber" to "+15550100100", "displayName" to "Dad", "createdAt" to 1L, "updatedAt" to 1L)
         assertEquals(emptyMap<Tapback, Int>(), FirestoreMapper.userProfile("u", data)?.reactionCounts)

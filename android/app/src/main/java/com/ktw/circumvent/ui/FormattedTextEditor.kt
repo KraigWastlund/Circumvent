@@ -9,6 +9,8 @@ import com.ktw.circumvent.model.MessageEffect
 import com.ktw.circumvent.util.FormatChange
 import com.ktw.circumvent.util.FormattedText
 import com.ktw.circumvent.util.LineFormat
+import com.ktw.circumvent.util.MentionCandidate
+import com.ktw.circumvent.util.MentionHelp
 import com.ktw.circumvent.util.TextFormat
 
 /**
@@ -125,6 +127,14 @@ class FormattedTextEditor(start: FormattedText, startEffect: MessageEffect? = nu
 
         text = new
         select(start + added.length, start + added.length)
+    }
+
+    /** Puts a member's whole name in place of what was typed of it. */
+    fun insertMention(help: MentionHelp, person: MentionCandidate) {
+        if (help.end > text.text.length) return
+        onReplaced(help.start, help.end - help.start, help.replacement(text.text, person))
+        lastTyping = null
+        onChanged?.invoke()
     }
 
     fun select(start: Int, end: Int) {

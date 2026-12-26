@@ -164,7 +164,11 @@ fun MyBirthdayScreen(
 private fun BirthdayRow(date: MonthDay?, onPick: (MonthDay) -> Unit) {
     var isPicking by rememberSaveable { mutableStateOf(false) }
     SettingsSection("Birthday", footer = "Only the month and day are saved, not the year.") {
-        SettingsRow(date?.let { monthAndDay(it) } ?: "Choose a date", Icons.Outlined.Cake) { isPicking = true }
+        SettingsRow(
+            date?.let { monthAndDay(it) } ?: "Choose a date",
+            Icons.Outlined.Cake,
+            isEditable = true,
+        ) { isPicking = true }
     }
     if (isPicking) {
         BirthdayPickerDialog(

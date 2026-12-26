@@ -76,6 +76,10 @@ it("deletes the caller everywhere, leaves everyone else alone, and can be repeat
     await db.doc(`chats/other/joinRequests/${uid}`).set({chatId: "other", uid, createdAt: now});
     await db.doc(`blocks/${uid}`).set({uids: ["cara"], updatedAt: now});
   }
+  for (const uid of [me, "bob"]) {
+    await db.doc(`chats/group/typing/${uid}`).set({updatedAt: now});
+    await db.doc(`chats/dm/typing/${uid}`).set({updatedAt: now});
+  }
   await db.doc("chats/group/messages/m1").set({senderId: me, type: "text", text: "Hi"});
   await db.doc(`gameRateLimits/${me}`).set({windowStartMs: 0, count: 1});
   // In a group they left before.
@@ -109,7 +113,7 @@ it("deletes the caller everywhere, leaves everyone else alone, and can be repeat
     ["customAlertSounds/bob/custom-a.caf"]);
   await assert.rejects(adminAuth.getUser(me), {code: "auth/user-not-found"});
 
-  for (const collection of ["chats/other/invites", "chats/other/joinRequests", "blocks"]) {
+  for (const collection of ["chats/other/invites", "chats/other/joinRequests", "chats/group/typing", "chats/dm/typing", "blocks"]) {
     assert.equal(await exists(`${collection}/${me}`), false, collection);
     assert.equal(await exists(`${collection}/bob`), true, collection);
   }

@@ -82,7 +82,15 @@ internal fun DeleteForEveryoneDialog(message: Message, onDelete: () -> Unit, onD
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Delete for everyone?") },
-        text = { Text("This removes the $noun for everyone in this chat.") },
+        text = {
+            Text(
+                if (message.game == null) {
+                    "This removes the $noun for everyone in this chat."
+                } else {
+                    "This removes the game for everyone in this chat. Nobody can play it or see its results after that."
+                },
+            )
+        },
         confirmButton = {
             TextButton(onClick = onDelete) { Text("Delete", color = MaterialTheme.colorScheme.error) }
         },

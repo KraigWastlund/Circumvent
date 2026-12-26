@@ -36,10 +36,12 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.BookmarkRemove
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.TextFields
+import androidx.compose.material.icons.outlined.BookmarkAdd
 import androidx.compose.material.icons.outlined.Feedback
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
@@ -142,6 +144,7 @@ internal fun Modifier.closesMenuOnBack(enabled: Boolean, onClose: () -> Unit): M
  * @property canReact False hides the reactions: nobody can react in a chat with someone you blocked.
  * @property reactionCounts How often the user added each reaction: the most used come first.
  * @property copyableText Null hides Copy and Select Text.
+ * @property onBookmark Adds or removes the bookmark. Null hides it: the server doesn't have the message yet.
  * @property onEdit Null hides Edit: only your own text messages have it.
  * @property onDelete Null hides Delete: only your own messages have it.
  * @property onReport Null hides Report: only other people's messages have it.
@@ -155,6 +158,8 @@ internal class MessageMenu(
     val onMore: () -> Unit,
     val copyableText: String?,
     val onSelectText: (String) -> Unit,
+    val isBookmarked: Boolean,
+    val onBookmark: (() -> Unit)?,
     val onEdit: (() -> Unit)?,
     val onDelete: (() -> Unit)?,
     val onReport: (() -> Unit)?,
@@ -266,7 +271,8 @@ private fun Modifier.ignoresTouches(): Modifier = pointerInput(Unit) {
 
 @Composable
 private fun MenuActions(menu: MessageMenu, context: Context) {
-    if (menu.copyableText == null && menu.onEdit == null && menu.onDelete == null && menu.onReport == null) return
+    val actions = listOf(menu.copyableText, menu.onBookmark, menu.onEdit, menu.onDelete, menu.onReport)
+    if (actions.all { it == null }) return
     Surface(shape = RoundedCornerShape(18.dp), shadowElevation = 4.dp) {
         // As wide as the longest action, so every row can be tapped all across.
         Column(Modifier.width(IntrinsicSize.Max).padding(vertical = 4.dp)) {
@@ -276,6 +282,13 @@ private fun MenuActions(menu: MessageMenu, context: Context) {
                     menu.onDismiss()
                 }
                 MenuAction("Select Text", Icons.Filled.TextFields) { menu.onSelectText(menu.copyableText) }
+            }
+            if (menu.onBookmark != null) {
+                MenuAction(
+                    if (menu.isBookmarked) "Remove Bookmark" else "Bookmark",
+                    if (menu.isBookmarked) Icons.Filled.BookmarkRemove else Icons.Outlined.BookmarkAdd,
+                    onClick = menu.onBookmark,
+                )
             }
             if (menu.onEdit != null) MenuAction("Edit", Icons.Filled.Edit, onClick = menu.onEdit)
             if (menu.onDelete != null) {
