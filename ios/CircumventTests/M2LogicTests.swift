@@ -103,6 +103,99 @@ final class M2LogicTests: XCTestCase {
         XCTAssertEqual(ReadReceiptLogic.badgeCount(chats: [chat], currentUid: "cara"), 1)
     }
 
+    func testVoiceMessagesAreSeenAndPlayedButNeverRead() {
+        let voice = Message(id: "v1", chatId: "c", senderId: "alice", type: .audio, mediaPath: "v1.m4a",
+                            createdAt: Date(timeIntervalSince1970: 40))
+        let single = Chat(id: "c", memberIds: ["alice", "bob"], createdBy: "alice",
+                          createdAt: Date(timeIntervalSince1970: 1), updatedAt: Date(timeIntervalSince1970: 40))
+        var group = single
+        group.isGroup = true
+        group.memberIds = ["alice", "bob", "cara"]
+        let names = ["bob": "Brenda", "cara": "Belle", "gone": "Gone"]
+        func text(_ chat: Chat, _ message: Message, readBy: [String] = [], names: [String: String] = names) -> String? {
+            var chat = chat
+            for uid in readBy { chat.lastReadAt[uid] = Date(timeIntervalSince1970: 50) }
+            return ReadReceiptLogic.statusText(for: message, messages: [message], chat: chat, currentUid: "alice", names: names)
+        }
+        func played(_ uids: String...) -> Message {
+            var message = voice
+            for uid in uids { message.playedAt[uid] = Date(timeIntervalSince1970: 60) }
+            return message
+        }
+
+        XCTAssertEqual(text(single, voice), "Delivered")
+        XCTAssertEqual(text(single, voice, readBy: ["bob"]), "Seen")
+        XCTAssertEqual(text(single, played("bob"), readBy: ["bob"]), "Played")
+        XCTAssertEqual(text(single, played("bob")), "Played", "The read marker isn't here yet")
+
+        let both = ["bob", "cara"]
+        XCTAssertEqual(text(group, voice, readBy: both), "Seen by Brenda, Belle")
+        XCTAssertEqual(text(group, played("cara"), readBy: both), "Played by Belle")
+        XCTAssertEqual(text(group, played("cara", "bob"), readBy: both), "Played by Brenda, Belle")
+        XCTAssertEqual(text(group, played("bob"), readBy: both, names: [:]), "Played")
+        // Someone who left the group, and the sender, don't count.
+        XCTAssertEqual(text(group, played("gone", "alice"), readBy: ["bob"]), "Seen by Brenda")
+        var sending = played("bob")
+        sending.isSending = true
+        XCTAssertEqual(text(group, sending, readBy: both), "Sending…")
+
+        // Photos, videos and GIFs are seen; with words they are read.
+        for type in [MessageType.image, .video] {
+            var media = voice
+            media.type = type
+            XCTAssertEqual(text(group, media, readBy: both), "Seen by Brenda, Belle")
+            XCTAssertEqual(text(single, media, readBy: ["bob"]), "Seen")
+            media.text = "Look"
+            XCTAssertEqual(text(group, media, readBy: both), "Read by Brenda, Belle")
+        }
+        var gif = voice
+        gif.type = .text
+        gif.text = GifMessage.fallbackText
+        XCTAssertEqual(text(single, gif, readBy: ["bob"]), "Read")
+        gif.gif = GifAttachment(url: "https://static.klipy.com/a.gif", width: 1, height: 1)
+        XCTAssertEqual(text(single, gif, readBy: ["bob"]), "Seen")
+    }
+
+    func testPlaysCountAsAChangeOnlyWhereTheyShow() {
+        func voice(_ id: String, _ sender: String, _ at: TimeInterval) -> Message {
+            Message(id: id, chatId: "c", senderId: sender, type: .audio, createdAt: Date(timeIntervalSince1970: at))
+        }
+        let before = [voice("old", "alice", 1), voice("latest", "alice", 2), voice("theirs", "bob", 3)]
+        let after = before.map { message in
+            var message = message
+            message.playedAt = ["cara": Date(timeIntervalSince1970: 9)]
+            return message
+        }
+        XCTAssertEqual(ReadReceiptLogic.withVisiblePlays(after, currentUid: "alice"), [before[0], after[1], before[2]])
+        XCTAssertEqual(ReadReceiptLogic.withVisiblePlays(before, currentUid: "alice"), before)
+    }
+
+    func testAPlayIsReportedOnceUnlessSavingFailed() {
+        var reports = VoicePlayReports()
+        var voice = Message(id: "v", chatId: "c", senderId: "bob", type: .audio, createdAt: Date())
+        XCTAssertFalse(reports.shouldReport(voice, uid: "bob"), "Their own message")
+        XCTAssertFalse(reports.shouldReport(voice, uid: ""))
+        XCTAssertTrue(reports.shouldReport(voice, uid: "me"))
+        XCTAssertFalse(reports.shouldReport(voice, uid: "me"))
+        XCTAssertTrue(reports.shouldReport(voice, uid: "cara"), "Someone else on this phone")
+        reports.failed(voice, uid: "me")
+        XCTAssertTrue(reports.shouldReport(voice, uid: "me"))
+        reports.failed(voice, uid: "me")
+        voice.playedAt["me"] = Date()
+        XCTAssertFalse(reports.shouldReport(voice, uid: "me"), "Played on another phone")
+        voice.playedAt = [:]
+        voice.type = .text
+        XCTAssertFalse(reports.shouldReport(voice, uid: "me"))
+    }
+
+    func testMapsWhoPlayedAVoiceMessage() {
+        let at = Date(timeIntervalSince1970: 2)
+        var data: [String: Any] = ["senderId": "bob", "type": "audio", "createdAt": at, "playedBy": ["me": at]]
+        XCTAssertEqual(FirestoreMapper.message(id: "m", chatId: "c", data: data)?.playedAt, ["me": at])
+        data["type"] = "text"
+        XCTAssertEqual(FirestoreMapper.message(id: "m", chatId: "c", data: data)?.playedAt, [:])
+    }
+
     func testBadgeCountsUnreadUnmutedChats() {
         func chat(_ id: String, readAt: TimeInterval? = nil, mutedBy: [String: Bool] = [:]) -> Chat {
             Chat(

@@ -198,6 +198,7 @@ enum FirestoreMapper {
             editedAt: date(from: data["editedAt"]),
             tapbacks: tapbacks,
             readReceipts: readReceipts,
+            playedAt: type == .audio ? dateMap(data["playedBy"]) : [:],
             isSending: isSending
         )
     }

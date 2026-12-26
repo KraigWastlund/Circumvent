@@ -16,7 +16,7 @@ enum MessageDeletion {
         "text", "formatting", "celebration", "editedAt", "mediaPath", "thumbnailPath", "contentType",
         "width", "height", "durationSeconds", "sizeBytes", "waveform", "gif", "replyTo",
         "poll", "votes", "mentions", "game",
-        "reactions", "tapbacks", "readBy"
+        "reactions", "tapbacks", "readBy", "playedBy"
     ]
 
     /// Fields the tombstone keeps from the original message, plus the deletion markers.
