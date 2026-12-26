@@ -44,7 +44,11 @@ struct ChatThreadView: View {
     @State private var showInfo = false
     @State private var chatListener: ListenerRegistration?
     @State private var messagePager: MessagePager?
-    @State private var lastTypingPublish: Date?
+    @State private var typingListener: ListenerRegistration?
+    /// When the others last typed, from the chat's typing documents.
+    @State private var typingAt: [String: Date] = [:]
+    @State private var typingPulse = TypingPulse()
+    @State private var readMarker = ReadMarker()
     /// The time that typing lines and date lines are shown for. Only moved on when that changes
     /// what they show: each change updates the whole thread.
     @State private var typingNow = Date()
@@ -356,8 +360,9 @@ struct ChatThreadView: View {
                     // So typing that is already over isn't shown until the next tick.
                     if oldValue?.typingAt != newValue?.typingAt { updateTypingNow(Date()) }
                     // Read receipts / delivery status live on the chat document.
-                    // Typing updates also change it but show nothing new in the list.
+                    // Typing in older app versions also changes it but shows nothing new in the list.
                     rowsChanged(statusChangedIds(oldChat: oldValue, newChat: newValue), proxy: proxy)
+                    markReadIfNews(oldChat: oldValue, newChat: newValue)
                 }
                 // The list ends where the composer and the bars above it begin.
                 .overlay(alignment: .bottom) {
@@ -423,6 +428,7 @@ struct ChatThreadView: View {
                     chat: chat,
                     sharedThreadStyle: chat.threadStyle,
                     isLeaving: $isLeaving,
+                    onLeaving: clearTyping,
                     onLeft: {
                         hasLeft = true
                         showInfo = false
@@ -586,6 +592,7 @@ struct ChatThreadView: View {
         }
         .onDisappear {
             chatListener?.remove()
+            typingListener?.remove()
             pinsListener?.remove()
             joinRequestsListener?.remove()
             messagePager?.stop()
@@ -1151,7 +1158,7 @@ struct ChatThreadView: View {
     private var typingText: String? {
         guard let chat else { return nil }
         let ids = TypingPresence.activeTypistIds(
-            typingAt: chat.typingAt,
+            typingAt: TypingPresence.combined(typingAt, olderVersions: chat.typingAt),
             excluding: appSession.auth.userId ?? "",
             now: typingNow
         )
@@ -1162,7 +1169,7 @@ struct ChatThreadView: View {
         guard TypingPresence.showsChange(
             from: typingNow,
             to: now,
-            typingAt: chat?.typingAt ?? [:],
+            typingAt: TypingPresence.combined(typingAt, olderVersions: chat?.typingAt ?? [:]),
             excluding: appSession.auth.userId ?? ""
         ) else { return }
         typingNow = now
@@ -1458,7 +1465,7 @@ struct ChatThreadView: View {
         let marked = [currentChat, listed].compactMap { $0?.lastReadAt[uid] }.max()
         let readAt = [marked, appSession.unfinishedReadAt[chatId]].compactMap { $0 }.min()
         hasNotedUnread = true
-        effects.opened(readAt: marked)
+        effects.opened(readAt: marked, currentUid: uid)
         unreadJump.cameBack(readAt: readAt, now: Date())
         // The loaded messages can be from before the app was in the background.
         updateUnreadJump(isConfirmed: false)
@@ -2072,6 +2079,12 @@ struct ChatThreadView: View {
                 break
             }
         }
+        typingListener = repository.listenToTyping(chatId: chatId, excluding: uid) { typingAt in
+            guard typingAt != self.typingAt else { return }
+            self.typingAt = typingAt
+            // So typing that is already over isn't shown until the next tick.
+            updateTypingNow(Date())
+        }
         pinsListener = repository.listenToPins(chatId: chatId) { pins in
             if pins != self.pins { self.pins = pins }
             watchOriginalsNotLoaded()
@@ -2210,24 +2223,41 @@ struct ChatThreadView: View {
             clearTyping()
             return
         }
-        guard TypingPresence.shouldPublish(lastPublishedAt: lastTypingPublish) else { return }
-        lastTypingPublish = Date()
-        guard let uid = appSession.auth.userId else { return }
-        Task { try? await repository.setTyping(chatId: chatId, uid: uid, isTyping: true) }
+        guard !accessLost, !hasLeft, let uid = appSession.auth.userId, typingPulse.typed() else { return }
+        repository.setTyping(chatId: chatId, uid: uid, isTyping: true)
     }
 
+    /// Writes nothing when this device hasn't said that the user is typing.
     private func clearTyping() {
-        lastTypingPublish = nil
-        guard !accessLost, !hasLeft, let uid = appSession.auth.userId else { return }
-        Task { try? await repository.setTyping(chatId: chatId, uid: uid, isTyping: false) }
+        guard typingPulse.stopped(), !accessLost, !hasLeft, let uid = appSession.auth.userId else { return }
+        repository.setTyping(chatId: chatId, uid: uid, isTyping: false)
     }
 
     /// Only while the app is on screen: a message arriving just after the phone is locked
     /// hasn't been read, and must stay in the badge and in Notification Center.
+    /// Writes nothing when there is nothing to mark; see `ReadMarker`.
     private func markRead() {
         guard scenePhase == .active, hasNotedUnread, !accessLost, !hasLeft, let uid = appSession.auth.userId else { return }
         PushNotificationService.shared.clearNotifications(openedChatId: chatId)
-        Task { try? await repository.markRead(chatId: chatId, uid: uid) }
+        guard let currentChat,
+              let mark = readMarker.next(chat: currentChat, messages: messages, currentUid: uid) else { return }
+        Task {
+            do {
+                try await repository.markRead(chatId: chatId, uid: uid)
+            } catch {
+                readMarker.failed(mark)
+            }
+        }
+    }
+
+    /// A new message can show before the chat says there is one. And the time the chat was read is
+    /// this phone's until the server's is known, which can be before a message that came meanwhile.
+    /// Not for other changes: marking this chat unread in the list beside it has to stay.
+    private func markReadIfNews(oldChat: Chat?, newChat: Chat?) {
+        guard let uid = appSession.auth.userId,
+              oldChat?.lastMessageAt != newChat?.lastMessageAt
+                || oldChat?.lastReadAt[uid] != newChat?.lastReadAt[uid] else { return }
+        markRead()
     }
 
     /// A message deleted (by its sender, maybe on another device) while its reaction picker,
@@ -2417,7 +2447,7 @@ struct ChatThreadView: View {
 
     private func sendText(_ message: RichText, effect: MessageEffect?, plainMentions: Set<String>, uid: String) {
         guard !message.isBlank else { return }
-        lastTypingPublish = nil
+        clearTyping()
         let mentions = MessageMentions.mentioned(in: message.trimmed().text, people: mentionCandidates, plain: plainMentions)
         if !mediaOutbox.staged(in: chatId).isEmpty {
             // If it can't be sent, it stays in the thread with Retry, like the photos.
@@ -2815,12 +2845,13 @@ private struct GameSheetPresenter: ViewModifier {
                         name: name,
                         listenToCard: listenToCard
                     )
-                case .gemBlitz, .wordHunt:
+                case .gemBlitz, .wordHunt, .sprint2048:
                     EmptyView()
                 }
             }
             .fullScreenCover(item: opened(\.coversScreen)) { open in
-                if open.mode == .wordHunt {
+                switch open.mode {
+                case .wordHunt:
                     WordHuntCover(
                         play: .open(
                             chatId: chatId, gameId: open.id, server: gameRepository,
@@ -2831,7 +2862,19 @@ private struct GameSheetPresenter: ViewModifier {
                         name: name,
                         listenToCard: cardListener(open.id)
                     )
-                } else {
+                case .sprint2048:
+                    Sprint2048Cover(
+                        play: .open(
+                            chatId: chatId, gameId: open.id, server: gameRepository,
+                            saved: GemMoveStore(key: GemMoveStore.sprintKey, uid: feed.uid, gameId: open.id),
+                            today: open.today
+                        ),
+                        followed: follower.games[open.id],
+                        uid: feed.uid,
+                        name: name,
+                        listenToCard: cardListener(open.id)
+                    )
+                default:
                     GemBlitzCover(
                         play: GemBlitzPlay(
                             chatId: chatId, gameId: open.id, server: gameRepository,

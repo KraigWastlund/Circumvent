@@ -416,15 +416,12 @@ final class ChatRepository {
         if !mentions.isEmpty { fields[MessageMentions.field] = mentions }
         let batch = db.batch()
         batch.setData(fields, forDocument: messageRef)
-        var chatFields: [String: Any] = [
+        batch.updateData([
             "lastMessageText": try stored(preview),
             "lastMessageSenderId": senderId,
             "lastMessageAt": FieldValue.serverTimestamp(),
             "updatedAt": FieldValue.serverTimestamp()
-        ]
-        // A GIF or poll leaves the draft alone, so its sender may still be typing.
-        if attachment == nil { chatFields["typingAt.\(senderId)"] = FieldValue.delete() }
-        batch.updateData(chatFields, forDocument: chatRef)
+        ], forDocument: chatRef)
         try await commitMessage(batch)
     }
 
@@ -480,15 +477,39 @@ final class ChatRepository {
         }
     }
 
-    func setTyping(chatId: String, uid: String, isTyping: Bool) async throws {
-        let chatRef = db.collection("chats").document(chatId)
+    /// Not on the chat's own document: every member's chat list listens to that, so each change
+    /// there costs a read per member. Only call when `TypingPulse` says there is something to write.
+    /// Doesn't wait for the server, so that calls take effect in the order they are made.
+    func setTyping(chatId: String, uid: String, isTyping: Bool) {
+        let ref = typing(chatId: chatId).document(uid)
         if isTyping {
-            try await chatRef.updateData(["typingAt.\(uid)": FieldValue.serverTimestamp()])
+            ref.setData(["updatedAt": FieldValue.serverTimestamp()])
         } else {
-            try await chatRef.updateData(["typingAt.\(uid)": FieldValue.delete()])
+            ref.delete()
         }
     }
 
+    /// When everyone but `uid` last typed. For the open chat only, never the chat list.
+    func listenToTyping(
+        chatId: String, excluding uid: String, onChange: @escaping ([String: Date]) -> Void
+    ) -> ListenerRegistration {
+        typing(chatId: chatId).addSnapshotListener { snapshot, error in
+            guard let snapshot else {
+                print("Typing couldn't be loaded: \(error?.localizedDescription ?? "unknown error")")
+                return
+            }
+            onChange(snapshot.documents.reduce(into: [:]) { typingAt, document in
+                guard document.documentID != uid else { return }
+                typingAt[document.documentID] = FirestoreMapper.typingAt(document.data(with: .estimate))
+            })
+        }
+    }
+
+    private func typing(chatId: String) -> CollectionReference {
+        db.collection("chats").document(chatId).collection("typing")
+    }
+
+    /// In an open chat only when there is something to mark; see `ReadMarker`.
     func markRead(chatId: String, uid: String) async throws {
         try await db.collection("chats").document(chatId).updateData([
             "lastReadAt.\(uid)": FieldValue.serverTimestamp()

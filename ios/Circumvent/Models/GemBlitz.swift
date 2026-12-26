@@ -79,30 +79,31 @@ enum GemBlitzText {
 // MARK: - Playing
 
 /// Keeps the moves of games that aren't sent yet on this phone. Leaving in the middle would
-/// otherwise be a way to try the same board again.
+/// otherwise be a way to try the same board again. 2048 Sprint keeps its own under another key.
 struct GemMoveStore {
     private struct Entry: Codable {
         var moves: [Int]
         var savedAt: Date
     }
 
-    private static let key = "gemBlitzMoves"
+    static let sprintKey = "sprint2048Moves"
     /// Longer than any game stays open.
     private static let lifetime: TimeInterval = 3 * 24 * 60 * 60
 
     var defaults = UserDefaults.standard
+    var key = "gemBlitzMoves"
     let uid: String
     let gameId: String
 
-    private var id: String { "\(uid)/\(gameId)" }
+    var id: String { "\(uid)/\(gameId)" }
 
     private func entries() -> [String: Entry] {
-        defaults.data(forKey: Self.key).flatMap { try? JSONDecoder().decode([String: Entry].self, from: $0) } ?? [:]
+        defaults.data(forKey: key).flatMap { try? JSONDecoder().decode([String: Entry].self, from: $0) } ?? [:]
     }
 
     private func store(_ entries: [String: Entry], now: Date) {
         let recent = entries.filter { now.timeIntervalSince($0.value.savedAt) < Self.lifetime }
-        defaults.set(try? JSONEncoder().encode(recent), forKey: Self.key)
+        defaults.set(try? JSONEncoder().encode(recent), forKey: key)
     }
 
     var moves: [Int] { entries()[id]?.moves ?? [] }

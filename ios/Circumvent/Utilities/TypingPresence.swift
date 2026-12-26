@@ -1,8 +1,14 @@
 import Foundation
 
 enum TypingPresence {
-    static let expiry: TimeInterval = 6
-    static let throttle: TimeInterval = 2.5
+    /// Longer than `throttle`, so a late pulse or a clock that is a little off doesn't make it flicker.
+    static let expiry: TimeInterval = 8.5
+    static let throttle: TimeInterval = 5
+
+    /// The latest time per person, from the typing documents and from older app versions.
+    static func combined(_ typingAt: [String: Date], olderVersions: [String: Date]) -> [String: Date] {
+        typingAt.merging(olderVersions) { max($0, $1) }
+    }
 
     static func activeTypistIds(
         typingAt: [String: Date],
@@ -45,5 +51,24 @@ enum TypingPresence {
     static func shouldPublish(lastPublishedAt: Date?, now: Date = Date()) -> Bool {
         guard let lastPublishedAt else { return true }
         return now.timeIntervalSince(lastPublishedAt) >= throttle
+    }
+}
+
+/// What this device has told the others about its typing in one chat, so nothing is written twice.
+/// A class, so that changing it doesn't update the thread.
+final class TypingPulse {
+    private var publishedAt: Date?
+
+    /// The user typed. True when that has to be published now.
+    func typed(now: Date = Date()) -> Bool {
+        guard TypingPresence.shouldPublish(lastPublishedAt: publishedAt, now: now) else { return false }
+        publishedAt = now
+        return true
+    }
+
+    /// The user sent, emptied the box or left. True when something was published that has to go.
+    func stopped() -> Bool {
+        defer { publishedAt = nil }
+        return publishedAt != nil
     }
 }

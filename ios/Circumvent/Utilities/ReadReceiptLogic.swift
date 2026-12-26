@@ -25,6 +25,26 @@ enum ReadReceiptLogic {
         return markedAt > readAt
     }
 
+    /// Whether opening the chat has something to save. A chat that was read already, or where
+    /// `currentUid` wrote last, has nothing, and every write costs a read per member.
+    ///
+    /// Two exceptions: the first visit is always saved, because the Unread line needs a time to
+    /// start from. And a loaded message of someone else that is newer than the last visit counts
+    /// also when `currentUid` wrote right after it; otherwise its sender would never see "Read".
+    static func needsMarkRead(chat: Chat, messages: [Message], currentUid: String) -> Bool {
+        guard let readAt = chat.lastReadAt[currentUid] else { return true }
+        if isMarkedUnread(chat: chat, currentUid: currentUid) { return true }
+        if let lastMessageAt = chat.lastMessageAt, lastMessageAt > readAt, chat.lastMessageSenderId != currentUid {
+            return true
+        }
+        return messages.contains { canBeUnread($0, currentUid: currentUid) && $0.createdAt > readAt }
+    }
+
+    /// "Kraig added Logan" doesn't make a chat unread.
+    static func canBeUnread(_ message: Message, currentUid: String) -> Bool {
+        message.senderId != currentUid && !message.isSystem
+    }
+
     /// The app icon badge: unread chats, leaving out muted ones. Keep in step with
     /// `unreadChatCount` in firebase/functions/src/push.ts, which sets it from a push.
     static func badgeCount(chats: [Chat], currentUid: String) -> Int {
@@ -119,5 +139,37 @@ enum ReadReceiptLogic {
             return "Read"
         }
         return "Read by \(readerNames.joined(separator: ", "))"
+    }
+}
+
+/// Decides when an open chat has to be marked read. Several things ask at the same moment (the
+/// chat opens, its messages load, its document changes), and only the first of them gets a yes.
+/// A class, so that changing it doesn't update the thread.
+final class ReadMarker {
+    /// What a write marks as read: the newest message of someone else, and a Mark as Unread.
+    struct Mark: Equatable {
+        var upTo: Date?
+        var markedUnreadAt: Date?
+    }
+
+    private var latest: Mark?
+
+    /// What to mark read now, or nil when nothing has to be written.
+    func next(chat: Chat, messages: [Message], currentUid: String) -> Mark? {
+        guard ReadReceiptLogic.needsMarkRead(chat: chat, messages: messages, currentUid: currentUid) else { return nil }
+        let fromChat = chat.lastMessageSenderId == currentUid ? nil : chat.lastMessageAt
+        let fromMessages = messages.last { ReadReceiptLogic.canBeUnread($0, currentUid: currentUid) }?.createdAt
+        let mark = Mark(
+            upTo: [fromChat, fromMessages].compactMap { $0 }.max(),
+            markedUnreadAt: chat.markedUnreadAt[currentUid]
+        )
+        guard mark != latest else { return nil }
+        latest = mark
+        return mark
+    }
+
+    /// Saving `mark` failed, so the next time counts again.
+    func failed(_ mark: Mark) {
+        if latest == mark { latest = nil }
     }
 }

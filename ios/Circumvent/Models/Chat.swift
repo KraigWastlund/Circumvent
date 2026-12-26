@@ -23,6 +23,7 @@ struct Chat: Identifiable, Codable, Equatable, Hashable, Sendable {
     var lastMessageSenderId: String?
     var lastMessageAt: Date?
     var typingUserIds: [String]
+    /// From app versions before #259 and #260. Newer ones write `chats/{chatId}/typing/{uid}`.
     var typingAt: [String: Date]
     var lastReadAt: [String: Date]
     /// When each person last chose Mark as Unread. See `ReadReceiptLogic.isMarkedUnread`.

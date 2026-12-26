@@ -9,6 +9,7 @@ enum GameCard: Codable, Equatable, Hashable, Sendable {
     case gemBlitz(gameId: String)
     case wordHunt(gameId: String)
     case links(gameId: String)
+    case sprint2048(gameId: String)
     /// Broken, or a kind or level of game this app version doesn't know: shows the message's text.
     case unsupported
 
@@ -18,6 +19,7 @@ enum GameCard: Codable, Equatable, Hashable, Sendable {
     static let gemBlitzKind = "gemBlitz"
     static let wordHuntKind = "wordHunt"
     static let linksKind = "links"
+    static let sprint2048Kind = "sprint2048"
 
     static func decode(_ value: Any?) -> GameCard? {
         guard let value else { return nil }
@@ -35,6 +37,8 @@ enum GameCard: Codable, Equatable, Hashable, Sendable {
             return .wordHunt(gameId: id)
         case linksKind:
             return .links(gameId: id)
+        case sprint2048Kind:
+            return .sprint2048(gameId: id)
         default:
             return .unsupported
         }
@@ -48,6 +52,7 @@ enum GameMode: Equatable, Hashable, Sendable {
     case gemBlitz
     case wordHunt
     case links
+    case sprint2048
 
     /// For the card and the game's screens.
     var title: String {
@@ -57,6 +62,7 @@ enum GameMode: Equatable, Hashable, Sendable {
         case .gemBlitz: return GemBlitz.title
         case .wordHunt: return WordHunt.title
         case .links: return Links.title
+        case .sprint2048: return Sprint2048.title
         }
     }
 
@@ -68,6 +74,7 @@ enum GameMode: Equatable, Hashable, Sendable {
         case .gemBlitz: return GemBlitz.title
         case .wordHunt: return WordHunt.title
         case .links: return Links.title
+        case .sprint2048: return Sprint2048.title
         }
     }
 
@@ -78,17 +85,18 @@ enum GameMode: Equatable, Hashable, Sendable {
         case .gemBlitz: return "diamond"
         case .wordHunt: return "square.grid.4x3.fill"
         case .links: return "link"
+        case .sprint2048: return "square.grid.2x2"
         }
     }
 
     /// Swiping is part of these, so they cover the screen instead of being a sheet.
-    var coversScreen: Bool { self == .gemBlitz || self == .wordHunt }
+    var coversScreen: Bool { self == .gemBlitz || self == .wordHunt || self == .sprint2048 }
 
     /// Someone who left goes on where they were, unlike in Trivia, which starts over.
     var canGoOn: Bool {
         switch self {
         case .trivia: return false
-        case .wordGuess, .gemBlitz, .wordHunt, .links: return true
+        case .wordGuess, .gemBlitz, .wordHunt, .links, .sprint2048: return true
         }
     }
 }
@@ -149,7 +157,10 @@ struct TriviaGame: Equatable, Sendable {
 extension TriviaGame {
     init?(data: [String: Any]) {
         guard let kind = data["kind"] as? String, 
-              [GameCard.triviaKind, GameCard.wordGuessKind, GameCard.gemBlitzKind, GameCard.wordHuntKind, GameCard.linksKind].contains(kind),
+              [
+                  GameCard.triviaKind, GameCard.wordGuessKind, GameCard.gemBlitzKind, GameCard.wordHuntKind,
+                  GameCard.linksKind, GameCard.sprint2048Kind,
+              ].contains(kind),
               let status = data["status"] as? String, ["open", "finished"].contains(status),
               let playerIds = data["playerIds"] as? [String],
               let playedIds = data["playedIds"] as? [String] else { return nil }
@@ -208,12 +219,16 @@ enum GameResults: Equatable, Sendable {
     case gemBlitz(GemBlitzResults)
     case wordHunt(WordHuntResults)
     case links(LinksResults)
+    case sprint2048(SprintResults)
 
     init?(data: [String: Any]) {
         if let results = TriviaResults(data: data) {
             self = .trivia(results)
         } else if let results = WordGuessResults(data: data) {
             self = .wordGuess(results)
+        } else if let results = SprintResults(data: data) {
+            // Before Gem Blitz, whose results have a seed and scores as well.
+            self = .sprint2048(results)
         } else if let results = GemBlitzResults(data: data) {
             self = .gemBlitz(results)
         } else if let results = WordHuntResults(data: data) {
@@ -243,6 +258,10 @@ enum GameResults: Equatable, Sendable {
 
     var links: LinksResults? {
         if case .links(let results) = self { results } else { nil }
+    }
+
+    var sprint2048: SprintResults? {
+        if case .sprint2048(let results) = self { results } else { nil }
     }
 }
 
@@ -444,6 +463,8 @@ struct PlayerScore: Identifiable, Equatable, Sendable {
     var detail: String?
     /// The colors of the tries in Links.
     var linksPattern: [String] = []
+    /// The highest tile in 2048 Sprint, shown as a badge.
+    var topTile: Int?
 }
 
 enum TriviaText {
@@ -539,6 +560,9 @@ struct GameCardState: Equatable, Sendable {
             case .links(let results):
                 scores = LinksText.scores(playedIds: game.playedIds, results: results, name: name)
                 status = scores.isEmpty ? nil : LinksText.winnerText(scores)
+            case .sprint2048(let results):
+                scores = SprintText.scores(playedIds: game.playedIds, results: results, name: name)
+                status = SprintText.winnerText(scores)
             case nil:
                 break
             }

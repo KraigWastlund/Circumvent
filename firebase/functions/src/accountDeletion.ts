@@ -19,6 +19,7 @@ import {FieldPath, FieldValue, type Firestore} from "firebase-admin/firestore";
 import {HttpsError} from "firebase-functions/https";
 import {gameSecretsId} from "./games";
 import {LINKS_KIND} from "./links";
+import {SPRINT_KIND} from "./sprint2048";
 import {WORD_GUESS_KIND} from "./wordGuess";
 import {WORD_HUNT_KIND} from "./wordHunt";
 import {requireAuthUid, type CallableRequestLike} from "./members";
@@ -106,6 +107,7 @@ export async function leaveChats(db: Firestore, uid: string): Promise<void> {
   const writer = db.bulkWriter();
   const namedBefore = named.docs.filter((chat) => !current.has(chat.id));
   const writes = [...[...invites.docs, ...requests.docs].map((doc) => writer.delete(doc.ref)),
+    ...chats.docs.map((chat) => writer.delete(chat.ref.collection("typing").doc(uid))),
     ...namedBefore.map((chat) => writer.update(chat.ref, chatName, FieldValue.delete())), ...chats.docs.map((chat) => (
     chat.get("isGroup") === true
       ? writer.update(
@@ -137,6 +139,7 @@ const FIELDS_BY_PERSON: Record<string, [string[], string[]]> = {
   [WORD_GUESS_KIND]: [["patterns"], ["guesses"]],
   [WORD_HUNT_KIND]: [["scores", "bestWords"], ["words", "startedAt"]],
   [LINKS_KIND]: [["patterns", "seconds"], ["guesses", "startedAt"]],
+  [SPRINT_KIND]: [["scores", "topTiles"], ["startedAt"]],
 };
 
 /**

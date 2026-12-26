@@ -77,7 +77,8 @@ extension View {
     ) -> some View {
         if let player, let effect = message.effect {
             modifier(MessageEffectBody(
-                id: message.id, effect: effect, createdAt: message.createdAt, player: player, growth: growth, anchor: anchor
+                id: message.id, senderId: message.senderId, effect: effect, createdAt: message.createdAt, player: player,
+                growth: growth, anchor: anchor
             ))
         } else {
             self
@@ -187,6 +188,7 @@ private struct MessageEffectBadge: ViewModifier {
 
 private struct MessageEffectBody: ViewModifier {
     let id: String
+    let senderId: String
     let effect: MessageEffect
     let createdAt: Date
     let player: MessageEffectPlayer
@@ -226,7 +228,7 @@ private struct MessageEffectBody: ViewModifier {
                 of: Status(isShown: isInView && isLaidOut, effect: effect, createdAt: createdAt), initial: true
             ) { _, status in
                 if status.isShown {
-                    player.messageShown(id, effect: status.effect, createdAt: status.createdAt)
+                    player.messageShown(id, effect: status.effect, createdAt: status.createdAt, senderId: senderId)
                 } else {
                     player.messageHidden(id)
                 }
