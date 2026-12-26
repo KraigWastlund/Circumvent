@@ -787,6 +787,91 @@ describe("Sudoku Mini", () => {
   });
 });
 
+describe("Word Bomb", () => {
+  const bomb = contract.wordBomb;
+  const startBomb = (uid = "ann") => call("startGame", uid, {kind: "wordBomb"});
+  const act = (uid, gameId, action, data = {}) => call("playWordBomb", uid, {gameId, action, ...data});
+  const words = readFileSync(new URL("../functions/words/wordHunt.txt", import.meta.url), "utf8").trim().split("\n");
+  /** As if the fuse had burned down. */
+  const burnDown = (gameId) => game(gameId).update({"bomb.startsAt": 0, "bomb.endsAt": 0});
+  const playing = async () => {
+    await setMembers(["ann", "ben"]);
+    const {gameId} = await startBomb();
+    await act("ann", gameId, "join");
+    await act("ben", gameId, "join");
+    await act("ann", gameId, "start");
+    return gameId;
+  };
+
+  it("runs from the card to the end of a round, in the agreed shapes", async () => {
+    await setMembers(["ann", "ben"]);
+    const {gameId} = await startBomb();
+    const {createdAt: sentAt, ...cardFields} = await read(card(gameId));
+    assert.deepEqual(cardFields, {senderId: "ann", type: "text", text: bomb.card.text, game: {id: gameId, kind: "wordBomb"}});
+    assert.equal((await read(chat)).lastMessageText, bomb.chatPreview);
+    assert.deepEqual(shape(await read(game(gameId))), shape(bomb.newGame));
+    await functions.onMessageCreated.run({params: {chatId: "family", messageId: gameId}, data: await card(gameId).get()});
+    assert.equal(sent.pop().notification.body, `Ann: ${bomb.startedNotification}`);
+
+    assert.deepEqual(shape(await act("ann", gameId, "join")), shape(bomb.playWordBomb.reply));
+    await act("ben", gameId, "join");
+    await act("ann", gameId, "start");
+    const first = (await read(game(gameId))).bomb;
+    assert.deepEqual(shape(await act(first.turnUid, gameId, "word", {turn: first.turn, word: "zzzz"})), shape(bomb.playWordBomb.replyWithProblem));
+    const word = words.find((each) => each.includes(first.combo));
+    assert.equal((await act(first.turnUid, gameId, "word", {turn: first.turn, word})).problem, undefined);
+    const second = (await read(game(gameId))).bomb;
+    assert.deepEqual(Object.keys(second).sort(), Object.keys(bomb.afterAWord).sort());
+    assert.deepEqual(second.last, {kind: "word", uid: first.turnUid, word});
+    for (let booms = 0; booms < 6; booms += 1) {
+      const {phase, turn} = (await read(game(gameId))).bomb;
+      if (phase === "round") {
+        await burnDown(gameId);
+        await act("ben", gameId, "boom", {turn});
+      }
+    }
+    const over = await read(game(gameId));
+    assert.equal(over.bomb.phase, "waiting");
+    assert.deepEqual(over.bomb.wins, {[over.bomb.winner]: 1});
+    assert.deepEqual([...over.playedIds].sort(), ["ann", "ben"]);
+    await makeDue(gameId);
+    await runJob();
+    assert.equal((await read(game(gameId))).status, "finished");
+    assert.deepEqual(sent, []);
+  });
+
+  it("takes one life when every app says at once that it went off", RACE, async () => {
+    const gameId = await playing();
+    await burnDown(gameId);
+    const {turn, turnUid} = (await read(game(gameId))).bomb;
+    await Promise.all(["ann", "ben", "ann", "ben"].map((uid) => act(uid, gameId, "boom", {turn})));
+    const after = (await read(game(gameId))).bomb;
+    assert.deepEqual([after.turn, after.lives[turnUid]], [turn + 1, 2]);
+  });
+
+  it("gives a chat one game when two people start it together", RACE, async () => {
+    const replies = await Promise.all(["ann", "ben"].map(startBomb));
+    assert.deepEqual(replies.map(({already}) => already ?? "new").sort(), ["new", "started"]);
+    assert.equal(replies[0].gameId, replies[1].gameId);
+  });
+
+  it("ends an old game when a new one starts", async () => {
+    const gameId = await playing();
+    await game(gameId).update({"bomb.activeAt": 0});
+    const {gameId: next} = await startBomb("ben");
+    assert.notEqual(next, gameId);
+    assert.equal((await read(game(gameId))).status, "finished");
+  });
+
+  it("forgets everything of someone who deletes their account", async () => {
+    const gameId = await playing();
+    await deleteAccount("ben");
+    const after = await read(game(gameId));
+    assert.doesNotMatch(JSON.stringify(after), /"ben"/);
+    assert.equal(after.bomb.winner, "ann");
+  });
+});
+
 describe("the job that ends games", () => {
   it("ends only what is due, once", async () => {
     const [due, later] = [await start(), await start()];
