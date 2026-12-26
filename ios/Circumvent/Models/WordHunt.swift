@@ -4,7 +4,7 @@ import SwiftUI
 /// Word Hunt: everyone in a chat gets the same 4 by 4 letters and 90 seconds to find words in them.
 /// Keep the rules the same as `firebase/functions/src/wordHunt.ts`, which looks up every word again.
 enum WordHunt {
-    static let title = "Word Hunt"
+    static let title = "Word Rush"
     static let gridSize = 4
     static let tileCount = gridSize * gridSize
     static let seconds = 90
@@ -176,13 +176,13 @@ enum WordHuntText {
         }
     }
 
-    /// "Logan won Word Hunt with 4,200 points", as in the notification; see `huntResultText` in
+    /// "Logan won Word Rush with 4,200 points", as in the notification; see `huntResultText` in
     /// `wordHunt.ts`.
     static func winner(names: [String], score: Int) -> String {
         guard names.count > 1, let last = names.last else {
-            return "\(names.first ?? "Someone") won Word Hunt with \(GemBlitzText.points(score))"
+            return "\(names.first ?? "Someone") won Word Rush with \(GemBlitzText.points(score))"
         }
-        return "\(names.dropLast().joined(separator: ", ")) and \(last) tied at Word Hunt with \(GemBlitzText.points(score))"
+        return "\(names.dropLast().joined(separator: ", ")) and \(last) tied at Word Rush with \(GemBlitzText.points(score))"
     }
 
     /// Every player's score, highest first, with the longest word they found.

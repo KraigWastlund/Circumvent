@@ -190,7 +190,7 @@ struct AttachmentMenu: View, Equatable {
                     }
                 }
             } label: {
-                Label("Game", systemImage: "gamecontroller")
+                Label("Games", systemImage: "gamecontroller")
             }
             .disabled(isStartingGame)
             Button(action: onLists) {
@@ -211,7 +211,7 @@ struct AttachmentMenu: View, Equatable {
                 }
                 .contentShape(Rectangle())
         }
-        .accessibilityLabel("Add photo, GIF, poll, game, list or formatting")
+        .accessibilityLabel("Add photo, GIF, poll, games, list or formatting")
         .accessibilityValue(hasFormatting ? "Draft has formatting" : "")
     }
 

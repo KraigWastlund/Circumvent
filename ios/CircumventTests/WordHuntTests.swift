@@ -115,7 +115,7 @@ final class WordHuntTests: XCTestCase {
         data["createdAt"] = Date()
         let message = try XCTUnwrap(FirestoreMapper.message(id: "game1", chatId: "chat1", data: data))
         XCTAssertEqual(message.game, .wordHunt(gameId: "game1"))
-        XCTAssertEqual(MessageHelpers.previewText(for: message), "Word Hunt")
+        XCTAssertEqual(MessageHelpers.previewText(for: message), "Word Rush")
         XCTAssertFalse(MessageEditing.canEdit(message, currentUid: "ann"))
         XCTAssertTrue(MessageDeletion.canDelete(message, currentUid: "ann"))
     }
@@ -140,7 +140,7 @@ final class WordHuntTests: XCTestCase {
             TriviaGame(isFinished: true, playerIds: ["ann", "ben"], playedIds: ["ann", "ben"]),
             .init(scores: ["ann": 0, "ben": 4200], bestWords: ["ben": "tequila"])
         )
-        XCTAssertEqual(won.status, "Ben won Word Hunt with 4,200 points")
+        XCTAssertEqual(won.status, "Ben won Word Rush with 4,200 points")
         XCTAssertEqual(won.scores.map(\.name), ["Ben", "Ann"])
         XCTAssertEqual(won.scores.map(\.text), ["4,200", "0"])
         XCTAssertEqual(won.scores.map(\.detail), ["Longest word: TEQUILA", nil])
@@ -376,7 +376,7 @@ final class WordHuntTests: XCTestCase {
         guard case .results(let results) = content(play, followed) else { return XCTFail("Not results") }
         XCTAssertEqual(results.notice, "This game ended before your words were sent, so you're not in the scores.")
         XCTAssertNil(results.own)
-        XCTAssertEqual(results.status, "Ben won Word Hunt with 1,200 points")
+        XCTAssertEqual(results.status, "Ben won Word Rush with 1,200 points")
         XCTAssertEqual(store.words, [])
 
         let other = FakeHuntServer(msLeft: 800)
@@ -396,7 +396,7 @@ final class WordHuntTests: XCTestCase {
     @MainActor
     func testSaysThatTodaysGameIsAlreadyThere() {
         guard case .ready(let ready) = content(open(FakeHuntServer(msLeft: 0), today: .started)) else { return XCTFail("Not ready") }
-        XCTAssertEqual(ready.notice, "Today's Word Hunt is already in this chat.")
+        XCTAssertEqual(ready.notice, "Today's Word Rush is already in this chat.")
         let followed = FollowedGame(
             game: TriviaGame(playerIds: ["ann"], playedIds: ["ann"]),
             results: .wordHunt(.init(scores: ["ann": 100], bestWords: ["ann": "ate"]))
@@ -404,7 +404,7 @@ final class WordHuntTests: XCTestCase {
         guard case .results(let results) = content(open(FakeHuntServer(msLeft: 0), today: .played), followed) else {
             return XCTFail("Not results")
         }
-        XCTAssertEqual(results.notice, "Today's Word Hunt is already played — come back tomorrow.")
+        XCTAssertEqual(results.notice, "Today's Word Rush is already played — come back tomorrow.")
         XCTAssertEqual(results.own, "You scored 100 points")
     }
 
@@ -418,7 +418,7 @@ final class WordHuntTests: XCTestCase {
         await waitUntil { play.phase == .hunting }
         for path in [star, air, [9, 6, 5, 1]] { play.enter(path) }
         let results = WordHuntContent.Results(
-            own: "You scored 500 points with 2 words", status: "Ben won Word Hunt with 4,200 points",
+            own: "You scored 500 points with 2 words", status: "Ben won Word Rush with 4,200 points",
             scores: WordHuntText.scores(
                 playedIds: ["ann", "ben"],
                 results: .init(scores: ["ann": 500, "ben": 4200], bestWords: ["ann": "star", "ben": "tequila"]),

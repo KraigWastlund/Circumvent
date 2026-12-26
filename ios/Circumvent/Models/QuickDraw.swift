@@ -5,7 +5,7 @@ import Observation
 /// Quick Draw: one person draws a secret word, and everyone else in the chat watches and guesses,
 /// live. The server keeps the word, the time and the points (`firebase/functions/src/quickDraw.ts`).
 enum QuickDraw {
-    static let title = "Quick Draw"
+    static let title = "Doodle Guess"
     /// How long a drawing takes. The same as `DRAW_MS` in `quickDraw.ts`.
     static let drawSeconds = 45
     /// Coordinates go from 0 to this across the square canvas, on every device.
@@ -676,13 +676,13 @@ enum QuickDrawText {
             }
     }
 
-    /// "Logan won Quick Draw with 340 points", as in the notification; see `drawResultText` in `quickDraw.ts`.
+    /// "Logan won Doodle Guess with 340 points", as in the notification; see `drawResultText` in `quickDraw.ts`.
     static func result(_ scores: [PlayerScore]) -> String {
         guard !scores.isEmpty else { return TriviaText.nobodyPlayed }
         let winners = scores.filter(\.isWinner)
-        guard let first = winners.first else { return "Quick Draw ended without a winner" }
+        guard let first = winners.first else { return "Doodle Guess ended without a winner" }
         let names = together(winners.map(\.name))
-        return "\(names) \(winners.count == 1 ? "won" : "tied at") Quick Draw with \(first.score) points"
+        return "\(names) \(winners.count == 1 ? "won" : "tied at") Doodle Guess with \(first.score) points"
     }
 
     /// In the thread. Without who is drawing: nobody may have it open any more.

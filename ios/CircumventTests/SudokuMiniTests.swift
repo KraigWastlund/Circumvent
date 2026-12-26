@@ -194,7 +194,7 @@ final class SudokuMiniTests: XCTestCase {
         XCTAssertEqual(scores.map(\.detail), ["No mistakes", "No mistakes, 2 hints", "1 mistake, 1 hint"])
         XCTAssertEqual(scores.map(\.isWinner), [true, true, false])
         XCTAssertEqual(scores[2].spoken, "1 minute 55 seconds, 1 mistake, 1 hint")
-        XCTAssertEqual(SudokuText.winnerText(scores), "Ben and Cat tied at Sudoku Mini in 1:05")
+        XCTAssertEqual(SudokuText.winnerText(scores), "Ben and Cat tied at Mini Sudoku in 1:05")
         XCTAssertNil(SudokuText.winnerText([]))
     }
 
@@ -227,7 +227,7 @@ final class SudokuMiniTests: XCTestCase {
         )
         let finished = TriviaGame(isFinished: true, playerIds: ["ben", "ann"], playedIds: ["ben", "ann"])
         let won = state(finished, results(["ben": 140, "ann": 115]))
-        XCTAssertEqual(won.status, "Ann won Sudoku Mini in 1:55")
+        XCTAssertEqual(won.status, "Ann won Mini Sudoku in 1:55")
         XCTAssertEqual(won.scores.map(\.name), ["Ann", "Ben"])
         XCTAssertEqual(state(finished).status, "This game has ended")
         XCTAssertEqual(state(TriviaGame(isFinished: true)).status, "Nobody played this game")
@@ -391,7 +391,7 @@ final class SudokuMiniTests: XCTestCase {
         guard case .results(let results) = content(play, followed) else { return XCTFail("Not results") }
         XCTAssertEqual(results.notice, "This game ended before you were done, so you're not in the scores.")
         XCTAssertNil(results.own)
-        XCTAssertEqual(results.status, "Ben won Sudoku Mini in 1:00")
+        XCTAssertEqual(results.status, "Ben won Mini Sudoku in 1:00")
     }
 
     @MainActor
@@ -401,7 +401,7 @@ final class SudokuMiniTests: XCTestCase {
         let going = FollowedGame(game: TriviaGame(playerIds: ["ann"]))
         guard case .ready(let ready) = content(play, going) else { return XCTFail("Not ready") }
         XCTAssertEqual(ready.action, "Continue")
-        XCTAssertEqual(ready.notice, "Today's Sudoku Mini is already in this chat.")
+        XCTAssertEqual(ready.notice, "Today's Mini Sudoku is already in this chat.")
         play.play()
         XCTAssertEqual(content(play, going), .loading)
 
@@ -409,7 +409,7 @@ final class SudokuMiniTests: XCTestCase {
             game: TriviaGame(playerIds: ["ann"], playedIds: ["ann"]), results: .sudokuMini(results(["ann": 115]))
         )
         guard case .results(let results) = content(open(server, today: .played), played) else { return XCTFail("Not results") }
-        XCTAssertEqual(results.notice, "Today's Sudoku Mini is already played — come back tomorrow.")
+        XCTAssertEqual(results.notice, "Today's Mini Sudoku is already played — come back tomorrow.")
         XCTAssertEqual(results.own, "You solved it in 1:55")
     }
 

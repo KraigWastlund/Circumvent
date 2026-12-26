@@ -8,7 +8,7 @@ enum WordGuess {
     static let wordLength = 5
     static let maxGuesses = 6
 
-    static let title = "Word Guess"
+    static let title = "Daily Word"
 
     /// Everyone who found the word in the fewest guesses, in the order they finished. Nobody when
     /// nobody found it. Keep the same as `wordWinnersOf` in `wordGuess.ts`.
@@ -135,12 +135,12 @@ enum WordGuessText {
         "\(WordMark.isSolved(marks) ? "\(marks.count)" : "X")/\(WordGuess.maxGuesses)"
     }
 
-    /// "Logan won Word Guess in 3 guesses", as in the notification; see `wordResultText` in
+    /// "Logan won Daily Word in 3 guesses", as in the notification; see `wordResultText` in
     /// `wordGuess.ts`.
     static func winner(names: [String], guessCount: Int) -> String {
-        guard let last = names.last else { return "Nobody found the word in Word Guess" }
-        guard names.count > 1 else { return "\(last) won Word Guess in \(guesses(guessCount))" }
-        return "\(names.dropLast().joined(separator: ", ")) and \(last) tied at Word Guess with \(guesses(guessCount))"
+        guard let last = names.last else { return "Nobody found the word in Daily Word" }
+        guard names.count > 1 else { return "\(last) won Daily Word in \(guesses(guessCount))" }
+        return "\(names.dropLast().joined(separator: ", ")) and \(last) tied at Daily Word with \(guesses(guessCount))"
     }
 
     /// Everyone who is done: those who found the word first, by how few guesses they needed.

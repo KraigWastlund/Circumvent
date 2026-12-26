@@ -228,7 +228,7 @@ final class QuickDrawTests: XCTestCase {
         game.playerIds = (1...TriviaGame.maxPlayers).map { "p\($0)" }
         XCTAssertEqual(card(game), GameCardState(status: "Round 3 of 10. This game is full."))
         let ended = card(try self.game("finishedGame"))
-        XCTAssertEqual(ended.status, "Ann won Quick Draw with 620 points")
+        XCTAssertEqual(ended.status, "Ann won Doodle Guess with 620 points")
         XCTAssertEqual(ended.action, GameCardState.seeResults)
         XCTAssertEqual(ended.scores.map(\.text), ["620", "410"])
     }

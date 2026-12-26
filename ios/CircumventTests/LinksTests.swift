@@ -137,7 +137,7 @@ final class LinksTests: XCTestCase {
     }
 
     func testSharedSquaresDontSayTheWords() {
-        XCTAssertEqual(LinksText.shared(["0111", "1111"]), "Links 1/4\n\n🟨🟩🟩🟩\n🟩🟩🟩🟩")
+        XCTAssertEqual(LinksText.shared(["0111", "1111"]), "Four of a Kind 1/4\n\n🟨🟩🟩🟩\n🟩🟩🟩🟩")
     }
 
     // MARK: The card
@@ -157,11 +157,11 @@ final class LinksTests: XCTestCase {
         )
         let finished = TriviaGame(isFinished: true, playerIds: ["ben", "ann"], playedIds: ["ben", "ann"])
         let won = state(finished, try Self.results(["ben": Self.missed, "ann": Self.solved], ["ben": 9, "ann": 60]))
-        XCTAssertEqual(won.status, "Ann won Links with all 4 groups")
+        XCTAssertEqual(won.status, "Ann won Four of a Kind with all 4 groups")
         XCTAssertEqual(won.scores.map(\.name), ["Ann", "Ben"])
         XCTAssertEqual(won.scores.map(\.linksPattern), [Self.solved, Self.missed])
         XCTAssertEqual(
-            state(finished, try Self.results(["ben": Self.missed, "ann": Self.missed])).status, "Nobody found a group in Links"
+            state(finished, try Self.results(["ben": Self.missed, "ann": Self.missed])).status, "Nobody found a group in Four of a Kind"
         )
         XCTAssertEqual(state(finished).status, "This game has ended")
         XCTAssertEqual(state(TriviaGame(isFinished: true)).status, "Nobody played this game")
@@ -239,7 +239,7 @@ final class LinksTests: XCTestCase {
         XCTAssertEqual(results.ownDetail, "1 mistake, 2:05")
         XCTAssertEqual(results.status, "1 person has finished. The winner shows here when the game ends.")
         XCTAssertEqual(results.scores.map(\.isWinner), [false], "Others can still play")
-        XCTAssertEqual(results.shared, "Links 4/4\n\n🟨🟩🟩🟩\n🟩🟩🟩🟩\n🟨🟨🟨🟨\n🟦🟦🟦🟦\n🟪🟪🟪🟪")
+        XCTAssertEqual(results.shared, "Four of a Kind 4/4\n\n🟨🟩🟩🟩\n🟩🟩🟩🟩\n🟨🟨🟨🟨\n🟦🟦🟦🟦\n🟪🟪🟪🟪")
     }
 
     @MainActor
@@ -345,7 +345,7 @@ final class LinksTests: XCTestCase {
         XCTAssertEqual(results.notice, "This game ended before you finished.")
         XCTAssertNil(results.own)
         XCTAssertNil(results.shared)
-        XCTAssertEqual(results.status, "Ben won Links with all 4 groups")
+        XCTAssertEqual(results.status, "Ben won Four of a Kind with all 4 groups")
         XCTAssertEqual(results.groups.count, 4)
     }
 
@@ -356,7 +356,7 @@ final class LinksTests: XCTestCase {
         let going = FollowedGame(game: TriviaGame(playerIds: ["ann"]))
         guard case .ready(let ready) = content(play, going) else { return XCTFail("Not ready") }
         XCTAssertEqual(ready.action, "Continue")
-        XCTAssertEqual(ready.notice, "Today's Links is already in this chat.")
+        XCTAssertEqual(ready.notice, "Today's Four of a Kind is already in this chat.")
         play.play()
         XCTAssertEqual(content(play, going), .loading)
         await waitUntil { play.session.phase == .playing }
@@ -366,7 +366,7 @@ final class LinksTests: XCTestCase {
             results: .links(try Self.results(["ann": ["0000"] + Self.missed], ["ann": 30]))
         )
         guard case .results(let results) = content(open(server, today: .played), played) else { return XCTFail("Not results") }
-        XCTAssertEqual(results.notice, "Today's Links is already played — come back tomorrow.")
+        XCTAssertEqual(results.notice, "Today's Four of a Kind is already played — come back tomorrow.")
         XCTAssertEqual(results.own, "You found 1 of 4 groups")
     }
 

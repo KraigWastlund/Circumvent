@@ -703,9 +703,9 @@ final class ChatGameTests: XCTestCase {
     @MainActor
     func testMenuOffersTriviaAtEveryLevel() async throws {
         try await open(menu()) { menu in
-            let game = try XCTUnwrap(menu.children.first { $0.title == "Game" } as? UIMenu)
+            let game = try XCTUnwrap(menu.children.first { $0.title == "Games" } as? UIMenu)
             let daily = try XCTUnwrap(game.children.last as? UIMenu)
-            XCTAssertEqual(daily.children.map(\.title), ["Trivia", "Word Guess", "Gem Blitz", "Word Hunt", "Links", "2048 Sprint", "Sudoku Mini"])
+            XCTAssertEqual(daily.children.map(\.title), ["Trivia", "Daily Word", "Gem Blitz", "Word Rush", "Four of a Kind", "2048 Sprint", "Mini Sudoku"])
             let trivia = try XCTUnwrap(daily.children.first as? UIMenu)
             XCTAssertEqual(trivia.children.map(\.title), ["Easy", "Medium", "Hard", "Mixed"])
         }
@@ -714,21 +714,21 @@ final class ChatGameTests: XCTestCase {
     @MainActor
     func testMenuLeavesOutTriviaWithoutQuestions() async throws {
         try await open(menu(trivia: false)) { menu in
-            let game = try XCTUnwrap(menu.children.first { $0.title == "Game" } as? UIMenu)
+            let game = try XCTUnwrap(menu.children.first { $0.title == "Games" } as? UIMenu)
             let daily = try XCTUnwrap(game.children.last as? UIMenu)
-            XCTAssertEqual(daily.children.map(\.title), ["Word Guess", "Gem Blitz", "Word Hunt", "Links", "2048 Sprint", "Sudoku Mini"])
+            XCTAssertEqual(daily.children.map(\.title), ["Daily Word", "Gem Blitz", "Word Rush", "Four of a Kind", "2048 Sprint", "Mini Sudoku"])
         }
     }
 
     @MainActor
     func testMenuHasLiveGamesInTheirOwnSection() async throws {
         try await open(menu()) { menu in
-            let game = try XCTUnwrap(menu.children.first { $0.title == "Game" } as? UIMenu)
+            let game = try XCTUnwrap(menu.children.first { $0.title == "Games" } as? UIMenu)
             XCTAssertEqual(game.children.map(\.title), ["Live", "Daily"])
             let live = try XCTUnwrap(game.children.first as? UIMenu)
             // Shows its games under a heading, not behind a row.
             XCTAssertTrue(live.options.contains(.displayInline))
-            XCTAssertEqual(live.children.map(\.title), ["Word Bomb", "Quick Draw"])
+            XCTAssertEqual(live.children.map(\.title), ["Word Fuse", "Doodle Guess"])
         }
     }
 

@@ -5,7 +5,7 @@ import Observation
 /// of 2 rows by 3 columns, and the fastest wins. The server makes the puzzle, measures the time and
 /// checks the full board; see `firebase/functions/src/sudokuMini.ts`.
 enum SudokuMini {
-    static let title = "Sudoku Mini"
+    static let title = "Mini Sudoku"
     static let size = 6
     static let boxRows = 2
     static let boxColumns = 3
@@ -248,12 +248,12 @@ enum SudokuText {
         return LinksText.mistakes(mistakes) + hints
     }
 
-    /// "Logan won Sudoku Mini in 1:05", as in the notification; see `sudokuResultText` in
+    /// "Logan won Mini Sudoku in 1:05", as in the notification; see `sudokuResultText` in
     /// `sudokuMini.ts`.
     static func winner(names: [String], seconds: Int) -> String {
         let time = LinksText.time(seconds)
-        guard names.count > 1 else { return "\(names.first ?? "Someone") won Sudoku Mini in \(time)" }
-        return "\(names.dropLast().joined(separator: ", ")) and \(names[names.count - 1]) tied at Sudoku Mini in \(time)"
+        guard names.count > 1 else { return "\(names.first ?? "Someone") won Mini Sudoku in \(time)" }
+        return "\(names.dropLast().joined(separator: ", ")) and \(names[names.count - 1]) tied at Mini Sudoku in \(time)"
     }
 
     /// Everyone who has solved it, fastest first; the same times in the order they finished.

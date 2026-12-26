@@ -359,7 +359,7 @@ describe("calls that meet", () => {
   });
 });
 
-describe("Word Guess", () => {
+describe("Daily Word", () => {
   const word = contract.wordGuess;
 
   it("runs from the card to the result, in the agreed shapes", async () => {
@@ -395,7 +395,7 @@ describe("Word Guess", () => {
     assert.deepEqual(shape(await read(results(gameId))), shape(word.results));
     assert.deepEqual(shape(await join("ann", gameId)), shape(word.joinGame.replyAfterPlaying));
     assert.deepEqual(sent.map(({token, notification, data}) => [token, notification, data]), [
-      ["token-ann", {title: "Family", body: "Ann won Word Guess in 2 guesses"}, {type: "gameResult", chatId: "family"}],
+      ["token-ann", {title: "Family", body: "Ann won Daily Word in 2 guesses"}, {type: "gameResult", chatId: "family"}],
     ]);
     assert.deepEqual(await read(chat), before);
   });
@@ -548,7 +548,7 @@ describe("Gem Blitz", () => {
   });
 });
 
-describe("Word Hunt", () => {
+describe("Word Rush", () => {
   const hunt = contract.wordHunt;
   const startHunt = async (uid = "ann") => (await call("startGame", uid, {kind: "wordHunt"})).gameId;
   /** Joins and sends this many of the words in the grid, the longest first. */
@@ -585,7 +585,7 @@ describe("Word Hunt", () => {
     const {scores, bestWords} = await read(results(gameId));
     assert.deepEqual([scores.ben, bestWords], [0, {ann: ann.words[0]}]);
     assert.deepEqual(sent.map(({token}) => token), ["token-ann"]);
-    assert.match(sent[0].notification.body, /won Word Hunt with [\d,]+ points$/);
+    assert.match(sent[0].notification.body, /won Word Rush with [\d,]+ points$/);
   });
 
   it("gives a chat one game when two people start it together", RACE, async () => {
@@ -605,7 +605,7 @@ describe("Word Hunt", () => {
   });
 });
 
-describe("Links", () => {
+describe("Four of a Kind", () => {
   const links = contract.links;
   const startLinks = async (uid = "ann") => (await call("startGame", uid, {kind: "links"})).gameId;
   const tryWords = (uid, gameId, words, turn) => call("guessLinks", uid, {gameId, words, turn});
@@ -645,7 +645,7 @@ describe("Links", () => {
     assert.deepEqual(shape(await read(game(gameId))), shape(links.finishedGame));
     assert.deepEqual(shape(await read(results(gameId))), shape(links.results));
     assert.deepEqual(sent.map(({token}) => token), ["token-ann"]);
-    assert.match(sent[0].notification.body, /at Links with all 4 groups$|won Links with all 4 groups$/);
+    assert.match(sent[0].notification.body, /at Four of a Kind with all 4 groups$|won Four of a Kind with all 4 groups$/);
   });
 
   it("counts a try once when it is sent twice together", RACE, async () => {
@@ -732,7 +732,7 @@ describe("2048 Sprint", () => {
   });
 });
 
-describe("Quick Draw", () => {
+describe("Doodle Guess", () => {
   const draw = contract.quickDraw;
   const startDraw = async (uid = "ann") => (await call("startGame", uid, {kind: "quickDraw"})).gameId;
   const play = (uid, gameId, action, data = {}) => call("playQuickDraw", uid, {gameId, action, ...data});
@@ -788,7 +788,7 @@ describe("Quick Draw", () => {
     assert.deepEqual(Object.keys(await read(results(gameId))).sort(), Object.keys(draw.results).sort());
     assert.equal((await strokes(gameId).get()).size + (await watching(gameId).get()).size, 0);
     assert.deepEqual(sent.map(({token}) => token), ["token-ben"]);
-    assert.match(sent[0].notification.body, /^Ben won Quick Draw with \d+ points$/);
+    assert.match(sent[0].notification.body, /^Ben won Doodle Guess with \d+ points$/);
   });
 
   it("starts one game, begins each round once, and has one winner when calls meet", RACE, async () => {
@@ -842,7 +842,7 @@ describe("Quick Draw", () => {
   });
 });
 
-describe("Sudoku Mini", () => {
+describe("Mini Sudoku", () => {
   const sudoku = contract.sudokuMini;
   const startSudoku = async (uid = "ann") => (await call("startGame", uid, {kind: "sudokuMini"})).gameId;
   const solve = async (uid, gameId, mistakes = 0) => {
@@ -877,7 +877,7 @@ describe("Sudoku Mini", () => {
     assert.deepEqual((await read(results(gameId))).mistakes, {ann: 2, ben: 0});
     assert.deepEqual(shape(await join("ann", gameId)), shape(sudoku.joinGame.replyAfterPlaying));
     assert.deepEqual(sent.map(({token}) => token), ["token-ann"]);
-    assert.match(sent[0].notification.body, /won Sudoku Mini in \d+:\d\d$/);
+    assert.match(sent[0].notification.body, /won Mini Sudoku in \d+:\d\d$/);
   });
 
   it("gives a chat one game when two people start it together", RACE, async () => {
@@ -897,7 +897,7 @@ describe("Sudoku Mini", () => {
   });
 });
 
-describe("Word Bomb", () => {
+describe("Word Fuse", () => {
   const bomb = contract.wordBomb;
   const startBomb = (uid = "ann") => call("startGame", uid, {kind: "wordBomb"});
   const act = (uid, gameId, action, data = {}) => call("playWordBomb", uid, {gameId, action, ...data});

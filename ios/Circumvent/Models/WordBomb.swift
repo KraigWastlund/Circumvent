@@ -5,7 +5,7 @@ import Observation
 /// letters before the fuse burns down. The server plays it (`firebase/functions/src/wordBomb.ts`);
 /// the app shows how it stands and says what its person does.
 enum WordBomb {
-    static let title = "Word Bomb"
+    static let title = "Word Fuse"
     static let lives = 3
     static let minPlayers = 2
     /// The server refuses anything longer.
@@ -499,16 +499,16 @@ enum WordBombText {
             }
     }
 
-    /// "Logan won Word Bomb with 2 rounds".
+    /// "Logan won Word Fuse with 2 rounds".
     static func result(_ scores: [PlayerScore]) -> String {
         let winners = scores.filter(\.isWinner)
         guard let first = winners.first, let last = winners.last else {
             // Such as when everyone closed the game in the middle of the first round.
             return scores.isEmpty ? TriviaText.nobodyPlayed : "Nobody won a round"
         }
-        guard winners.count > 1 else { return "\(first.name) won Word Bomb with \(rounds(first.score))" }
+        guard winners.count > 1 else { return "\(first.name) won Word Fuse with \(rounds(first.score))" }
         let others = winners.dropLast().map(\.name).joined(separator: ", ")
-        return "\(others) and \(last.name) tied at Word Bomb with \(rounds(first.score))"
+        return "\(others) and \(last.name) tied at Word Fuse with \(rounds(first.score))"
     }
 
     /// How a round ended.

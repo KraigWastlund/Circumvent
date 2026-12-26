@@ -80,7 +80,7 @@ struct WordBombCover: View {
             app.endBackgroundTask(id)
             id = .invalid
         }
-        id = app.beginBackgroundTask(withName: "Leave Word Bomb") { end() }
+        id = app.beginBackgroundTask(withName: "Leave Word Fuse") { end() }
         Task {
             await leaving.value
             end()

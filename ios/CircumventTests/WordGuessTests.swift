@@ -90,7 +90,7 @@ final class WordGuessTests: XCTestCase {
         let message = try XCTUnwrap(FirestoreMapper.message(id: "game1", chatId: "chat1", data: data))
         XCTAssertEqual(message.game, .wordGuess(gameId: "game1"))
         XCTAssertEqual(message.gameId, "game1")
-        XCTAssertEqual(MessageHelpers.previewText(for: message), "Word Guess")
+        XCTAssertEqual(MessageHelpers.previewText(for: message), "Daily Word")
         XCTAssertNil(MessageHelpers.copyableText(for: message))
         XCTAssertFalse(MessageEditing.canEdit(message, currentUid: "ann"))
         XCTAssertTrue(MessageDeletion.canDelete(message, currentUid: "ann"))
@@ -136,8 +136,8 @@ final class WordGuessTests: XCTestCase {
     }
 
     func testSharedTilesDontSayTheWord() {
-        XCTAssertEqual(WordGuessText.shared(["ppcpa", Self.solved]), "Word Guess 2/6\n🟨🟨🟩🟨⬜\n🟩🟩🟩🟩🟩")
-        XCTAssertTrue(WordGuessText.shared(Array(repeating: Self.miss, count: 6)).hasPrefix("Word Guess X/6\n⬜⬜🟨⬜🟩"))
+        XCTAssertEqual(WordGuessText.shared(["ppcpa", Self.solved]), "Daily Word 2/6\n🟨🟨🟩🟨⬜\n🟩🟩🟩🟩🟩")
+        XCTAssertTrue(WordGuessText.shared(Array(repeating: Self.miss, count: 6)).hasPrefix("Daily Word X/6\n⬜⬜🟨⬜🟩"))
     }
 
     // MARK: The card
@@ -156,9 +156,9 @@ final class WordGuessTests: XCTestCase {
         let finished = TriviaGame(isFinished: true, playerIds: ["ben", "ann"], playedIds: ["ben", "ann"])
         let missed = Array(repeating: Self.miss, count: 6)
         let won = state(finished, ["ben": missed, "ann": [Self.miss, Self.solved]])
-        XCTAssertEqual(won.status, "Ann won Word Guess in 2 guesses")
+        XCTAssertEqual(won.status, "Ann won Daily Word in 2 guesses")
         XCTAssertEqual(won.scores.map(\.name), ["Ann", "Ben"])
-        XCTAssertEqual(state(finished, ["ben": missed, "ann": missed]).status, "Nobody found the word in Word Guess")
+        XCTAssertEqual(state(finished, ["ben": missed, "ann": missed]).status, "Nobody found the word in Daily Word")
         XCTAssertEqual(state(finished).status, "This game has ended")
         XCTAssertEqual(state(TriviaGame(isFinished: true), [:]).status, "Nobody played this game")
     }
@@ -216,14 +216,14 @@ final class WordGuessTests: XCTestCase {
         XCTAssertEqual(results.board?.guesses, ["paper", "apple"])
         XCTAssertEqual(results.status, "1 person has finished. The winner shows here when the game ends.")
         XCTAssertEqual(results.scores.map(\.isWinner), [false], "Others can still play")
-        XCTAssertEqual(results.shared, "Word Guess 2/6\n🟨🟨🟩🟨⬜\n🟩🟩🟩🟩🟩")
+        XCTAssertEqual(results.shared, "Daily Word 2/6\n🟨🟨🟩🟨⬜\n🟩🟩🟩🟩🟩")
     }
 
     @MainActor
     func testSaysThatTodaysGameIsAlreadyThere() async {
         let play = open(FakeWordServer(), today: .started)
         guard case .ready(let ready) = content(play) else { return XCTFail("Not ready") }
-        XCTAssertEqual(ready.notice, "Today's Word Guess is already in this chat.")
+        XCTAssertEqual(ready.notice, "Today's Daily Word is already in this chat.")
         XCTAssertTrue(ready.canPlay)
         play.play()
         await waitUntil { play.session.phase == .guessing }
@@ -243,7 +243,7 @@ final class WordGuessTests: XCTestCase {
             results: .wordGuess(WordGuessResults(word: "apple", patterns: ["ann": ["ppcpa", Self.solved]]))
         )
         let play = open(server, today: .played)
-        let notice = "Today's Word Guess is already played — come back tomorrow."
+        let notice = "Today's Daily Word is already played — come back tomorrow."
         guard case .results(let before) = content(play, followed) else { return XCTFail("Not results") }
         XCTAssertEqual(before.notice, notice)
         play.loadOwnResult()
@@ -326,7 +326,7 @@ final class WordGuessTests: XCTestCase {
         XCTAssertEqual(results.notice, "This game ended before you finished.")
         XCTAssertNil(results.own)
         XCTAssertNil(results.shared)
-        XCTAssertEqual(results.status, "Ben won Word Guess in 1 guess")
+        XCTAssertEqual(results.status, "Ben won Daily Word in 1 guess")
     }
 
     @MainActor
@@ -347,7 +347,7 @@ final class WordGuessTests: XCTestCase {
         XCTAssertEqual(server.joins, 1)
         guard case .results(let after) = content(play, followed) else { return XCTFail("Not results") }
         XCTAssertEqual(after.board?.guesses, ["paper", "apple"])
-        XCTAssertEqual(after.status, "Ben won Word Guess in 1 guess", "The newest players, not those from the reply")
+        XCTAssertEqual(after.status, "Ben won Daily Word in 1 guess", "The newest players, not those from the reply")
     }
 
     @MainActor
