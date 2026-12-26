@@ -142,6 +142,16 @@ class ChatThreadViewModel(
     var openGame by mutableStateOf<OpenGame?>(null)
         private set
     private var isStartingGame = false
+
+    /** Play Again. It opens the next game in place of the last, unless that was closed meanwhile. */
+    val rematches by lazy {
+        Rematches(games) { from, kind, started ->
+            if (openGame === from && isOnScreen) {
+                closeGame()
+                openGame(started.gameId, kind, started.today)
+            }
+        }
+    }
     private val typing = TypingPulse()
     private val readMarker = ReadMarker(currentUid)
     private var ticker: Job? = null

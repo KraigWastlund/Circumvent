@@ -49,6 +49,7 @@ internal fun GemBlitzScreen(
     name: (String) -> String?,
     /** The starter deleted the card, which closes the game for everyone. */
     isCardDeleted: Boolean,
+    playAgain: PlayAgain?,
     onClose: () -> Unit,
 ) {
     BackHandler(onBack = onClose)
@@ -64,6 +65,7 @@ internal fun GemBlitzScreen(
         onSwap = play::swap,
         onShown = play::shown,
         onRetry = play::retry,
+        playAgain = playAgain,
     )
 }
 
@@ -76,6 +78,7 @@ internal fun GemBlitzPage(
     onSwap: (GemMove) -> Unit = {},
     onShown: (GemMotion) -> Unit = {},
     onRetry: () -> Unit = {},
+    playAgain: PlayAgain? = null,
 ) = GameScaffold(GemBlitz.NAME, onClose) {
     when (content) {
         GemBlitzContent.Loading -> LoadingMessage("Loading…")
@@ -84,7 +87,7 @@ internal fun GemBlitzPage(
         is GemBlitzContent.Board -> BoardPage(content, onSwap, onShown)
         GemBlitzContent.Sending -> LoadingMessage("Sending your score…")
         is GemBlitzContent.SendFailed -> LoadFailedMessage("Your score wasn't sent", content.why, onRetry)
-        is GemBlitzContent.Results -> ResultsPage(content)
+        is GemBlitzContent.Results -> ResultsPage(content, playAgain)
     }
 }
 
@@ -193,7 +196,7 @@ internal fun Counter(
 }
 
 @Composable
-private fun ResultsPage(results: GemBlitzContent.Results) = GamePage {
+private fun ResultsPage(results: GemBlitzContent.Results, playAgain: PlayAgain?) = GamePage(playAgainFooter(playAgain)) {
     results.notice?.let { Text(it) }
     val large = MaterialTheme.typography.headlineSmall
     results.own?.let { Text(it, style = large, modifier = Modifier.semantics { heading() }) }

@@ -95,6 +95,7 @@ internal fun QuickDrawScreen(
     name: (String) -> String?,
     /** The starter deleted the card, which closes the game for everyone. */
     isCardDeleted: Boolean,
+    playAgain: PlayAgain?,
     onClose: () -> Unit,
 ) {
     BackHandler(onBack = onClose)
@@ -120,6 +121,7 @@ internal fun QuickDrawScreen(
             play::penDown, play::penMove, play::penUp, play::choose, play::undo, play::clear, play::type, play::guess,
         ),
         titleActions = { SoundToggle(sounds.isOn, sounds::turn) },
+        playAgain = playAgain,
     )
 }
 
@@ -130,13 +132,14 @@ internal fun QuickDrawPage(
     onClose: () -> Unit = {},
     actions: QuickDrawActions = QuickDrawActions(),
     titleActions: @Composable () -> Unit = {},
+    playAgain: PlayAgain? = null,
 ) = GameScaffold(QuickDraw.NAME, onClose, titleActions) {
     when (content) {
         QuickDrawContent.Loading -> LoadingMessage("Joining…")
         is QuickDrawContent.Message -> CenteredMessage(content.text, "")
         is QuickDrawContent.Waiting -> WaitingPage(content)
         is QuickDrawContent.Round -> RoundPage(content, actions)
-        is QuickDrawContent.Results -> GamePage {
+        is QuickDrawContent.Results -> GamePage(playAgainFooter(playAgain)) {
             Text(content.status, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.semantics { heading() })
             Scores(content.scores)
         }

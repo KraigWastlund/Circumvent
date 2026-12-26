@@ -29,6 +29,7 @@ internal open class FakeGameSource : GameSource {
     override fun observeGame(chatId: String, gameId: String): Flow<Reading<ChatGame?>> = emptyFlow()
     override fun observeResults(chatId: String, gameId: String): Flow<Reading<GameResults?>> = emptyFlow()
     override suspend fun start(chatId: String, kind: GameKind): StartedGame = error("Not used")
+    override suspend fun playAgain(chatId: String, kind: GameKind, gameId: String): StartedGame = error("Not used")
     override suspend fun join(chatId: String, gameId: String): WordGuessState = error("Not used")
     override suspend fun guess(chatId: String, gameId: String, word: String, turn: Int): WordGuessState = error("Not used")
     override suspend fun joinTrivia(chatId: String, gameId: String): TriviaEntry = error("Not used")

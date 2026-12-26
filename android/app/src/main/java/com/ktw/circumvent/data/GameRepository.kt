@@ -50,6 +50,9 @@ interface GameSource {
     /** Starts a game, which posts its card. For every kind but Trivia it can be one the chat already has. */
     suspend fun start(chatId: String, kind: GameKind): StartedGame
 
+    /** Starts the next game after [gameId], which is over for this person, or gets the one someone else started that way. */
+    suspend fun playAgain(chatId: String, kind: GameKind, gameId: String): StartedGame
+
     /** Takes a place in a game of Word Guess, or gets back to one that was left halfway. */
     suspend fun join(chatId: String, gameId: String): WordGuessState
 
@@ -158,6 +161,9 @@ class GameRepository(
 
     override suspend fun start(chatId: String, kind: GameKind): StartedGame =
         call("startGame", GameMapper.startRequest(chatId, kind), GameMapper::started)
+
+    override suspend fun playAgain(chatId: String, kind: GameKind, gameId: String): StartedGame =
+        call("startGame", GameMapper.playAgainRequest(chatId, kind, gameId), GameMapper::started)
 
     override suspend fun join(chatId: String, gameId: String): WordGuessState =
         call("joinGame", GameMapper.joinRequest(chatId, gameId), GameMapper::state)

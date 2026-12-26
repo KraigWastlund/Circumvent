@@ -72,6 +72,7 @@ internal fun WordBombScreen(
     profile: (String) -> PublicProfile?,
     /** The starter deleted the card, which closes the game for everyone. */
     isCardDeleted: Boolean,
+    playAgain: PlayAgain?,
     onClose: () -> Unit,
 ) {
     BackHandler(onBack = onClose)
@@ -95,6 +96,7 @@ internal fun WordBombScreen(
         onType = play::type,
         onSend = play::send,
         actions = { SoundToggle(sounds.isOn, sounds::turn) },
+        playAgain = playAgain,
     )
 }
 
@@ -109,13 +111,14 @@ internal fun WordBombPage(
     onType: (String) -> Unit = {},
     onSend: () -> Unit = {},
     actions: @Composable () -> Unit = {},
+    playAgain: PlayAgain? = null,
 ) = GameScaffold(WordBomb.NAME, onClose, actions) {
     when (content) {
         WordBombContent.Loading -> LoadingMessage("Loading…")
         is WordBombContent.Message -> CenteredMessage(content.text, "")
         is WordBombContent.Waiting -> WaitingPage(content, profile, onStart)
         is WordBombContent.Round -> RoundPage(content, profile, now, onType, onSend)
-        is WordBombContent.Ended -> GamePage {
+        is WordBombContent.Ended -> GamePage(playAgainFooter(playAgain)) {
             Text(content.status, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.semantics { heading() })
             Scores(content.scores)
         }

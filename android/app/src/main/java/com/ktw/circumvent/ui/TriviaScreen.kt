@@ -59,6 +59,7 @@ internal fun TriviaScreen(
     name: (String) -> String?,
     /** The starter deleted the card, which closes the game for everyone. */
     isCardDeleted: Boolean,
+    playAgain: PlayAgain?,
     onClose: () -> Unit,
 ) {
     val followed by play.followed.collectAsStateWithLifecycle()
@@ -78,6 +79,7 @@ internal fun TriviaScreen(
         onChoose = play::choose,
         onNext = play::next,
         onRetry = play::retry,
+        playAgain = playAgain,
     )
     // Gone when there is nothing left to lose, such as after the game was deleted.
     if (asksToLeave && losesAnswers) {
@@ -103,6 +105,7 @@ internal fun TriviaPage(
     onChoose: (Int) -> Unit = {},
     onNext: () -> Unit = {},
     onRetry: () -> Unit = {},
+    playAgain: PlayAgain? = null,
 ) = GameScaffold(title, onClose) {
     when (content) {
         TriviaContent.Loading -> LoadingMessage("Loading…")
@@ -112,7 +115,7 @@ internal fun TriviaPage(
         is TriviaContent.Question -> key(content.number) { QuestionPage(content, onChoose, onNext) }
         TriviaContent.Sending -> LoadingMessage("Sending your answers…")
         is TriviaContent.SendFailed -> LoadFailedMessage("Your answers weren't sent", content.why, onRetry)
-        is TriviaContent.Results -> ResultsPage(content)
+        is TriviaContent.Results -> ResultsPage(content, playAgain)
     }
 }
 
@@ -203,7 +206,7 @@ private fun Choice(text: String, isChosen: Boolean, onClick: () -> Unit) = Surfa
 }
 
 @Composable
-private fun ResultsPage(results: TriviaContent.Results) = GamePage {
+private fun ResultsPage(results: TriviaContent.Results, playAgain: PlayAgain?) = GamePage(playAgainFooter(playAgain)) {
     results.notice?.let { Text(it) }
     val large = MaterialTheme.typography.headlineSmall
     results.own?.let { Text(it, style = large, modifier = Modifier.semantics { heading() }) }

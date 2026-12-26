@@ -67,6 +67,9 @@ object GameMapper {
         if (kind is GameKind.TriviaGame) put("level", kind.level.wire)
     }
 
+    fun playAgainRequest(chatId: String, kind: GameKind, gameId: String): Map<String, Any> =
+        startRequest(chatId, kind) + mapOf("rematchOf" to gameId)
+
     fun joinRequest(chatId: String, gameId: String): Map<String, Any> = mapOf("chatId" to chatId, "gameId" to gameId)
 
     fun guessRequest(chatId: String, gameId: String, word: String, turn: Int): Map<String, Any> =
