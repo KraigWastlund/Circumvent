@@ -10,8 +10,9 @@ enum QuickDraw {
     static let drawSeconds = 45
     /// Coordinates go from 0 to this across the square canvas, on every device.
     static let canvasSize = 1_000
-    /// Of the canvas. Keep the same as on Android.
+    /// Of the canvas. Keep both the same as on Android.
     static let lineWidth = 0.014
+    static let eraserWidth = 0.06
     /// The longest guess the server takes.
     static let maxGuessLength = 40
     /// Two numbers for each point; the rules take 200.
@@ -34,6 +35,11 @@ enum QuickDraw {
 /// The colors to draw with. The names are what is stored.
 enum DrawColor: String, CaseIterable, Sendable {
     case black, red, orange, yellow, green, blue, purple, brown
+    /// Not a color to choose: a wider line that looks like the canvas. A stroke like any other, so it can be undone.
+    case eraser = "white"
+
+    /// The ones to choose from.
+    static let pens = allCases.filter { $0 != .eraser }
 
     var name: String { rawValue.capitalized }
 
@@ -48,8 +54,12 @@ enum DrawColor: String, CaseIterable, Sendable {
         case .blue: return 0x1E88E5
         case .purple: return 0x8E24AA
         case .brown: return 0x795548
+        case .eraser: return 0xFFFFFF
         }
     }
+
+    /// Of the canvas.
+    var lineWidth: Double { self == .eraser ? QuickDraw.eraserWidth : QuickDraw.lineWidth }
 }
 
 /// `live` in the document of a game of Quick Draw: what the whole chat may know about how it stands.
@@ -244,7 +254,9 @@ struct QuickDrawSession: Equatable, Sendable {
     var missed: String?
     /// How often a guess wasn't right.
     var misses = 0
+    /// Of the pen, also while erasing.
     var color = DrawColor.black
+    var isErasing = false
     var canvas = DrawCanvas()
     var guesses: [WrongGuess] = []
     /// What the others are typing, while this person draws.
@@ -557,6 +569,7 @@ final class QuickDrawPlay {
         // The same round again after a while away keeps everything.
         if (round ?? 0) != session.canvas.round {
             session.canvas = DrawCanvas(round: round ?? 0)
+            session.isErasing = false
             session.guesses = []
             session.typed = ""
             session.missed = nil
@@ -610,7 +623,13 @@ final class QuickDrawPlay {
         return live.isDrawn(by: uid) && live.round == session.canvas.round
     }
 
-    func choose(_ color: DrawColor) { session.color = color }
+    func choose(_ color: DrawColor) {
+        session.color = color
+        session.isErasing = false
+    }
+
+    /// Again for the pen.
+    func toggleEraser() { session.isErasing.toggle() }
 
     /// Coordinates are those of `StrokePart`.
     func penDown(x: Int, y: Int) {
@@ -618,7 +637,8 @@ final class QuickDrawPlay {
         // A line whose end never came.
         penUp()
         pen = StrokePart(
-            round: session.canvas.round, stroke: session.canvas.nextStroke, part: 0, color: session.color, points: [x, y]
+            round: session.canvas.round, stroke: session.canvas.nextStroke, part: 0,
+            color: session.isErasing ? .eraser : session.color, points: [x, y]
         )
         session.canvas.nextStroke += 1
         session.canvas.isOwn = true
@@ -667,7 +687,11 @@ final class QuickDrawPlay {
 
     func undo() { erase(session.canvas.lastStroke) }
 
-    func clear() { erase(session.canvas.parts) }
+    func clear() {
+        erase(session.canvas.parts)
+        // There is nothing left to erase.
+        if session.canvas.parts.isEmpty { session.isErasing = false }
+    }
 
     private func erase(_ parts: [StrokePart]) {
         guard canDraw, pen == nil, !parts.isEmpty else { return }
@@ -881,7 +905,9 @@ enum QuickDrawContent: Equatable, Sendable {
         var secondsLeft: Int
         /// Everything on the canvas but the line under the finger.
         var parts: [StrokePart]
-        var color: DrawColor
+        /// Nil while erasing.
+        var color: DrawColor?
+        /// There is something to undo or clear.
         var canErase: Bool
         /// "Ann: sausage", the latest last.
         var guesses: [String]
@@ -972,7 +998,7 @@ enum QuickDrawContent: Equatable, Sendable {
             role: role,
             secondsLeft: session.secondsLeft,
             parts: parts,
-            color: session.color,
+            color: session.isErasing ? nil : session.color,
             canErase: !parts.isEmpty,
             guesses: isCurrent ? session.guesses.suffix(shownGuesses).map {
                 "\($0.uid == uid ? "You" : shown($0.uid)): \($0.text)"

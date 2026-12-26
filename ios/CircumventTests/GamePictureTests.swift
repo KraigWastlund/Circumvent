@@ -383,6 +383,10 @@ final class GamePictureTests: XCTestCase {
                 $0.guesses = [WrongGuess(id: "1", uid: "ben", text: "barn")]
                 $0.drafts = [GuessDraft(uid: "cat", text: "a very long guess that goes on and on"), GuessDraft(uid: "ben", text: "hou")]
             }),
+            ("draw-drawer-erasing", Self.drawContent(own) {
+                $0.isErasing = true
+                $0.canvas.parts.append(StrokePart(round: 3, stroke: 5, part: 0, color: .eraser, points: [150, 780, 600, 620]))
+            }),
             ("draw-drawer-empty", Self.drawContent(own) { $0.guesses = [] }),
             ("draw-guesser", Self.drawContent(drawing) { $0.missed = "shed" }),
             ("draw-reveal", Self.drawContent(reveal)),
