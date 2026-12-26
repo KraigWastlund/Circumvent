@@ -272,10 +272,18 @@ rules_version = '2';
 // Wrong guesses, for everyone to see: round (int), uid, text (max 40), createdAt. Written only by
 // playQuickDraw. Readable by members.
 //
+// Subcollection: chats/{chatId}/games/{gameId}/drafts/{uid} (only in a game of Quick Draw)
+// What someone is typing in the guess box right now, before they send it. Readable only by whoever
+// draws, so the others can't copy. Written by that person's app at most every 200 ms or so, only
+// while someone else draws, and deleted when the box is empty, the guess was sent or the round ends.
+// Fields:
+//   - round: int
+//   - text: string (1-40)
+//
 // Subcollection: chats/{chatId}/games/{gameId}/watching/{uid} (only in a game of Quick Draw)
 // Fields: at (timestamp). The app sets it every 15 seconds while the game is on the screen, and
 //   deletes it after. Only people who are watching get a turn to draw. Readable by members.
-//   All three are deleted when the game ends, and strokes and guesses after each round.
+//   All four are deleted when the game ends, and all but this one after each round.
 //
 // Subcollection: chats/{chatId}/games/{gameId}/voice/{uid} (only in a game of Quick Draw)
 // Who is in the game's voice chat, which goes straight from phone to phone (WebRTC). Written and
@@ -544,12 +552,37 @@ service cloud.firestore {
     // Whether it's this person's turn to draw, in this round. The last line may arrive a little late.
     function isDrawing(chatId, gameId, round) {
       let game = gameData(chatId, gameId);
+      return isDrawingRound(game, round) && game.live.drawerId == request.auth.uid;
+    }
+
+    function isDrawingRound(game, round) {
       return game.kind == 'quickDraw'
         && game.status == 'open'
         && game.live.phase == 'drawing'
-        && game.live.drawerId == request.auth.uid
         && game.live.round == round
         && request.time <= game.live.endsAt + duration.value(2, 's');
+    }
+
+    // Whoever draws sees what the others are typing. No one else ever does.
+    function canReadDrafts(chatId, gameId) {
+      let game = gameData(chatId, gameId);
+      return game.kind == 'quickDraw'
+        && game.status == 'open'
+        && game.live.phase == 'drawing'
+        && game.live.drawerId == request.auth.uid;
+    }
+
+    function canType(chatId, gameId, round) {
+      let game = gameData(chatId, gameId);
+      return isDrawingRound(game, round)
+        && game.live.get('drawerId', '') != request.auth.uid
+        && request.auth.uid in game.playerIds;
+    }
+
+    function isValidDraft(data) {
+      return data.keys().hasOnly(['round', 'text'])
+        && data.round is int
+        && data.text is string && data.text.size() >= 1 && data.text.size() <= 40;
     }
 
     function isValidStroke(data, strokeId) {
@@ -1527,6 +1560,16 @@ service cloud.firestore {
         match /guesses/{guessId} {
           allow read: if isChatMember(chatId);
           allow write: if false;
+        }
+
+        match /drafts/{uid} {
+          allow read: if isChatMember(chatId) && canReadDrafts(chatId, gameId);
+          allow create, update: if isChatMember(chatId)
+            && request.auth.uid == uid
+            && isValidDraft(request.resource.data)
+            && canType(chatId, gameId, request.resource.data.round)
+            && isOpenChat(chatDoc(chatId).data);
+          allow delete: if isChatMember(chatId) && request.auth.uid == uid;
         }
 
         match /watching/{uid} {

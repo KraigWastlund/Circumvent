@@ -1361,7 +1361,7 @@ export const playWordBomb = onCall(async (request) => {
 });
 
 /**
- * Deletes the strokes and guesses of a game of Quick Draw. A failure is only logged: they do no harm.
+ * Deletes the strokes, guesses and drafts of a game of Quick Draw. A failure is only logged: they do no harm.
  * `voice` stays at the end, because people talk on while they look at the scores.
  */
 async function cleanUpQuickDraw(chatId: string, gameId: string, beforeRound?: number): Promise<void> {
@@ -1369,11 +1369,11 @@ async function cleanUpQuickDraw(chatId: string, gameId: string, beforeRound?: nu
   const game = db.collection("chats").doc(chatId).collection("games").doc(gameId);
   try {
     if (beforeRound === undefined) {
-      await Promise.all(["strokes", "guesses", "watching", "voiceSignals"].map((name) => db.recursiveDelete(game.collection(name))));
+      await Promise.all(["strokes", "guesses", "drafts", "watching", "voiceSignals"].map((name) => db.recursiveDelete(game.collection(name))));
       return;
     }
     const old = await Promise.all(
-      ["strokes", "guesses"].map((name) => game.collection(name).where("round", "<", beforeRound).get()),
+      ["strokes", "guesses", "drafts"].map((name) => game.collection(name).where("round", "<", beforeRound).get()),
     );
     const writer = db.bulkWriter();
     old.flatMap(({docs}) => docs).forEach(({ref}) => void writer.delete(ref).catch(() => undefined));

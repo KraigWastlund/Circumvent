@@ -209,7 +209,7 @@ export async function leaveGames(db: Firestore, uid: string): Promise<void> {
       signals.where("to", "==", uid).get(),
     ]);
     await Promise.all([
-      ...["watching", "voice"].map((name) => ref.collection(name).doc(uid).delete()),
+      ...["watching", "drafts", "voice"].map((name) => ref.collection(name).doc(uid).delete()),
       ...theirs.flatMap(({docs}) => docs).map((doc) => doc.ref.delete()),
     ]);
   }
