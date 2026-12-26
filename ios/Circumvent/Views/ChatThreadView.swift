@@ -142,6 +142,9 @@ struct ChatThreadView: View {
     private static let failedReplyText =
         "Your reply from the notification wasn't sent. It's in the message box so you can try again."
     private static let bottomAnchorId = "chat-thread-bottom"
+    private static let bottomAnchorHeight: CGFloat = 1
+    /// 8 below the newest message, with `ThreadLift.edge`.
+    private static let listBottomPadding: CGFloat = 8 - ThreadLift.edge
     private static let jumpButtonBottomSpacing: CGFloat = 4
     private static let scrollSpace = "chat-thread-scroll"
     /// Hold-to-record: drag the mic or video button this far left to cancel.
@@ -202,7 +205,8 @@ struct ChatThreadView: View {
                             )
                             // A date line already separates people, so rows below one get no extra space.
                             let senderChanges = ThreadGrouping.senderChangeIds(messages).subtracting(dayStarts)
-                            ForEach(autoScroll.segments.update(messages)) { segment in
+                            let segments = autoScroll.segments.update(messages)
+                            ForEach(segments) { segment in
                                 VStack(alignment: .leading, spacing: threadStyle.rowSpacing) {
                                     ForEach(segment.messages) { message in
                                         withDividers(
@@ -228,7 +232,7 @@ struct ChatThreadView: View {
                                         .modifier(ChatRowFoldTracking { fold in
                                             rowGeometryChanged(id: message.id, fold: fold, proxy: proxy)
                                         } onDisappear: {
-                                            autoScroll.forgetRow(message.id)
+                                            guard autoScroll.forgetRow(message.id) else { return }
                                             // Not `gameId`, which a card deleted meanwhile no longer has.
                                             // A card has the same id as its game.
                                             gameFollower.cardDisappeared(message.id)
@@ -244,6 +248,7 @@ struct ChatThreadView: View {
                                         }
                                     }
                                 }
+                                .padding(.bottom, segment.id == segments.last?.id ? ThreadLift.edge : 0)
                             }
                             ForEach(pendingMedia, id: \.rowId) { item in
                                 withDividers(day: dayStarts.contains(item.id) ? item.createdAt : nil) {
@@ -266,16 +271,18 @@ struct ChatThreadView: View {
                         }
                         .id(listGeneration)
                         .padding(.horizontal, 12)
-                        .padding(.vertical, 8)
+                        .padding(.top, 8)
+                        .padding(.bottom, Self.listBottomPadding)
                         if showsJumpToLastRead {
                             // Room for the button, so it doesn't cover the newest message.
                             JumpToLastReadButton(isLoading: false) {}
                                 .padding(.bottom, Self.jumpButtonBottomSpacing)
                                 .hidden()
+                                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { autoScroll.jumpButtonRoom = $0 }
                         }
                         // Always-present target so "scroll to bottom" includes the padding.
                         Color.clear
-                            .frame(height: 1)
+                            .frame(height: Self.bottomAnchorHeight)
                             .id(Self.bottomAnchorId)
                     }
                     .revealsSentTimes(timeReveal, isEnabled: reactionTarget == nil)
@@ -285,6 +292,8 @@ struct ChatThreadView: View {
                         autoScroll.contentFrame = frame
                         updateScrollGeometry(proxy)
                     }
+                    // Outside of what is measured above: the rest of the thread doesn't know of it.
+                    .modifier(ThreadLiftSpace(lift: autoScroll.lift))
                 }
                 .coordinateSpace(name: Self.scrollSpace)
                 .environment(\.messageMenuTargetId, reactionTarget?.id)
@@ -297,15 +306,20 @@ struct ChatThreadView: View {
                 // Like Messages: the keyboard follows the finger down and closes.
                 .scrollDismissesKeyboard(.interactively)
                 .modifier(InitialBottomScrollAnchor())
-                .onGeometryChange(for: CGFloat.self) { geometry in
-                    geometry.size.height
-                } action: { height in
-                    autoScroll.viewportHeight = height
+                .onGeometryChange(for: ThreadViewport.self) { geometry in
+                    ThreadViewport(height: geometry.size.height, topInset: geometry.safeAreaInsets.top)
+                } action: { viewport in
+                    autoScroll.viewportHeight = viewport.height
+                    autoScroll.topInset = viewport.topInset
                     updateScrollGeometry(proxy)
                 }
                 .modifier(ChatScrollManipulationTracking { manipulating in
                     perform(autoScroll.state.setUserManipulating(manipulating, now: Date()), proxy: proxy)
-                    if !manipulating { messagePager?.insertHeldPage() }
+                    guard !manipulating else { return }
+                    if autoScroll.lift.dragEnded() { scrollToBottom(proxy) }
+                    messagePager?.insertHeldPage()
+                } onDragBegan: {
+                    autoScroll.lift.dragBegan()
                 })
                 .onAppear {
                     // Re-arm a delayed scroll that was cancelled when the thread went off screen.
@@ -1181,10 +1195,23 @@ struct ChatThreadView: View {
         mediaOutbox.items(for: chatId, excluding: messages)
     }
 
-    private func updateScrollGeometry(_ proxy: ScrollViewProxy) {
+    private func updateScrollGeometry(_ proxy: ScrollViewProxy, isSettled: Bool = false) {
         let frame = autoScroll.contentFrame
         let viewport = autoScroll.viewportHeight
         guard viewport > 0 else { return }
+        if !isSettled, autoScroll.lift.isLifted, !autoScroll.state.isUserManipulating, frame.maxY > viewport + 1 {
+            // With the messages pushed up, iOS 26 can report a wrong size for an instant when the
+            // thread is redrawn. That is no reason to bring them back.
+            DispatchQueue.main.async { updateScrollGeometry(proxy, isSettled: true) }
+            return
+        }
+        let belowRows = Self.listBottomPadding + Self.bottomAnchorHeight
+            + (showsJumpToLastRead ? autoScroll.jumpButtonRoom : 0)
+        if autoScroll.lift.moved(
+            content: frame, viewportHeight: viewport, topInset: autoScroll.topInset, belowRows: belowRows
+        ) {
+            scrollToBottom(proxy)
+        }
         let heightChange = frame.height - (autoScroll.lastContentHeight ?? frame.height)
         autoScroll.lastContentHeight = frame.height
         let action = autoScroll.state.geometryChanged(
@@ -1248,7 +1275,9 @@ struct ChatThreadView: View {
     private func rowsChanged(_ ids: [String], proxy: ScrollViewProxy) {
         checkNewestRowIsShown(proxy)
         let orderedIds = messages.map(\.id) + pendingMedia.map(\.rowId)
-        guard ChatAutoScroll.hasChangesBelowFold(
+        // With the messages pushed up, a new one lands in the empty space.
+        let arrivedInSpace = autoScroll.lift.newestChanged(to: pendingMedia.last?.id ?? messages.last?.id)
+        guard arrivedInSpace || ChatAutoScroll.hasChangesBelowFold(
             changedIds: ids,
             orderedIds: orderedIds,
             rowBelowFold: autoScroll.rowBelowFold
@@ -1387,6 +1416,12 @@ struct ChatThreadView: View {
     /// Scrolls to a loaded message and stays there until the list has settled.
     private func land(on id: String, anchor: UnitPoint, highlights: Bool, proxy: ScrollViewProxy) async {
         autoScroll.cancelDelayedScroll()
+        if autoScroll.lift.isLifted {
+            // Back to the normal place first, or a message near the end could stop in the empty space.
+            scrollToBottom(proxy)
+            try? await Task.sleep(for: .milliseconds(700))
+            guard !Task.isCancelled, !autoScroll.state.isUserManipulating else { return }
+        }
         autoScroll.state.beginJump(now: Date())
         scrollToMessage(id, anchor: anchor, proxy: proxy)
         try? await Task.sleep(for: .milliseconds(400))
@@ -1547,7 +1582,9 @@ struct ChatThreadView: View {
     private func isListInPlace() -> Bool {
         let state = autoScroll.state
         guard !state.isHeadedToBottom, !state.jumpInFlight, !autoScroll.scrollScheduled else { return false }
-        guard state.isAtBottom, pendingMedia.isEmpty, let last = messages.last else { return true }
+        // Pushed up, the newest one can be off the top.
+        guard state.isAtBottom, !autoScroll.lift.isLifted, pendingMedia.isEmpty,
+              let last = messages.last else { return true }
         return autoScroll.rowFrames[last.id] != nil
     }
 
@@ -2516,6 +2553,10 @@ private struct AdvancedDraft: Identifiable {
 /// it changes every scroll frame and must not trigger view updates.
 final class ChatAutoScrollTracker {
     var state = ChatAutoScroll()
+    /// Messages pushed up past the newest one, to look at the background.
+    let lift = ThreadLift()
+    var topInset: CGFloat = 0
+    var jumpButtonRoom: CGFloat = 0
     var segments = ThreadSegments()
     var contentFrame: CGRect = .zero
     var viewportHeight: CGFloat = 0
@@ -2526,24 +2567,37 @@ final class ChatAutoScrollTracker {
     var rowFrames: [String: CGRect] = [:]
     /// The last frame of every message, also of those that aren't laid out any more.
     private var lastFrames: [String: CGRect] = [:]
-    private var shownRows: Set<String> = []
+    /// How many copies of a row are laid out. While the list lays rows out again, the new one
+    /// can appear before the old one disappears.
+    private var shownRows: [String: Int] = [:]
 
     func rowMoved(_ id: String, to frame: CGRect) {
         lastFrames[id] = frame
-        if shownRows.contains(id) { rowFrames[id] = frame }
+        if shownRows[id] != nil { rowFrames[id] = frame }
     }
 
-    /// A row that comes back in the same place it left from doesn't report its frame again.
+    /// A row that comes back in the same place it left from doesn't report its frame or height again.
     func rowAppeared(_ id: String) {
-        shownRows.insert(id)
+        shownRows[id, default: 0] += 1
         rowFrames[id] = lastFrames[id]
+        if rowHeights[id] == nil, let frame = lastFrames[id] {
+            rowHeights[id] = (frame.height * 2).rounded() / 2
+            rowBelowFold[id] = frame.maxY > viewportHeight + 1
+        }
     }
 
-    func forgetRow(_ id: String) {
-        shownRows.remove(id)
+    /// - Returns: False when another copy of the row is still there.
+    @discardableResult
+    func forgetRow(_ id: String) -> Bool {
+        if let count = shownRows[id], count > 1 {
+            shownRows[id] = count - 1
+            return false
+        }
+        shownRows[id] = nil
         rowBelowFold[id] = nil
         rowHeights[id] = nil
         rowFrames[id] = nil
+        return true
     }
 
     /// Call when the list rests at the bottom.
@@ -2719,7 +2773,7 @@ final class ChatAutoScrollTracker {
 
     /// The list rests at the bottom, but this row, its last one, isn't laid out.
     func isMissingAtBottom(_ rowId: String) -> Bool {
-        viewportHeight > 0 && state.isRestingAtBottom && !scrollScheduled && rowHeights[rowId] == nil
+        viewportHeight > 0 && state.isRestingAtBottom && !lift.isLifted && !scrollScheduled && rowHeights[rowId] == nil
     }
 
     func cancelFinishScroll() {
@@ -2737,6 +2791,12 @@ final class ChatAutoScrollTracker {
         delayedScrollTask = nil
         delayedScrollDeadline = nil
     }
+}
+
+private struct ThreadViewport: Equatable {
+    var height: CGFloat
+    /// Covered by the navigation bar.
+    var topInset: CGFloat
 }
 
 struct ChatRowFold: Equatable {
@@ -2781,6 +2841,8 @@ private struct InitialBottomScrollAnchor: ViewModifier {
 /// Keyboard focus / typing is deliberately not involved.
 private struct ChatScrollManipulationTracking: ViewModifier {
     let onChange: (Bool) -> Void
+    /// A finger starts to scroll, maybe while the list still moves from the last time.
+    let onDragBegan: () -> Void
 
     @GestureState private var isTouching = false
     @State private var releaseTask: Task<Void, Never>?
@@ -2788,6 +2850,7 @@ private struct ChatScrollManipulationTracking: ViewModifier {
     func body(content: Content) -> some View {
         if #available(iOS 18.0, *) {
             content.onScrollPhaseChange { _, phase in
+                if phase == .interacting { onDragBegan() }
                 switch phase {
                 case .tracking, .interacting, .decelerating:
                     onChange(true)
@@ -2809,6 +2872,7 @@ private struct ChatScrollManipulationTracking: ViewModifier {
                 .onChange(of: isTouching) { _, touching in
                     releaseTask?.cancel()
                     if touching {
+                        onDragBegan()
                         onChange(true)
                     } else {
                         releaseTask = Task { @MainActor in
