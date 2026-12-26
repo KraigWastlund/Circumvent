@@ -3349,7 +3349,7 @@ describe("games", () => {
 
   it("keeps the server's collections closed", async () => {
     for (const path of [["gameSecrets", "games_g1"], ["triviaQuestions", "q1"], ["config", "trivia"],
-      ["triviaHistory", "games"], ["wordGuessHistory", "games"], ["gemBlitzHistory", "games"], ["wordHuntHistory", "games"],
+      ["triviaHistory", "games"], ["wordGuessHistory", "games"], ["gemBlitzHistory", "games"], ["wordHuntHistory", "games"], ["linksHistory", "games"],
       ["gameRateLimits", PLAYED]]) {
       await seeded((db) => setDoc(doc(db, ...path), {placeholder: true}));
       await assertFails(getDoc(doc(as(PLAYED), ...path)));

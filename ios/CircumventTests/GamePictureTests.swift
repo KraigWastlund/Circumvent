@@ -157,6 +157,59 @@ final class GamePictureTests: XCTestCase {
         }
     }
 
+    // MARK: Links
+
+    private static let linksResults = LinksResults(
+        groups: [
+            LinksGroup(level: .yellow, name: "On a playground", words: ["Monkey bars", "Seesaw", "Sandbox", "Jungle gym"]),
+            LinksGroup(level: .green, name: "Candy bars", words: ["Snickers", "Twix", "Milky Way", "KitKat"]),
+            LinksGroup(level: .blue, name: "Dinosaurs and such", words: ["Triceratops", "Raptor", "T. rex", "Pterodactyl"]),
+            LinksGroup(level: .purple, name: "___ ring", words: ["Ear", "Key", "Nose", "Onion"]),
+        ],
+        patterns: [
+            "ann": ["0111", "1111", "0000", "2222", "3333"], "ben": ["0123", "0112", "0122", "0133"],
+            "cat": ["0123", "0000", "0112", "1111", "2223", "2222", "3333"],
+        ],
+        seconds: ["ann": 125, "ben": 61, "cat": 3725]
+    )
+
+    func testLinksCard() async throws {
+        let results = GameResults.links(Self.linksResults)
+        for look in Look.allCases {
+            try await keep(ThreadPreview {
+                ForEach([TriviaGame(playerIds: ["ann"]), Self.finished], id: \.isFinished) { game in
+                    let followed = FollowedGame(game: game, results: game.isFinished ? results : nil)
+                    let state = GameCardState(followed, mode: .links, uid: "ann") { Self.names[$0] }
+                    self.row(.bubbles, id: "\(game.isFinished)", isOutgoing: game.isFinished,
+                             card: GameCardInfo(mode: .links, state: state, onOpen: {}))
+                }
+            }, name: "links-card", look: look)
+        }
+    }
+
+    func testLinksScreens() async throws {
+        let groups = Self.linksResults.groups
+        let words = [groups[0], groups[2], groups[3]].flatMap(\.words)
+        let playing = LinksContent.playing(.init(
+            found: [groups[1]], words: (0..<12).map { words[$0 * 5 % 12] }, selected: ["Seesaw", "Triceratops", "Ear"],
+            mistakesLeft: 3, startedAt: Date().addingTimeInterval(-125), message: "One away!"
+        ))
+        let ready = LinksContent.ready(.init(played: WordGuessText.played(1), canPlay: true))
+        let results = LinksContent(
+            session: LinksSession(), followed: FollowedGame(game: Self.finished, results: .links(Self.linksResults)),
+            uid: "ann", name: { Self.names[$0] }
+        )
+        for look in Look.allCases {
+            for (name, content) in [("links-ready", ready), ("links-playing", playing), ("links-results", results)] {
+                try await keep(NavigationStack {
+                    LinksScreen(content: content)
+                        .navigationTitle(Links.title)
+                        .navigationBarTitleDisplayMode(.inline)
+                }, name: name, look: look)
+            }
+        }
+    }
+
     // MARK: - Placeholder content
 
     private static let names = ["ann": "Ann", "ben": "Ben", "cat": "Catherine Placeholder-Longname"]
@@ -220,6 +273,7 @@ final class GamePictureTests: XCTestCase {
         case .wordGuess: return .wordGuess(gameId: id)
         case .gemBlitz: return .gemBlitz(gameId: id)
         case .wordHunt: return .wordHunt(gameId: id)
+        case .links: return .links(gameId: id)
         }
     }
 

@@ -95,6 +95,7 @@ struct ChatListView: View {
         } message: {
             Text(closedChatNotice ?? "")
         }
+        .quickSaveAlert()
         .onChange(of: appSession.closedChat) { _, closed in
             if let closed { close(closed) }
         }
