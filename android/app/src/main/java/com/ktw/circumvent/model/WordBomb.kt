@@ -14,6 +14,9 @@ object WordBomb {
 
     /** How long after a fuse the bomb goes off, so a word that is on its way still counts. */
     const val GRACE_MS = 1_000L
+
+    /** The bomb trembles and ticks higher with less of the fuse left than this. */
+    const val HURRY_SHARE = 0.35f
 }
 
 /** The last thing that happened to the bomb. */

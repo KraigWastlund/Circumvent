@@ -149,7 +149,7 @@ private fun Bomb(turn: BombTurn, last: BombEvent?, size: Dp, now: () -> Long) {
     }
     val length = (turn.endsAt - turn.startsAt).coerceAtLeast(1)
     val left = ((turn.endsAt - time).toFloat() / length).coerceIn(0f, 1f)
-    val isHurry = left < 0.35f
+    val isHurry = left < WordBomb.HURRY_SHARE
     val waitsMs = turn.startsAt - time
     val face = when {
         // The first turn of a round counts down; after a bang there is a moment to look at it.

@@ -27,10 +27,15 @@ import androidx.compose.ui.unit.dp
 
 internal val GamePageWidth = 600.dp
 
-/** The screen of every kind of game. */
+/** The screen of every kind of game. [actions] are at the end of its title bar. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun GameScaffold(title: String, onClose: () -> Unit, content: @Composable () -> Unit) = Scaffold(
+internal fun GameScaffold(
+    title: String,
+    onClose: () -> Unit,
+    actions: @Composable () -> Unit = {},
+    content: @Composable () -> Unit,
+) = Scaffold(
     topBar = {
         TopAppBar(
             title = { Text(title) },
@@ -39,6 +44,7 @@ internal fun GameScaffold(title: String, onClose: () -> Unit, content: @Composab
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                 }
             },
+            actions = { actions() },
         )
     },
 ) { padding ->

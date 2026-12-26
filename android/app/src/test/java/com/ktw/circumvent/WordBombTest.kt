@@ -1,5 +1,6 @@
 package com.ktw.circumvent
 
+import androidx.compose.runtime.snapshots.Snapshot
 import com.ktw.circumvent.data.GameException
 import com.ktw.circumvent.data.GameException.Reason
 import com.ktw.circumvent.data.GameMapper
@@ -22,12 +23,15 @@ import com.ktw.circumvent.ui.WordBombContent
 import com.ktw.circumvent.ui.WordBombContent.Role
 import com.ktw.circumvent.ui.WordBombPlay
 import com.ktw.circumvent.ui.WordBombSession
+import com.ktw.circumvent.ui.wordBombSounds
+import com.ktw.circumvent.util.GameSound
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.currentTime
@@ -370,5 +374,44 @@ class WordBombPlayTest {
         play.start()
         advanceTimeBy(200)
         assertTrue(play.session.isDeleted)
+    }
+
+    @Test
+    fun soundsFollowTheGame() = runTest {
+        val server = server()
+        val play = open(server)
+        play.setHere(true)
+        runCurrent()
+        val heard = mutableListOf<Pair<GameSound, Long>>()
+        val listening = backgroundScope.launch { wordBombSounds(play) { heard += it to currentTime } }
+        runCurrent()
+        assertEquals(emptyList<Any>(), heard)
+        server.change(burning("ann"))
+        advanceTimeBy(10_900)
+        assertEquals(listOf(GameSound.ROUND_START to 0L, GameSound.TICK to 0L, GameSound.TICK to 1_000L), heard.take(3))
+        val ticks = heard.drop(1)
+        assertTrue(ticks.last().first == GameSound.HURRY_TICK && ticks.last().second < 10_000)
+        val gaps = ticks.zipWithNext { one, next -> next.second - one.second }
+        assertEquals(gaps.sortedDescending(), gaps)
+
+        heard.clear()
+        play.type("winter")
+        play.send()
+        Snapshot.sendApplyNotifications()
+        runCurrent()
+        assertEquals(listOf(GameSound.REJECT), heard.map { it.first })
+
+        heard.clear()
+        val now = currentTime
+        server.change { it.copy(turn = 2, now = null, last = BombEvent.Boom("ann", "st"), winner = "ben") }
+        advanceTimeBy(5_000)
+        assertEquals(listOf(GameSound.BOOM to now, GameSound.WIN to now + 800), heard)
+
+        heard.clear()
+        listening.cancel()
+        server.change(burning("ben", turn = 3))
+        advanceTimeBy(3_000)
+        assertEquals(emptyList<Any>(), heard)
+        play.stop()
     }
 }

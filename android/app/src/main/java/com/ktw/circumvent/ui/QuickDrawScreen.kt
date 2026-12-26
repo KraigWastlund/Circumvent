@@ -104,6 +104,8 @@ internal fun QuickDrawScreen(
     }
     val followed by play.followed.collectAsStateWithLifecycle()
     val content = if (isCardDeleted) QuickDrawContent.deleted else QuickDrawContent.of(play.session, followed, uid, name)
+    val sounds = rememberGameSounds()
+    if (!isCardDeleted) LiveSounds(sounds, play) { quickDrawSounds(play, sounds::play) }
     // Nobody touches the screen while watching.
     val view = LocalView.current
     val isLive = content is QuickDrawContent.Round
@@ -117,6 +119,7 @@ internal fun QuickDrawScreen(
         actions = QuickDrawActions(
             play::penDown, play::penMove, play::penUp, play::choose, play::undo, play::clear, play::type, play::guess,
         ),
+        titleActions = { SoundToggle(sounds.isOn, sounds::turn) },
     )
 }
 
@@ -126,7 +129,8 @@ internal fun QuickDrawPage(
     content: QuickDrawContent,
     onClose: () -> Unit = {},
     actions: QuickDrawActions = QuickDrawActions(),
-) = GameScaffold(QuickDraw.NAME, onClose) {
+    titleActions: @Composable () -> Unit = {},
+) = GameScaffold(QuickDraw.NAME, onClose, titleActions) {
     when (content) {
         QuickDrawContent.Loading -> LoadingMessage("Joining…")
         is QuickDrawContent.Message -> CenteredMessage(content.text, "")
