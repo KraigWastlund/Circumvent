@@ -1,5 +1,11 @@
 [
   {
+    "build": 90,
+    "version": "1.1",
+    "date": "2026-12-26",
+    "notes": "The results of six games now have a Play Again button: Doodle Guess, Word Fuse, Word Rush, 2048 Sprint, Gem Blitz and Trivia. The next game opens right there, and everyone in the chat who taps Play Again joins the same one. In Doodle Guess and Word Fuse, the button appears once the game has ended. In the other games, you can tap it as soon as you have played. Daily Word, Four of a Kind and Mini Sudoku are still once a day."
+  },
+  {
     "build": 89,
     "version": "1.1",
     "date": "2026-12-25",
