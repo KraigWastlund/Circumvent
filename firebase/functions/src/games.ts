@@ -4,8 +4,9 @@
  * all get the same board (see gemBlitz.ts); in Word Hunt the same letters (see wordHunt.ts); in
  * Links the same words to sort into groups (see links.ts); in 2048 Sprint the same tiles (see
  * sprint2048.ts); in Sudoku Mini the same Sudoku (see sudokuMini.ts). Each plays in their own time
- * within a day. Word Bomb is the exception: everyone plays at once (see wordBomb.ts and
- * wordBombPlay.ts), so only starting and ending it is here. The app can't write any of it, so nobody can see an answer before playing or
+ * within a day. Word Bomb and Quick Draw are the exceptions: everyone plays at once (see wordBomb.ts
+ * and wordBombPlay.ts, and quickDraw.ts and quickDrawGame.ts), so only starting and ending them is
+ * here. The app can't write any of it, so nobody can see an answer before playing or
  * change a score. Firestore access is injected, as in groupInvites.ts; index.ts wires it to the
  * Admin SDK.
  *
@@ -50,6 +51,8 @@ import {
   type RateLimitState,
 } from "./members";
 import {mutedUids, stringList} from "./push";
+import {drawCardText, drawResultText, drawWinnersOf, QUICK_DRAW_KIND, QUICK_DRAW_NAME} from "./quickDraw";
+import {DEFAULT_PACK, type PackId} from "./quickDrawWords";
 import {
   SPRINT_KIND,
   SPRINT_NAME,
@@ -115,7 +118,7 @@ const LEVELS = {
 };
 const CHOICES_PER_QUESTION = 4;
 export const GAME_LENGTH_MS = 24 * 60 * 60 * 1000;
-/** A chat gets one game each of every kind but Trivia a day. The day is the same for everyone, wherever they are. */
+/** A chat gets one game each of every kind but Trivia and Quick Draw a day. The day is the same for everyone, wherever they are. */
 export const GAME_TIME_ZONE = "America/Denver";
 export const START_RATE_LIMIT = 10;
 export const START_RATE_WINDOW_MS = 60 * 60 * 1000;
@@ -124,10 +127,10 @@ export const START_RATE_WINDOW_MS = 60 * 60 * 1000;
 export type DailyKind = typeof GEM_BLITZ_KIND | typeof WORD_HUNT_KIND | typeof LINKS_KIND | typeof SPRINT_KIND
   | typeof SUDOKU_KIND;
 /** The kinds that end with a result to tell people about. In Word Bomb everyone sees each round end. */
-export type ScoredKind = typeof GAME_KIND | typeof WORD_GUESS_KIND | DailyKind;
+export type ScoredKind = typeof GAME_KIND | typeof WORD_GUESS_KIND | typeof QUICK_DRAW_KIND | DailyKind;
 export type GameKind = ScoredKind | typeof WORD_BOMB_KIND;
 /** The kinds whose latest game in a chat is kept. */
-export type LatestKind = DailyKind | typeof WORD_BOMB_KIND;
+export type LatestKind = DailyKind | typeof WORD_BOMB_KIND | typeof QUICK_DRAW_KIND;
 export type Difficulty = typeof DIFFICULTIES[number];
 export type GameLevel = keyof typeof LEVELS;
 /** Question IDs of each difficulty: those in use (config/trivia), or those a chat has had (triviaHistory). */
@@ -419,6 +422,7 @@ export const GAME_TEXTS: Record<GameKind, {name: string; card(starterName: strin
   [SPRINT_KIND]: {name: SPRINT_NAME, card: sprintCardText, result: sprintResultText},
   [SUDOKU_KIND]: {name: SUDOKU_NAME, card: sudokuCardText, result: sudokuResultText},
   [WORD_BOMB_KIND]: {name: WORD_BOMB_NAME, card: bombCardText},
+  [QUICK_DRAW_KIND]: {name: QUICK_DRAW_NAME, card: drawCardText, result: drawResultText},
 };
 
 // ---------------------------------------------------------------
@@ -434,6 +438,7 @@ export type NewGame = {chatId: string; starterUid: string; finishBy: Date} & (
   | {kind: typeof SPRINT_KIND; seed: number}
   | {kind: typeof SUDOKU_KIND} & Sudoku
   | {kind: typeof WORD_BOMB_KIND; bomb: Bomb}
+  | {kind: typeof QUICK_DRAW_KIND; pack: PackId}
 );
 
 /** Like every Firestore transaction: all reads come before the first write. */
@@ -529,6 +534,9 @@ export async function openChat(tx: GameTransaction, chatId: string, uid: string)
 }
 
 interface OpenedGame {
+  /** The game's document, and what only the server may read, as they are stored. */
+  game: Data;
+  secrets: Data;
   chat: Data;
   activeIds: string[];
   playerIds: string[];
@@ -597,9 +605,18 @@ interface SudokuContent extends Sudoku {
   hints: Record<string, number>;
 }
 
-type GameContent = TriviaContent | WordContent | GemContent | HuntContent | LinksContent | SprintContent | SudokuContent;
+/** Quick Draw keeps everything in the game's document. */
+interface DrawContent {
+  kind: typeof QUICK_DRAW_KIND;
+}
+
+type GameContent = DrawContent | TriviaContent | WordContent | GemContent | HuntContent | LinksContent | SprintContent
+  | SudokuContent;
 
 function contentOf(game: Data, results: Data, secrets: Data): GameContent {
+  if (game.kind === QUICK_DRAW_KIND) {
+    return {kind: QUICK_DRAW_KIND};
+  }
   if (game.kind === GEM_BLITZ_KIND) {
     return {kind: GEM_BLITZ_KIND, seed: secrets.seed as number, scores: results.scores as Record<string, number>};
   }
@@ -660,7 +677,7 @@ function contentOf(game: Data, results: Data, secrets: Data): GameContent {
 }
 
 /** Everything joining and sending answers need, for a member of the chat whose card is still there. */
-async function openGame(tx: GameTransaction, chatId: string, gameId: string, uid: string): Promise<OpenedGame> {
+export async function openGame(tx: GameTransaction, chatId: string, gameId: string, uid: string): Promise<OpenedGame> {
   const {chat, activeIds} = await openChat(tx, chatId, uid);
   const [card, game, results, secrets] = await Promise.all([
     tx.getCard(chatId, gameId), tx.getGame(chatId, gameId), tx.getResults(chatId, gameId), tx.getSecrets(chatId, gameId),
@@ -673,6 +690,8 @@ async function openGame(tx: GameTransaction, chatId: string, gameId: string, uid
     throw refusal("deleted");
   }
   return {
+    game,
+    secrets,
     chat,
     activeIds,
     playerIds: stringList(game.playerIds),
@@ -729,7 +748,8 @@ function linksStateFor(uid: string, game: OpenedGame, content: LinksContent, now
 }
 
 /** What the winners of any kind of game are worked out from. */
-type Outcome = Pick<TriviaContent | GemContent | HuntContent | SprintContent, "kind" | "scores">
+type Outcome = {kind: typeof QUICK_DRAW_KIND; scores: Record<string, number>}
+  | Pick<TriviaContent | GemContent | HuntContent | SprintContent, "kind" | "scores">
   | Pick<WordContent, "kind" | "patterns">
   | Pick<LinksContent, "kind" | "patterns" | "seconds">
   | Pick<SudokuContent, "kind" | "seconds">;
@@ -747,12 +767,16 @@ function outcomeOf(playedIds: string[], content: Outcome): {winners: string[]; s
     const winners = wordWinnersOf(playedIds, content.patterns);
     return {winners, score: winners.length > 0 ? content.patterns[winners[0]].length : 0};
   }
+  if (content.kind === QUICK_DRAW_KIND) {
+    const winners = drawWinnersOf(playedIds, content.scores);
+    return {winners, score: content.scores[winners[0]] ?? 0};
+  }
   const winners = winnersOf(playedIds, content.scores);
   return {winners, score: content.scores[winners[0]]};
 }
 
 /** Undefined when nobody played. */
-function endingOf(
+export function endingOf(
   chatId: string,
   gameId: string,
   chat: Data,
@@ -843,6 +867,17 @@ function isDailyKind(kind: unknown): kind is DailyKind {
     || kind === SUDOKU_KIND;
 }
 
+/** The chat's game of Quick Draw that is still going: two at once would split the people up. */
+async function openQuickDraw(tx: GameTransaction, chatId: string): Promise<StartReply | undefined> {
+  const latest = await tx.getLatest(chatId, QUICK_DRAW_KIND);
+  if (!latest) {
+    return undefined;
+  }
+  const {gameId} = latest;
+  const [card, game] = await Promise.all([tx.getCard(chatId, gameId), tx.getGame(chatId, gameId)]);
+  return card && card.deleted !== true && game?.status === "open" ? {gameId, already: "started"} : undefined;
+}
+
 /** What everyone in a chat gets to play with that day. */
 function newContent(kind: DailyKind, chatId: string, day: string, random: () => number) {
   switch (kind) {
@@ -862,15 +897,17 @@ function newContent(kind: DailyKind, chatId: string, day: string, random: () => 
 
 /**
  * Starts a game and posts its card. The starter gets no place until they tap Play. A chat has one
- * game each of every kind but Trivia and Word Bomb a day, the same for everyone: asking again
- * returns it. Of Word Bomb it has one at a time: a new one ends the last, unless that is being played.
+ * game each of every kind but Trivia, Word Bomb and Quick Draw a day, the same for everyone: asking
+ * again returns it. Of those two live games it has one at a time: a new Word Bomb ends the last,
+ * unless that is being played, and a Quick Draw that is still going is returned.
  */
 export async function handleStartGame(request: CallableRequestLike, deps: GameDeps): Promise<StartReply> {
   const uid = requireAuthUid(request);
   const body = requestObject(request.data);
   const chatId = parseChatId(body.chatId);
   const {kind, level} = body;
-  if (kind !== WORD_GUESS_KIND && kind !== WORD_BOMB_KIND && !isDailyKind(kind) && (kind !== GAME_KIND || !isLevel(level))) {
+  if (kind !== WORD_GUESS_KIND && kind !== WORD_BOMB_KIND && kind !== QUICK_DRAW_KIND && !isDailyKind(kind)
+    && (kind !== GAME_KIND || !isLevel(level))) {
     throw new HttpsError("invalid-argument", "Choose a game to start.");
   }
   return deps.runTransaction(async (tx) => {
@@ -885,7 +922,9 @@ export async function handleStartGame(request: CallableRequestLike, deps: GameDe
     if (live) {
       return live;
     }
-    const today = await todaysGame(tx, chatId, uid, GAME_TEXTS[kind].name, latest, day);
+    const today = kind === QUICK_DRAW_KIND
+      ? await openQuickDraw(tx, chatId)
+      : await todaysGame(tx, chatId, uid, GAME_TEXTS[kind].name, latest, day);
     if (today) {
       return today;
     }
@@ -902,6 +941,12 @@ export async function handleStartGame(request: CallableRequestLike, deps: GameDe
       const {ids: [word], history: words} = pickQuestions([...ANSWERS], had.words, 1, deps.random)!;
       const gameId = tx.createGame({...newGame, kind: WORD_GUESS_KIND, word});
       tx.setWordHistory(chatId, words, {day, gameId});
+      tx.setStartCount(uid, quota.next);
+      return {gameId};
+    }
+    if (kind === QUICK_DRAW_KIND) {
+      const gameId = tx.createGame({...newGame, kind, pack: DEFAULT_PACK});
+      tx.setLatest(chatId, kind, {day, gameId});
       tx.setStartCount(uid, quota.next);
       return {gameId};
     }
@@ -957,6 +1002,9 @@ export async function handleJoinGame(
   return deps.runTransaction(async (tx) => {
     const game = await openGame(tx, chatId, gameId, uid);
     const {content} = game;
+    if (content.kind === QUICK_DRAW_KIND) {
+      throw wrongGame();
+    }
     if (game.playedIds.includes(uid)) {
       switch (content.kind) {
       case WORD_GUESS_KIND:
@@ -1175,7 +1223,7 @@ export async function handleSubmitGame(
   const {result, ending} = await deps.runTransaction<{result: SubmitResult; ending?: GameEnding}>(async (tx) => {
     const game = await openGame(tx, chatId, gameId, uid);
     const {content} = game;
-    if (content.kind === WORD_GUESS_KIND || content.kind === LINKS_KIND) {
+    if (content.kind === WORD_GUESS_KIND || content.kind === LINKS_KIND || content.kind === QUICK_DRAW_KIND) {
       throw wrongGame();
     }
     if (content.kind === WORD_HUNT_KIND) {
@@ -1366,7 +1414,8 @@ function storedOutcome(kind: unknown, results: Data | undefined): Outcome {
     return {kind, seconds: (results?.seconds ?? {}) as Record<string, number>};
   }
   return {
-    kind: kind === GEM_BLITZ_KIND || kind === WORD_HUNT_KIND || kind === SPRINT_KIND ? kind : GAME_KIND,
+    kind: kind === GEM_BLITZ_KIND || kind === WORD_HUNT_KIND || kind === SPRINT_KIND || kind === QUICK_DRAW_KIND
+      ? kind : GAME_KIND,
     scores: (results?.scores ?? {}) as Record<string, number>,
   };
 }

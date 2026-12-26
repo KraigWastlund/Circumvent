@@ -42,8 +42,9 @@ import {
   type DailyGame,
   type LatestKind,
   type GameEnding,
-  type GameTransaction,
 } from "./games";
+import {NEW_LIVE, QUICK_DRAW_KIND} from "./quickDraw";
+import {handlePlayQuickDraw, type QuickDrawTransaction} from "./quickDrawGame";
 import {GEM_BLITZ_KIND} from "./gemBlitz";
 import {LINKS_KIND} from "./links";
 import {SPRINT_KIND} from "./sprint2048";
@@ -1042,7 +1043,7 @@ function gameDeps(card: CardSettings = {starterName: "", encrypt: false}) {
   return {
     now: () => new Date(),
     random: Math.random,
-    runTransaction: <T>(fn: (tx: GameTransaction) => Promise<T>): Promise<T> => db.runTransaction((tx) => fn({
+    runTransaction: <T>(fn: (tx: QuickDrawTransaction) => Promise<T>): Promise<T> => db.runTransaction((tx) => fn({
       getChat: async (chatId) => (chat = (await tx.get(chatRef(chatId))).data()),
       deletedAmong: async (uids) => (
         (await tx.getAll(...uids.map((uid) => db.collection("deletedAccounts").doc(uid))))
@@ -1096,8 +1097,12 @@ function gameDeps(card: CardSettings = {starterName: "", encrypt: false}) {
           createdAt: FieldValue.serverTimestamp(),
           finishBy: Timestamp.fromDate(finishBy),
           ...(game.kind === WORD_BOMB_KIND ? {bomb: game.bomb} : {}),
+          ...(game.kind === QUICK_DRAW_KIND ? {live: NEW_LIVE} : {}),
         });
-        if (game.kind === GAME_KIND) {
+        if (game.kind === QUICK_DRAW_KIND) {
+          tx.create(resultsRef(chatId, gameId), {scores: {}, rounds: 0});
+          tx.create(secretsRef(chatId, gameId), {chatId, gameId, pack: game.pack, drewIn: {}});
+        } else if (game.kind === GAME_KIND) {
           const {questions} = game;
           tx.create(resultsRef(chatId, gameId), {questions, scores: {}});
           tx.create(secretsRef(chatId, gameId), {chatId, gameId, questions, picks: {}});
@@ -1135,7 +1140,8 @@ function gameDeps(card: CardSettings = {starterName: "", encrypt: false}) {
         tx.set(wordHistoryRef(chatId), {words, latest, updatedAt: FieldValue.serverTimestamp()});
       },
       setLatest: (chatId, kind, latest) => {
-        tx.set(latestRef(chatId, kind), {latest, updatedAt: FieldValue.serverTimestamp()});
+        // Merged, because Quick Draw also keeps a chat's words there.
+        tx.set(latestRef(chatId, kind), {latest, updatedAt: FieldValue.serverTimestamp()}, {merge: true});
       },
       setStartCount: (uid, state) => {
         tx.set(startCountRef(uid), {...state, updatedAt: FieldValue.serverTimestamp()});
@@ -1194,6 +1200,32 @@ function gameDeps(card: CardSettings = {starterName: "", encrypt: false}) {
       finishGame: (chatId, gameId) => {
         tx.update(gameRef(chatId, gameId), {status: "finished", finishBy: FieldValue.delete()});
       },
+      getWatching: async (chatId, gameId) => Object.fromEntries(
+        (await tx.get(gameRef(chatId, gameId).collection("watching"))).docs
+          .map((doc) => [doc.id, (doc.get("at") as Timestamp).toMillis()]),
+      ),
+      getDrawnWords: async (chatId) => stringList((await tx.get(latestRef(chatId, QUICK_DRAW_KIND))).get("words")),
+      setDrawnWords: (chatId, words) => {
+        tx.set(latestRef(chatId, QUICK_DRAW_KIND), {words, updatedAt: FieldValue.serverTimestamp()}, {merge: true});
+      },
+      setWatching: (chatId, gameId, uid) => {
+        tx.set(gameRef(chatId, gameId).collection("watching").doc(uid), {at: FieldValue.serverTimestamp()});
+      },
+      saveDraw: (chatId, gameId, {live, finishBy, playedIds, secrets}) => {
+        const {endsAt} = live;
+        tx.update(gameRef(chatId, gameId), {
+          live: {...live, ...(endsAt === undefined ? {} : {endsAt: Timestamp.fromMillis(endsAt)})},
+          ...(finishBy ? {finishBy: Timestamp.fromDate(finishBy)} : {}),
+          ...(playedIds ? {playedIds} : {}),
+        });
+        tx.update(resultsRef(chatId, gameId), {scores: live.scores, rounds: live.round});
+        if (secrets) {
+          tx.update(secretsRef(chatId, gameId), {...secrets});
+        }
+      },
+      addDrawGuess: (chatId, gameId, guess) => {
+        tx.create(gameRef(chatId, gameId).collection("guesses").doc(), {...guess, createdAt: FieldValue.serverTimestamp()});
+      },
     })),
   };
 }
@@ -1217,7 +1249,7 @@ async function announceResult({kind, chatId, gameId, title, recipients, winners,
   }
 }
 
-/** Starts a game of Trivia, or today's Word Guess, Gem Blitz, Word Hunt, Links, 2048 Sprint or Sudoku Mini, or a game of Word Bomb, in a chat the caller is in. onMessageCreated tells the others. See games.ts. */
+/** Starts a game of Trivia, or today's Word Guess, Gem Blitz, Word Hunt, Links, 2048 Sprint or Sudoku Mini, or a game of Word Bomb or Quick Draw, in a chat the caller is in. onMessageCreated tells the others. See games.ts. */
 export const startGame = onCall({secrets: [messageKey]}, async (request) => {
   const [starterName, encrypt] = await Promise.all([displayNameFor(request.auth?.uid ?? "", undefined), isEncryptionOn()]);
   const response = await handleStartGame(request, gameDeps({starterName, encrypt}));
@@ -1283,6 +1315,38 @@ export const playWordBomb = onCall(async (request) => {
   return response;
 });
 
+/** Deletes the strokes and guesses of a game of Quick Draw. A failure is only logged: they do no harm. */
+async function cleanUpQuickDraw(chatId: string, gameId: string, beforeRound?: number): Promise<void> {
+  const db = getFirestore();
+  const game = db.collection("chats").doc(chatId).collection("games").doc(gameId);
+  try {
+    if (beforeRound === undefined) {
+      await Promise.all(["strokes", "guesses", "watching"].map((name) => db.recursiveDelete(game.collection(name))));
+      return;
+    }
+    const old = await Promise.all(
+      ["strokes", "guesses"].map((name) => game.collection(name).where("round", "<", beforeRound).get()),
+    );
+    const writer = db.bulkWriter();
+    old.flatMap(({docs}) => docs).forEach(({ref}) => void writer.delete(ref).catch(() => undefined));
+    await writer.close();
+  } catch (error) {
+    logger.warn("cleanUpQuickDraw: could not delete", {
+      chatId, gameId, error: error instanceof Error ? error.message : String(error),
+    });
+  }
+}
+
+/** Joining, guessing and going on in a game of Quick Draw. See quickDrawGame.ts. */
+export const playQuickDraw = onCall(async (request) => {
+  const reply = await handlePlayQuickDraw(request, {...gameDeps(), announce: announceResult, cleanUp: cleanUpQuickDraw});
+  // Never the word or the guess.
+  logger.info("playQuickDraw", {
+    chatId: request.data.chatId, gameId: request.data.gameId, action: request.data.action, round: reply.round,
+  });
+  return reply;
+});
+
 /** Most games ended in one run. The rest end in the next one, five minutes later. */
 const GAMES_PER_RUN = 200;
 
@@ -1300,6 +1364,9 @@ export const finishGames = onSchedule(
       const chatId = doc.ref.parent.parent?.id ?? "";
       try {
         const ending = await finishDueGame(chatId, doc.id, gameDeps());
+        if (doc.get("kind") === QUICK_DRAW_KIND) {
+          await cleanUpQuickDraw(chatId, doc.id);
+        }
         if (ending) {
           await announceResult(ending);
         }

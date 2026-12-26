@@ -158,6 +158,9 @@ function fakeStore(options: {
               state.secrets = {puzzle, solution, startedAt: {}};
               return;
             }
+            if (game.kind === "quickDraw") {
+              throw new Error("quickDraw.test.ts has its own store.");
+            }
             const {questions} = game;
             state.asked.push(asking);
             state.levels.push(game.level);
