@@ -11,7 +11,7 @@ enum SaveButtonPlacement {
     case onTop
 }
 
-/// Saves a photo or video to the photo library: an arrow, a spinner, then a checkmark.
+/// Saves a photo or video to the photo library: the Save icon, a spinner, then a checkmark.
 private struct QuickSaveButton: View {
     let target: MediaViewerTarget
     var isOnPicture = false
@@ -32,8 +32,10 @@ private struct QuickSaveButton: View {
                     ProgressView()
                         .controlSize(.small)
                 } else {
-                    Image(systemName: phase == .saved ? "checkmark" : "arrow.down")
+                    Image(systemName: phase == .saved ? "checkmark" : "square.and.arrow.down")
                         .font(.system(size: 14, weight: .semibold))
+                        // The save symbol is heavier at the bottom, so it looks low in the circle.
+                        .offset(y: phase == .saved ? 0 : -1)
                         .foregroundStyle(isOnPicture || surface.isOverPhoto ? .primary : .secondary)
                 }
             }
