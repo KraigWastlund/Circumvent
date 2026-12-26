@@ -201,11 +201,18 @@ private struct DrawRoundView: View {
                 ? AnyLayout(HStackLayout(alignment: .top, spacing: 16))
                 : AnyLayout(VStackLayout(spacing: 8))
             layout {
-                if !isLow { heading(isTight: isTight) }
+                if !isLow {
+                    heading(isTight: isTight)
+                    // Above the canvas, where no hand is in the way.
+                    if let pills = round.pills { GuessPills(pills: pills) }
+                }
                 DrawingCanvas(round: round, pen: pen, actions: actions)
                     .aspectRatio(1, contentMode: .fit)
                 VStack(alignment: .leading, spacing: 8) {
-                    if isLow { heading(isTight: true) }
+                    if isLow {
+                        heading(isTight: true)
+                        if let pills = round.pills { GuessPills(pills: pills) }
+                    }
                     below(isLow: isLow, isTight: isTight, height: geometry.size.height)
                 }
                 .frame(maxWidth: .infinity)
@@ -229,6 +236,8 @@ private struct DrawRoundView: View {
             announce([round.title, detail].compactMap { $0 }.joined(separator: ". "))
         }
         .onChange(of: round.misses) { if let message = round.message { announce(message) } }
+        // Not what is being typed: every letter read aloud would drown out everything else.
+        .onChange(of: round.pills?.first { $0.state == .wrong }?.spoken) { _, guess in if let guess { announce(guess) } }
         .onChange(of: round.problem) { _, problem in if let problem { announce(problem) } }
         .modifier(StaysAwake())
     }
@@ -290,7 +299,6 @@ private struct DrawRoundView: View {
                 }
             }
             .disabled(!round.canErase)
-            DrawGuesses(guesses: round.guesses, room: QuickDrawContent.shownGuesses)
         case .guesser:
             // On a phone on its side the text field is above the keyboard, whatever else has room.
             if !isLow { DrawGuesses(guesses: round.guesses, room: isTight ? 1 : QuickDrawContent.shownGuesses) }
@@ -307,6 +315,95 @@ private struct DrawRoundView: View {
             ScrollView { DrawScores(scores: round.scores) }
                 .frame(maxHeight: isLow ? .infinity : height * 0.35)
         }
+    }
+}
+
+/// What the others guess and type, for the person who draws. As high when it is empty: the canvas
+/// must not change its size under the finger.
+private struct GuessPills: View {
+    let pills: [GuessPill]
+
+    var body: some View {
+        GuessPillView(pill: GuessPill(id: "", name: " ", text: " ", state: .wrong))
+            .frame(maxWidth: .infinity)
+            .hidden()
+            .overlay {
+                ScrollViewReader { reader in
+                    ScrollView(.horizontal) {
+                        HStack(spacing: 8) {
+                            ForEach(pills) { GuessPillView(pill: $0).transition(.opacity) }
+                        }
+                        .animation(.easeOut(duration: 0.2), value: pills)
+                    }
+                    .scrollIndicators(.hidden)
+                    // The newest are in front.
+                    .onChange(of: pills.first?.id) { _, first in
+                        if let first { reader.scrollTo(first, anchor: .leading) }
+                    }
+                }
+            }
+    }
+}
+
+private struct GuessPillView: View {
+    let pill: GuessPill
+
+    private static let mostWidth: CGFloat = 280
+    private static let amber = Color(red: 1, green: 0.7, blue: 0)
+    private static let green = Color(red: 0.18, green: 0.49, blue: 0.2)
+
+    private var isTyping: Bool { pill.state == .typing }
+
+    private var symbol: String {
+        switch pill.state {
+        case .typing: return "ellipsis"
+        case .wrong: return "xmark"
+        case .right: return "checkmark"
+        }
+    }
+
+    private var fill: Color {
+        switch pill.state {
+        case .typing: return .appSurface.opacity(0.7)
+        case .wrong: return Self.amber
+        case .right: return Self.green
+        }
+    }
+
+    private var ink: Color {
+        switch pill.state {
+        case .typing: return .smallPrint
+        case .wrong: return .black
+        case .right: return .white
+        }
+    }
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+        HStack(spacing: 8) {
+            Image(systemName: symbol)
+                .font(.headline)
+                .symbolEffect(.variableColor.iterative, isActive: isTyping)
+                .frame(width: 22)
+            VStack(alignment: .leading, spacing: 0) {
+                Text(verbatim: pill.name)
+                    .font(.caption.weight(.semibold))
+                Text(verbatim: pill.text)
+                    .font(.title2.weight(isTyping ? .regular : .bold))
+                    .italic(isTyping)
+                    // While typing, the end is what changes.
+                    .truncationMode(isTyping ? .head : .tail)
+            }
+            .lineLimit(1)
+        }
+        .foregroundStyle(ink)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .frame(maxWidth: Self.mostWidth)
+        .background(fill, in: shape)
+        .overlay { shape.strokeBorder(isTyping ? Color.smallPrint : .clear, lineWidth: 1.5) }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(pill.spoken)
     }
 }
 

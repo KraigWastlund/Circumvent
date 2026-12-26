@@ -264,6 +264,12 @@ final class GameRepository: GamePlaying, WordGuessPlaying, GemBlitzPlaying, Word
         } sortedBy: { WrongGuess.isEarlier($0, $1) }
     }
 
+    func drafts(chatId: String, gameId: String, round: Int) -> AsyncStream<[GuessDraft]> {
+        ofRound(round, in: gameRef(chatId: chatId, gameId: gameId).collection("drafts")) {
+            GuessDraft(uid: $0.documentID, data: $0.data())
+        } sortedBy: { $0.uid < $1.uid }
+    }
+
     /// Ends when it can't be read.
     private func ofRound<Value: Sendable>(
         _ round: Int, in collection: CollectionReference, map: @escaping (QueryDocumentSnapshot) -> Value?,
@@ -293,6 +299,11 @@ final class GameRepository: GamePlaying, WordGuessPlaying, GemBlitzPlaying, Word
             parts[start..<min(start + 400, parts.count)].forEach { batch.deleteDocument(strokes.document($0.id)) }
             batch.commit()
         }
+    }
+
+    func setDraft(chatId: String, gameId: String, uid: String, round: Int, text: String?) {
+        let draft = gameRef(chatId: chatId, gameId: gameId).collection("drafts").document(uid)
+        if let text { draft.setData(GuessDraft.data(round: round, text: text)) } else { draft.delete() }
     }
 
     func setWatching(

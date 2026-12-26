@@ -104,6 +104,14 @@ final class QuickDrawTests: XCTestCase {
         XCTAssertTrue(StrokePart.isEarlier(earlier, part))
     }
 
+    func testDraftsAreWhatTheRulesExpect() throws {
+        let data = try example("draft", "data")
+        XCTAssertEqual(GuessDraft.data(round: 3, text: "saus") as NSDictionary, data as NSDictionary)
+        XCTAssertEqual(GuessDraft(uid: "ann", data: data), GuessDraft(uid: "ann", text: "saus"))
+        XCTAssertNil(GuessDraft(uid: "ann", data: ["round": 3, "text": " "]))
+        XCTAssertNil(GuessDraft(uid: "ann", data: ["round": 3]))
+    }
+
     func testDecodesAWrongGuess() throws {
         var data = try example("wrongGuess")
         data["createdAt"] = Date(timeIntervalSince1970: 2)
@@ -189,6 +197,32 @@ final class QuickDrawTests: XCTestCase {
         XCTAssertEqual(try shownRound(game, session: session).parts, [])
     }
 
+    func testOnlyWhoeverDrawsSeesPills() throws {
+        var game = try game("drawingGame")
+        game.playerIds = ["ben", "cat", "ann"]
+        var session = QuickDrawSession(isJoined: true)
+        session.canvas.round = 3
+        session.drafts = [GuessDraft(uid: "ann", text: "ho"), GuessDraft(uid: "cat", text: "boat")]
+        XCTAssertNil(try shownRound(game, session: session).pills)
+        func pills() throws -> [GuessPill]? { try shownRound(game, uid: "ben", session: session).pills }
+        let ann = GuessPill(id: "ann", name: "Ann", text: "ho", state: .typing)
+        XCTAssertEqual(try pills(), [GuessPill(id: "cat", name: "Cat", text: "boat", state: .typing), ann])
+        // Judged, with the draft still there: the same pill, in another color.
+        session.guesses = [WrongGuess(id: "a", uid: "cat", text: "boat")]
+        XCTAssertEqual(try pills(), [ann, GuessPill(id: "cat", name: "Cat", text: "boat", state: .wrong)])
+        let old = GuessPill(id: "guess a", name: "Cat", text: "boat", state: .wrong)
+        session.drafts = [GuessDraft(uid: "cat", text: "s")]
+        XCTAssertEqual(try pills(), [GuessPill(id: "cat", name: "Cat", text: "s", state: .typing), old])
+        game.live?.phase = .reveal
+        game.live?.word = "hot dog"
+        game.live?.winnerId = "cat"
+        XCTAssertEqual(try pills(), [GuessPill(id: "cat", name: "Cat", text: "hot dog", state: .right), old])
+        XCTAssertNil(try shownRound(game, session: session).pills)
+        session.canvas.round = 2
+        game.live?.phase = .drawing
+        XCTAssertEqual(try pills(), [])
+    }
+
     func testBeforeAndAfterTheGame() throws {
         let new = TriviaGame(live: DrawLive())
         XCTAssertEqual(content(new, session: QuickDrawSession()), .loading)
@@ -267,6 +301,9 @@ private final class FakeDrawServer: QuickDrawPlaying {
     var stored: [StrokePart] = []
     var strokeStreams: [AsyncStream<[StrokePart]>.Continuation] = []
     var guessStreams: [AsyncStream<[WrongGuess]>.Continuation] = []
+    var draftStreams: [AsyncStream<[GuessDraft]>.Continuation] = []
+    /// What this person's typing sent; nil for deleting it.
+    var drafts: [String?] = []
 
     static var now: Int { ServerClock.uptime() + serverAhead }
 
@@ -299,6 +336,18 @@ private final class FakeDrawServer: QuickDrawPlaying {
             guessStreams.append(continuation)
             return stream
         }
+    }
+
+    nonisolated func drafts(chatId: String, gameId: String, round: Int) -> AsyncStream<[GuessDraft]> {
+        MainActor.assumeIsolated {
+            let (stream, continuation) = AsyncStream<[GuessDraft]>.makeStream()
+            draftStreams.append(continuation)
+            return stream
+        }
+    }
+
+    nonisolated func setDraft(chatId: String, gameId: String, uid: String, round: Int, text: String?) {
+        MainActor.assumeIsolated { drafts.append(text) }
     }
 
     nonisolated func sendStroke(chatId: String, gameId: String, part: StrokePart) {
@@ -609,6 +658,92 @@ final class QuickDrawPlayTests: XCTestCase {
         XCTAssertEqual(play.session.misses, 1)
         play.type(String(repeating: "a", count: 60))
         XCTAssertEqual(play.session.typed.count, QuickDraw.maxGuessLength)
+        play.setHere(false)
+    }
+
+    func testSharesWhatIsTypedNowAndThen() async {
+        server.draw("ben")
+        let play = open(.init(draft: 100, retry: 40, nextDevice: 5))
+        play.setHere(true)
+        await wait { play.session.isJoined }
+        for text in ["b", "be", "bea", "be"] { play.type(text) }
+        XCTAssertEqual(server.drafts, ["b"], "The first at once, the others wait")
+        await wait { self.server.drafts.count == 2 }
+        XCTAssertEqual(server.drafts, ["b", "be"], "Only the latest")
+        play.type("be ")
+        await settle(150)
+        XCTAssertEqual(server.drafts.count, 2)
+        play.type("")
+        XCTAssertEqual(server.drafts, ["b", "be", nil])
+        await settle(150)
+
+        // A sent guess stays until it was judged.
+        server.drafts = []
+        server.correct = false
+        server.delay = 200
+        play.type("boat")
+        play.guess()
+        await settle(120)
+        XCTAssertEqual(server.drafts, ["boat"])
+        await wait { self.server.drafts == ["boat", nil] }
+        await settle(150)
+        // Unless the next one is on its way by then.
+        server.drafts = []
+        play.type("ship")
+        play.guess()
+        play.type("s")
+        await wait { play.session.misses == 2 }
+        await settle(150)
+        XCTAssertEqual(server.drafts, ["ship", "s"])
+
+        // It goes with the round, and nothing is written between rounds.
+        server.game.live?.phase = .reveal
+        XCTAssertEqual(server.drafts, ["ship", "s", nil])
+        play.type("late")
+        server.draw("ben", round: 2)
+        await settle(150)
+        XCTAssertEqual(server.drafts.count, 3)
+        play.type("x")
+        play.setHere(false)
+        XCTAssertEqual(server.drafts.suffix(2), ["x", nil])
+        // What is still in the box shows again.
+        play.setHere(true)
+        await wait { play.session.isJoined }
+        XCTAssertEqual(server.drafts.last, "x")
+        play.setHere(false)
+        XCTAssertTrue(server.draftStreams.isEmpty, "Only the drawer may look")
+    }
+
+    func testARightGuessStaysUntilTheRoundIsOver() async {
+        server.draw("ben")
+        server.correct = true
+        let play = open(.init(draft: 10, retry: 40, nextDevice: 5))
+        play.setHere(true)
+        await wait { play.session.isJoined }
+        play.type("cat")
+        play.guess()
+        await settle(80)
+        XCTAssertEqual(server.drafts, ["cat"])
+        server.game.live?.phase = .reveal
+        XCTAssertEqual(server.drafts, ["cat", nil])
+        play.setHere(false)
+        XCTAssertEqual(server.drafts.count, 2)
+    }
+
+    func testTheDrawerSeesWhatTheOthersType() async {
+        let play = await openDrawing()
+        await wait { self.server.draftStreams.count == 1 }
+        server.draftStreams.last?.yield([GuessDraft(uid: "ann", text: "me"), GuessDraft(uid: "ben", text: "bo")])
+        await wait { play.session.drafts == [GuessDraft(uid: "ben", text: "bo")] }
+        play.type("cat")
+        XCTAssertEqual(server.drafts, [])
+        server.game.live?.phase = .reveal
+        XCTAssertEqual(play.session.drafts, [])
+        server.draw("ann", round: 2)
+        await wait { self.server.draftStreams.count == 2 }
+        server.draw("ben", round: 3)
+        await settle(80)
+        XCTAssertEqual(server.draftStreams.count, 2)
         play.setHere(false)
     }
 
