@@ -250,12 +250,14 @@ rules_version = '2';
 //   - rematchGameId: string (only once someone tapped Play Again): the game that came of it, so
 //       everyone who taps it gets the same one. It can be deleted.
 //   - bomb: map (Word Bomb only): how the game stands, live for every member of the chat. See
-//       `Bomb` in functions/src/wordBomb.ts. Such a game has no results and no secrets.
+//       `Bomb` in functions/src/wordBomb.ts. Before the first round, host is who starts it. Such a game has no results and no secrets.
 //   - live: map (only in a game of Quick Draw): how it stands. phase ('waiting' | 'drawing' |
 //       'reveal'), round and rounds (ints), scores and streaks (maps of uid -> int). From the first
 //       drawing on, except while waiting: drawerId, endsAt (timestamp, when the phase is over), and
 //       lengths (list of ints, the letters of each word). In the reveal also word, points (map of
-//       uid -> int, what the round brought), and winnerId (missing when nobody guessed it).
+//       uid -> int, what the round brought), and winnerId (missing when nobody guessed it). Before
+//       the first round lobby: host (uid or null, who starts the game), here (uids of everyone
+//       waiting) and hosts (those whose app can start it).
 //
 // Subcollection: chats/{chatId}/games/{gameId}/strokes (only in a game of Quick Draw)
 // Document ID: {round}_{stroke}_{part}

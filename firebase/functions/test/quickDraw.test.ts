@@ -100,6 +100,7 @@ function table({members = ["ann", "ben", "cat"], isGroup = true}: {members?: str
         getDrawnWords: () => read(state.words),
         setDrawnWords: (_: string, words: string[]) => later(() => { state.words = words; }),
         setWatching: (_: string, _game: string, uid: string) => later(() => { state.watching[uid] = state.now; }),
+        stopWatching: (_: string, _game: string, uid: string) => later(() => { delete state.watching[uid]; }),
         saveDraw: (_: string, _game: string, {live, finishBy, playedIds, secrets}: Parameters<QuickDrawTransaction["saveDraw"]>[2]) => later(() => {
           state.live = live;
           state.finishBy = finishBy?.getTime() ?? state.finishBy;
@@ -125,7 +126,10 @@ function table({members = ["ann", "ben", "cat"], isGroup = true}: {members?: str
     uids.forEach((uid) => { state.watching[uid] = state.now; });
     return next(uids[0]);
   };
-  return {state, deps, start, join, next, guess, passTime};
+  /** What an app that has the lobby asks for. */
+  const lobby = (uid: string, action: "join" | "next" | "start") => play(uid, {action, lobby: true});
+  const leave = (uid: string) => play(uid, {action: "leave"});
+  return {state, deps, start, join, next, guess, passTime, lobby, leave};
 }
 
 async function begun(...uids: string[]) {
@@ -190,6 +194,90 @@ describe("the points and turns of Doodle Guess", () => {
     assert.equal(GAME_TEXTS.quickDraw.name, contract.chatPreview);
     assert.deepEqual(drawWinnersOf(["ann", "ben"], {ann: 0}), []);
     assert.deepEqual(drawWinnersOf(["ann", "ben", "cat"], {ann: 5, cat: 5}), ["ann", "cat"]);
+  });
+});
+
+describe("the lobby of Doodle Guess", () => {
+  it("fills up until the host starts the game", async () => {
+    const {state, start, lobby} = table();
+    await start();
+    await lobby("ann", "join");
+    await refused(lobby("ann", "start"), "needsPlayers");
+    await lobby("ben", "join");
+    assert.deepEqual(state.live, contract.lobbyGame.live);
+    await lobby("cat", "join");
+    await lobby("ben", "next");
+    assert.deepEqual([state.live.round, state.live.lobby?.here], [0, ["ann", "ben", "cat"]]);
+    assert.equal(state.finishBy, START + 24 * 60 * 60 * 1000);
+    await refused(lobby("ben", "start"), "notHost");
+    assert.equal((await lobby("ann", "start")).word, state.secrets.word);
+    assert.deepEqual([state.live.phase, state.live.round, state.live.lobby], ["drawing", 1, undefined]);
+    assert.deepEqual(state.playedIds, ["ann", "ben", "cat"]);
+    // Tapped twice.
+    await lobby("ann", "start");
+    assert.equal(state.live.round, 1);
+  });
+
+  it("makes the next one the host when the host leaves, and gives it back", async () => {
+    const {state, start, lobby, leave} = table();
+    await start();
+    for (const uid of ["ann", "ben", "cat"]) {
+      await lobby(uid, "join");
+    }
+    await leave("ann");
+    assert.deepEqual(state.live.lobby, {host: "ben", here: ["ben", "cat"], hosts: ["ben", "cat"]});
+    await lobby("ann", "join");
+    assert.equal(state.live.lobby?.host, "ann");
+    // Ann's and Ben's phones ran out of power.
+    state.now += WATCHING_MS;
+    state.watching.cat = state.now;
+    await lobby("cat", "next");
+    assert.deepEqual(state.live.lobby, {host: "cat", here: ["cat"], hosts: ["cat"]});
+    await lobby("ben", "join");
+    await lobby("cat", "start");
+    assert.equal(state.live.round, 1);
+  });
+
+  it("makes whoever came first the host while the starter isn't there", async () => {
+    const {state, start, lobby, leave} = table();
+    await start("cat");
+    await lobby("ben", "join");
+    await lobby("ann", "join");
+    assert.equal(state.live.lobby?.host, "ben");
+    await lobby("cat", "join");
+    assert.equal(state.live.lobby?.host, "cat");
+    await leave("cat");
+    await leave("ben");
+    await leave("ann");
+    assert.deepEqual(state.live.lobby, {host: null, here: [], hosts: []});
+    await refused(leave("eve"), "permission-denied");
+  });
+
+  it("still begins by itself when nobody's app has the button", async () => {
+    const {state, start, join, next, lobby, leave} = table();
+    await start();
+    await join("ann");
+    await lobby("ben", "join");
+    await join("cat");
+    // Ann's app is an older one.
+    assert.deepEqual([state.live.round, state.live.lobby?.host], [0, "ben"]);
+    await next("ann");
+    assert.equal(state.live.round, 0);
+    await leave("ben");
+    assert.deepEqual([state.live.round, state.live.lobby?.host], [0, null]);
+    await next("ann");
+    assert.equal(state.live.round, 1);
+  });
+
+  it("has no lobby after the first round", async () => {
+    const {state, lobby, leave, passTime} = await begun("ann", "ben");
+    await leave("ben");
+    assert.deepEqual([state.live.phase, Object.keys(state.watching)], ["drawing", ["ann"]]);
+    await passTime("ann");
+    await passTime("ann");
+    assert.equal(state.live.phase, "waiting");
+    await lobby("ben", "join");
+    assert.deepEqual([state.live.round, state.live.phase], [2, "drawing"]);
   });
 });
 
