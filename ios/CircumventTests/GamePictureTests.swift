@@ -274,6 +274,7 @@ final class GamePictureTests: XCTestCase {
         case .gemBlitz: return .gemBlitz(gameId: id)
         case .wordHunt: return .wordHunt(gameId: id)
         case .links: return .links(gameId: id)
+        case .sprint2048: return .sprint2048(gameId: id)
         }
     }
 

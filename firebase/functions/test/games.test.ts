@@ -29,6 +29,7 @@ import {
 } from "../src/games";
 import {gemScoreOf} from "../src/gemBlitz";
 import {puzzleFor, MAX_MISTAKES} from "../src/links";
+import {SPRINT_MS} from "../src/sprint2048";
 import {ANSWERS} from "../src/wordGuessWords";
 import {HUNT_MS, wordsIn} from "../src/wordHunt";
 
@@ -138,6 +139,11 @@ function fakeStore(options: {
               state.secrets = {groups, words, startedAt: {}, guesses: {}};
               return;
             }
+            if (game.kind === "sprint2048") {
+              state.results = {seed: game.seed, scores: {}, topTiles: {}};
+              state.secrets = {seed: game.seed, startedAt: {}};
+              return;
+            }
             const {questions} = game;
             state.asked.push(asking);
             state.levels.push(game.level);
@@ -185,6 +191,12 @@ function fakeStore(options: {
           change("game", (game) => ({playedIds: [...game.playedIds as string[], uid]}));
           change("results", ({patterns, seconds}) => ({
             patterns: {...patterns as Data, [uid]: marks}, seconds: {...seconds as Data, [uid]: taken},
+          }));
+        },
+        saveSprint: (_chat, _game, uid, {score, topTile}) => {
+          change("game", (game) => ({playedIds: [...game.playedIds as string[], uid]}));
+          change("results", ({scores, topTiles}) => ({
+            scores: {...scores as Data, [uid]: score}, topTiles: {...topTiles as Data, [uid]: topTile},
           }));
         },
         finishGame: () => change("game", () => ({status: "finished", finishBy: undefined})),
@@ -1132,5 +1144,116 @@ describe("Links", () => {
     await sendAll(late, "ann", allWrong);
     late.state.now += GAME_LENGTH_MS;
     assert.deepEqual(await finishDueGame("chat1", "game1", late.deps), {...ending, recipients: ["ann"], winners: [], score: 0});
+  });
+});
+
+describe("2048 Sprint", () => {
+  const sprint = contract.sprint2048;
+  const {seed} = sprint.newResults;
+  const {moves, score} = sprint.submitGame.request;
+  /** Leads to the seed of the examples. */
+  const random = () => (seed + 0.5) / 2 ** 32;
+  const startSprint = (store: ReturnType<typeof fakeStore>, uid = "ann") => (
+    handleStartGame(as(uid, {kind: "sprint2048"}), {...store.deps, random})
+  );
+  const startedSprint = async (options: Parameters<typeof fakeStore>[0] = {}) => {
+    const store = fakeStore(options);
+    await startSprint(store);
+    return store;
+  };
+  const send = (store: ReturnType<typeof fakeStore>, uid: string, data: Data = {moves, score}) => (
+    handleSubmitGame(as(uid, data), store.deps)
+  );
+
+  it("goes from the seed to the result, in the agreed shapes", async () => {
+    // Without any Trivia questions.
+    const store = fakeStore({members: ["ann", "ben"], bankSizes: {easy: 0, medium: 0, hard: 0}});
+    assert.deepEqual(await handleStartGame({auth: {uid: "ann"}, data: sprint.startGame.request}, {...store.deps, random}), sprint.startGame.reply);
+    assert.deepEqual(store.state.results, sprint.newResults);
+    assert.deepEqual(await store.join("ann"), sprint.joinGame.replyBeforePlaying);
+    assert.deepEqual(store.state.secrets, {seed, startedAt: sprint.secrets.startedAt});
+    assert.deepEqual(await handleSubmitGame({auth: {uid: "ann"}, data: sprint.submitGame.request}, store.deps), sprint.submitGame.reply);
+    // Ben still sees nothing of what Ann reached.
+    assert.deepEqual(await store.join("ben"), sprint.joinGame.replyBeforePlaying);
+    await send(store, "ben", {moves: moves.slice(0, 20)});
+    assert.deepEqual(store.state.results, sprint.results);
+    assert.deepEqual(await store.join("ann"), sprint.joinGame.replyAfterPlaying);
+  });
+
+  it("lets the time run on from the first call", async () => {
+    const store = await startedSprint();
+    const msLeft = async (uid: string) => (await store.join(uid) as {msLeft: number}).msLeft;
+    assert.equal(await msLeft("ann"), SPRINT_MS);
+    store.state.now += 30_000;
+    assert.equal(await msLeft("ann"), SPRINT_MS - 30_000);
+    assert.equal(await msLeft("ben"), SPRINT_MS);
+    store.state.now += SPRINT_MS;
+    assert.equal(await msLeft("ann"), 0);
+    // Moves made in time still count when they couldn't be sent before.
+    assert.equal((await send(store, "ann")).result.score, score);
+  });
+
+  it("works out the score itself, and counts it once", async () => {
+    const store = await startedSprint();
+    await store.join("ann");
+    const {result} = await send(store, "ann", {moves, score: 999_999});
+    assert.equal(result.score, score);
+    assert.deepEqual(await send(store, "ann", {moves: [], score: 0}), {result});
+    assert.deepEqual(store.state.game?.playedIds, ["ann"]);
+  });
+
+  it("refuses moves that don't fit, and keeps the place for another try", async () => {
+    const store = await startedSprint();
+    await refused(send(store, "ann"), "notJoined");
+    await store.join("ann");
+    for (const wrong of [undefined, "3", [...moves, 4], Array(100).fill(0), Array(2001).fill(0)]) {
+      await rejectsWith(send(store, "ann", {moves: wrong, score}), "invalid-argument");
+    }
+    await rejectsWith(store.guess("ann", "apple", 0), "invalid-argument");
+    assert.deepEqual(store.state.game?.playedIds, []);
+    // Nobody has to make a move before the time is up.
+    assert.equal((await send(store, "ann", {moves: []})).result.score, 0);
+  });
+
+  it("gives a chat one game a day, apart from the other games", async () => {
+    const store = await startedSprint({members: ["ann", "ben"]});
+    assert.deepEqual(store.state.latest, {sprint2048: {day: "2026-01-01", gameId: "game1"}});
+    assert.deepEqual(await startSprint(store, "ben"), sprint.startGame.replyWhenStarted);
+    await store.join("ann");
+    await send(store, "ann");
+    assert.deepEqual(await startSprint(store, "ann"), sprint.startGame.replyWhenPlayed);
+    store.state.card!.deleted = true;
+    await assert.rejects(startSprint(store), /Today's 2048 Sprint was deleted/);
+    assert.deepEqual(await store.startWord(), {gameId: "game1"});
+    store.state.now += GAME_LENGTH_MS;
+    assert.deepEqual(await startSprint(store), sprint.startGame.reply);
+  });
+
+  it("is refused once it ended, its card is deleted or the chat is blocked", async () => {
+    const store = await startedSprint({members: ["ann", "ben"], chat: {isGroup: false}});
+    await store.join("ann");
+    store.state.blocks = {ben: ["ann"]};
+    await refused(send(store, "ann"), "unavailable");
+    store.state.blocks = {};
+    store.state.game!.status = "finished";
+    await refused(send(store, "ann"), "ended");
+    store.state.card!.deleted = true;
+    await refused(send(store, "ann"), "deleted");
+  });
+
+  it("announces the winners when the last one has played or the day is over", async () => {
+    const store = await startedSprint({members: ["ann", "ben"], chat: {title: undefined}});
+    for (const uid of ["ann", "ben"]) {
+      await store.join(uid);
+      await send(store, uid);
+    }
+    const ending = {kind: "sprint2048", chatId: "chat1", gameId: "game1", title: "2048 Sprint", score};
+    assert.deepEqual(store.state.announced, [{...ending, recipients: ["ann"], winners: ["ann", "ben"]}]);
+
+    const late = await startedSprint({chat: {title: undefined}});
+    await late.join("ann");
+    await send(late, "ann");
+    late.state.now += GAME_LENGTH_MS;
+    assert.deepEqual(await finishDueGame("chat1", "game1", late.deps), {...ending, recipients: ["ann"], winners: ["ann"]});
   });
 });

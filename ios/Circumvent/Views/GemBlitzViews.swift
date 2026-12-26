@@ -497,8 +497,11 @@ private struct GemPopupView: View {
 
 // MARK: - Results
 
-private struct GemBlitzResultsView: View {
+/// Also for 2048 Sprint.
+struct GemBlitzResultsView: View {
     let results: GemBlitzContent.Results
+    /// Under the "Scores" title.
+    var scoresNote: String?
 
     var body: some View {
         ScrollView {
@@ -520,6 +523,10 @@ private struct GemBlitzResultsView: View {
                         Text("Scores")
                             .font(.headline)
                             .accessibilityAddTraits(.isHeader)
+                        if let scoresNote {
+                            Text(scoresNote)
+                                .foregroundStyle(Color.smallPrint)
+                        }
                         PlayerScoreList(scores: results.scores)
                             .modifier(GameResultPanel())
                     }

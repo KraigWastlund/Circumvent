@@ -2,8 +2,8 @@
  * Pure logic for games in a chat. In Trivia everyone in the chat can answer the same 10
  * questions; in Word Guess they all look for the same word (see wordGuess.ts); in Gem Blitz they
  * all get the same board (see gemBlitz.ts); in Word Hunt the same letters (see wordHunt.ts); in
- * Links the same words to sort into groups (see links.ts). Each
- * plays in their own time within a day. The app can't write any of it, so nobody can see an answer before
+ * Links the same words to sort into groups (see links.ts); in 2048 Sprint the same tiles (see
+ * sprint2048.ts). Each plays in their own time within a day. The app can't write any of it, so nobody can see an answer before
  * playing or change a score. Firestore access is injected, as in groupInvites.ts; index.ts wires
  * it to the Admin SDK.
  *
@@ -48,6 +48,15 @@ import {
   type RateLimitState,
 } from "./members";
 import {mutedUids, stringList} from "./push";
+import {
+  SPRINT_KIND,
+  SPRINT_NAME,
+  sprintCardText,
+  sprintMsLeft,
+  sprintOf,
+  sprintResultText,
+  type Sprint,
+} from "./sprint2048";
 import {memberLabel} from "./systemMessages";
 import {
   boardOf,
@@ -98,7 +107,7 @@ export const START_RATE_LIMIT = 10;
 export const START_RATE_WINDOW_MS = 60 * 60 * 1000;
 
 /** The kinds a chat gets one of a day, whose latest game is all that is kept of them. */
-export type DailyKind = typeof GEM_BLITZ_KIND | typeof WORD_HUNT_KIND | typeof LINKS_KIND;
+export type DailyKind = typeof GEM_BLITZ_KIND | typeof WORD_HUNT_KIND | typeof LINKS_KIND | typeof SPRINT_KIND;
 export type GameKind = typeof GAME_KIND | typeof WORD_GUESS_KIND | DailyKind;
 export type Difficulty = typeof DIFFICULTIES[number];
 export type GameLevel = keyof typeof LEVELS;
@@ -166,6 +175,19 @@ export interface LinksResult {
   seconds: Record<string, number>;
   finished: boolean;
 }
+
+/** What someone gets once no move is left in their 2048 Sprint, or their time is up. */
+export interface SprintResult {
+  score: number;
+  /** Everyone's so far. */
+  scores: Record<string, number>;
+  /** The highest tile of everyone so far. */
+  topTiles: Record<string, number>;
+  finished: boolean;
+}
+
+/** What submitGame can reply with. */
+export type SubmitResult = GameResult | GemResult | HuntResult | SprintResult;
 
 /** How a game of Links stands for one person. The board is the whole one every time. */
 export type LinksState = {board: LinksBoard} | {result: LinksResult};
@@ -364,6 +386,7 @@ export const GAME_TEXTS: Record<GameKind, {
   [GEM_BLITZ_KIND]: {name: GEM_BLITZ_NAME, card: gemCardText, result: gemResultText},
   [WORD_HUNT_KIND]: {name: WORD_HUNT_NAME, card: huntCardText, result: huntResultText},
   [LINKS_KIND]: {name: LINKS_NAME, card: linksCardText, result: linksResultText},
+  [SPRINT_KIND]: {name: SPRINT_NAME, card: sprintCardText, result: sprintResultText},
 };
 
 // ---------------------------------------------------------------
@@ -376,6 +399,7 @@ export type NewGame = {chatId: string; starterUid: string; finishBy: Date} & (
   | {kind: typeof GEM_BLITZ_KIND; seed: number}
   | {kind: typeof WORD_HUNT_KIND; grid: string[]}
   | {kind: typeof LINKS_KIND; groups: LinksGroup[]; words: string[]}
+  | {kind: typeof SPRINT_KIND; seed: number}
 );
 
 /** Like every Firestore transaction: all reads come before the first write. */
@@ -412,13 +436,15 @@ export interface GameTransaction {
   savePattern(chatId: string, gameId: string, uid: string, marks: string[]): void;
   /** Counts someone as having played Gem Blitz. */
   saveScore(chatId: string, gameId: string, uid: string, score: number): void;
-  /** Keeps when someone's time at Word Hunt or Links began, in milliseconds. */
+  /** Keeps when someone's time at Word Hunt, Links or 2048 Sprint began, in milliseconds. */
   saveStart(chatId: string, gameId: string, uid: string, startedAt: number): void;
   /** Counts someone as having played Word Hunt. */
   saveHunt(chatId: string, gameId: string, uid: string, hunt: Hunt): void;
   saveLinksGuesses(chatId: string, gameId: string, uid: string, guesses: LinksGuess[]): void;
   /** Counts someone as having played Links. */
   saveLinks(chatId: string, gameId: string, uid: string, patterns: string[], seconds: number): void;
+  /** Counts someone as having played 2048 Sprint. */
+  saveSprint(chatId: string, gameId: string, uid: string, sprint: Sprint): void;
   /** Ends the game, so finishDueGame doesn't find it again. */
   finishGame(chatId: string, gameId: string): void;
 }
@@ -515,7 +541,16 @@ interface LinksContent {
   seconds: Record<string, number>;
 }
 
-type GameContent = TriviaContent | WordContent | GemContent | HuntContent | LinksContent;
+interface SprintContent {
+  kind: typeof SPRINT_KIND;
+  seed: number;
+  /** When each player's time began, in milliseconds. */
+  startedAt: Record<string, number>;
+  scores: Record<string, number>;
+  topTiles: Record<string, number>;
+}
+
+type GameContent = TriviaContent | WordContent | GemContent | HuntContent | LinksContent | SprintContent;
 
 function contentOf(game: Data, results: Data, secrets: Data): GameContent {
   if (game.kind === GEM_BLITZ_KIND) {
@@ -540,6 +575,15 @@ function contentOf(game: Data, results: Data, secrets: Data): GameContent {
       guesses: secrets.guesses as Record<string, LinksGuess[]>,
       patterns: results.patterns as Record<string, string[]>,
       seconds: results.seconds as Record<string, number>,
+    };
+  }
+  if (game.kind === SPRINT_KIND) {
+    return {
+      kind: SPRINT_KIND,
+      seed: secrets.seed as number,
+      startedAt: secrets.startedAt as Record<string, number>,
+      scores: results.scores as Record<string, number>,
+      topTiles: results.topTiles as Record<string, number>,
     };
   }
   return game.kind === WORD_GUESS_KIND
@@ -594,6 +638,10 @@ function huntResultFor(uid: string, game: OpenedGame, content: HuntContent): Hun
     : undefined;
 }
 
+function sprintResultFor(uid: string, game: OpenedGame, {scores, topTiles}: SprintContent): SprintResult | undefined {
+  return game.playedIds.includes(uid) ? {score: scores[uid], scores, topTiles, finished: game.isFinished} : undefined;
+}
+
 /** The board of someone who is still guessing, or the result of someone who is done. */
 function wordStateFor(uid: string, game: OpenedGame, {word, guesses, patterns}: WordContent): WordState {
   const board = boardOf(guesses[uid] ?? [], word);
@@ -612,7 +660,7 @@ function linksStateFor(uid: string, game: OpenedGame, content: LinksContent, now
 }
 
 /** What the winners of any kind of game are worked out from. */
-type Outcome = Pick<TriviaContent | GemContent | HuntContent, "kind" | "scores">
+type Outcome = Pick<TriviaContent | GemContent | HuntContent | SprintContent, "kind" | "scores">
   | Pick<WordContent, "kind" | "patterns">
   | Pick<LinksContent, "kind" | "patterns" | "seconds">;
 
@@ -697,13 +745,14 @@ async function todaysGame(
 }
 
 function isDailyKind(kind: unknown): kind is DailyKind {
-  return kind === GEM_BLITZ_KIND || kind === WORD_HUNT_KIND || kind === LINKS_KIND;
+  return kind === GEM_BLITZ_KIND || kind === WORD_HUNT_KIND || kind === LINKS_KIND || kind === SPRINT_KIND;
 }
 
 /** What everyone in a chat gets to play with that day. */
 function newContent(kind: DailyKind, chatId: string, day: string, random: () => number) {
   switch (kind) {
   case GEM_BLITZ_KIND:
+  case SPRINT_KIND:
     return {kind, seed: Math.floor(random() * SEED_LIMIT)};
   case WORD_HUNT_KIND:
     return {kind, grid: newGrid(random)};
@@ -785,13 +834,14 @@ export async function handleStartGame(request: CallableRequestLike, deps: GameDe
  * Gem Blitz it returns the seed, which the whole game follows from. In Word Hunt it returns the
  * grid and how much time is left: the 90 seconds begin with the first call and don't stop, so
  * closing the app gives nobody more time to look. In Links it returns the board so far, and the
- * first call starts the time as well.
+ * first call starts the time as well. In 2048 Sprint it returns the seed and how much of the 3
+ * minutes is left.
  */
 export async function handleJoinGame(
   request: CallableRequestLike,
   deps: GameDeps,
 ): Promise<{questions: Array<Omit<Question, "answer">>} | {seed: number} | {grid: string[]; msLeft: number}
-  | {result: GameResult | GemResult | HuntResult} | WordState | LinksState> {
+  | {seed: number; msLeft: number} | {result: SubmitResult} | WordState | LinksState> {
   const {uid, chatId, gameId} = parseGame(request);
   return deps.runTransaction(async (tx) => {
     const game = await openGame(tx, chatId, gameId, uid);
@@ -806,6 +856,8 @@ export async function handleJoinGame(
         return {result: huntResultFor(uid, game, content)!};
       case LINKS_KIND:
         return linksStateFor(uid, game, content, deps.now().getTime());
+      case SPRINT_KIND:
+        return {result: sprintResultFor(uid, game, content)!};
       default:
         return {result: resultFor(uid, game, content)!};
       }
@@ -841,6 +893,14 @@ export async function handleJoinGame(
         tx.saveStart(chatId, gameId, uid, now);
       }
       return linksStateFor(uid, game, content, now);
+    }
+    case SPRINT_KIND: {
+      const now = deps.now().getTime();
+      const startedAt = content.startedAt[uid];
+      if (startedAt === undefined) {
+        tx.saveStart(chatId, gameId, uid, now);
+      }
+      return {seed: content.seed, msLeft: sprintMsLeft(startedAt ?? now, now)};
     }
     default:
       return {questions: content.questions.map(({text, choices}) => ({text, choices}))};
@@ -917,17 +977,48 @@ async function submitHunt(
   };
 }
 
+async function submitSprint(
+  tx: GameTransaction,
+  game: OpenedGame,
+  content: SprintContent,
+  {uid, chatId, gameId, body}: ReturnType<typeof parseGame>,
+): Promise<{result: SprintResult; ending?: GameEnding}> {
+  const earlier = sprintResultFor(uid, game, content);
+  if (earlier) {
+    return {result: earlier};
+  }
+  await requireTurn(tx, game, uid);
+  // Plays the moves again. What the app says the score is doesn't count.
+  const sprint = sprintOf(content.seed, body.moves);
+  if (!sprint) {
+    throw new HttpsError("invalid-argument", "These moves don't fit this game.");
+  }
+  const {score, topTile} = sprint;
+  const playedIds = [...game.playedIds, uid];
+  const scores = {...content.scores, [uid]: score};
+  const topTiles = {...content.topTiles, [uid]: topTile};
+  const finished = !canSomeoneStillPlay(game.activeIds, game.playerIds, playedIds);
+  tx.saveSprint(chatId, gameId, uid, sprint);
+  if (finished) {
+    tx.finishGame(chatId, gameId);
+  }
+  return {
+    result: {score, scores, topTiles, finished},
+    ending: finished ? endingOf(chatId, gameId, game.chat, playedIds, {kind: SPRINT_KIND, scores}, uid) : undefined,
+  };
+}
+
 /**
  * Counts someone's answers, moves or words once, and ends the game when there is nobody left to
- * wait for. Words may come after the 90 seconds: the app stops taking new ones by itself, and
- * without a connection it can only send them later.
+ * wait for. The words of Word Hunt and the moves of 2048 Sprint may come after the time is up:
+ * the app stops taking new ones by itself, and without a connection it can only send them later.
  */
 export async function handleSubmitGame(
   request: CallableRequestLike,
   deps: SubmitDeps,
-): Promise<{result: GameResult | GemResult | HuntResult}> {
+): Promise<{result: SubmitResult}> {
   const {uid, chatId, gameId, body} = parseGame(request);
-  const {result, ending} = await deps.runTransaction<{result: GameResult | GemResult | HuntResult; ending?: GameEnding}>(async (tx) => {
+  const {result, ending} = await deps.runTransaction<{result: SubmitResult; ending?: GameEnding}>(async (tx) => {
     const game = await openGame(tx, chatId, gameId, uid);
     const {content} = game;
     if (content.kind === WORD_GUESS_KIND || content.kind === LINKS_KIND) {
@@ -935,6 +1026,9 @@ export async function handleSubmitGame(
     }
     if (content.kind === WORD_HUNT_KIND) {
       return submitHunt(tx, game, content, {uid, chatId, gameId, body});
+    }
+    if (content.kind === SPRINT_KIND) {
+      return submitSprint(tx, game, content, {uid, chatId, gameId, body});
     }
     const earlier = content.kind === GEM_BLITZ_KIND ? gemResultFor(uid, game, content) : resultFor(uid, game, content);
     if (earlier) {
@@ -1112,7 +1206,7 @@ function storedOutcome(kind: unknown, results: Data | undefined): Outcome {
     return {kind, patterns, seconds: (results?.seconds ?? {}) as Record<string, number>};
   }
   return {
-    kind: kind === GEM_BLITZ_KIND || kind === WORD_HUNT_KIND ? kind : GAME_KIND,
+    kind: kind === GEM_BLITZ_KIND || kind === WORD_HUNT_KIND || kind === SPRINT_KIND ? kind : GAME_KIND,
     scores: (results?.scores ?? {}) as Record<string, number>,
   };
 }
