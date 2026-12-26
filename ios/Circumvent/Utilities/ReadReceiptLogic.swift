@@ -112,6 +112,24 @@ enum ReadReceiptLogic {
         latestOutgoing(in: messages, currentUid: currentUid)?.id == message.id
     }
 
+    /// The members who played a voice message, in the same order as the readers.
+    static func players(of message: Message, chat: Chat) -> [String] {
+        chat.memberIds.filter { $0 != message.senderId && message.playedAt[$0] != nil }
+    }
+
+    /// `messages` without who played them, except where that shows: on the latest outgoing one.
+    /// For telling whether something visible changed.
+    static func withVisiblePlays(_ messages: [Message], currentUid: String) -> [Message] {
+        guard messages.contains(where: { !$0.playedAt.isEmpty }) else { return messages }
+        let latestId = latestOutgoing(in: messages, currentUid: currentUid)?.id
+        return messages.map { message in
+            guard message.id != latestId, !message.playedAt.isEmpty else { return message }
+            var message = message
+            message.playedAt = [:]
+            return message
+        }
+    }
+
     static func deliveryStatus(
         for message: Message,
         messages: [Message],
@@ -123,6 +141,8 @@ enum ReadReceiptLogic {
         return readersOfLatestOutgoing(messages: messages, chat: chat, currentUid: currentUid).isEmpty ? .delivered : .read
     }
 
+    /// "Read by Brenda" for text. Photos, videos and GIFs without text say "Seen by Brenda", and so
+    /// does a voice message until someone listened to it; from then on it says "Played by Brenda".
     static func statusText(
         for message: Message,
         messages: [Message],
@@ -136,19 +156,26 @@ enum ReadReceiptLogic {
         if status == .sending {
             return "Sending…"
         }
+        let players = message.isVoice ? players(of: message, chat: chat) : []
+        // Before "Delivered": the read marker can arrive after the play, or not at all.
+        if !players.isEmpty {
+            return receiptText("Played", uids: players, chat: chat, names: names)
+        }
         if status == .delivered {
             return "Delivered"
         }
-        if !chat.isGroup {
-            return "Read"
-        }
-        let readerNames = readersOfLatestOutgoing(messages: messages, chat: chat, currentUid: currentUid)
-            .compactMap { names[$0] }
-            .filter { !$0.isEmpty }
-        if readerNames.isEmpty {
-            return "Read"
-        }
-        return "Read by \(readerNames.joined(separator: ", "))"
+        return receiptText(
+            message.isVoice || message.isMediaOnly ? "Seen" : "Read",
+            uids: readersOfLatestOutgoing(messages: messages, chat: chat, currentUid: currentUid),
+            chat: chat,
+            names: names
+        )
+    }
+
+    private static func receiptText(_ verb: String, uids: [String], chat: Chat, names: [String: String]) -> String {
+        guard chat.isGroup else { return verb }
+        let known = uids.compactMap { names[$0] }.filter { !$0.isEmpty }
+        return known.isEmpty ? verb : "\(verb) by \(known.joined(separator: ", "))"
     }
 }
 

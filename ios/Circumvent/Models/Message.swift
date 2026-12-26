@@ -40,6 +40,8 @@ struct Message: Identifiable, Codable, Equatable, Hashable, Sendable {
     var editedAt: Date?
     var tapbacks: [String: Tapback]
     var readReceipts: [ReadReceipt]
+    /// When each person first played a voice message; never its sender. Older app versions don't save it.
+    var playedAt: [String: Date]
     /// Deleted for everyone by the sender. Only senderId / type / createdAt survive;
     /// the bubble shows a "Message deleted by …" tombstone instead.
     var isDeleted: Bool
@@ -75,6 +77,7 @@ struct Message: Identifiable, Codable, Equatable, Hashable, Sendable {
         editedAt: Date? = nil,
         tapbacks: [String: Tapback] = [:],
         readReceipts: [ReadReceipt] = [],
+        playedAt: [String: Date] = [:],
         isDeleted: Bool = false,
         deletedAt: Date? = nil,
         deletedBy: String? = nil,
@@ -106,6 +109,7 @@ struct Message: Identifiable, Codable, Equatable, Hashable, Sendable {
         self.editedAt = editedAt
         self.tapbacks = tapbacks
         self.readReceipts = readReceipts
+        self.playedAt = playedAt
         self.isDeleted = isDeleted
         self.deletedAt = deletedAt
         self.deletedBy = deletedBy
@@ -126,6 +130,11 @@ struct Message: Identifiable, Codable, Equatable, Hashable, Sendable {
     var gifMediaPath: String? {
         guard !isDeleted, type == .image, let mediaPath, MediaPaths.isGif(mediaPath) else { return nil }
         return mediaPath
+    }
+
+    /// Live photo, video or GIF with no words to read.
+    var isMediaOnly: Bool {
+        isGif || (isMedia && (text ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
     }
 
     /// Live voice message. A deleted one is a tombstone and cannot be played.

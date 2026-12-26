@@ -72,6 +72,8 @@ final class VoicePlayer: NSObject {
 
     @ObservationIgnored private var player: AVAudioPlayer?
     @ObservationIgnored private var currentChatId: String?
+    @ObservationIgnored private var currentMessage: Message?
+    @ObservationIgnored private var playReports = VoicePlayReports()
     @ObservationIgnored private var progressTimer: Timer?
     @ObservationIgnored private var loadTask: Task<Void, Never>?
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
@@ -127,6 +129,7 @@ final class VoicePlayer: NSObject {
         stop()
         currentId = message.id
         currentChatId = message.chatId
+        currentMessage = message
         failedId = nil
         duration = message.durationSeconds ?? 0
         currentTime = duration * min(max(fraction, 0), 1)
@@ -178,6 +181,7 @@ final class VoicePlayer: NSObject {
         }
         isPlaying = true
         startProgressTimer()
+        reportPlayed()
     }
 
     /// Unloads everything.
@@ -191,6 +195,7 @@ final class VoicePlayer: NSObject {
         stopProgressTimer()
         currentId = nil
         currentChatId = nil
+        currentMessage = nil
         isPlaying = false
         isLoading = false
         currentTime = 0
@@ -288,6 +293,20 @@ final class VoicePlayer: NSObject {
             playedOrder.removeFirst(playedOrder.count - VoicePlayedStore.limit)
         }
         VoicePlayedStore.save(playedOrder, uid: uid)
+    }
+
+    /// Tells the sender that this person listens to their message. Only once there is sound: a
+    /// download that failed was not heard.
+    private func reportPlayed() {
+        guard let message = currentMessage, let uid = playedUid,
+              playReports.shouldReport(message, uid: uid) else { return }
+        Task {
+            do {
+                try await ChatRepository().markPlayed(chatId: message.chatId, messageId: message.id, uid: uid)
+            } catch {
+                playReports.failed(message, uid: uid)
+            }
+        }
     }
 
     // MARK: Routing, proximity, interruptions

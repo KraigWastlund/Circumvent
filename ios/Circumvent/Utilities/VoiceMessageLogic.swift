@@ -65,6 +65,28 @@ struct LiveModeStorage: DynamicProperty {
     }
 }
 
+/// Which plays the sender still has to be told about: each voice message once per person, and
+/// again only when saving it failed.
+struct VoicePlayReports {
+    private struct Key: Hashable {
+        var messageId: String
+        var uid: String
+    }
+
+    private var reported: Set<Key> = []
+
+    /// Whether to save that `uid` plays `message` now. The rules refuse a second time.
+    mutating func shouldReport(_ message: Message, uid: String) -> Bool {
+        guard message.isVoice, !uid.isEmpty, message.senderId != uid, message.playedAt[uid] == nil else { return false }
+        return reported.insert(Key(messageId: message.id, uid: uid)).inserted
+    }
+
+    /// Saving failed, so the next play counts again.
+    mutating func failed(_ message: Message, uid: String) {
+        reported.remove(Key(messageId: message.id, uid: uid))
+    }
+}
+
 /// Which voice messages are unplayed, and which new arrivals auto-play in Live Mode.
 enum VoiceQueue {
     /// A voice message the current user has not played yet (their own never count).

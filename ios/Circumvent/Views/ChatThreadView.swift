@@ -351,7 +351,11 @@ struct ChatThreadView: View {
                 .onChange(of: messages) { oldValue, newValue in
                     if ChatAutoScroll.hasOlderRowsAdded(old: oldValue, new: newValue) { keepPlace(proxy) }
                     if oldValue.isEmpty, !newValue.isEmpty { openAtBottom(proxy) }
-                    rowsChanged(ChatAutoScroll.changedIds(old: oldValue, new: newValue), proxy: proxy)
+                    let uid = appSession.auth.userId ?? ""
+                    rowsChanged(ChatAutoScroll.changedIds(
+                        old: ReadReceiptLogic.withVisiblePlays(oldValue, currentUid: uid),
+                        new: ReadReceiptLogic.withVisiblePlays(newValue, currentUid: uid)
+                    ), proxy: proxy)
                     voiceMessagesChanged(old: oldValue, new: newValue)
                 }
                 .onChange(of: gameFollower.games) { oldValue, newValue in
