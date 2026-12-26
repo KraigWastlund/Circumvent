@@ -126,6 +126,10 @@ export const START_RATE_WINDOW_MS = 60 * 60 * 1000;
 /** The kinds a chat gets one of a day, whose latest game is all that is kept of them. */
 export type DailyKind = typeof GEM_BLITZ_KIND | typeof WORD_HUNT_KIND | typeof LINKS_KIND | typeof SPRINT_KIND
   | typeof SUDOKU_KIND;
+/** The kinds with Play Again. The others are played once a day. */
+const REMATCH_KINDS: readonly unknown[] = [GAME_KIND, GEM_BLITZ_KIND, WORD_HUNT_KIND, SPRINT_KIND, WORD_BOMB_KIND, QUICK_DRAW_KIND];
+/** Far more than a chat plays in a row. */
+const MAX_REMATCHES_READ = 20;
 /** The kinds that end with a result to tell people about. In Word Bomb everyone sees each round end. */
 export type ScoredKind = typeof GAME_KIND | typeof WORD_GUESS_KIND | typeof QUICK_DRAW_KIND | DailyKind;
 export type GameKind = ScoredKind | typeof WORD_BOMB_KIND;
@@ -468,6 +472,8 @@ export interface GameTransaction {
   setWordHistory(chatId: string, words: string[], latest: DailyGame): void;
   setLatest(chatId: string, kind: LatestKind, latest: DailyGame): void;
   setStartCount(uid: string, state: RateLimitState): void;
+  /** Keeps in a game which one came of Play Again. */
+  setRematch(chatId: string, gameId: string, rematchGameId: string): void;
   addPlayer(chatId: string, gameId: string, uid: string): void;
   saveAnswers(chatId: string, gameId: string, uid: string, picks: number[], score: number): void;
   saveGuesses(chatId: string, gameId: string, uid: string, guesses: string[]): void;
@@ -878,6 +884,52 @@ async function openQuickDraw(tx: GameTransaction, chatId: string): Promise<Start
   return card && card.deleted !== true && game?.status === "open" ? {gameId, already: "started"} : undefined;
 }
 
+/**
+ * What Play Again in a game leads to. `gameId` is the rematch someone else started, if this person
+ * can still play it. Otherwise a new one is to be kept in `from`: the last game that came of this
+ * one, so everyone who taps Play Again in any of them ends up together.
+ */
+async function rematchOf(
+  tx: GameTransaction,
+  chatId: string,
+  uid: string,
+  kind: unknown,
+  first: string,
+): Promise<{from: string; gameId?: string}> {
+  const read = async (gameId: string): Promise<Data | undefined> => {
+    const [card, game] = await Promise.all([tx.getCard(chatId, gameId), tx.getGame(chatId, gameId)]);
+    return card && card.deleted !== true ? game : undefined;
+  };
+  // In a live game, people are in playedIds while they still play.
+  const isLiveKind = kind === WORD_BOMB_KIND || kind === QUICK_DRAW_KIND;
+  const isOver = (game: Data) => game.status === "finished" || (!isLiveKind && stringList(game.playedIds).includes(uid));
+  let from = first;
+  let game = await read(first);
+  if (!game) {
+    throw refusal("deleted");
+  }
+  if (game.kind !== kind) {
+    throw wrongGame();
+  }
+  if (!isOver(game)) {
+    throw new HttpsError("failed-precondition", "Finish this game first.");
+  }
+  for (let count = 0; count < MAX_REMATCHES_READ && typeof game.rematchGameId === "string"; count += 1) {
+    const gameId: string = game.rematchGameId;
+    const next = await read(gameId);
+    if (!next) {
+      // Deleted, so a new one takes its place.
+      break;
+    }
+    if (!isOver(next)) {
+      return {from, gameId};
+    }
+    from = gameId;
+    game = next;
+  }
+  return {from};
+}
+
 /** What everyone in a chat gets to play with that day. */
 function newContent(kind: DailyKind, chatId: string, day: string, random: () => number) {
   switch (kind) {
@@ -900,24 +952,34 @@ function newContent(kind: DailyKind, chatId: string, day: string, random: () => 
  * game each of every kind but Trivia, Word Bomb and Quick Draw a day, the same for everyone: asking
  * again returns it. Of those two live games it has one at a time: a new Word Bomb ends the last,
  * unless that is being played, and a Quick Draw that is still going is returned.
+ *
+ * With `rematchOf`, the id of a game that is over for the caller, it is Play Again: everyone who
+ * asks gets the same new game. A rematch isn't the chat's game of the day, and doesn't need one.
  */
 export async function handleStartGame(request: CallableRequestLike, deps: GameDeps): Promise<StartReply> {
   const uid = requireAuthUid(request);
   const body = requestObject(request.data);
   const chatId = parseChatId(body.chatId);
-  const {kind, level} = body;
+  const {kind, level, rematchOf: earlier} = body;
   if (kind !== WORD_GUESS_KIND && kind !== WORD_BOMB_KIND && kind !== QUICK_DRAW_KIND && !isDailyKind(kind)
     && (kind !== GAME_KIND || !isLevel(level))) {
     throw new HttpsError("invalid-argument", "Choose a game to start.");
+  }
+  if (earlier !== undefined && (!REMATCH_KINDS.includes(kind) || !isValidDocId(earlier, 128))) {
+    throw new HttpsError("invalid-argument", "This game can't be played again.");
   }
   return deps.runTransaction(async (tx) => {
     const {chat, activeIds} = await openChat(tx, chatId, uid);
     if (await isBlockedChat(tx, chat)) {
       throw refusal("unavailable");
     }
+    const rematch = earlier === undefined ? undefined : await rematchOf(tx, chatId, uid, kind, earlier as string);
+    if (rematch?.gameId !== undefined) {
+      return {gameId: rematch.gameId};
+    }
     const day = gameDay(deps.now());
     const had = kind === WORD_GUESS_KIND ? await tx.getWordHistory(chatId) : undefined;
-    const latest = isDailyKind(kind) ? await tx.getLatest(chatId, kind) : had?.latest;
+    const latest = isDailyKind(kind) && !rematch ? await tx.getLatest(chatId, kind) : had?.latest;
     const {live, old} = kind === WORD_BOMB_KIND ? await currentBomb(tx, chatId, deps.now().getTime()) : {};
     if (live) {
       return live;
@@ -936,34 +998,41 @@ export async function handleStartGame(request: CallableRequestLike, deps: GameDe
       throw new HttpsError("resource-exhausted", "You've started a lot of games. Try again in an hour.");
     }
     const newGame = {chatId, starterUid: uid, finishBy: new Date(deps.now().getTime() + GAME_LENGTH_MS)};
+    // Here rather than before the transaction, so only games that started count.
+    const create = (game: NewGame): StartReply => {
+      const gameId = tx.createGame(game);
+      tx.setStartCount(uid, quota.next);
+      if (rematch) {
+        tx.setRematch(chatId, rematch.from, gameId);
+      }
+      return {gameId};
+    };
     if (had) {
       // Never undefined: there are more than enough words.
       const {ids: [word], history: words} = pickQuestions([...ANSWERS], had.words, 1, deps.random)!;
-      const gameId = tx.createGame({...newGame, kind: WORD_GUESS_KIND, word});
-      tx.setWordHistory(chatId, words, {day, gameId});
-      tx.setStartCount(uid, quota.next);
-      return {gameId};
+      const reply = create({...newGame, kind: WORD_GUESS_KIND, word});
+      tx.setWordHistory(chatId, words, {day, gameId: reply.gameId});
+      return reply;
     }
     if (kind === QUICK_DRAW_KIND) {
-      const gameId = tx.createGame({...newGame, kind, pack: DEFAULT_PACK});
-      tx.setLatest(chatId, kind, {day, gameId});
-      tx.setStartCount(uid, quota.next);
-      return {gameId};
+      const reply = create({...newGame, kind, pack: DEFAULT_PACK});
+      tx.setLatest(chatId, kind, {day, gameId: reply.gameId});
+      return reply;
     }
     if (isDailyKind(kind)) {
-      const gameId = tx.createGame({...newGame, ...newContent(kind, chatId, day, deps.random)});
-      tx.setLatest(chatId, kind, {day, gameId});
-      tx.setStartCount(uid, quota.next);
-      return {gameId};
+      const reply = create({...newGame, ...newContent(kind, chatId, day, deps.random)});
+      if (!rematch) {
+        tx.setLatest(chatId, kind, {day, gameId: reply.gameId});
+      }
+      return reply;
     }
     if (kind === WORD_BOMB_KIND) {
       if (old !== undefined) {
         tx.finishGame(chatId, old);
       }
-      const gameId = tx.createGame({...newGame, kind, bomb: newBomb(deps.now().getTime())});
-      tx.setLatest(chatId, kind, {day, gameId});
-      tx.setStartCount(uid, quota.next);
-      return {gameId};
+      const reply = create({...newGame, kind, bomb: newBomb(deps.now().getTime())});
+      tx.setLatest(chatId, kind, {day, gameId: reply.gameId});
+      return reply;
     }
     const [bank, history] = await Promise.all([tx.getQuestionIds(), tx.getHistory(chatId)]);
     const picked = pickForLevel(level as GameLevel, bank, history, deps.random);
@@ -971,16 +1040,14 @@ export async function handleStartGame(request: CallableRequestLike, deps: GameDe
     if (!picked || !questions?.every((question) => question !== undefined)) {
       throw refusal("notReady");
     }
-    const gameId = tx.createGame({
+    const reply = create({
       ...newGame,
       kind: GAME_KIND,
       level: level as GameLevel,
       questions: questions.map((question) => withShuffledChoices(question, deps.random)),
     });
     tx.setHistory(chatId, picked.history);
-    // Here rather than before the transaction, so only games that started count.
-    tx.setStartCount(uid, quota.next);
-    return {gameId};
+    return reply;
   });
 }
 
