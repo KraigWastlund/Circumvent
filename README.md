@@ -118,6 +118,7 @@ node firebase/scripts/message-encryption.mjs disable --project circumvent-ktw   
 
 ## Games
 
+- Game in the composer's + menu has the games under Live (everyone plays at the same time) and Daily. On iPhone, a new game needs a `category` in `GameMode` and a place in `GameMode.menu`, the list the menu shows.
 - Game > Trivia in the composer's + menu offers Easy, Medium, Hard and Mixed. Tapping one starts a game of that level and puts its card in the chat. An easy, medium or hard game has 10 questions of that difficulty; a mixed one has 3 easy, then 4 medium, then 3 hard ones. Everyone in the chat (up to 16 people) can tap Play and answer the same 10 questions, whenever it suits them. After sending answers you see the right ones and everyone's scores so far, and the card shows who won when the game ends.
 - A game ends when nobody is left who can still play, or after 24 hours (the `finishGames` function looks every 5 minutes). Everyone in the chat counts, also people whose app can't show games: with one of them in the chat, a game always runs the full 24 hours.
 - The card is a `text` message with a `game` map (`id`, `kind`, `level`). The level is stored only there, and shows on the card, in the title of the game's screens and in the notification that a game started. Everywhere else it's only "Trivia". App versions from before games show its text, "Ann started Trivia. Update Yak Yak to play." It can be reacted to, replied to, pinned and deleted by whoever started it, not copied or edited. Deleting it closes the game for everyone.
