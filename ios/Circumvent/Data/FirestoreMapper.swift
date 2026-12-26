@@ -209,6 +209,18 @@ enum FirestoreMapper {
         return MessageBookmark(id: id, chatId: chatId, createdAt: createdAt)
     }
 
+    /// Unknown column counts, such as from a later version, fall back to the default.
+    static func pinnedChats(_ data: [String: Any]) -> PinnedChats {
+        var pins = PinnedChats()
+        for case let id as String in data[PinnedChatsRepository.chatIdsField] as? [Any] ?? [] where !id.isEmpty {
+            pins.setPinned(true, chatId: id)
+        }
+        if let columns = data[PinnedChatsRepository.columnsField] as? Int, PinnedChats.columnChoices.contains(columns) {
+            pins.columns = columns
+        }
+        return pins
+    }
+
     /// - Parameter id: The pinned message's ID, which is also the pin's.
     static func pin(id: String, data: [String: Any]) -> MessagePin? {
         guard let pinnedBy = data["pinnedBy"] as? String,

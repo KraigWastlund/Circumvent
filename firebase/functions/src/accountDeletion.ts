@@ -84,10 +84,11 @@ export async function deleteIdentity(db: Firestore, uid: string): Promise<void> 
   // Who they blocked. blockedBy/{uid} stays: it also holds back a device still signed in.
   batch.delete(db.collection("blocks").doc(uid));
   await batch.commit();
-  // Birthdays and events they kept to themselves, and their bookmarks. After the marker, which stops another
+  // Birthdays and events they kept to themselves, their bookmarks and pinned chats. After the marker, which stops another
   // signed-in device from adding more. Not in the batch, which holds only 500 writes.
   await db.recursiveDelete(db.collection("users").doc(uid).collection("events"));
   await db.recursiveDelete(db.collection("users").doc(uid).collection("bookmarks"));
+  await db.recursiveDelete(db.collection("users").doc(uid).collection("settings"));
 }
 
 /**

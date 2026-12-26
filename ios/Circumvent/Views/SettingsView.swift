@@ -119,6 +119,7 @@ struct SettingsView: View {
                         Label("Appearance", systemImage: "circle.lefthalf.filled")
                     }
                     .accessibilityIdentifier("appearance")
+                    PinnedColumnsPicker()
                 }
 
                 Section {

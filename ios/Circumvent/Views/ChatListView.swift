@@ -167,14 +167,55 @@ struct ChatListView: View {
             isUnread ? "Mark as Read" : "Mark as Unread",
             systemImage: isUnread ? "message" : "message.badge"
         ) {
-            Task {
-                do {
-                    try await appSession.setUnread(!isUnread, chatId: chat.id)
-                } catch {
-                    updateError = "Couldn't mark the chat as \(isUnread ? "read" : "unread"). Please try again."
-                }
+            setUnread(!isUnread, chatId: chat.id)
+        }
+    }
+
+    private func setUnread(_ unread: Bool, chatId: String) {
+        Task {
+            do {
+                try await appSession.setUnread(unread, chatId: chatId)
+            } catch {
+                updateError = "Couldn't mark the chat as \(unread ? "unread" : "read"). Please try again."
             }
         }
+    }
+
+    private func pinButton(for chat: Chat) -> some View {
+        Button("Pin", systemImage: "pin") { setPinned(true, chatId: chat.id) }
+    }
+
+    private func setPinned(_ pinned: Bool, chatId: String) {
+        withAnimation {
+            appSession.setPinned(pinned, chatId: chatId) {
+                updateError = "Couldn't \(pinned ? "pin" : "unpin") the chat. Please try again."
+            }
+        }
+    }
+
+    private func reorderPins(_ chatIds: [String]) {
+        appSession.reorderPins(chatIds) {
+            updateError = "Couldn't move the pinned chat. Please try again."
+        }
+    }
+
+    /// The menu of a chat in the grid: like a row's, with Unpin.
+    private func pinnedMenu(for chatId: String) -> [UIMenuElement] {
+        guard let chat = appSession.pinnedChats.first(where: { $0.id == chatId }) else { return [] }
+        var items = [UIAction(title: "Unpin", image: UIImage(systemName: "pin.slash")) { _ in
+            setPinned(false, chatId: chatId)
+        }]
+        if chat.lastMessageAt != nil {
+            let isUnread = ReadReceiptLogic.isUnread(chat: chat, currentUid: appSession.auth.userId ?? "")
+            items.append(UIAction(
+                title: isUnread ? "Mark as Read" : "Mark as Unread",
+                image: UIImage(systemName: isUnread ? "message" : "message.badge")
+            ) { _ in setUnread(!isUnread, chatId: chatId) })
+        }
+        items.append(UIAction(title: "Delete", image: UIImage(systemName: "trash"), attributes: .destructive) { _ in
+            chatToDelete = chat
+        })
+        return items
     }
 
     private func deleteButton(for chat: Chat, role: ButtonRole? = nil) -> some View {
@@ -261,12 +302,27 @@ struct ChatListView: View {
         )
     }
 
-    /// Unanswered group invites, photos from this day in earlier years, then the chats.
+    /// Unanswered group invites, the pinned chats, photos from this day in earlier years, then the
+    /// other chats.
     @ViewBuilder
     private var rows: some View {
         ForEach(appSession.groupInvites) { invite in
             GroupInviteRow(invite: invite) { open(invite.chatId) }
                 .selectionDisabled()
+        }
+        let pinnedIds = appSession.pinnedChats.map(\.id)
+        if !pinnedIds.isEmpty {
+            PinnedChatsGrid(
+                chatIds: pinnedIds,
+                columns: appSession.pins.columns,
+                openChatId: usesSplitView ? selectedChatId : nil,
+                onOpen: open,
+                onReorder: reorderPins,
+                menu: pinnedMenu
+            )
+            .listRowInsets(EdgeInsets(top: 4, leading: 8, bottom: 4, trailing: 8))
+            .listRowSeparator(.hidden)
+            .selectionDisabled()
         }
         if !memories.isEmpty {
             OnThisDayRow(photos: memories) { photo in
@@ -275,7 +331,7 @@ struct ChatListView: View {
             }
             .selectionDisabled()
         }
-        ForEach(appSession.listedChats) { chat in
+        ForEach(appSession.unpinnedChats) { chat in
             NavigationLink(value: chat.id) {
                 ChatRowView(chat: chat)
             }
@@ -284,6 +340,7 @@ struct ChatListView: View {
                 if chat.lastMessageAt != nil {
                     unreadButton(for: chat).tint(.blue)
                 }
+                pinButton(for: chat).tint(.orange)
             }
             .swipeActions(edge: .trailing) {
                 // Red, but without the destructive role: that takes the row away before the
@@ -291,6 +348,7 @@ struct ChatListView: View {
                 deleteButton(for: chat).tint(.red)
             }
             .contextMenu {
+                pinButton(for: chat)
                 if chat.lastMessageAt != nil { unreadButton(for: chat) }
                 deleteButton(for: chat, role: .destructive)
             }
@@ -513,7 +571,7 @@ struct ChatRowView: View {
 
     var body: some View {
         HStack(spacing: Self.spacing) {
-            avatar
+            ChatAvatarView(chat: chat, size: Self.avatarSize)
             VStack(alignment: .leading, spacing: 4) {
                 if dynamicTypeSize.isAccessibilitySize {
                     // Large text: the name gets the full width, with the time below it.
@@ -578,30 +636,6 @@ struct ChatRowView: View {
             .foregroundStyle(isUnread ? Color.accentColor : .smallPrint)
     }
 
-    @ViewBuilder
-    private var avatar: some View {
-        if chat.isGroup {
-            GroupAvatarView(
-                cluster: ChatListRowLogic.cluster(for: chat, currentUid: currentUid),
-                profiles: appSession.publicProfiles.named(in: chat),
-                size: Self.avatarSize
-            )
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(ChatListRowLogic.clusterDescription(
-                for: chat, currentUid: currentUid, profiles: appSession.publicProfiles
-            ))
-        } else {
-            AvatarView(
-                name: appSession.title(for: chat),
-                colorHex: otherMember?.avatarColor ?? AvatarPalette.colors[0],
-                photoURL: otherMember?.photoURL,
-                size: Self.avatarSize
-            )
-            // The title right next to it is the same name.
-            .accessibilityHidden(true)
-        }
-    }
-
     /// The last message; in a group it starts with the sender's name in their color.
     private var preview: Text {
         guard let text = chat.lastMessageText, !text.isEmpty else { return Text("No messages yet") }
@@ -621,6 +655,40 @@ struct ChatRowView: View {
 
     private var isUnread: Bool {
         ReadReceiptLogic.isUnread(chat: chat, currentUid: currentUid)
+    }
+}
+
+/// The other person's photo or initials, or a group's members.
+struct ChatAvatarView: View {
+    @Environment(AppSession.self) private var appSession
+    let chat: Chat
+    let size: CGFloat
+
+    var body: some View {
+        if chat.isGroup {
+            GroupAvatarView(
+                cluster: ChatListRowLogic.cluster(for: chat, currentUid: currentUid),
+                profiles: appSession.publicProfiles.named(in: chat),
+                size: size
+            )
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(ChatListRowLogic.clusterDescription(
+                for: chat, currentUid: currentUid, profiles: appSession.publicProfiles
+            ))
+        } else {
+            AvatarView(
+                name: appSession.title(for: chat),
+                colorHex: otherMember?.avatarColor ?? AvatarPalette.colors[0],
+                photoURL: otherMember?.photoURL,
+                size: size
+            )
+            // The title right next to it is the same name.
+            .accessibilityHidden(true)
+        }
+    }
+
+    private var currentUid: String {
+        appSession.auth.userId ?? ""
     }
 
     /// The other person's public card in a 1:1 chat.
