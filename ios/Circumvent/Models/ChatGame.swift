@@ -12,6 +12,7 @@ enum GameCard: Codable, Equatable, Hashable, Sendable {
     case sprint2048(gameId: String)
     case sudokuMini(gameId: String)
     case wordBomb(gameId: String)
+    case quickDraw(gameId: String)
     /// Broken, or a kind or level of game this app version doesn't know: shows the message's text.
     case unsupported
 
@@ -24,6 +25,7 @@ enum GameCard: Codable, Equatable, Hashable, Sendable {
     static let sprint2048Kind = "sprint2048"
     static let sudokuMiniKind = "sudokuMini"
     static let wordBombKind = "wordBomb"
+    static let quickDrawKind = "quickDraw"
 
     static func decode(_ value: Any?) -> GameCard? {
         guard let value else { return nil }
@@ -47,6 +49,8 @@ enum GameCard: Codable, Equatable, Hashable, Sendable {
             return .sudokuMini(gameId: id)
         case wordBombKind:
             return .wordBomb(gameId: id)
+        case quickDrawKind:
+            return .quickDraw(gameId: id)
         default:
             return .unsupported
         }
@@ -63,6 +67,7 @@ enum GameMode: Equatable, Hashable, Sendable {
     case sprint2048
     case sudokuMini
     case wordBomb
+    case quickDraw
 
     /// For the card and the game's screens.
     var title: String {
@@ -75,6 +80,7 @@ enum GameMode: Equatable, Hashable, Sendable {
         case .sprint2048: return Sprint2048.title
         case .sudokuMini: return SudokuMini.title
         case .wordBomb: return WordBomb.title
+        case .quickDraw: return QuickDraw.title
         }
     }
 
@@ -89,6 +95,7 @@ enum GameMode: Equatable, Hashable, Sendable {
         case .sprint2048: return Sprint2048.title
         case .sudokuMini: return SudokuMini.title
         case .wordBomb: return WordBomb.title
+        case .quickDraw: return QuickDraw.title
         }
     }
 
@@ -102,23 +109,29 @@ enum GameMode: Equatable, Hashable, Sendable {
         case .sprint2048: return "square.grid.2x2"
         case .sudokuMini: return "number.square"
         case .wordBomb: return "flame"
+        case .quickDraw: return "scribble.variable"
         }
     }
 
-    /// These cover the screen instead of being a sheet: swiping is part of them, or in Word Bomb,
-    /// pulling the sheet away by accident would cost a life.
-    var coversScreen: Bool { self == .gemBlitz || self == .wordHunt || self == .sprint2048 || self == .wordBomb }
+    /// These cover the screen instead of being a sheet: swiping or drawing is part of them, or in
+    /// Word Bomb, pulling the sheet away by accident would cost a life.
+    var coversScreen: Bool {
+        switch self {
+        case .gemBlitz, .wordHunt, .sprint2048, .wordBomb, .quickDraw: return true
+        case .trivia, .wordGuess, .links, .sudokuMini: return false
+        }
+    }
 
     /// Someone who left goes on where they were, unlike in Trivia, which starts over.
     var canGoOn: Bool {
         switch self {
         case .trivia: return false
-        case .wordGuess, .gemBlitz, .wordHunt, .links, .sprint2048, .sudokuMini, .wordBomb: return true
+        case .wordGuess, .gemBlitz, .wordHunt, .links, .sprint2048, .sudokuMini, .wordBomb, .quickDraw: return true
         }
     }
 }
 
-/// A chat has one game each of every kind but Trivia and Word Bomb a day. This is how today's stands for
+/// A chat has one game each of every kind but Trivia, Word Bomb and Quick Draw a day. This is how today's stands for
 /// someone who asked for a new one. The names are what the server sends.
 enum TodaysGame: String, Sendable {
     /// They can still play it.
@@ -159,6 +172,8 @@ struct TriviaGame: Equatable, Sendable {
     var playedIds: [String] = []
     /// Only in Word Bomb, which everyone plays at the same time.
     var bomb: BombState?
+    /// Only in Quick Draw, which people play together too.
+    var live: DrawLive?
 
     /// Whether this person has a place, or can still take one.
     func hasPlace(for uid: String) -> Bool {
@@ -179,7 +194,7 @@ extension TriviaGame {
               [
                   GameCard.triviaKind, GameCard.wordGuessKind, GameCard.gemBlitzKind, GameCard.wordHuntKind,
                   GameCard.linksKind, GameCard.sprint2048Kind, GameCard.sudokuMiniKind,
-                  GameCard.wordBombKind,
+                  GameCard.wordBombKind, GameCard.quickDrawKind,
               ].contains(kind),
               let status = data["status"] as? String, ["open", "finished"].contains(status),
               let playerIds = data["playerIds"] as? [String],
@@ -189,7 +204,12 @@ extension TriviaGame {
             bomb = BombState(data: data["bomb"])
             if bomb == nil { return nil }
         }
-        self.init(isFinished: status == "finished", playerIds: playerIds, playedIds: playedIds, bomb: bomb)
+        var live: DrawLive?
+        if kind == GameCard.quickDrawKind {
+            live = DrawLive(data: data["live"])
+            if live == nil { return nil }
+        }
+        self.init(isFinished: status == "finished", playerIds: playerIds, playedIds: playedIds, bomb: bomb, live: live)
     }
 }
 
@@ -377,8 +397,10 @@ struct FollowedGame: Equatable, Sendable {
     var areResultsUnavailable = false
 
     func hasPlayed(_ uid: String) -> Bool { game?.playedIds.contains(uid) == true }
-    /// Word Bomb has none: how it stands is in the game itself.
-    func canReadResults(_ uid: String) -> Bool { game?.bomb == nil && (game?.isFinished == true || hasPlayed(uid)) }
+    /// Word Bomb and Quick Draw don't need them: how they stand is in the game itself.
+    func canReadResults(_ uid: String) -> Bool {
+        game?.bomb == nil && game?.live == nil && (game?.isFinished == true || hasPlayed(uid))
+    }
 }
 
 /// Where games come from. Each function starts listening and returns how to stop, and reports
@@ -571,6 +593,10 @@ struct GameCardState: Equatable, Sendable {
         }
         if let bomb = game.bomb {
             self = WordBombText.card(game, bomb: bomb, uid: uid, name: name)
+            return
+        }
+        if let live = game.live {
+            self = QuickDrawText.card(game, live: live, uid: uid, name: name)
             return
         }
         let count = game.playedIds.count
