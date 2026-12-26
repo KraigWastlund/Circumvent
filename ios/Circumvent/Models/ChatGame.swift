@@ -10,6 +10,7 @@ enum GameCard: Codable, Equatable, Hashable, Sendable {
     case wordHunt(gameId: String)
     case links(gameId: String)
     case sprint2048(gameId: String)
+    case sudokuMini(gameId: String)
     /// Broken, or a kind or level of game this app version doesn't know: shows the message's text.
     case unsupported
 
@@ -20,6 +21,7 @@ enum GameCard: Codable, Equatable, Hashable, Sendable {
     static let wordHuntKind = "wordHunt"
     static let linksKind = "links"
     static let sprint2048Kind = "sprint2048"
+    static let sudokuMiniKind = "sudokuMini"
 
     static func decode(_ value: Any?) -> GameCard? {
         guard let value else { return nil }
@@ -39,6 +41,8 @@ enum GameCard: Codable, Equatable, Hashable, Sendable {
             return .links(gameId: id)
         case sprint2048Kind:
             return .sprint2048(gameId: id)
+        case sudokuMiniKind:
+            return .sudokuMini(gameId: id)
         default:
             return .unsupported
         }
@@ -53,6 +57,7 @@ enum GameMode: Equatable, Hashable, Sendable {
     case wordHunt
     case links
     case sprint2048
+    case sudokuMini
 
     /// For the card and the game's screens.
     var title: String {
@@ -63,6 +68,7 @@ enum GameMode: Equatable, Hashable, Sendable {
         case .wordHunt: return WordHunt.title
         case .links: return Links.title
         case .sprint2048: return Sprint2048.title
+        case .sudokuMini: return SudokuMini.title
         }
     }
 
@@ -75,6 +81,7 @@ enum GameMode: Equatable, Hashable, Sendable {
         case .wordHunt: return WordHunt.title
         case .links: return Links.title
         case .sprint2048: return Sprint2048.title
+        case .sudokuMini: return SudokuMini.title
         }
     }
 
@@ -86,6 +93,7 @@ enum GameMode: Equatable, Hashable, Sendable {
         case .wordHunt: return "square.grid.4x3.fill"
         case .links: return "link"
         case .sprint2048: return "square.grid.2x2"
+        case .sudokuMini: return "number.square"
         }
     }
 
@@ -96,7 +104,7 @@ enum GameMode: Equatable, Hashable, Sendable {
     var canGoOn: Bool {
         switch self {
         case .trivia: return false
-        case .wordGuess, .gemBlitz, .wordHunt, .links, .sprint2048: return true
+        case .wordGuess, .gemBlitz, .wordHunt, .links, .sprint2048, .sudokuMini: return true
         }
     }
 }
@@ -159,7 +167,7 @@ extension TriviaGame {
         guard let kind = data["kind"] as? String, 
               [
                   GameCard.triviaKind, GameCard.wordGuessKind, GameCard.gemBlitzKind, GameCard.wordHuntKind,
-                  GameCard.linksKind, GameCard.sprint2048Kind,
+                  GameCard.linksKind, GameCard.sprint2048Kind, GameCard.sudokuMiniKind,
               ].contains(kind),
               let status = data["status"] as? String, ["open", "finished"].contains(status),
               let playerIds = data["playerIds"] as? [String],
@@ -220,6 +228,7 @@ enum GameResults: Equatable, Sendable {
     case wordHunt(WordHuntResults)
     case links(LinksResults)
     case sprint2048(SprintResults)
+    case sudokuMini(SudokuResults)
 
     init?(data: [String: Any]) {
         if let results = TriviaResults(data: data) {
@@ -235,6 +244,8 @@ enum GameResults: Equatable, Sendable {
             self = .wordHunt(results)
         } else if let results = LinksResults(data: data) {
             self = .links(results)
+        } else if let results = SudokuResults(data: data) {
+            self = .sudokuMini(results)
         } else {
             return nil
         }
@@ -262,6 +273,10 @@ enum GameResults: Equatable, Sendable {
 
     var sprint2048: SprintResults? {
         if case .sprint2048(let results) = self { results } else { nil }
+    }
+
+    var sudokuMini: SudokuResults? {
+        if case .sudokuMini(let results) = self { results } else { nil }
     }
 }
 
@@ -451,7 +466,7 @@ struct PlayerScore: Identifiable, Equatable, Sendable {
     /// The player's uid.
     var id: String
     var name: String
-    /// Right answers or points, or how many guesses were made.
+    /// Right answers or points, or how many guesses were made or seconds needed.
     var score: Int
     var isWinner: Bool
     /// The score as it is shown, and for VoiceOver.
@@ -563,6 +578,9 @@ struct GameCardState: Equatable, Sendable {
             case .sprint2048(let results):
                 scores = SprintText.scores(playedIds: game.playedIds, results: results, name: name)
                 status = SprintText.winnerText(scores)
+            case .sudokuMini(let results):
+                scores = SudokuText.scores(playedIds: game.playedIds, results: results, name: name)
+                status = SudokuText.winnerText(scores)
             case nil:
                 break
             }

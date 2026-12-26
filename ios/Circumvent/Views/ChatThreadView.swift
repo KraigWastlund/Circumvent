@@ -2833,6 +2833,17 @@ private struct GameSheetPresenter: ViewModifier {
                         name: name,
                         listenToCard: listenToCard
                     )
+                case .sudokuMini:
+                    SudokuSheet(
+                        play: SudokuPlay(
+                            chatId: chatId, gameId: open.id, server: gameRepository,
+                            saved: SudokuStore(uid: feed.uid, gameId: open.id), today: open.today
+                        ),
+                        followed: follower.games[open.id],
+                        uid: feed.uid,
+                        name: name,
+                        listenToCard: listenToCard
+                    )
                 case .gemBlitz, .wordHunt, .sprint2048:
                     EmptyView()
                 }

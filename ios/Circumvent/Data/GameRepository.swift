@@ -4,7 +4,8 @@ import FirebaseFunctions
 
 /// Games go through Cloud Functions, so nobody can see an answer before playing or change a
 /// score. The app only reads what the rules allow.
-final class GameRepository: GamePlaying, WordGuessPlaying, GemBlitzPlaying, WordHuntPlaying, LinksPlaying, SprintPlaying {
+final class GameRepository: GamePlaying, WordGuessPlaying, GemBlitzPlaying, WordHuntPlaying, LinksPlaying, SprintPlaying,
+    SudokuPlaying {
     struct StartRequest: Encodable, Sendable {
         let chatId: String
         let kind: String
@@ -25,6 +26,7 @@ final class GameRepository: GamePlaying, WordGuessPlaying, GemBlitzPlaying, Word
             case .wordHunt: self.init(chatId: chatId, kind: GameCard.wordHuntKind)
             case .links: self.init(chatId: chatId, kind: GameCard.linksKind)
             case .sprint2048: self.init(chatId: chatId, kind: GameCard.sprint2048Kind)
+            case .sudokuMini: self.init(chatId: chatId, kind: GameCard.sudokuMiniKind)
             }
         }
     }
@@ -71,6 +73,15 @@ final class GameRepository: GamePlaying, WordGuessPlaying, GemBlitzPlaying, Word
         let turn: Int
     }
 
+    struct BoardRequest: Encodable, Sendable {
+        let chatId: String
+        let gameId: String
+        /// The 36 digits, row by row.
+        let board: String
+        let mistakes: Int
+        let hints: Int
+    }
+
     struct StartReply: Decodable, Sendable {
         let gameId: String
         /// Only when the chat had its one game of that kind today: `gameId` is that game, not a new one.
@@ -93,6 +104,10 @@ final class GameRepository: GamePlaying, WordGuessPlaying, GemBlitzPlaying, Word
 
     struct SprintReply: Decodable, Sendable {
         let result: SprintResult
+    }
+
+    struct BoardReply: Decodable, Sendable {
+        let result: SudokuResult
     }
 
     /// Starts a game, which posts its card. For every kind but Trivia it can be the one the chat already has today.
@@ -156,6 +171,20 @@ final class GameRepository: GamePlaying, WordGuessPlaying, GemBlitzPlaying, Word
     func submitSprint(chatId: String, gameId: String, moves: [Int], score: Int) async throws -> SprintResult {
         let reply: SprintReply = try await call(
             "submitGame", MovesRequest(chatId: chatId, gameId: gameId, moves: moves, score: score)
+        )
+        return reply.result
+    }
+
+    func joinSudoku(chatId: String, gameId: String) async throws -> SudokuEntry {
+        try await call("joinGame", GameRequest(chatId: chatId, gameId: gameId))
+    }
+
+    func submitSudoku(chatId: String, gameId: String, board: [Int], mistakes: Int, hints: Int) async throws -> SudokuResult {
+        let reply: BoardReply = try await call(
+            "submitGame",
+            BoardRequest(
+                chatId: chatId, gameId: gameId, board: board.map(String.init).joined(), mistakes: mistakes, hints: hints
+            )
         )
         return reply.result
     }
