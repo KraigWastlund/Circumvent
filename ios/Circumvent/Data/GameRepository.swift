@@ -5,7 +5,7 @@ import FirebaseFunctions
 /// Games go through Cloud Functions, so nobody can see an answer before playing or change a
 /// score. The app only reads what the rules allow.
 final class GameRepository: GamePlaying, WordGuessPlaying, GemBlitzPlaying, WordHuntPlaying, LinksPlaying, SprintPlaying,
-    SudokuPlaying {
+    SudokuPlaying, WordBombPlaying {
     struct StartRequest: Encodable, Sendable {
         let chatId: String
         let kind: String
@@ -27,6 +27,7 @@ final class GameRepository: GamePlaying, WordGuessPlaying, GemBlitzPlaying, Word
             case .links: self.init(chatId: chatId, kind: GameCard.linksKind)
             case .sprint2048: self.init(chatId: chatId, kind: GameCard.sprint2048Kind)
             case .sudokuMini: self.init(chatId: chatId, kind: GameCard.sudokuMiniKind)
+            case .wordBomb: self.init(chatId: chatId, kind: GameCard.wordBombKind)
             }
         }
     }
@@ -82,9 +83,35 @@ final class GameRepository: GamePlaying, WordGuessPlaying, GemBlitzPlaying, Word
         let hints: Int
     }
 
+    struct BombRequest: Encodable, Sendable {
+        let chatId: String
+        let gameId: String
+        let action: String
+        var turn: Int?
+        var word: String?
+
+        init(chatId: String, gameId: String, action: BombAction) {
+            self.chatId = chatId
+            self.gameId = gameId
+            switch action {
+            case .join: self.action = "join"
+            case .leave: self.action = "leave"
+            case .start: self.action = "start"
+            case .word(let turn, let word):
+                self.action = "word"
+                self.turn = turn
+                self.word = word
+            case .boom(let turn):
+                self.action = "boom"
+                self.turn = turn
+            }
+        }
+    }
+
     struct StartReply: Decodable, Sendable {
         let gameId: String
-        /// Only when the chat had its one game of that kind today: `gameId` is that game, not a new one.
+        /// Only when the chat had its one game of that kind today, or is playing Word Bomb right now:
+        /// `gameId` is that game, not a new one.
         var already: String?
 
         var today: TodaysGame? { already.flatMap(TodaysGame.init) }
@@ -110,7 +137,7 @@ final class GameRepository: GamePlaying, WordGuessPlaying, GemBlitzPlaying, Word
         let result: SudokuResult
     }
 
-    /// Starts a game, which posts its card. For every kind but Trivia it can be the one the chat already has today.
+    /// Starts a game, which posts its card. For every kind but Trivia it can be one the chat already has.
     func start(chatId: String, mode: GameMode) async throws -> StartReply {
         try await call("startGame", StartRequest(chatId: chatId, mode: mode))
     }
@@ -187,6 +214,10 @@ final class GameRepository: GamePlaying, WordGuessPlaying, GemBlitzPlaying, Word
             )
         )
         return reply.result
+    }
+
+    func playWordBomb(chatId: String, gameId: String, action: BombAction) async throws -> BombReply {
+        try await call("playWordBomb", BombRequest(chatId: chatId, gameId: gameId, action: action))
     }
 
     private func call<Request: Encodable & Sendable, Reply: Decodable & Sendable>(

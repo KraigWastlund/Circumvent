@@ -211,6 +211,9 @@ struct AttachmentMenu: View, Equatable {
                 Button { onGame(.sudokuMini) } label: {
                     Label(GameMode.sudokuMini.previewText, systemImage: GameMode.sudokuMini.symbol)
                 }
+                Button { onGame(.wordBomb) } label: {
+                    Label(GameMode.wordBomb.previewText, systemImage: GameMode.wordBomb.symbol)
+                }
             } label: {
                 Label("Game", systemImage: "gamecontroller")
             }
