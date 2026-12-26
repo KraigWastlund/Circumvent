@@ -275,6 +275,31 @@ rules_version = '2';
 //   deletes it after. Only people who are watching get a turn to draw. Readable by members.
 //   All three are deleted when the game ends, and strokes and guesses after each round.
 //
+// Subcollection: chats/{chatId}/games/{gameId}/voice/{uid} (only in a game of Quick Draw)
+// Who is in the game's voice chat, which goes straight from phone to phone (WebRTC). Written and
+// deleted only by that person's app, also after the game has ended: people talk on at the scores.
+// Readable by members.
+// Fields:
+//   - session: string (1-64), a new random one each time the person comes in
+//   - joinedAt: timestamp (server time, stays the same for the session)
+//   - at: timestamp (server time). The app sets it every 15 seconds. Apps ignore a document whose
+//       `at` is over 60 seconds before the newest one here: that app was closed without saying so.
+//   - muted: bool, the person's own mute button
+//   Only the first 6 by joinedAt, then uid, connect. Everyone else is told it is full.
+//
+// Subcollection: chats/{chatId}/games/{gameId}/voiceSignals/{auto-id} (only in a game of Quick Draw)
+// What two apps have to tell each other to connect. The one with the smaller uid offers. Written by
+// `from`, and readable only by the two, because a candidate has the IP address of a phone. `to`
+// deletes each one after using it, and the server deletes the rest when the game ends.
+// Never changed. A query has to ask for `to` == the caller.
+// Fields:
+//   - from, to: uids
+//   - fromSession, toSession: the `session` of each; one for an older session is ignored
+//   - kind: 'offer' | 'answer' | 'candidate'
+//   - sdp: string (max 20000; offer and answer only)
+//   - candidate: string (max 2000), sdpMid: string, sdpMLineIndex: int (candidate only)
+//   - createdAt: timestamp (server time)
+//
 // Subcollection: chats/{chatId}/games/{gameId}/results
 // Document ID: 'current'
 // Fields: questions (list of {text, choices, answer}), scores (map of uid -> int)
@@ -477,6 +502,41 @@ service cloud.firestore {
 
     function isOpenQuickDraw(chatId, gameId) {
       return gameData(chatId, gameId).kind == 'quickDraw' && gameData(chatId, gameId).status == 'open';
+    }
+
+    function isVoiceSession(session) {
+      return session is string && session.size() >= 1 && session.size() <= 64;
+    }
+
+    // Coming in, or coming in again after the app was closed without leaving, begins a new session.
+    function isValidVoice(data) {
+      return data.keys().hasOnly(['session', 'joinedAt', 'at', 'muted'])
+        && isVoiceSession(data.session)
+        && data.muted is bool
+        && data.at == request.time
+        && (data.joinedAt == request.time
+          || (resource != null
+            && data.joinedAt == resource.data.joinedAt
+            && data.session == resource.data.session));
+    }
+
+    function isValidVoiceSignal(data, memberIds) {
+      return data.from == request.auth.uid
+        && data.to is string
+        && data.to != request.auth.uid
+        && data.to in memberIds
+        && isVoiceSession(data.fromSession)
+        && isVoiceSession(data.toSession)
+        && data.createdAt == request.time
+        && ((data.kind in ['offer', 'answer']
+            && data.keys().hasOnly(['from', 'to', 'fromSession', 'toSession', 'kind', 'createdAt', 'sdp'])
+            && data.sdp is string && data.sdp.size() <= 20000)
+          || (data.kind == 'candidate'
+            && data.keys().hasOnly(['from', 'to', 'fromSession', 'toSession', 'kind', 'createdAt',
+              'candidate', 'sdpMid', 'sdpMLineIndex'])
+            && data.candidate is string && data.candidate.size() <= 2000
+            && data.sdpMid is string && data.sdpMid.size() <= 64
+            && data.sdpMLineIndex is int && data.sdpMLineIndex >= 0));
     }
 
     // Whether it's this person's turn to draw, in this round. The last line may arrive a little late.
@@ -1475,6 +1535,27 @@ service cloud.firestore {
             && request.resource.data.at == request.time
             && isOpenQuickDraw(chatId, gameId);
           allow delete: if isChatMember(chatId) && request.auth.uid == uid;
+        }
+
+        match /voice/{uid} {
+          allow read: if isChatMember(chatId);
+          allow create, update: if isChatMember(chatId)
+            && request.auth.uid == uid
+            && isValidVoice(request.resource.data)
+            && gameData(chatId, gameId).kind == 'quickDraw'
+            && isOpenChat(chatDoc(chatId).data);
+          allow delete: if isChatMember(chatId) && request.auth.uid == uid;
+        }
+
+        match /voiceSignals/{signalId} {
+          allow get: if isChatMember(chatId) && request.auth.uid in [resource.data.from, resource.data.to];
+          allow list: if isChatMember(chatId) && resource.data.to == request.auth.uid;
+          allow create: if isChatMember(chatId)
+            && isValidVoiceSignal(request.resource.data, chatDoc(chatId).data.memberIds)
+            && gameData(chatId, gameId).kind == 'quickDraw'
+            && isOpenChat(chatDoc(chatId).data);
+          allow update: if false;
+          allow delete: if isChatMember(chatId) && request.auth.uid in [resource.data.from, resource.data.to];
         }
 
         match /strokes/{strokeId} {
