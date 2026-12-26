@@ -11,6 +11,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
     ) -> Bool {
         FirebaseBootstrap.configure()
         PushNotificationService.shared.configure()
+        WatchBridge.shared.activate()
         application.registerForRemoteNotifications()
         if let chatId = NotificationRouting.chatId(from: launchOptions?[.remoteNotification] as? [AnyHashable: Any] ?? [:]) {
             PushNotificationService.shared.onOpenChat?(chatId)
@@ -32,7 +33,15 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
             completionHandler(.noData)
             return
         }
-        completionHandler(.noData)
+        // While the app is open, its chat list knows better than the push.
+        guard application.applicationState != .active, let count = NotificationRouting.badge(from: userInfo) else {
+            completionHandler(.noData)
+            return
+        }
+        Task {
+            await WatchBridge.shared.deliverUnread(count)
+            completionHandler(.newData)
+        }
     }
 
     func application(

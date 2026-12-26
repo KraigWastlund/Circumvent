@@ -142,6 +142,7 @@ final class AppSession {
 
         guard let uid = auth.userId else {
             profileLoaded = true
+            Task { @MainActor in WatchBridge.shared.signedOut() }
             return
         }
 
@@ -156,6 +157,7 @@ final class AppSession {
                 return
             }
             self.profileLoaded = true
+            self.updateWatch()
             self.startChatListener(uid: uid)
             // Register once per sign-in. Doing it on every profile snapshot
             // rewrote the push token (and updatedAt) each time the profile
@@ -266,6 +268,7 @@ final class AppSession {
         guard let uid = auth.userId, let index = chatList.firstIndex(where: { $0.id == chat.id }) else { return }
         let time = chat.timeToHide
         chatList[index].hiddenAt[uid] = time ?? Date()
+        updateWatch()
         PushNotificationService.shared.clearNotifications(openedChatId: chat.id)
         Task {
             do {
@@ -483,6 +486,16 @@ final class AppSession {
     @MainActor
     private func storePublicProfile(_ profile: PublicProfile, uid: String) {
         publicProfiles[uid] = profile
+        updateWatch()
+    }
+
+    /// The Apple Watch app shows the same chat list.
+    private func updateWatch() {
+        guard chatListLoaded, let uid = auth.userId else { return }
+        let (chats, own, profiles) = (chatList, profile, publicProfiles)
+        Task { @MainActor in
+            WatchBridge.shared.update(uid: uid, chats: chats, own: own, profiles: profiles)
+        }
     }
 
     func signOut() {
@@ -637,6 +650,7 @@ final class AppSession {
             self.cancelChatRetry()
             self.finishChatRefresh()
             self.updateBadge()
+            self.updateWatch()
             // Not on every change to a chat, such as someone typing.
             let readAt = ReadReceiptLogic.readTimes(chats: chats, currentUid: uid)
             if readAt != self.clearedReadAt { self.clearReadNotifications() }
