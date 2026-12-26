@@ -363,7 +363,6 @@ class ChatRepository(
                 "lastMessageSenderId" to senderId,
                 "lastMessageAt" to FieldValue.serverTimestamp(),
                 "updatedAt" to FieldValue.serverTimestamp(),
-                "typingAt.$senderId" to FieldValue.delete(),
             ),
         )
         return batch
@@ -393,15 +392,37 @@ class ChatRepository(
         batch.commitMessage(draft.objectId).await()
     }
 
+    /**
+     * Not on the chat's own document: every member's chat list listens to that, so each change
+     * there costs a read per member. Only call when `TypingPulse` says there is something to write.
+     */
     suspend fun setTyping(chatId: String, uid: String, isTyping: Boolean) {
-        val update = if (isTyping) {
-            mapOf("typingAt.$uid" to FieldValue.serverTimestamp())
+        val document = typing(chatId).document(uid)
+        if (isTyping) {
+            document.set(mapOf("updatedAt" to FieldValue.serverTimestamp())).await()
         } else {
-            mapOf("typingAt.$uid" to FieldValue.delete())
+            document.delete().await()
         }
-        db.collection("chats").document(chatId).update(update).await()
     }
 
+    /** uid -> when they last typed. For the open chat only, never the chat list. */
+    fun observeTyping(chatId: String): Flow<Reading<Map<String, Long>>> = callbackFlow {
+        val registration = typing(chatId).addSnapshotListener { snapshot, error ->
+            if (snapshot == null) {
+                close(error ?: IllegalStateException("Typing is unavailable."))
+                return@addSnapshotListener
+            }
+            val typingAt = snapshot.documents
+                .mapNotNull { document -> FirestoreMapper.typingAt(document.estimatedData)?.let { document.id to it } }
+                .toMap()
+            trySend(Reading.Value(typingAt, snapshot.metadata.isFromCache))
+        }
+        awaitClose { registration.remove() }
+    }
+
+    private fun typing(chatId: String) = db.collection("chats").document(chatId).collection("typing")
+
+    /** Only when there is something to mark; see `ReadReceiptLogic.needsMarkRead`. */
     suspend fun markRead(chatId: String, uid: String) {
         db.collection("chats").document(chatId).update(
             mapOf("lastReadAt.$uid" to FieldValue.serverTimestamp()),

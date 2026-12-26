@@ -64,6 +64,9 @@ object FirestoreMapper {
         }.toMap()
     }
 
+    /** When the person of a `chats/{chatId}/typing/{uid}` document last typed. */
+    fun typingAt(data: Map<String, Any?>?): Long? = epochMs(data?.get("updatedAt"))
+
     fun boolMap(value: Any?): Map<String, Boolean> {
         val raw = value as? Map<*, *> ?: return emptyMap()
         return raw.mapNotNull { (key, item) ->

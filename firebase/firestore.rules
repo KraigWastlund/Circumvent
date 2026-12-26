@@ -82,7 +82,8 @@ rules_version = '2';
 //   - lastMessageText: string (optional, max 280 chars)
 //   - lastMessageSenderId: uid string (optional)
 //   - lastMessageAt: timestamp (optional)
-//   - typingAt: map of uid -> timestamp (optional, max 16 keys)
+//   - typingAt: map of uid -> timestamp (optional, max 16 keys). Only older app versions; newer
+//       ones write chats/{chatId}/typing/{uid}.
 //   - lastReadAt: map of uid -> timestamp (optional, max 16 keys)
 //   - mutedBy: map of uid -> bool (optional, max 16 keys)
 //   - markedUnreadAt: map of uid -> timestamp (optional): when each person last chose Mark as
@@ -110,6 +111,13 @@ rules_version = '2';
 //       height (fractions 0...1 of the photo): the part every screen keeps in view. Set and
 //       removed together with backgroundPath. Apps ignore one whose path isn't the current
 //       backgroundPath: versions from before this field leave the old one behind.
+//
+// Subcollection: chats/{chatId}/typing
+// Document ID: uid of the person typing
+// Deleted when they send, empty the message box or leave the chat. Apps ignore old ones.
+// Fields:
+//   - updatedAt: timestamp (required, the time of the write)
+//   Readable by the members. Each member may write and delete only their own.
 //
 // Subcollection: chats/{chatId}/invites
 // Document ID: uid of the invited person
@@ -1331,6 +1339,16 @@ service cloud.firestore {
         // Hard deletes would erase the "deleted by" tombstone; deletion is the
         // soft-delete update above. (The app never hard-deletes message documents.)
         allow delete: if false;
+      }
+
+      // Who is typing. Its own document, because every member's chat list listens to the chat.
+      match /typing/{uid} {
+        allow read: if isChatMember(chatId);
+        allow create, update: if isChatMember(chatId)
+          && request.auth.uid == uid
+          && request.resource.data.keys().hasOnly(['updatedAt'])
+          && request.resource.data.updatedAt == request.time;
+        allow delete: if isChatMember(chatId) && request.auth.uid == uid;
       }
 
       match /pins/{messageId} {

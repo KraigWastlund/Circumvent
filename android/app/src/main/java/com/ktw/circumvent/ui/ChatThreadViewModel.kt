@@ -55,7 +55,8 @@ import com.ktw.circumvent.util.MessageEditing
 import com.ktw.circumvent.util.MessagePager
 import com.ktw.circumvent.util.TapbackLogic
 import com.ktw.circumvent.util.ThreadNames
-import com.ktw.circumvent.util.TypingPresence
+import com.ktw.circumvent.util.ReadMarker
+import com.ktw.circumvent.util.TypingPulse
 import com.ktw.circumvent.util.UnreadJump
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -74,6 +75,8 @@ import kotlinx.coroutines.withContext
 
 data class ThreadState(
     val chat: Chat? = null,
+    /** uid -> when they last typed, from the chat's typing documents. */
+    val typingAtEpochMs: Map<String, Long> = emptyMap(),
     val invites: List<GroupInvite> = emptyList(),
     /** The loaded part of the chat, oldest first. */
     val messages: List<Message> = emptyList(),
@@ -139,7 +142,8 @@ class ChatThreadViewModel(
     var openGame by mutableStateOf<OpenGame?>(null)
         private set
     private var isStartingGame = false
-    private var lastTypingPublishAt: Long? = null
+    private val typing = TypingPulse()
+    private val readMarker = ReadMarker(currentUid)
     private var ticker: Job? = null
     private var searchJob: Job? = null
 
@@ -181,14 +185,14 @@ class ChatThreadViewModel(
                 .keepListening()
                 .collect { chat ->
                     if (chat != null) {
-                        val isFirst = _state.value.chat == null
+                        val before = _state.value.chat
                         _state.update {
                             it.copy(chat = chat, info = it.info?.copy(name = it.info.name.followingTitle(chat.title)))
                         }
-                        if (isFirst) {
-                            noteUnread()
-                            markRead()
-                        }
+                        if (before == null) noteUnread()
+                        // A new message can show before the chat says there is one. Not for other
+                        // changes: marking this chat unread beside it has to stay.
+                        if (before == null || before.lastMessageAtEpochMs != chat.lastMessageAtEpochMs) markRead()
                     }
                 }
         }
@@ -204,6 +208,10 @@ class ChatThreadViewModel(
             chats.observeInvites(chatId).keepListening()
                 .collect { invites -> _state.update { it.copy(invites = invites) } }
         }
+        viewModelScope.launch {
+            chats.observeTyping(chatId).keepListening()
+                .collect { typingAt -> _state.update { it.copy(typingAtEpochMs = typingAt) } }
+        }
         ticker = viewModelScope.launch {
             while (isActive) {
                 delay(1_000)
@@ -216,14 +224,11 @@ class ChatThreadViewModel(
     fun loadOlderMessages() = pager.loadOlder()
 
     fun onDraftChanged(value: String) {
-        val trimmed = value.trim()
-        if (trimmed.isEmpty()) {
+        if (value.isBlank()) {
             clearTyping()
             return
         }
-        val now = System.currentTimeMillis()
-        if (!TypingPresence.shouldPublish(lastTypingPublishAt, now)) return
-        lastTypingPublishAt = now
+        if (!typing.typed()) return
         viewModelScope.launch {
             runCatching { chats.setTyping(chatId, currentUid, true) }
         }
@@ -258,11 +263,10 @@ class ChatThreadViewModel(
         mentions: Map<String, String>,
         plainNames: Set<String>,
     ) {
-        lastTypingPublishAt = null
+        clearTyping()
         // Right away, so that a sent message can't come back as a draft.
         saveDraft()
         if (MediaOutbox.shared.hasStaged(chatId)) {
-            clearTyping()
             // If it can't be sent, it stays in the chat with Retry, like the photos.
             MediaOutbox.shared.sendStaged(chatId, currentUid, PendingText(message, effect, mentions))
             return
@@ -422,16 +426,21 @@ class ChatThreadViewModel(
     /**
      * Only while the chat is on screen: a message that arrives just after the phone is locked
      * hasn't been read. And only once what was unread has been noted, which needs the chat.
+     * Writes nothing when there is nothing to mark; see [ReadMarker].
      */
     fun markRead() {
-        if (!isOnScreen || _state.value.chat == null) return
+        val current = _state.value
+        val chat = current.chat ?: return
+        if (!isOnScreen) return
+        val mark = readMarker.next(chat, current.messages) ?: return
         viewModelScope.launch {
-            runCatching { chats.markRead(chatId, currentUid) }
+            runCatching { chats.markRead(chatId, currentUid) }.onFailure { readMarker.failed(mark) }
         }
     }
 
+    /** Writes nothing when this device hasn't said that the user is typing. */
     fun clearTyping() {
-        lastTypingPublishAt = null
+        if (!typing.stopped()) return
         viewModelScope.launch {
             runCatching { chats.setTyping(chatId, currentUid, false) }
         }
@@ -757,6 +766,8 @@ class ChatThreadViewModel(
         val info = _state.value.info ?: return
         if (info.isLeaving || info.name.isSaving || _state.value.removingUid != null) return
         updateInfo { it.copy(isLeaving = true, error = null) }
+        // Afterwards the server no longer allows it.
+        clearTyping()
         viewModelScope.launch {
             runCatching { chats.leaveGroup(chat, currentUid) }
                 .onSuccess { _state.update { it.copy(left = true) } }

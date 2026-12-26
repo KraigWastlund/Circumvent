@@ -25,6 +25,27 @@ object ReadReceiptLogic {
         return lastMessageAt > readAt
     }
 
+    /**
+     * Whether opening the chat has something to save. A chat that was read already, or where
+     * [currentUid] wrote last, has nothing, and every write costs a read per member.
+     *
+     * Two exceptions: the first visit is always saved, because the Unread line needs a time to
+     * start from. And a loaded message of someone else that is newer than the last visit counts
+     * also when [currentUid] wrote right after it; otherwise its sender would never see "Read".
+     */
+    fun needsMarkRead(chat: Chat, messages: List<Message>, currentUid: String): Boolean {
+        val readAt = chat.lastReadAtEpochMs[currentUid] ?: return true
+        val markedAt = chat.markedUnreadAtEpochMs[currentUid]
+        if (markedAt != null && markedAt > readAt) return true
+        val lastMessageAt = chat.lastMessageAtEpochMs
+        if (lastMessageAt != null && lastMessageAt > readAt && chat.lastMessageSenderId != currentUid) return true
+        return messages.any { canBeUnread(it, currentUid) && it.createdAtEpochMs > readAt }
+    }
+
+    /** "Kraig added Logan" doesn't make a chat unread. */
+    fun canBeUnread(message: Message, currentUid: String): Boolean =
+        message.senderId != currentUid && !message.type.isSystem
+
     /** The number on an open chat's Back button: the other unread chats, leaving out muted ones, as on iPhone. */
     fun otherUnreadCount(chats: List<Chat>, openChatId: String, currentUid: String): Int =
         chats.count { it.id != openChatId && !it.isMutedBy(currentUid) && isUnread(it, currentUid) }

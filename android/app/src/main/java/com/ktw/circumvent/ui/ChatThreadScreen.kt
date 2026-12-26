@@ -720,7 +720,8 @@ fun ChatThreadScreen(
                 AccessLostNotice()
             } else {
                 val typingText = state.chat?.let { chat ->
-                    val ids = TypingPresence.activeTypistIds(chat.typingAtEpochMs, session.uid.orEmpty(), state.nowEpochMs)
+                    val typingAt = TypingPresence.combined(state.typingAtEpochMs, olderVersions = chat.typingAtEpochMs)
+                    val ids = TypingPresence.activeTypistIds(typingAt, session.uid.orEmpty(), state.nowEpochMs)
                     TypingPresence.indicatorText(ids.map { names[it] ?: "Someone" })
                 }
                 typingText?.let {
