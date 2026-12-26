@@ -1,12 +1,15 @@
 package com.ktw.circumvent.ui
 
 import android.app.Activity
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.google.firebase.auth.PhoneAuthProvider
 import com.ktw.circumvent.auth.PhoneAuthClient
 import com.ktw.circumvent.auth.PhoneAuthErrorMessage
-import com.ktw.circumvent.util.PhoneNumberNormalizer
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -14,7 +17,6 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 data class AuthUiState(
-    val phoneInput: String = "",
     val code: String = "",
     val verificationId: String? = null,
     val pendingPhone: String? = null,
@@ -30,9 +32,14 @@ class AuthViewModel(
     val state: StateFlow<AuthUiState> = _state.asStateFlow()
     private var resendToken: PhoneAuthProvider.ForceResendingToken? = null
 
-    fun onPhoneChanged(value: String) {
-        val formatted = if (value.startsWith("+")) value else PhoneNumberNormalizer.formatForDisplay(value)
-        _state.update { it.copy(phoneInput = formatted, error = null) }
+    /** The phone number box, with its cursor. See [PhoneNumberField] for why it isn't in [state]. */
+    var phone by mutableStateOf(TextFieldValue())
+        private set
+
+    fun onPhoneChanged(value: TextFieldValue) {
+        // Moving the cursor comes here too, and shouldn't hide an error.
+        if (value.text != phone.text) _state.update { it.copy(error = null) }
+        phone = value
     }
 
     fun onCodeChanged(value: String) {
@@ -43,7 +50,7 @@ class AuthViewModel(
         viewModelScope.launch {
             _state.update { it.copy(isWorking = true, error = null, info = null) }
             runCatching {
-                client.sendCode(activity, _state.value.phoneInput, if (resend) resendToken else null)
+                client.sendCode(activity, phone.text, if (resend) resendToken else null)
             }.onSuccess { result ->
                 resendToken = result.resendToken
                 if (result.verificationId.isBlank()) {
@@ -79,6 +86,7 @@ class AuthViewModel(
     /** Signed in. The next sign-in, after signing out or deleting the account, starts with the number again. */
     private fun startOver() {
         resendToken = null
+        phone = TextFieldValue()
         _state.value = AuthUiState()
     }
 
