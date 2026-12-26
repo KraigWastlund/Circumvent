@@ -1,5 +1,11 @@
 [
   {
+    "build": 79,
+    "version": "1.1",
+    "date": "2026-12-25",
+    "notes": "New game: Sudoku Mini. Tap +, then Game, then Sudoku Mini. Everyone in the chat gets the same small Sudoku, with 6 rows, 6 columns and the digits 1 to 6. Tap a cell, then a digit. Turn on Notes to pencil in what could go there, and use Undo or Hint when you need them. Wrong digits are marked right away. Each wrong digit and each hint adds 10 seconds to your time, and the fastest time wins. The clock starts when you tap Play and keeps running, even if you close the game, but your board is kept. There is one game a day in each chat, and it stays open for 24 hours or until everyone has played."
+  },
+  {
     "build": 78,
     "version": "1.1",
     "date": "2026-12-25",
