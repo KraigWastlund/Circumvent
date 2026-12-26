@@ -165,6 +165,8 @@ describe("a deleted account", () => {
     const after = withoutPerson(round(["ann", "ben"]), "ben", NOW, FIRST);
     assert.deepEqual([after.phase, after.winner, after.wins], ["waiting", "ann", {ann: 1}]);
     assert.deepEqual(withoutPerson(after, "ann", NOW, FIRST).winner, null);
+    const {host, seen, circle} = withoutPerson(contract.inTheLobby, "ann", NOW, FIRST);
+    assert.deepEqual([host, Object.keys(seen!), circle], [null, ["ben"], ["ben"]]);
   });
 });
 

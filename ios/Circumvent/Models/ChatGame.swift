@@ -394,7 +394,7 @@ enum GameEntry: Decodable, Equatable, Sendable {
 enum GameFailure: Error, Equatable, Sendable {
     /// Codes the server sends in the error's details.
     enum Reason: String, CaseIterable, Sendable {
-        case full, ended, deleted, notReady, nobodyToPlay, unavailable, notJoined, notAWord, needsPlayers
+        case full, ended, deleted, notReady, nobodyToPlay, unavailable, notJoined, notAWord, needsPlayers, notHost
     }
 
     case refused(Reason)
@@ -417,6 +417,7 @@ enum GameFailure: Error, Equatable, Sendable {
         case .refused(.notJoined): return "You don't have a place in this game any more. Close it and tap Play again."
         case .refused(.notAWord): return "That's not in the word list."
         case .refused(.needsPlayers): return "At least two people need to have the game open."
+        case .refused(.notHost): return "Only the host can start the game."
         case .offline: return "Games need a connection. Check yours and try again."
         case .signedOut: return "Sign in again to continue."
         case .notAMember: return "You're no longer in this chat."

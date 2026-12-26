@@ -49,6 +49,7 @@
 		7D7A00000000000002660003 /* WordBomb.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D7A00000000000002660004 /* WordBomb.swift */; };
 		7D7A00000000000002680003 /* QuickDraw.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D7A00000000000002680004 /* QuickDraw.swift */; };
 		7D7A00000000000002780001 /* GameVoice.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D7A00000000000002780002 /* GameVoice.swift */; };
+		7D7A00000000000002840001 /* GameLobby.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D7A00000000000002840002 /* GameLobby.swift */; };
 		7D7A00000000000002510001 /* SprintGame.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D7A00000000000002510002 /* SprintGame.swift */; };
 		7D7A000000000000000A0027 /* GemGame.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D7A000000000000000A0028 /* GemGame.swift */; };
 		7C1A00000000000000000067 /* MessageHelpers.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A00000000000000000108 /* MessageHelpers.swift */; };
@@ -287,6 +288,7 @@
 		7D7A00000000000002680005 /* QuickDrawViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D7A00000000000002680006 /* QuickDrawViews.swift */; };
 		7D7A00000000000002740005 /* LiveGameSoundViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D7A00000000000002740006 /* LiveGameSoundViews.swift */; };
 		7D7A00000000000002780007 /* GameVoiceViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D7A00000000000002780008 /* GameVoiceViews.swift */; };
+		7D7A00000000000002840007 /* GameLobbyViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D7A00000000000002840008 /* GameLobbyViews.swift */; };
 		7D1E00000000000000300009 /* FormattedMessageText.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1E00000000000000300008 /* FormattedMessageText.swift */; };
 		7D1E00000000000000300007 /* AdvancedComposerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1E00000000000000300006 /* AdvancedComposerView.swift */; };
 		7D1E0000000000000187000A /* MessageEffectPicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1E00000000000001870009 /* MessageEffectPicker.swift */; };
@@ -494,6 +496,7 @@
 		7D7A00000000000002660004 /* WordBomb.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WordBomb.swift; sourceTree = "<group>"; };
 		7D7A00000000000002680004 /* QuickDraw.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuickDraw.swift; sourceTree = "<group>"; };
 		7D7A00000000000002780002 /* GameVoice.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameVoice.swift; sourceTree = "<group>"; };
+		7D7A00000000000002840002 /* GameLobby.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameLobby.swift; sourceTree = "<group>"; };
 		7D7A00000000000002510002 /* SprintGame.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SprintGame.swift; sourceTree = "<group>"; };
 		7D7A000000000000000A0028 /* GemGame.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GemGame.swift; sourceTree = "<group>"; };
 		7C1A00000000000000000108 /* MessageHelpers.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessageHelpers.swift; sourceTree = "<group>"; };
@@ -727,6 +730,7 @@
 		7D7A00000000000002680006 /* QuickDrawViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuickDrawViews.swift; sourceTree = "<group>"; };
 		7D7A00000000000002740006 /* LiveGameSoundViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveGameSoundViews.swift; sourceTree = "<group>"; };
 		7D7A00000000000002780008 /* GameVoiceViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameVoiceViews.swift; sourceTree = "<group>"; };
+		7D7A00000000000002840008 /* GameLobbyViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameLobbyViews.swift; sourceTree = "<group>"; };
 		7D1E00000000000000300008 /* FormattedMessageText.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FormattedMessageText.swift; sourceTree = "<group>"; };
 		7D1E00000000000000300006 /* AdvancedComposerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AdvancedComposerView.swift; sourceTree = "<group>"; };
 		7D1E00000000000001870009 /* MessageEffectPicker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessageEffectPicker.swift; sourceTree = "<group>"; };
@@ -988,6 +992,7 @@
 				7D7A00000000000002660004 /* WordBomb.swift */,
 				7D7A00000000000002680004 /* QuickDraw.swift */,
 				7D7A00000000000002780002 /* GameVoice.swift */,
+				7D7A00000000000002840002 /* GameLobby.swift */,
 				7D7A00000000000002510002 /* SprintGame.swift */,
 				7D7A000000000000000A0028 /* GemGame.swift */,
 				7C1A00000000000000000108 /* MessageHelpers.swift */,
@@ -1069,6 +1074,7 @@
 				7D7A00000000000002680006 /* QuickDrawViews.swift */,
 				7D7A00000000000002740006 /* LiveGameSoundViews.swift */,
 				7D7A00000000000002780008 /* GameVoiceViews.swift */,
+				7D7A00000000000002840008 /* GameLobbyViews.swift */,
 				7D1E00000000000000300008 /* FormattedMessageText.swift */,
 				7D1E00000000000000300006 /* AdvancedComposerView.swift */,
 				7D1E00000000000001870009 /* MessageEffectPicker.swift */,
@@ -1613,6 +1619,7 @@
 				7D7A00000000000002660003 /* WordBomb.swift in Sources */,
 				7D7A00000000000002680003 /* QuickDraw.swift in Sources */,
 				7D7A00000000000002780001 /* GameVoice.swift in Sources */,
+				7D7A00000000000002840001 /* GameLobby.swift in Sources */,
 				7D7A00000000000002510001 /* SprintGame.swift in Sources */,
 				7D7A000000000000000A0027 /* GemGame.swift in Sources */,
 				7C1A00000000000000000067 /* MessageHelpers.swift in Sources */,
@@ -1785,6 +1792,7 @@
 				7D7A00000000000002680005 /* QuickDrawViews.swift in Sources */,
 				7D7A00000000000002740005 /* LiveGameSoundViews.swift in Sources */,
 				7D7A00000000000002780007 /* GameVoiceViews.swift in Sources */,
+				7D7A00000000000002840007 /* GameLobbyViews.swift in Sources */,
 				7D1E00000000000000300009 /* FormattedMessageText.swift in Sources */,
 				7D1E00000000000000300007 /* AdvancedComposerView.swift in Sources */,
 				7D1E0000000000000187000A /* MessageEffectPicker.swift in Sources */,

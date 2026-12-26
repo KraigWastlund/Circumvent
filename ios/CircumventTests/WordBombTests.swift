@@ -78,7 +78,11 @@ final class WordBombTests: XCTestCase {
         let finished = FollowedGame(game: TriviaGame(isFinished: true, playedIds: ["ann"], bomb: BombState()))
         XCTAssertFalse(finished.canReadResults("ann"))
 
+        let lobby = try bomb("inTheLobby")
+        XCTAssertEqual(lobby, BombState(circle: ["ann", "ben"], host: "ann"))
+
         let word = try bomb("afterAWord")
+        XCTAssertNil(word.host)
         XCTAssertEqual(
             word.current, BombTurn(uid: "ben", combo: "er", startsAt: 1_767_268_805_300, endsAt: 1_767_268_819_900)
         )
@@ -185,6 +189,7 @@ final class WordBombTests: XCTestCase {
     func testBetweenRounds() throws {
         let first = try waiting(BombState(circle: ["ann"]))
         XCTAssertNil(first.headline)
+        // Nobody's app has the button for the host.
         XCTAssertEqual(first.action, "Start Round 1")
         XCTAssertFalse(first.canStart)
         XCTAssertTrue(first.isFirst)
@@ -200,6 +205,22 @@ final class WordBombTests: XCTestCase {
         XCTAssertEqual(next.scores.map(\.name), ["Ann", "Ben"])
         XCTAssertEqual(next.scores.map(\.text), ["1", "0"])
         XCTAssertFalse(try waiting(over, uid: "eve").canStart)
+    }
+
+    func testTheHostStartsTheFirstRound() throws {
+        let host = try waiting(BombState(circle: ["ann", "ben"], host: "ann"))
+        XCTAssertEqual(host.action, "Play")
+        XCTAssertTrue(host.canStart)
+        XCTAssertEqual(host.hint, "Tap Play when everyone is here.")
+        XCTAssertEqual(host.players.map(\.name), ["You", "Ben"])
+        let other = try waiting(BombState(circle: ["ann", "ben"], host: "ann"), uid: "ben")
+        XCTAssertNil(other.action)
+        XCTAssertFalse(other.canStart)
+        XCTAssertEqual(other.hint, "Waiting for Ann to start…")
+        let alone = try waiting(BombState(circle: ["ann"], host: "ann"))
+        XCTAssertEqual(alone.action, "Play")
+        XCTAssertFalse(alone.canStart)
+        XCTAssertEqual(alone.hint, "Waiting for someone else to open the game…")
     }
 
     func testTheEnd() {
@@ -284,10 +305,10 @@ private final class FakeBombServer: WordBombPlaying {
 final class WordBombPlayTests: XCTestCase {
     private let server = FakeBombServer()
 
-    private func open(retry: Int = 40, slow: Int = 600) -> WordBombPlay {
+    private func open(retry: Int = 40, slow: Int = 600, seen: Int = 60_000) -> WordBombPlay {
         let play = WordBombPlay(
             chatId: "chat1", gameId: "game1", uid: "ann", server: server,
-            timing: .init(grace: 30, nextDevice: 5, retry: retry, slow: slow), deviceTime: 0
+            timing: .init(grace: 30, nextDevice: 5, retry: retry, seen: seen, slow: slow), deviceTime: 0
         )
         server.onChange = { [weak play] in play?.changed($0) }
         play.changed(server.game)
@@ -444,6 +465,23 @@ final class WordBombPlayTests: XCTestCase {
         XCTAssertEqual(play.session.typed, "")
         XCTAssertFalse(play.session.isSending)
         play.setHere(false)
+    }
+
+    func testSaysItIsStillThereUntilTheFirstRound() async {
+        let play = open(seen: 30)
+        play.setHere(true)
+        await wait { self.server.count(.join) >= 3 }
+        // Taken out after a while without a connection.
+        server.change { $0.circle = ["ben"] }
+        await wait { self.server.game.bomb?.circle == ["ben", "ann"] }
+        server.burn("ben", turn: 1, for: 60_000)
+        await settle(20)
+        let count = server.count(.join)
+        await settle(120)
+        XCTAssertEqual(server.count(.join), count)
+        play.setHere(false)
+        await play.presence?.value
+        XCTAssertEqual(server.asked.last, .leave)
     }
 
     func testStartsARoundOnce() async {
