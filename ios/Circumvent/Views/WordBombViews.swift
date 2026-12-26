@@ -12,6 +12,7 @@ struct WordBombCover: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
     @State private var play: WordBombPlay
+    @State private var sounds = GameSounds()
 
     init(
         play: WordBombPlay, followed: FollowedGame?, name: @escaping (String) -> String?,
@@ -41,6 +42,7 @@ struct WordBombCover: View {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Close") { dismiss() }
                 }
+                ToolbarItem(placement: .primaryAction) { GameSoundButton(sounds: sounds) }
             }
         }
         .alert("This game was deleted", isPresented: .constant(play.session.isDeleted)) {
@@ -55,6 +57,9 @@ struct WordBombCover: View {
             play.setHere(false)
         }
         .onChange(of: followed?.game, initial: true) { _, game in play.changed(game) }
+        .modifier(WordBombSounds(
+            sounds: sounds, game: followed?.game, refusals: play.session.refusals, now: { play.now }
+        ))
         // Not while it's only inactive, such as under Control Center.
         .onChange(of: scenePhase) { _, phase in
             switch phase {
@@ -514,7 +519,7 @@ private struct BombFace: View {
         TimelineView(.animation) { _ in
             let time = now()
             let left = min(max(Double(turn.endsAt - time) / Double(max(turn.endsAt - turn.startsAt, 1)), 0), 1)
-            let isHurry = left < 0.35
+            let isHurry = left < WordBomb.hurryShare
             let face = face(at: time)
             // Trembles once it gets close.
             let beat = isHurry && left > 0 && !reduceMotion ? sin(Double(time % 100_000) / 60) * 0.03 : 0
