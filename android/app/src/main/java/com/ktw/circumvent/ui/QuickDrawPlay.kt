@@ -11,6 +11,7 @@ import com.ktw.circumvent.model.DrawColor
 import com.ktw.circumvent.model.DrawLive
 import com.ktw.circumvent.model.DrawReply
 import com.ktw.circumvent.model.FollowedGame
+import com.ktw.circumvent.model.GuessDraft
 import com.ktw.circumvent.model.QuickDraw
 import com.ktw.circumvent.model.StrokePart
 import com.ktw.circumvent.model.WrongGuess
@@ -19,6 +20,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -69,6 +71,8 @@ data class QuickDrawSession(
     /** The line under the finger, from where its last sent part ended. */
     val pen: StrokePart? = null,
     val guesses: List<WrongGuess> = emptyList(),
+    /** What the others are typing, while this person draws. */
+    val drafts: List<GuessDraft> = emptyList(),
 )
 
 /**
@@ -90,6 +94,9 @@ class QuickDrawPlay(
 
     private var watching: Job? = null
 
+    /** What the person who draws should see of this one's typing. Also a guess that is still being judged. */
+    private val draft = MutableStateFlow("")
+
     /** From [clock] to the server's time. */
     private var ahead = 0L
 
@@ -109,6 +116,8 @@ class QuickDrawPlay(
                 launch { keepTime() },
                 launch { followStrokes() },
                 launch { followGuesses() },
+                launch { followDrafts() },
+                launch { shareDraft() },
                 launch { sendWhileDrawing() },
             )
             followed.first { it.game?.isFinished == true }
@@ -237,6 +246,40 @@ class QuickDrawPlay(
         }
     }
 
+    /** The round being drawn, for the person who draws it or for everyone else. */
+    private fun roundsToDraw(isOwn: Boolean): Flow<Int?> = followed
+        .map { it.game?.live?.takeIf { live -> live.phase == DrawLive.Phase.DRAWING && live.isDrawnBy(games.uid) == isOwn }?.round }
+        .distinctUntilChanged()
+
+    private suspend fun followDrafts() = roundsToDraw(isOwn = true).collectLatest { round ->
+        session = session.copy(drafts = emptyList())
+        if (round == null) return@collectLatest
+        games.source.observeDrafts(games.chatId, gameId, round).keepListening().collect { drafts ->
+            session = session.copy(drafts = drafts.filter { it.uid != games.uid })
+        }
+    }
+
+    /** The first letter goes out at once, and then the latest text every [DRAFT_MS] while it changes. */
+    private suspend fun shareDraft() = roundsToDraw(isOwn = false).collectLatest { round ->
+        draft.value = ""
+        if (round == null) return@collectLatest
+        var shared = ""
+        fun share(text: String) {
+            games.source.setDraft(games.chatId, gameId, games.uid, round, text.ifEmpty { null })
+            shared = text
+        }
+        try {
+            draft.collect { text ->
+                if (text == shared || (text.isNotEmpty() && session.secondsLeft == 0)) return@collect
+                share(text)
+                delay(DRAFT_MS)
+            }
+        } finally {
+            // The round is over, or the game went off the screen.
+            if (shared.isNotEmpty()) share("")
+        }
+    }
+
     // ---------------------------------------------------------------
     // Drawing
     // ---------------------------------------------------------------
@@ -316,11 +359,12 @@ class QuickDrawPlay(
 
     fun type(text: String) {
         session = session.copy(typed = text.replace('\n', ' ').take(QuickDraw.MAX_GUESS_LENGTH), missed = null)
+        draft.value = QuickDraw.tidy(session.typed)
     }
 
     /** The box is free for the next guess at once; every second counts. */
     fun guess() {
-        val guess = session.typed.trim()
+        val guess = QuickDraw.tidy(session.typed)
         val round = live?.takeIf { it.phase == DrawLive.Phase.DRAWING && it.drawerId != games.uid }?.round ?: return
         if (guess.isEmpty() || !session.isJoined) return
         session = session.copy(typed = "", missed = null)
@@ -333,12 +377,17 @@ class QuickDrawPlay(
                 reply.isCorrect == false -> session.copy(missed = guess)
                 else -> session
             }
+            // Until now, so the person who draws sees it turn into a guess. Unless the next one is on its way.
+            draft.value = QuickDraw.tidy(session.typed)
         }
     }
 
     companion object {
         /** How often the drawer's line goes out. */
         const val PART_MS = 250L
+
+        /** How often what someone types goes out, at most. */
+        const val DRAFT_MS = 200L
 
         /** How often the app says someone is watching; the server forgets them after 40 seconds. */
         const val WATCHING_MS = 15_000L

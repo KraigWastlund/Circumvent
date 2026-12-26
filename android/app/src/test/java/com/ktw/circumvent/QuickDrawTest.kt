@@ -13,6 +13,7 @@ import com.ktw.circumvent.model.DrawLive.Phase
 import com.ktw.circumvent.model.DrawReply
 import com.ktw.circumvent.model.FollowedGame
 import com.ktw.circumvent.model.GameKind
+import com.ktw.circumvent.model.GuessDraft
 import com.ktw.circumvent.model.QuickDraw
 import com.ktw.circumvent.model.QuickDrawResults
 import com.ktw.circumvent.model.StartedGame
@@ -21,6 +22,7 @@ import com.ktw.circumvent.model.TodaysGame
 import com.ktw.circumvent.model.WrongGuess
 import com.ktw.circumvent.ui.ChatGames
 import com.ktw.circumvent.ui.GameCardState
+import com.ktw.circumvent.ui.GuessPill
 import com.ktw.circumvent.ui.QuickDrawContent
 import com.ktw.circumvent.ui.QuickDrawPlay
 import com.ktw.circumvent.ui.QuickDrawTexts
@@ -56,6 +58,9 @@ private class FakeQuickDraw(private val now: () -> Long) : FakeGameSource() {
     val sent = mutableListOf<StrokePart>()
     val erased = mutableListOf<StrokePart>()
     val watching = mutableListOf<Boolean>()
+    val typing = MutableStateFlow<List<GuessDraft>>(emptyList())
+    val drafts = mutableListOf<String?>()
+    var draftsAsked = 0
     var word: String? = null
     var isRight = false
     var failure: GameException? = null
@@ -65,6 +70,12 @@ private class FakeQuickDraw(private val now: () -> Long) : FakeGameSource() {
     override fun observeStrokes(chatId: String, gameId: String, round: Int) =
         strokes.map { all -> Reading.Value(all.filter { it.round == round }, false) }
     override fun observeWrongGuesses(chatId: String, gameId: String, round: Int) = guesses.map { Reading.Value(it, false) }
+
+    override fun observeDrafts(chatId: String, gameId: String, round: Int): Flow<Reading<List<GuessDraft>>> {
+        draftsAsked++
+        return typing.map { Reading.Value(it, false) }
+    }
+    override fun setDraft(chatId: String, gameId: String, uid: String, round: Int, text: String?) { drafts += text }
 
     private suspend fun reply(call: String, isCorrect: Boolean? = null): DrawReply {
         calls += call
@@ -141,6 +152,9 @@ class QuickDrawMapperTest {
         val part = GameMapper.strokePart(data)!!
         assertEquals(GameContract.quickDraw("stroke")["id"], part.id)
         assertEquals(data, GameMapper.strokeFields(part))
+        val draft = GameContract.quickDraw("draft", "data")
+        assertEquals(draft, GameMapper.draftFields(3, "saus"))
+        assertEquals(GuessDraft("ann", "saus"), GameMapper.guessDraft("ann", draft))
         for (wrong in listOf("points" to listOf(1), "points" to listOf(1, 2, 3), "points" to listOf(1, 1001), "points" to listOf("1", 2), "color" to "pink")) {
             assertNull(wrong.toString(), GameMapper.strokePart(data + wrong))
         }
@@ -228,6 +242,108 @@ class QuickDrawPlayTest {
             assertEquals(listOf("90" to "+90", "0" to null), it.scores.map { score -> score.points to score.detail })
             assertFalse(it.scores.any { score -> score.isWinner })
         }
+    }
+
+    @Test
+    fun sharesWhatIsTypedNowAndThen() = runTest {
+        val source = server(this)
+        source.draw("ben")
+        val play = play(source)
+        play.resume()
+        runCurrent()
+        play.type("b")
+        runCurrent()
+        // The next ones wait, and only the latest goes out.
+        for (text in listOf("be", "bea", "be")) {
+            advanceTimeBy(30)
+            play.type(text)
+        }
+        runCurrent()
+        assertEquals(listOf<String?>("b"), source.drafts)
+        advanceTimeBy(200)
+        assertEquals(listOf("b", "be"), source.drafts)
+        play.type("be ")
+        advanceTimeBy(400)
+        assertEquals(2, source.drafts.size)
+        play.type("")
+        advanceTimeBy(400)
+        assertEquals(listOf("b", "be", null), source.drafts)
+        source.drafts.clear()
+
+        // A sent guess stays until it was judged.
+        source.latency = 150
+        play.type("boat")
+        play.guess()
+        advanceTimeBy(250)
+        assertEquals(listOf<String?>("boat"), source.drafts)
+        advanceTimeBy(300)
+        assertEquals(listOf("boat", null), source.drafts)
+        // The next one may already be on its way by then.
+        play.type("ship")
+        play.guess()
+        advanceTimeBy(100)
+        play.type("s")
+        advanceTimeBy(1_000)
+        assertEquals(listOf("boat", null, "ship", "s"), source.drafts)
+
+        // It goes with the round, and nothing is written between rounds.
+        source.show(source.game.value.live!!.copy(phase = Phase.REVEAL, word = "hot dog"))
+        runCurrent()
+        assertEquals(null, source.drafts.last())
+        val count = source.drafts.size
+        play.type("late")
+        advanceTimeBy(1_000)
+        assertEquals(count, source.drafts.size)
+        source.draw("ben", round = 2)
+        advanceTimeBy(1_000)
+        assertEquals(count, source.drafts.size)
+        play.type("x")
+        runCurrent()
+        play.stop()
+        runCurrent()
+        assertEquals(listOf("x", null), source.drafts.drop(count))
+        assertEquals(0, source.draftsAsked)
+    }
+
+    @Test
+    fun onlyTheDrawerSeesTyping() = runTest {
+        val source = server(this)
+        source.word = "hot dog"
+        source.game.value = source.game.value.copy(playerIds = listOf("ann", "ben", "cat"))
+        source.draw("ann")
+        val play = play(source)
+        play.resume()
+        runCurrent()
+        assertEquals(emptyList<GuessPill>(), play.round().pills)
+        source.typing.value = listOf(GuessDraft("cat", "ho"), GuessDraft("ben", "boat"))
+        runCurrent()
+        val cat = GuessPill("cat", "Cat", "ho", GuessPill.State.TYPING)
+        assertEquals(listOf(GuessPill("ben", "Ben", "boat", GuessPill.State.TYPING), cat), play.round().pills)
+        // Judged, with the draft still there.
+        source.guesses.value = listOf(WrongGuess("a", "ben", "boat", 1))
+        runCurrent()
+        assertEquals(listOf(cat, GuessPill("ben", "Ben", "boat", GuessPill.State.WRONG)), play.round().pills)
+        source.typing.value = listOf(GuessDraft("ben", "s"))
+        runCurrent()
+        assertEquals(
+            listOf(GuessPill("ben", "Ben", "s", GuessPill.State.TYPING), GuessPill("guess a", "Ben", "boat", GuessPill.State.WRONG)),
+            play.round().pills,
+        )
+        play.type("ann draws")
+        advanceTimeBy(1_000)
+        assertTrue(source.drafts.isEmpty())
+        source.show(source.game.value.live!!.copy(phase = Phase.REVEAL, word = "hot dog", winnerId = "ben"))
+        runCurrent()
+        assertEquals(
+            listOf(GuessPill("ben", "Ben", "hot dog", GuessPill.State.RIGHT), GuessPill("guess a", "Ben", "boat", GuessPill.State.WRONG)),
+            play.round().pills,
+        )
+        assertTrue(play.session.drafts.isEmpty())
+        source.draw("ben", round = 2)
+        runCurrent()
+        assertNull(play.round().pills)
+        assertEquals(1, source.draftsAsked)
+        play.stop()
     }
 
     @Test

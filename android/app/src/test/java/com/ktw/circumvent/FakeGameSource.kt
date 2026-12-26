@@ -9,6 +9,7 @@ import com.ktw.circumvent.model.GameKind
 import com.ktw.circumvent.model.GameResults
 import com.ktw.circumvent.model.GemBlitzEntry
 import com.ktw.circumvent.model.GemMove
+import com.ktw.circumvent.model.GuessDraft
 import com.ktw.circumvent.model.LinksState
 import com.ktw.circumvent.model.Slide
 import com.ktw.circumvent.model.SprintEntry
@@ -54,6 +55,8 @@ internal open class FakeGameSource : GameSource {
     override suspend fun nextQuickDraw(chatId: String, gameId: String): DrawReply = error("Not used")
     override fun observeStrokes(chatId: String, gameId: String, round: Int): Flow<Reading<List<StrokePart>>> = error("Not used")
     override fun observeWrongGuesses(chatId: String, gameId: String, round: Int): Flow<Reading<List<WrongGuess>>> = error("Not used")
+    override fun observeDrafts(chatId: String, gameId: String, round: Int): Flow<Reading<List<GuessDraft>>> = emptyFlow()
+    override fun setDraft(chatId: String, gameId: String, uid: String, round: Int, text: String?): Unit = Unit
     override fun sendStroke(chatId: String, gameId: String, part: StrokePart): Unit = error("Not used")
     override fun eraseStrokes(chatId: String, gameId: String, parts: List<StrokePart>): Unit = error("Not used")
     override fun setWatching(chatId: String, gameId: String, uid: String, isWatching: Boolean): Unit = error("Not used")

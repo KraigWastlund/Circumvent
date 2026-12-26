@@ -20,6 +20,9 @@ object QuickDraw {
     /** Two numbers for each point; the rules take 200. */
     const val MAX_PART_NUMBERS = 200
 
+    /** A guess as the server keeps it, so what was typed can be compared with it. */
+    fun tidy(guess: String): String = guess.trim().replace(Regex("\\s+"), " ")
+
     /** Everyone with the most points; nobody when all have none. The same as `drawWinnersOf` in `quickDraw.ts`. */
     fun winners(playedIds: List<String>, scores: Map<String, Int>): List<String> {
         val best = playedIds.maxOfOrNull { scores[it] ?: 0 } ?: 0
@@ -82,6 +85,9 @@ data class StrokePart(
 
 /** Someone's guess that wasn't right. */
 data class WrongGuess(val id: String, val uid: String, val text: String, /** Milliseconds; null until the server's time is known. */ val at: Long?)
+
+/** What someone is typing in the guess box. Only the person who draws gets to see it. */
+data class GuessDraft(val uid: String, val text: String)
 
 /** What the server says to joining, guessing and going on. */
 data class DrawReply(
