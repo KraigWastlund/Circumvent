@@ -11,6 +11,7 @@ struct QuickDrawCover: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
     @State private var play: QuickDrawPlay
+    @State private var sounds = GameSounds()
 
     init(
         play: QuickDrawPlay, followed: FollowedGame?, name: @escaping (String) -> String?,
@@ -38,6 +39,7 @@ struct QuickDrawCover: View {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Close") { dismiss() }
                 }
+                ToolbarItem(placement: .primaryAction) { GameSoundButton(sounds: sounds) }
             }
         }
         .alert("This game was deleted", isPresented: .constant(play.session.isDeleted)) {
@@ -52,6 +54,7 @@ struct QuickDrawCover: View {
             play.setHere(false)
         }
         .onChange(of: followed?.game, initial: true) { _, game in play.changed(game) }
+        .modifier(QuickDrawSounds(sounds: sounds, game: followed?.game, secondsLeft: play.session.secondsLeft))
         // Not while it's only inactive, such as under Control Center.
         .onChange(of: scenePhase) { _, phase in
             switch phase {
