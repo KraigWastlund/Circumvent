@@ -52,6 +52,59 @@ final class ChatAutoScrollTests: XCTestCase {
         XCTAssertEqual(tracker.rowFrames, [:])
     }
 
+    // MARK: - Newest row missing (#261)
+
+    private func trackerAtBottom() -> ChatAutoScrollTracker {
+        let tracker = ChatAutoScrollTracker()
+        tracker.state = makeAtBottom()
+        tracker.viewportHeight = viewport
+        return tracker
+    }
+
+    func testNewestRowThatIsNotLaidOutAtTheBottomIsMissing() {
+        let tracker = trackerAtBottom()
+        XCTAssertTrue(tracker.isMissingAtBottom("m1"))
+        tracker.rowHeights["m1"] = 40
+        XCTAssertFalse(tracker.isMissingAtBottom("m1"))
+        tracker.forgetRow("m1")
+        XCTAssertTrue(tracker.isMissingAtBottom("m1"))
+    }
+
+    func testNewestRowIsNotMissingWhileReadingOlderMessagesOrTouching() {
+        let tracker = trackerAtBottom()
+        tracker.state = makeScrolledUp()
+        XCTAssertFalse(tracker.isMissingAtBottom("m1"))
+        tracker.state = makeAtBottom()
+        _ = tracker.state.setUserManipulating(true, now: t0)
+        XCTAssertFalse(tracker.isMissingAtBottom("m1"))
+        tracker.state = makeAtBottom()
+        tracker.state.beginJump(now: t0)
+        XCTAssertFalse(tracker.isMissingAtBottom("m1"))
+    }
+
+    func testScrollsAreNotAnimatedWhileTheThreadOpens() {
+        let tracker = trackerAtBottom()
+        XCTAssertNotNil(tracker.scrollAnimation(now: t0))
+        tracker.opened(now: t0)
+        XCTAssertNil(tracker.scrollAnimation(now: at(0.5)))
+        XCTAssertNotNil(tracker.scrollAnimation(now: at(ChatAutoScroll.settleTime + 0.1)))
+    }
+
+    @MainActor
+    func testRestingCheckRepeatsAtMostThreeTimes() async throws {
+        let tracker = trackerAtBottom()
+        var count = 0
+        let done = expectation(description: "third check")
+        tracker.whenResting {
+            count += 1
+            if count == 3 { done.fulfill() }
+            return true
+        }
+        await fulfillment(of: [done], timeout: 10)
+        try await Task.sleep(for: .milliseconds(400))
+        XCTAssertEqual(count, 3)
+    }
+
     // MARK: - At the bottom
 
     func testAtBottomNewInformationScrollsImmediately() {
