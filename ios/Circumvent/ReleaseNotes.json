@@ -1,5 +1,11 @@
 [
   {
+    "build": 88,
+    "version": "1.1",
+    "date": "2026-12-25",
+    "notes": "Word Bomb and Quick Draw now have sounds. In Word Bomb, the fuse ticks faster as it burns down, and you hear when a word is accepted, when your word is refused, when the bomb goes off, and when someone wins. In Quick Draw, you hear a round start, the last five seconds tick, a right guess, and the end of a game that someone wins. The speaker button at the top of the game turns the sounds off and on for both games. The sounds also follow your iPhone's silent switch, and your music keeps playing."
+  },
+  {
     "build": 87,
     "version": "1.1",
     "date": "2026-12-25",
