@@ -245,10 +245,10 @@ class WordHuntPlayTest {
 
     @Test
     fun todaysGame() = runTest {
-        assertEquals("Today's Word Hunt is already in this chat.", (content(open(TodaysGame.STARTED)) as WordHuntContent.Ready).notice)
+        assertEquals("Today's Word Rush is already in this chat.", (content(open(TodaysGame.STARTED)) as WordHuntContent.Ready).notice)
         server.game.value = ChatGame(playerIds = listOf("ann"), playedIds = listOf("ann"))
         val results = content(open(TodaysGame.PLAYED)) as WordHuntContent.Results
-        assertEquals("Today's Word Hunt is already played — come back tomorrow.", results.notice)
+        assertEquals("Today's Word Rush is already played — come back tomorrow.", results.notice)
     }
 
     @Test

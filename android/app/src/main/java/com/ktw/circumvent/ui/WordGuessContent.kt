@@ -27,7 +27,7 @@ data class WordGuessScore(
 }
 
 object WordGuessTexts {
-    const val NOBODY_FOUND_IT = "Nobody found the word in Word Guess"
+    const val NOBODY_FOUND_IT = "Nobody found the word in Daily Word"
 
     fun guesses(count: Int): String = if (count == 1) "1 guess" else "$count guesses"
 
@@ -39,12 +39,12 @@ object WordGuessTexts {
             .sortedWith(compareByDescending<WordGuessScore> { WordGuess.isSolved(it.pattern) }.thenBy { it.pattern.size })
     }
 
-    /** "Ann won Word Guess in 3 guesses", as in the notification; see `wordResultText` in `wordGuess.ts`. */
+    /** "Ann won Daily Word in 3 guesses", as in the notification; see `wordResultText` in `wordGuess.ts`. */
     fun result(scores: List<WordGuessScore>): String {
         val winners = scores.filter { it.isWinner }
         val count = guesses(winners.firstOrNull()?.pattern?.size ?: return NOBODY_FOUND_IT)
         val names = GameTexts.together(winners.map { it.name })
-        return if (winners.size == 1) "$names won Word Guess in $count" else "$names tied at Word Guess with $count"
+        return if (winners.size == 1) "$names won Daily Word in $count" else "$names tied at Daily Word with $count"
     }
 }
 

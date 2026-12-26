@@ -70,7 +70,7 @@ sealed interface LinksState {
 object Links {
     /** `kind` of such a game. */
     const val KIND = "links"
-    const val NAME = "Links"
+    const val NAME = "Four of a Kind"
     const val GROUP_SIZE = 4
     const val GROUP_COUNT = 4
     const val MAX_MISTAKES = 4

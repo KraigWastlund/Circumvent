@@ -52,12 +52,12 @@ object SudokuTexts {
         }.sortedBy { it.seconds }
     }
 
-    /** "Ann won Sudoku Mini in 1:55", as in the notification; see `sudokuResultText` in `sudokuMini.ts`. */
+    /** "Ann won Mini Sudoku in 1:55", as in the notification; see `sudokuResultText` in `sudokuMini.ts`. */
     fun result(scores: List<SudokuScore>): String {
         val winners = scores.filter { it.isWinner }
         val time = winners.firstOrNull()?.points ?: return GameTexts.NOBODY_PLAYED
         val names = GameTexts.together(winners.map { it.name })
-        return if (winners.size == 1) "$names won Sudoku Mini in $time" else "$names tied at Sudoku Mini in $time"
+        return if (winners.size == 1) "$names won Mini Sudoku in $time" else "$names tied at Mini Sudoku in $time"
     }
 
     /** A cell for TalkBack: "Row 1, column 2, 4, wrong". */

@@ -33,7 +33,7 @@ typealias GuessPattern = List<List<LetterMark>>
 object WordGuess {
     /** `kind` of such a game. */
     const val KIND = "wordGuess"
-    const val NAME = "Word Guess"
+    const val NAME = "Daily Word"
     const val WORD_LENGTH = 5
     const val MAX_GUESSES = 6
 

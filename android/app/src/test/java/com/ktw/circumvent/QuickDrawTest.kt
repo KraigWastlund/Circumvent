@@ -338,7 +338,7 @@ class QuickDrawPlayTest {
         )
         runCurrent()
         val results = play.content() as QuickDrawContent.Results
-        assertEquals("Ben won Quick Draw with 620 points", results.status)
+        assertEquals("Ben won Doodle Guess with 620 points", results.status)
         assertEquals(listOf("ben", "ann"), results.scores.map { it.uid })
         val calls = source.calls.size
         advanceTimeBy(60_000)
@@ -407,7 +407,7 @@ class QuickDrawPlayTest {
         assertEquals("Join", card(ChatGame(playerIds = others.drop(1) + "ann", live = live), null).action)
         val done = ChatGame(true, listOf("ann", "ben"), listOf("ann", "ben"), live = live)
         val ended = card(done, QuickDrawResults(mapOf("ann" to 620, "ben" to 620), 10))
-        assertEquals("Ann and Ben tied at Quick Draw with 620 points", ended.status)
+        assertEquals("Ann and Ben tied at Doodle Guess with 620 points", ended.status)
         val texts = GameContract.quickDraw("resultTexts")
         fun result(vararg scores: Pair<String, Int>) =
             QuickDrawTexts.result(QuickDrawTexts.scores(scores.map { it.first }, scores.toMap(), name))

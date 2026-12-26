@@ -248,9 +248,9 @@ class LinksPlayTest {
         server.game.value = ChatGame(isFinished = true, playerIds = listOf("ann", "ben"), playedIds = listOf("ann", "ben"))
         server.guesses = linksGroups.map { LinksGuess(it.words, LinksMark.CORRECT) }
         val results = content(open(TodaysGame.PLAYED)) as LinksContent.Results
-        assertEquals("Today's Links is already played — come back tomorrow.", results.notice)
+        assertEquals("Today's Four of a Kind is already played — come back tomorrow.", results.notice)
         assertEquals("You found all 4 groups", results.own)
-        assertEquals("ann won Links with all 4 groups", results.status)
+        assertEquals("ann won Four of a Kind with all 4 groups", results.status)
     }
 
     @Test

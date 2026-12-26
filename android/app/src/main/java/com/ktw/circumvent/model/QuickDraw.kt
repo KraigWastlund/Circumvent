@@ -6,7 +6,7 @@ package com.ktw.circumvent.model
  */
 object QuickDraw {
     const val KIND = "quickDraw"
-    const val NAME = "Quick Draw"
+    const val NAME = "Doodle Guess"
 
     /** How long a drawing takes. The same as `DRAW_MS` in `quickDraw.ts`. */
     const val DRAW_SECONDS = 45

@@ -109,7 +109,7 @@ class MessageComposerTest {
         assertTrue(ComposerMenu().items.isEmpty())
         assertEquals(listOf("Photo Library", "GIF"), ComposerMenu(onGif = {}, onPhotoLibrary = {}).items.map { it.label })
         assertEquals(
-            listOf("Photo Library", "Take Photo", "Take Video", "GIF", "Game", "Lists", "Format Text"),
+            listOf("Photo Library", "Take Photo", "Take Video", "GIF", "Games", "Lists", "Format Text"),
             ComposerMenu({}, {}, {}, {}, {}, {}, {}).items.map { it.label },
         )
         assertEquals(listOf("Edit Formatting"), ComposerMenu(onFormat = {}, hasFormatting = true).items.map { it.label })
@@ -119,9 +119,9 @@ class MessageComposerTest {
     fun gamesAreBehindTheirOwnRow() {
         val started = mutableListOf<GameKind>()
         val menu = ComposerMenu(onGif = {}, onGame = { started += it }, onLists = {}, isTriviaReady = true)
-        assertEquals(listOf("GIF", "Game", "Lists"), menu.items.map { it.label })
+        assertEquals(listOf("GIF", "Games", "Lists"), menu.items.map { it.label })
         assertTrue(menu.items.all { it.section == null })
-        menu.itemsBehind(listOf("Game")).forEach { it.onClick() }
+        menu.itemsBehind(listOf("Games")).forEach { it.onClick() }
         // Trivia starts from its levels only.
         assertEquals(GameKind.all.filter { it !is GameKind.TriviaGame }.toSet(), started.toSet())
         assertEquals(8, started.size)
@@ -130,11 +130,11 @@ class MessageComposerTest {
 
     @Test
     fun liveGamesHaveTheirOwnSection() {
-        val games = ComposerMenu(onGame = {}, isTriviaReady = true).itemsBehind(listOf("Game"))
+        val games = ComposerMenu(onGame = {}, isTriviaReady = true).itemsBehind(listOf("Games"))
         assertEquals(
             listOf(
-                "Live" to listOf("Word Bomb", "Quick Draw"),
-                "Daily" to listOf("Trivia", "Word Guess", "Gem Blitz", "Word Hunt", "Links", "2048 Sprint", "Sudoku Mini"),
+                "Live" to listOf("Word Fuse", "Doodle Guess"),
+                "Daily" to listOf("Trivia", "Daily Word", "Gem Blitz", "Word Rush", "Four of a Kind", "2048 Sprint", "Mini Sudoku"),
             ),
             games.groupBy { it.section }.map { (section, rows) -> section to rows.map { it.label } },
         )
@@ -147,15 +147,15 @@ class MessageComposerTest {
         val started = mutableListOf<GameKind>()
         fun menu(isReady: Boolean) = ComposerMenu(onGame = { started += it }, onLists = {}, isTriviaReady = isReady)
         val menu = menu(isReady = true)
-        assertEquals(listOf("Game", "Lists"), menu.itemsBehind(emptyList()).map { it.label })
-        assertTrue("Trivia" in menu.itemsBehind(listOf("Game")).map { it.label })
-        val levels = menu.itemsBehind(listOf("Game", "Trivia"))
+        assertEquals(listOf("Games", "Lists"), menu.itemsBehind(emptyList()).map { it.label })
+        assertTrue("Trivia" in menu.itemsBehind(listOf("Games")).map { it.label })
+        val levels = menu.itemsBehind(listOf("Games", "Trivia"))
         assertEquals(listOf("Easy", "Medium", "Hard", "Mixed"), levels.map { it.label })
         levels.forEach { it.onClick() }
         assertEquals(TriviaLevel.entries.map { GameKind.TriviaGame(it) }, started)
-        assertFalse("Trivia" in menu(isReady = false).itemsBehind(listOf("Game")).map { it.label })
+        assertFalse("Trivia" in menu(isReady = false).itemsBehind(listOf("Games")).map { it.label })
         // Taken away while its levels show.
-        assertEquals(listOf("Game", "Lists"), menu(isReady = false).itemsBehind(listOf("Game", "Trivia")).map { it.label })
+        assertEquals(listOf("Games", "Lists"), menu(isReady = false).itemsBehind(listOf("Games", "Trivia")).map { it.label })
         assertTrue(ComposerMenu(isTriviaReady = true).items.isEmpty())
     }
 

@@ -131,7 +131,7 @@ class WordGuessPlayTest {
     fun saysThatTodaysGameIsAlreadyThere() = runTest {
         val play = open(TodaysGame.STARTED)
         val ready = content(play) as WordGuessContent.Ready
-        assertEquals("Today's Word Guess is already in this chat.", ready.notice)
+        assertEquals("Today's Daily Word is already in this chat.", ready.notice)
         assertTrue(ready.canPlay)
         play.play()
         runCurrent()
@@ -155,7 +155,7 @@ class WordGuessPlayTest {
         server.game.value = ChatGame(playerIds = listOf("ann"), playedIds = listOf("ann"))
         server.board = listOf(guess("APPLE", "ccccc"))
         val results = content(open(TodaysGame.PLAYED)) as WordGuessContent.Results
-        assertEquals("Today's Word Guess is already played — come back tomorrow.", results.notice)
+        assertEquals("Today's Daily Word is already played — come back tomorrow.", results.notice)
         assertEquals(server.board, results.guesses)
         // Only when they asked for a new game, not from the card.
         assertNull((content(open()) as WordGuessContent.Results).notice)

@@ -122,7 +122,7 @@ class ComposerMenu(
             onTakePhoto?.let { ComposerMenuItem("Take Photo", Icons.Outlined.PhotoCamera, onClick = it) },
             onTakeVideo?.let { ComposerMenuItem("Take Video", Icons.Outlined.Videocam, onClick = it) },
             onGif?.let { ComposerMenuItem("GIF", Icons.Outlined.GifBox, onClick = it) },
-            games.takeIf { it.isNotEmpty() }?.let { ComposerMenuItem("Game", Icons.Outlined.SportsEsports, it) },
+            games.takeIf { it.isNotEmpty() }?.let { ComposerMenuItem("Games", Icons.Outlined.SportsEsports, it) },
             onLists?.let { ComposerMenuItem("Lists", Icons.Outlined.Checklist, onClick = it) },
             onFormat?.let {
                 ComposerMenuItem(if (badge != null) "Edit Formatting" else "Format Text", Icons.Outlined.TextFormat, onClick = it)

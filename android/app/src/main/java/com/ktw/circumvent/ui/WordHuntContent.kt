@@ -53,12 +53,12 @@ object WordHuntTexts {
         }.sortedByDescending { it.score }
     }
 
-    /** "Logan won Word Hunt with 4,200 points", as in the notification; see `huntResultText` in `wordHunt.ts`. */
+    /** "Logan won Word Rush with 4,200 points", as in the notification; see `huntResultText` in `wordHunt.ts`. */
     fun result(scores: List<WordHuntScore>): String {
         val winners = scores.filter { it.isWinner }
         val points = GemBlitzTexts.points(winners.firstOrNull()?.score ?: return GameTexts.NOBODY_PLAYED)
         val names = GameTexts.together(winners.map { it.name })
-        return if (winners.size == 1) "$names won Word Hunt with $points" else "$names tied at Word Hunt with $points"
+        return if (winners.size == 1) "$names won Word Rush with $points" else "$names tied at Word Rush with $points"
     }
 }
 

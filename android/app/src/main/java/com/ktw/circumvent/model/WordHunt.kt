@@ -9,7 +9,7 @@ import kotlin.math.abs
 object WordHunt {
     /** `kind` of such a game. */
     const val KIND = "wordHunt"
-    const val NAME = "Word Hunt"
+    const val NAME = "Word Rush"
     const val GRID_SIZE = 4
     const val SECONDS = 90
     const val MIN_WORD_LENGTH = 3

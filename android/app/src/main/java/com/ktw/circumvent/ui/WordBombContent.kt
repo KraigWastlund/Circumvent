@@ -61,14 +61,14 @@ object WordBombTexts {
         }.sortedByDescending { it.wins }
     }
 
-    /** "Logan won Word Bomb with 2 rounds". */
+    /** "Logan won Word Fuse with 2 rounds". */
     fun result(scores: List<WordBombScore>): String {
         val winners = scores.filter { it.isWinner }
         // Such as when everyone closed the game in the middle of the first round.
         if (winners.isEmpty()) return if (scores.isEmpty()) GameTexts.NOBODY_PLAYED else "Nobody won a round"
         val names = GameTexts.together(winners.map { it.name })
         val rounds = rounds(winners.first().wins)
-        return if (winners.size == 1) "$names won Word Bomb with $rounds" else "$names tied at Word Bomb with $rounds"
+        return if (winners.size == 1) "$names won Word Fuse with $rounds" else "$names tied at Word Fuse with $rounds"
     }
 
     /** How a round ended. */

@@ -56,7 +56,7 @@ class WordGuessTest {
     fun pointsAndSharing() {
         assertEquals("3/6", WordGuess.points(solvedIn3))
         assertEquals("X/6", WordGuess.points(missed))
-        assertEquals("Word Guess 2/6\n\n⬛⬛⬛⬛⬛\n🟩🟩🟩🟩🟩", WordGuess.shareText(solvedIn2))
+        assertEquals("Daily Word 2/6\n\n⬛⬛⬛⬛⬛\n🟩🟩🟩🟩🟩", WordGuess.shareText(solvedIn2))
     }
 
     @Test
@@ -99,7 +99,7 @@ class WordGuessTest {
         )
         assertEquals("Nobody played this game", card(ChatGame(isFinished = true)).status)
         val ended = card(ChatGame(true, listOf("ann", "ben"), listOf("ann", "ben")), mapOf("ann" to missed, "ben" to solvedIn3))
-        assertEquals("Ben won Word Guess in 3 guesses", ended.status)
+        assertEquals("Ben won Daily Word in 3 guesses", ended.status)
         assertEquals(listOf("Ben" to "3/6", "Ann" to "X/6"), ended.scores.map { it.name to it.points })
     }
 
@@ -122,6 +122,6 @@ class WordGuessTest {
 
         val ended = content(WordGuessSession(), FollowedGame(open.copy(isFinished = true), results)) as WordGuessContent.Results
         assertNull(ended.own)
-        assertEquals("Ann won Word Guess in 2 guesses", ended.status)
+        assertEquals("Ann won Daily Word in 2 guesses", ended.status)
     }
 }

@@ -105,7 +105,7 @@ class GameMapperTest {
         assertEquals(StartedGame("game1"), GameMapper.started(mapOf("gameId" to "game1", "already" to "new")))
         assertNull(GameMapper.started(mapOf("already" to "played")))
         // Today's card was deleted: the server's own sentence shows.
-        val deleted = "Today's Word Guess was deleted. Come back tomorrow for a new one."
+        val deleted = "Today's Daily Word was deleted. Come back tomorrow for a new one."
         assertEquals(deleted, GameException.of("FAILED_PRECONDITION", null, deleted).message)
     }
 

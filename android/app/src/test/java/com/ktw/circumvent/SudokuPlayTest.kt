@@ -361,12 +361,12 @@ class SudokuPlayTest {
     @Test
     fun todaysGame() = runTest {
         val server = server()
-        assertEquals("Today's Sudoku Mini is already in this chat.", (content(open(server, TodaysGame.STARTED)) as SudokuContent.Ready).notice)
+        assertEquals("Today's Mini Sudoku is already in this chat.", (content(open(server, TodaysGame.STARTED)) as SudokuContent.Ready).notice)
         server.game.value = ChatGame(playerIds = listOf("ben"), playedIds = listOf("ben"), isFinished = true)
         val results = content(open(server, TodaysGame.PLAYED)) as SudokuContent.Results
-        assertEquals("Today's Sudoku Mini is already played — come back tomorrow.", results.notice)
+        assertEquals("Today's Mini Sudoku is already played — come back tomorrow.", results.notice)
         assertNull(results.own)
-        assertEquals("ben won Sudoku Mini in 1:40", results.status)
+        assertEquals("ben won Mini Sudoku in 1:40", results.status)
     }
 
     private fun results(vararg seconds: Pair<String, Int>, mistakes: Map<String, Int> = emptyMap(), hints: Map<String, Int> = emptyMap()) =

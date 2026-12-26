@@ -154,9 +154,9 @@ class WordBombContentTest {
     @Test
     fun theEnd() {
         val ended = content(round.copy(now = null), isFinished = true) as WordBombContent.Ended
-        assertEquals("Ann won Word Bomb with 1 round", ended.status)
+        assertEquals("Ann won Word Fuse with 1 round", ended.status)
         val tie = content(round.copy(now = null, wins = mapOf("ann" to 2, "ben" to 2)), isFinished = true) as WordBombContent.Ended
-        assertEquals("Ann and Ben tied at Word Bomb with 2 rounds", tie.status)
+        assertEquals("Ann and Ben tied at Word Fuse with 2 rounds", tie.status)
         assertEquals(WordBombContent.Message(Reason.DELETED.text), content(round, session = WordBombSession(isDeleted = true)))
     }
 
@@ -169,7 +169,7 @@ class WordBombContentTest {
         assertEquals("1 person is ready to play", card(BombState(circle = listOf("ann"))).status)
         assertEquals("Ben won round 2. 3 people are ready to play", card(round.copy(now = null, winner = "ben")).status)
         val ended = card(round.copy(now = null), isFinished = true)
-        assertEquals(listOf("Ann won Word Bomb with 1 round", "See Results", 2), listOf(ended.status, ended.action, ended.scores.size))
+        assertEquals(listOf("Ann won Word Fuse with 1 round", "See Results", 2), listOf(ended.status, ended.action, ended.scores.size))
     }
 }
 

@@ -8,7 +8,7 @@ package com.ktw.circumvent.model
 object SudokuMini {
     /** `kind` of such a game. */
     const val KIND = "sudokuMini"
-    const val NAME = "Sudoku Mini"
+    const val NAME = "Mini Sudoku"
     const val SIZE = 6
     const val BOX_ROWS = 2
     const val BOX_COLUMNS = 3

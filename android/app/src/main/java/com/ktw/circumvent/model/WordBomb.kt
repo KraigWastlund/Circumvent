@@ -8,7 +8,7 @@ package com.ktw.circumvent.model
 object WordBomb {
     /** `kind` of such a game. */
     const val KIND = "wordBomb"
-    const val NAME = "Word Bomb"
+    const val NAME = "Word Fuse"
     const val LIVES = 3
     const val MIN_PLAYERS = 2
 

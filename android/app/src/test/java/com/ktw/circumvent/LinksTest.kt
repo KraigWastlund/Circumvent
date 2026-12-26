@@ -74,7 +74,7 @@ class LinksTest {
 
     @Test
     fun sharingGivesNoWordsAway() = assertEquals(
-        "Links 2/4\n\n🟨🟨🟨🟨\n🟩🟩🟩🟩\n🟦🟪🟪🟪\n🟦🟪🟪🟪\n🟦🟦🟪🟪\n🟦🟦🟦🟪",
+        "Four of a Kind 2/4\n\n🟨🟨🟨🟨\n🟩🟩🟩🟩\n🟦🟪🟪🟪\n🟦🟪🟪🟪\n🟦🟦🟪🟪\n🟦🟦🟦🟪",
         Links.shareText(halfway),
     )
 
@@ -96,7 +96,7 @@ class LinksTest {
             card(ChatGame(playerIds = everyone, playedIds = everyone)),
         )
         val ended = card(ChatGame(isFinished = true, playerIds = everyone, playedIds = everyone))
-        assertEquals("Ben won Links with all 4 groups", ended.status)
+        assertEquals("Ben won Four of a Kind with all 4 groups", ended.status)
         assertEquals(listOf("Ben" to true, "Ann" to false), ended.scores.map { it.name to it.isWinner })
     }
 }

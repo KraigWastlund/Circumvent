@@ -32,12 +32,12 @@ object QuickDrawTexts {
             .sortedByDescending { it.score }
     }
 
-    /** "Logan won Quick Draw with 340 points", as in the notification; see `drawResultText` in `quickDraw.ts`. */
+    /** "Logan won Doodle Guess with 340 points", as in the notification; see `drawResultText` in `quickDraw.ts`. */
     fun result(scores: List<QuickDrawScore>): String {
         val winners = scores.filter { it.isWinner }
-        val points = "${winners.firstOrNull()?.score ?: return "Quick Draw ended without a winner"} points"
+        val points = "${winners.firstOrNull()?.score ?: return "Doodle Guess ended without a winner"} points"
         val names = GameTexts.together(winners.map { it.name })
-        return if (winners.size == 1) "$names won Quick Draw with $points" else "$names tied at Quick Draw with $points"
+        return if (winners.size == 1) "$names won Doodle Guess with $points" else "$names tied at Doodle Guess with $points"
     }
 
     /** In the thread, while the game goes on. Without who is drawing: nobody may have it open any more. */

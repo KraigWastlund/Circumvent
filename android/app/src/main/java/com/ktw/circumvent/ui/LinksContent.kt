@@ -30,7 +30,7 @@ data class LinksScore(
 }
 
 object LinksTexts {
-    const val NOBODY_FOUND_ONE = "Nobody found a group in Links"
+    const val NOBODY_FOUND_ONE = "Nobody found a group in Four of a Kind"
 
     fun mistakes(count: Int): String = when (count) {
         0 -> "no mistakes"
@@ -64,13 +64,13 @@ object LinksTexts {
         }
     }
 
-    /** "Ann won Links with all 4 groups", as in the notification; see `linksResultText` in `links.ts`. */
+    /** "Ann won Four of a Kind with all 4 groups", as in the notification; see `linksResultText` in `links.ts`. */
     fun result(scores: List<LinksScore>): String {
         val winners = scores.filter { it.isWinner }
         val found = Links.found(winners.firstOrNull()?.pattern ?: return NOBODY_FOUND_ONE)
         val groups = if (found == Links.GROUP_COUNT) "all $found groups" else "$found of ${Links.GROUP_COUNT} groups"
         val names = GameTexts.together(winners.map { it.name })
-        return if (winners.size == 1) "$names won Links with $groups" else "$names tied at Links with $groups"
+        return if (winners.size == 1) "$names won Four of a Kind with $groups" else "$names tied at Four of a Kind with $groups"
     }
 }
 
