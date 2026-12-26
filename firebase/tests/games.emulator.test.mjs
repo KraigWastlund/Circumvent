@@ -732,6 +732,61 @@ describe("2048 Sprint", () => {
   });
 });
 
+describe("Sudoku Mini", () => {
+  const sudoku = contract.sudokuMini;
+  const startSudoku = async (uid = "ann") => (await call("startGame", uid, {kind: "sudokuMini"})).gameId;
+  const solve = async (uid, gameId, mistakes = 0) => {
+    await join(uid, gameId);
+    const {solution: board} = await read(secrets(gameId));
+    return call("submitGame", uid, {gameId, board, mistakes, hints: 0});
+  };
+
+  it("runs from the card to the result, in the agreed shapes", async () => {
+    await setMembers(["ann", "ben"]);
+    const gameId = await startSudoku();
+    const {createdAt: sentAt, ...cardFields} = await read(card(gameId));
+    assert.deepEqual(cardFields, {senderId: "ann", type: "text", text: sudoku.card.text, game: {id: gameId, kind: "sudokuMini"}});
+    assert.equal((await read(chat)).lastMessageText, sudoku.chatPreview);
+    assert.deepEqual(shape(await read(results(gameId))), shape(sudoku.newResults));
+    assert.deepEqual(shape(await read(secrets(gameId))), shape(sudoku.newSecrets));
+    await functions.onMessageCreated.run({params: {chatId: "family", messageId: gameId}, data: await card(gameId).get()});
+    assert.equal(sent.pop().notification.body, `Ann: ${sudoku.startedNotification}`);
+
+    const joined = await join("ann", gameId);
+    assert.deepEqual(shape(joined), shape(sudoku.joinGame.replyBeforePlaying));
+    assert.deepEqual(shape(await read(secrets(gameId))), shape(sudoku.secrets));
+    const {startedAt} = await read(secrets(gameId));
+    assert.equal((await join("ben", gameId)).puzzle, joined.puzzle);
+    const ann = await solve("ann", gameId, 2);
+    assert.equal((await read(secrets(gameId))).startedAt.ann, startedAt.ann);
+    assert.deepEqual(shape(ann), shape(sudoku.submitGame.reply));
+    assert.ok(ann.result.seconds.ann >= 20);
+    assert.deepEqual(shape(await read(game(gameId))), shape(sudoku.openGame));
+    await solve("ben", gameId);
+    assert.deepEqual(shape(await read(game(gameId))), shape(sudoku.finishedGame));
+    assert.deepEqual((await read(results(gameId))).mistakes, {ann: 2, ben: 0});
+    assert.deepEqual(shape(await join("ann", gameId)), shape(sudoku.joinGame.replyAfterPlaying));
+    assert.deepEqual(sent.map(({token}) => token), ["token-ann"]);
+    assert.match(sent[0].notification.body, /won Sudoku Mini in \d+:\d\d$/);
+  });
+
+  it("gives a chat one game when two people start it together", RACE, async () => {
+    const replies = await Promise.all(["ann", "ben"].map((uid) => call("startGame", uid, {kind: "sudokuMini"})));
+    assert.deepEqual(replies.map(({already}) => already ?? "new").sort(), ["new", "started"]);
+    assert.equal((await read(db.doc("sudokuMiniHistory/family"))).latest.gameId, replies[0].gameId);
+  });
+
+  it("forgets everything of someone who deletes their account", async () => {
+    const gameId = await startSudoku();
+    await solve("ann", gameId, 1);
+    await solve("ben", gameId);
+    await deleteAccount("ben");
+    const after = await Promise.all([game, results, secrets].map((ref) => read(ref(gameId))));
+    assert.doesNotMatch(JSON.stringify(after), /"ben"/);
+    assert.equal(after[1].mistakes.ann, 1);
+  });
+});
+
 describe("the job that ends games", () => {
   it("ends only what is due, once", async () => {
     const [due, later] = [await start(), await start()];
