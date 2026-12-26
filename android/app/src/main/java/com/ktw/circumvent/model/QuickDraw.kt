@@ -40,6 +40,13 @@ enum class DrawColor(val wire: String, val argb: Long, val label: String) {
     BLUE("blue", 0xFF1E88E5, "Blue"),
     PURPLE("purple", 0xFF8E24AA, "Purple"),
     BROWN("brown", 0xFF795548, "Brown"),
+
+    /** Not a color to choose: a wider line that looks like the canvas. A stroke like any other, so it can be undone. */
+    ERASER("white", 0xFFFFFFFF, "Eraser");
+
+    companion object {
+        val PENS = entries - ERASER
+    }
 }
 
 /** `live` in the game's document: what the whole chat may know about how it stands. */

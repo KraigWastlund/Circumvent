@@ -152,6 +152,10 @@ class QuickDrawMapperTest {
         val part = GameMapper.strokePart(data)!!
         assertEquals(GameContract.quickDraw("stroke")["id"], part.id)
         assertEquals(data, GameMapper.strokeFields(part))
+        val eraser = GameContract.quickDraw("eraserStroke", "data")
+        assertEquals(StrokePart(3, 1, 0, DrawColor.ERASER, listOf(120, 340)), GameMapper.strokePart(eraser))
+        assertEquals(eraser, GameMapper.strokeFields(GameMapper.strokePart(eraser)!!))
+        assertFalse(DrawColor.ERASER in DrawColor.PENS)
         val draft = GameContract.quickDraw("draft", "data")
         assertEquals(draft, GameMapper.draftFields(3, "saus"))
         assertEquals(GuessDraft("ann", "saus"), GameMapper.guessDraft("ann", draft))
@@ -392,6 +396,49 @@ class QuickDrawPlayTest {
         repeat(300) { play.penMove((it + 1) * 3 % 1000, if (it % 2 == 0) 0 else 9) }
         play.penUp()
         assertTrue(source.sent.all { it.points.size <= QuickDraw.MAX_PART_NUMBERS })
+    }
+
+    @Test
+    fun erasesWithALineThatCanBeUndone() = runTest {
+        val source = server(this)
+        source.word = "hot dog"
+        source.draw("ann")
+        val play = play(source)
+        play.resume()
+        runCurrent()
+        fun dot(at: Int) {
+            play.penDown(at, at)
+            play.penUp()
+        }
+        play.choose(DrawColor.RED)
+        dot(10)
+        play.toggleEraser()
+        assertTrue(play.round().isErasing)
+        play.penDown(10, 10)
+        play.penMove(30, 30)
+        // The one who draws sees it at once too.
+        assertEquals(DrawColor.ERASER, play.round().parts.last().color)
+        play.penUp()
+        assertEquals(StrokePart(1, 1, 0, DrawColor.ERASER, listOf(10, 10, 30, 30)), source.sent.last())
+        play.undo()
+        assertEquals(listOf("1_1_0"), source.erased.map { it.id })
+        assertEquals(listOf(DrawColor.RED), play.round().parts.map { it.color })
+        assertTrue(play.round().isErasing)
+        // Off again: the pen has the color it had.
+        play.toggleEraser()
+        dot(20)
+        assertEquals(DrawColor.RED, source.sent.last().color)
+        // A color takes the pen, also the one it had.
+        play.toggleEraser()
+        play.choose(DrawColor.RED)
+        assertFalse(play.round().isErasing)
+        // An empty canvas has nothing to erase.
+        play.toggleEraser()
+        play.clear()
+        assertFalse(play.round().isErasing)
+        dot(30)
+        assertEquals(DrawColor.RED, source.sent.last().color)
+        play.pause()
     }
 
     @Test

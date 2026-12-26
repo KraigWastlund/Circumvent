@@ -66,7 +66,9 @@ data class QuickDrawSession(
     val typed: String = "",
     /** The guess that just wasn't right. */
     val missed: String? = null,
+    /** Of the pen, also while erasing. */
     val color: DrawColor = DrawColor.BLACK,
+    val isErasing: Boolean = false,
     val canvas: DrawCanvas = DrawCanvas(),
     /** The line under the finger, from where its last sent part ended. */
     val pen: StrokePart? = null,
@@ -231,7 +233,7 @@ class QuickDrawPlay(
 
     private suspend fun followStrokes() = rounds().collectLatest { round ->
         // The same round again after a while away.
-        if (round != session.canvas.round) session = session.copy(canvas = DrawCanvas(round ?: 0), pen = null)
+        if (round != session.canvas.round) session = session.copy(canvas = DrawCanvas(round ?: 0), pen = null, isErasing = false)
         if (round == null) return@collectLatest
         games.source.observeStrokes(games.chatId, gameId, round).keepListening().collect { parts ->
             session = session.copy(canvas = session.canvas.loading(parts))
@@ -289,7 +291,12 @@ class QuickDrawPlay(
             live?.let { it.isDrawnBy(games.uid) && it.round == session.canvas.round } == true
 
     fun choose(color: DrawColor) {
-        session = session.copy(color = color)
+        session = session.copy(color = color, isErasing = false)
+    }
+
+    /** Again for the pen. */
+    fun toggleEraser() {
+        session = session.copy(isErasing = !session.isErasing)
     }
 
     /** Coordinates are those of [StrokePart]. */
@@ -298,8 +305,9 @@ class QuickDrawPlay(
         // A second finger, or a line whose end never came.
         penUp()
         val canvas = session.canvas
+        val color = if (session.isErasing) DrawColor.ERASER else session.color
         session = session.copy(
-            pen = StrokePart(canvas.round, canvas.nextStroke, 0, session.color, listOf(x, y)),
+            pen = StrokePart(canvas.round, canvas.nextStroke, 0, color, listOf(x, y)),
             canvas = canvas.copy(nextStroke = canvas.nextStroke + 1, isOwn = true),
         )
     }
@@ -343,7 +351,11 @@ class QuickDrawPlay(
         if (session.canvas.parts.isNotEmpty()) erase { lastStroke }
     }
 
-    fun clear() = erase { parts }
+    fun clear() {
+        erase { parts }
+        // There is nothing left to erase.
+        if (session.canvas.parts.isEmpty()) session = session.copy(isErasing = false)
+    }
 
     private fun erase(which: DrawCanvas.() -> List<StrokePart>) {
         if (!canDraw || session.pen != null) return

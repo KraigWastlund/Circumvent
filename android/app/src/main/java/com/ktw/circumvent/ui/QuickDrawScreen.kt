@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -34,6 +35,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.automirrored.outlined.Undo
 import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -57,11 +59,13 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -70,6 +74,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.ktw.circumvent.R
 import com.ktw.circumvent.model.DrawColor
 import com.ktw.circumvent.model.QuickDraw
 import com.ktw.circumvent.model.StrokePart
@@ -81,6 +86,7 @@ internal class QuickDrawActions(
     val onPenMove: (Int, Int) -> Unit = { _, _ -> },
     val onPenUp: () -> Unit = {},
     val onColor: (DrawColor) -> Unit = {},
+    val onEraser: () -> Unit = {},
     val onUndo: () -> Unit = {},
     val onClear: () -> Unit = {},
     val onType: (String) -> Unit = {},
@@ -118,7 +124,8 @@ internal fun QuickDrawScreen(
         content = content,
         onClose = onClose,
         actions = QuickDrawActions(
-            play::penDown, play::penMove, play::penUp, play::choose, play::undo, play::clear, play::type, play::guess,
+            play::penDown, play::penMove, play::penUp, play::choose, play::toggleEraser, play::undo, play::clear,
+            play::type, play::guess,
         ),
         titleActions = { SoundToggle(sounds.isOn, sounds::turn) },
         playAgain = playAgain,
@@ -307,7 +314,7 @@ private fun Modifier.drawWithFinger(actions: QuickDrawActions): Modifier = point
 
 private fun DrawScope.drawPart(part: StrokePart) {
     val scale = size.width / QuickDraw.CANVAS_SIZE
-    val width = size.width * LINE_WIDTH
+    val width = size.width * if (part.color == DrawColor.ERASER) ERASER_WIDTH else LINE_WIDTH
     val color = Color(part.color.argb)
     fun at(index: Int) = Offset(part.points[index] * scale, part.points[index + 1] * scale)
     if (part.points.size == 2) {
@@ -321,16 +328,26 @@ private fun DrawScope.drawPart(part: StrokePart) {
     drawPath(path, color, style = Stroke(width, cap = StrokeCap.Round, join = StrokeJoin.Round))
 }
 
-/** Of the canvas. Keep the same on iPhone. */
+/** Of the canvas. Keep both the same on iPhone. */
 private const val LINE_WIDTH = 0.014f
+private const val ERASER_WIDTH = 0.06f
 
 @Composable
 private fun BelowCanvas(round: QuickDrawContent.Round, actions: QuickDrawActions, isTight: Boolean = false) {
     round.problem?.let { Problem(it) }
     when (round.role) {
         QuickDrawContent.Role.DRAWER -> {
-            Colors(round.color, actions.onColor)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Colors(round.color.takeUnless { round.isErasing }, actions.onColor)
+            // In two rows with large text.
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(
+                    onClick = actions.onEraser,
+                    modifier = Modifier.semantics { selected = round.isErasing },
+                    colors = if (round.isErasing) ButtonDefaults.filledTonalButtonColors() else ButtonDefaults.textButtonColors(),
+                ) {
+                    Icon(painterResource(R.drawable.ic_eraser), contentDescription = null)
+                    Text("Eraser", Modifier.padding(start = 8.dp))
+                }
                 TextButton(onClick = actions.onUndo, enabled = round.canErase) {
                     Icon(Icons.AutoMirrored.Outlined.Undo, contentDescription = null)
                     Text("Undo", Modifier.padding(start = 8.dp))
@@ -350,9 +367,9 @@ private fun BelowCanvas(round: QuickDrawContent.Round, actions: QuickDrawActions
 }
 
 @Composable
-private fun Colors(selected: DrawColor, onColor: (DrawColor) -> Unit) =
+private fun Colors(selected: DrawColor?, onColor: (DrawColor) -> Unit) =
     Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.SpaceBetween) {
-        DrawColor.entries.forEach { color ->
+        DrawColor.PENS.forEach { color ->
             val isSelected = color == selected
             Box(
                 Modifier

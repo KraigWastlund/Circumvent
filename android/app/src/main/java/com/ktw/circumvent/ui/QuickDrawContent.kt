@@ -122,6 +122,7 @@ sealed interface QuickDrawContent {
         /** Everything on the canvas, with the line under the finger. */
         val parts: List<StrokePart>,
         val color: DrawColor,
+        val isErasing: Boolean,
         val canErase: Boolean,
         /** "Ann: sausage", the latest last. */
         val guesses: List<String>,
@@ -204,6 +205,7 @@ sealed interface QuickDrawContent {
                 secondsLeft = session.secondsLeft,
                 parts = canvas.parts + listOfNotNull(session.pen?.takeIf { it.round == live.round }),
                 color = session.color,
+                isErasing = session.isErasing,
                 canErase = canvas.parts.isNotEmpty(),
                 guesses = session.guesses.takeLast(SHOWN_GUESSES).map { "${if (it.uid == uid) "You" else nameOf(it.uid)}: ${it.text}" },
                 pills = if (live.drawerId == uid) GuessPill.of(live, session.guesses, session.drafts, game.playerIds, nameOf) else null,
