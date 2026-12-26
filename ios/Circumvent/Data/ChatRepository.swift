@@ -541,6 +541,13 @@ final class ChatRepository {
         ])
     }
 
+    /// `uid` listened to someone else's voice message. The rules accept only the first time.
+    func markPlayed(chatId: String, messageId: String, uid: String) async throws {
+        try await db.collection("chats").document(chatId).collection("messages").document(messageId).updateData([
+            FieldPath(["playedBy", uid]): FieldValue.serverTimestamp()
+        ])
+    }
+
     /// Leaves `lastReadAt` alone, so nobody's "Read" goes away. The next `markRead` ends it.
     func markUnread(chatId: String, uid: String) async throws {
         try await db.collection("chats").document(chatId).updateData([
