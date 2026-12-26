@@ -202,8 +202,16 @@ export async function leaveGames(db: Firestore, uid: string): Promise<void> {
       }
     });
     // After it, so a guess that was just being judged is deleted too.
-    const guesses = await ref.collection("guesses").where("uid", "==", uid).get();
-    await Promise.all([ref.collection("watching").doc(uid).delete(), ...guesses.docs.map((guess) => guess.ref.delete())]);
+    const signals = ref.collection("voiceSignals");
+    const theirs = await Promise.all([
+      ref.collection("guesses").where("uid", "==", uid).get(),
+      signals.where("from", "==", uid).get(),
+      signals.where("to", "==", uid).get(),
+    ]);
+    await Promise.all([
+      ...["watching", "voice"].map((name) => ref.collection(name).doc(uid).delete()),
+      ...theirs.flatMap(({docs}) => docs).map((doc) => doc.ref.delete()),
+    ]);
   }
 }
 
