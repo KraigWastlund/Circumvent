@@ -265,7 +265,9 @@ rules_version = '2';
 // Fields:
 //   - round, stroke, part: ints. A stroke is one line, from finger down to finger up. A later
 //       stroke has a higher number, and its parts count from 0. Each part begins where the last ended.
-//   - color: 'black' | 'red' | 'orange' | 'yellow' | 'green' | 'blue' | 'purple' | 'brown'
+//   - color: 'black' | 'red' | 'orange' | 'yellow' | 'green' | 'blue' | 'purple' | 'brown' | 'white'
+//       'white' is the eraser: a line in the color of the canvas, wider than the others (0.06 of the
+//       canvas instead of 0.014), over everything with a lower stroke number.
 //   - points: list of 2 to 200 ints, x and y in turn, from 0 to 1000 across the square canvas
 //
 // Subcollection: chats/{chatId}/games/{gameId}/guesses (only in a game of Quick Draw)
@@ -591,7 +593,7 @@ service cloud.firestore {
         && data.stroke is int && data.stroke >= 0 && data.stroke < 1000
         && data.part is int && data.part >= 0 && data.part < 1000
         && strokeId == string(data.round) + '_' + string(data.stroke) + '_' + string(data.part)
-        && data.color in ['black', 'red', 'orange', 'yellow', 'green', 'blue', 'purple', 'brown']
+        && data.color in ['black', 'red', 'orange', 'yellow', 'green', 'blue', 'purple', 'brown', 'white']
         && data.points is list && data.points.size() >= 2 && data.points.size() <= 200;
     }
 
