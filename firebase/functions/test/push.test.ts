@@ -262,6 +262,19 @@ describe("sender picture on direct messages", () => {
     assert.ok(Object.values(push.data).every((value) => typeof value === "string"));
   });
 
+  it("wakes the iOS app for an Apple Watch only when there is a badge to pass on", () => {
+    const [withBadge, without] = buildPushMessages({
+      devices: [
+        {uid: "bob", deviceId: "ios-1", token: "tok-a"},
+        {uid: "cara", deviceId: "ios-2", token: "tok-b"},
+      ],
+      badges: new Map([["bob", 3]]),
+      title: "Alice", body: "Hi", chatId: "alice_bob", messageId: "m1", senderId: "alice",
+    });
+    assert.equal(withBadge.apns.payload.aps.contentAvailable, true);
+    assert.equal("contentAvailable" in without.apns.payload.aps, false);
+  });
+
   it("leaves group messages as they were", () => {
     const push = build();
     assert.equal("directMessage" in push.data, false);

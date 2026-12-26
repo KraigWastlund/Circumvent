@@ -64,6 +64,8 @@ export interface PushMessage {
         category: string;
         /** Left out when the count is unknown, which leaves the icon's badge as it is. */
         badge?: number;
+        /** Wakes the iOS app for a moment, so it can pass the badge on to an Apple Watch. */
+        contentAvailable?: boolean;
         /** Lets the iOS notification extension add the sender's picture. */
         mutableContent?: boolean;
         /** Stacks a chat's notifications together. */
@@ -481,7 +483,7 @@ export function buildPushMessages(input: {
             alert: {title, body},
             sound: input.sounds?.get(uid) ?? SYSTEM_SOUND,
             category: MESSAGE_CATEGORY,
-            ...(badge === undefined ? {} : {badge}),
+            ...(badge === undefined ? {} : {badge, contentAvailable: true}),
             ...(direct === undefined ? {} : {mutableContent: true, threadId: input.chatId}),
           },
         },
