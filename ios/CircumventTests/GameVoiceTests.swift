@@ -507,4 +507,28 @@ final class WebRTCVoiceTests: XCTestCase {
         _ = try await ben.answer(again)
         _ = await ann.levels()
     }
+
+    /// Within this device, with what they'd send each other through Firestore.
+    func testTwoPeersConnect() async throws {
+        let both = expectation(description: "connected")
+        both.expectedFulfillmentCount = 2
+        both.assertForOverFulfill = false
+        var found: [[VoiceCandidate]] = [[], []]
+        func listener(_ index: Int) -> @MainActor (VoicePeerEvent) -> Void {
+            { event in
+                switch event {
+                case .candidate(let candidate): found[index].append(candidate)
+                case .connected: both.fulfill()
+                case .failed: XCTFail("failed")
+                }
+            }
+        }
+        let ann = try WebRTCVoice.testPeer(listener(0)), ben = try WebRTCVoice.testPeer(listener(1))
+        defer { ann.close(); ben.close() }
+        try await ann.accept(answer: ben.answer(ann.offer(isRestart: false)))
+        for _ in 0..<100 where found.contains(where: \.isEmpty) { try await Task.sleep(for: .milliseconds(50)) }
+        for candidate in found[0] { try await ben.add(candidate) }
+        for candidate in found[1] { try await ann.add(candidate) }
+        await fulfillment(of: [both], timeout: 20)
+    }
 }
