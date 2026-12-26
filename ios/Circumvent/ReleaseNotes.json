@@ -1,5 +1,11 @@
 [
   {
+    "build": 93,
+    "version": "1.1",
+    "date": "2026-12-26",
+    "notes": "Doodle Guess and Word Fuse now wait for everyone. When you start one of these games, you are the host: the others gather in the lobby, where you can see who is there, and the game begins when you tap Play. You need at least two people. Everyone else sees who they are waiting for. If the host leaves, the next person takes over. This also works after Play Again. In Word Fuse, the host only starts the first round."
+  },
+  {
     "build": 92,
     "version": "1.1",
     "date": "2026-12-26",
