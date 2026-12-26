@@ -177,7 +177,7 @@ private struct HuntingView: View {
                 .padding(.vertical, 6)
             } else {
                 VStack(spacing: 10) {
-                    HuntCounters(play: play)
+                    GameCounters(secondsLeft: play.secondsLeft, score: play.score)
                     HuntWordLine(play: play, grid: grid, trace: trace)
                     HuntBoardView(play: play, grid: grid, trace: trace)
                         // The letters matter more than the list of words, which gets what is left.
@@ -206,23 +206,25 @@ private struct HuntingView: View {
 
     @ViewBuilder
     private var details: some View {
-        HuntCounters(play: play)
+        GameCounters(secondsLeft: play.secondsLeft, score: play.score)
         HuntWordLine(play: play, grid: grid, trace: trace)
         HuntFoundWords(words: play.words)
     }
 }
 
-private struct HuntCounters: View {
-    let play: WordHuntPlay
+/// The time and score above a game against the clock.
+struct GameCounters: View {
+    let secondsLeft: Int
+    let score: Int
 
     var body: some View {
         HStack(alignment: .top) {
             figure(
-                "Time", WordHuntText.time(play.secondsLeft), value: play.secondsLeft, alignment: .leading,
-                color: play.secondsLeft <= 10 ? .red : .primary
+                "Time", WordHuntText.time(secondsLeft), value: secondsLeft, alignment: .leading,
+                color: secondsLeft <= 10 ? .red : .primary
             )
             Spacer(minLength: 8)
-            figure("Score", GemBlitzText.number(play.score), value: play.score, alignment: .trailing)
+            figure("Score", GemBlitzText.number(score), value: score, alignment: .trailing)
         }
     }
 

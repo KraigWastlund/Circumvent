@@ -81,6 +81,9 @@ struct PlayerScoreList: View {
                         Image(systemName: "trophy.fill")
                             .imageScale(.small)
                     }
+                    if let tile = player.topTile {
+                        SprintTileBadge(value: tile)
+                    }
                     Text(player.text)
                         .fontWeight(player.isWinner ? .semibold : .regular)
                         .monospacedDigit()

@@ -43,6 +43,8 @@
 		7D7A000000000000000A0021 /* WordGuess.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D7A000000000000000A0022 /* WordGuess.swift */; };
 		7D7A000000000000000A0029 /* GemBlitz.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D7A000000000000000A002A /* GemBlitz.swift */; };
 		7D7A00000000000002470001 /* WordHunt.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D7A00000000000002470002 /* WordHunt.swift */; };
+		7D7A00000000000002510003 /* Sprint2048.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D7A00000000000002510004 /* Sprint2048.swift */; };
+		7D7A00000000000002510001 /* SprintGame.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D7A00000000000002510002 /* SprintGame.swift */; };
 		7D7A000000000000000A0027 /* GemGame.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D7A000000000000000A0028 /* GemGame.swift */; };
 		7C1A00000000000000000067 /* MessageHelpers.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A00000000000000000108 /* MessageHelpers.swift */; };
 		7D1E00000000000000300003 /* RichText.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1E00000000000000300002 /* RichText.swift */; };
@@ -185,6 +187,7 @@
 		7D7A000000000000000A0025 /* WordGuessTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D7A000000000000000A0026 /* WordGuessTests.swift */; };
 		7D7A000000000000000A002D /* GemBlitzTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D7A000000000000000A002E /* GemBlitzTests.swift */; };
 		7D7A00000000000002470005 /* WordHuntTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D7A00000000000002470006 /* WordHuntTests.swift */; };
+		7D7A00000000000002510007 /* Sprint2048Tests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D7A00000000000002510008 /* Sprint2048Tests.swift */; };
 		7D680000000000000000B003 /* MessagePinsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D680000000000000000B004 /* MessagePinsTests.swift */; };
 		7D235000000000000000A003 /* MessageBookmarksTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D235000000000000000A004 /* MessageBookmarksTests.swift */; };
 		7D245000000000000000A003 /* HideChatTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D245000000000000000A004 /* HideChatTests.swift */; };
@@ -246,6 +249,7 @@
 		7D7A000000000000000A0023 /* WordGuessViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D7A000000000000000A0024 /* WordGuessViews.swift */; };
 		7D7A000000000000000A002B /* GemBlitzViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D7A000000000000000A002C /* GemBlitzViews.swift */; };
 		7D7A00000000000002470003 /* WordHuntViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D7A00000000000002470004 /* WordHuntViews.swift */; };
+		7D7A00000000000002510005 /* Sprint2048Views.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D7A00000000000002510006 /* Sprint2048Views.swift */; };
 		7D1E00000000000000300009 /* FormattedMessageText.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1E00000000000000300008 /* FormattedMessageText.swift */; };
 		7D1E00000000000000300007 /* AdvancedComposerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1E00000000000000300006 /* AdvancedComposerView.swift */; };
 		7D1E0000000000000187000A /* MessageEffectPicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1E00000000000001870009 /* MessageEffectPicker.swift */; };
@@ -386,6 +390,8 @@
 		7D7A000000000000000A0022 /* WordGuess.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WordGuess.swift; sourceTree = "<group>"; };
 		7D7A000000000000000A002A /* GemBlitz.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GemBlitz.swift; sourceTree = "<group>"; };
 		7D7A00000000000002470002 /* WordHunt.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WordHunt.swift; sourceTree = "<group>"; };
+		7D7A00000000000002510004 /* Sprint2048.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sprint2048.swift; sourceTree = "<group>"; };
+		7D7A00000000000002510002 /* SprintGame.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SprintGame.swift; sourceTree = "<group>"; };
 		7D7A000000000000000A0028 /* GemGame.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GemGame.swift; sourceTree = "<group>"; };
 		7C1A00000000000000000108 /* MessageHelpers.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessageHelpers.swift; sourceTree = "<group>"; };
 		7D1E00000000000000300002 /* RichText.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RichText.swift; sourceTree = "<group>"; };
@@ -524,6 +530,7 @@
 		7D7A000000000000000A0026 /* WordGuessTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WordGuessTests.swift; sourceTree = "<group>"; };
 		7D7A000000000000000A002E /* GemBlitzTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GemBlitzTests.swift; sourceTree = "<group>"; };
 		7D7A00000000000002470006 /* WordHuntTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WordHuntTests.swift; sourceTree = "<group>"; };
+		7D7A00000000000002510008 /* Sprint2048Tests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sprint2048Tests.swift; sourceTree = "<group>"; };
 		7D680000000000000000B004 /* MessagePinsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessagePinsTests.swift; sourceTree = "<group>"; };
 		7D235000000000000000A004 /* MessageBookmarksTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessageBookmarksTests.swift; sourceTree = "<group>"; };
 		7D245000000000000000A004 /* HideChatTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HideChatTests.swift; sourceTree = "<group>"; };
@@ -585,6 +592,7 @@
 		7D7A000000000000000A0024 /* WordGuessViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WordGuessViews.swift; sourceTree = "<group>"; };
 		7D7A000000000000000A002C /* GemBlitzViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GemBlitzViews.swift; sourceTree = "<group>"; };
 		7D7A00000000000002470004 /* WordHuntViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WordHuntViews.swift; sourceTree = "<group>"; };
+		7D7A00000000000002510006 /* Sprint2048Views.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sprint2048Views.swift; sourceTree = "<group>"; };
 		7D1E00000000000000300008 /* FormattedMessageText.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FormattedMessageText.swift; sourceTree = "<group>"; };
 		7D1E00000000000000300006 /* AdvancedComposerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AdvancedComposerView.swift; sourceTree = "<group>"; };
 		7D1E00000000000001870009 /* MessageEffectPicker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessageEffectPicker.swift; sourceTree = "<group>"; };
@@ -752,6 +760,7 @@
 				7D7A000000000000000A0026 /* WordGuessTests.swift */,
 				7D7A000000000000000A002E /* GemBlitzTests.swift */,
 				7D7A00000000000002470006 /* WordHuntTests.swift */,
+				7D7A00000000000002510008 /* Sprint2048Tests.swift */,
 				7D680000000000000000B004 /* MessagePinsTests.swift */,
 				7D235000000000000000A004 /* MessageBookmarksTests.swift */,
 				7D245000000000000000A004 /* HideChatTests.swift */,
@@ -795,6 +804,8 @@
 				7D7A000000000000000A0022 /* WordGuess.swift */,
 				7D7A000000000000000A002A /* GemBlitz.swift */,
 				7D7A00000000000002470002 /* WordHunt.swift */,
+				7D7A00000000000002510004 /* Sprint2048.swift */,
+				7D7A00000000000002510002 /* SprintGame.swift */,
 				7D7A000000000000000A0028 /* GemGame.swift */,
 				7C1A00000000000000000108 /* MessageHelpers.swift */,
 				7D1E00000000000000300002 /* RichText.swift */,
@@ -864,6 +875,7 @@
 				7D7A000000000000000A0024 /* WordGuessViews.swift */,
 				7D7A000000000000000A002C /* GemBlitzViews.swift */,
 				7D7A00000000000002470004 /* WordHuntViews.swift */,
+				7D7A00000000000002510006 /* Sprint2048Views.swift */,
 				7D1E00000000000000300008 /* FormattedMessageText.swift */,
 				7D1E00000000000000300006 /* AdvancedComposerView.swift */,
 				7D1E00000000000001870009 /* MessageEffectPicker.swift */,
@@ -1285,6 +1297,8 @@
 				7D7A000000000000000A0021 /* WordGuess.swift in Sources */,
 				7D7A000000000000000A0029 /* GemBlitz.swift in Sources */,
 				7D7A00000000000002470001 /* WordHunt.swift in Sources */,
+				7D7A00000000000002510003 /* Sprint2048.swift in Sources */,
+				7D7A00000000000002510001 /* SprintGame.swift in Sources */,
 				7D7A000000000000000A0027 /* GemGame.swift in Sources */,
 				7C1A00000000000000000067 /* MessageHelpers.swift in Sources */,
 				7D1E00000000000000300003 /* RichText.swift in Sources */,
@@ -1436,6 +1450,7 @@
 				7D7A000000000000000A0023 /* WordGuessViews.swift in Sources */,
 				7D7A000000000000000A002B /* GemBlitzViews.swift in Sources */,
 				7D7A00000000000002470003 /* WordHuntViews.swift in Sources */,
+				7D7A00000000000002510005 /* Sprint2048Views.swift in Sources */,
 				7D1E00000000000000300009 /* FormattedMessageText.swift in Sources */,
 				7D1E00000000000000300007 /* AdvancedComposerView.swift in Sources */,
 				7D1E0000000000000187000A /* MessageEffectPicker.swift in Sources */,
@@ -1499,6 +1514,7 @@
 				7D7A000000000000000A0025 /* WordGuessTests.swift in Sources */,
 				7D7A000000000000000A002D /* GemBlitzTests.swift in Sources */,
 				7D7A00000000000002470005 /* WordHuntTests.swift in Sources */,
+				7D7A00000000000002510007 /* Sprint2048Tests.swift in Sources */,
 				7D680000000000000000B003 /* MessagePinsTests.swift in Sources */,
 				7D235000000000000000A003 /* MessageBookmarksTests.swift in Sources */,
 				7D245000000000000000A003 /* HideChatTests.swift in Sources */,

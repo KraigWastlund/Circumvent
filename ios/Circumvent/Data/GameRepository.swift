@@ -4,7 +4,7 @@ import FirebaseFunctions
 
 /// Games go through Cloud Functions, so nobody can see an answer before playing or change a
 /// score. The app only reads what the rules allow.
-final class GameRepository: GamePlaying, WordGuessPlaying, GemBlitzPlaying, WordHuntPlaying {
+final class GameRepository: GamePlaying, WordGuessPlaying, GemBlitzPlaying, WordHuntPlaying, SprintPlaying {
     struct StartRequest: Encodable, Sendable {
         let chatId: String
         let kind: String
@@ -23,6 +23,7 @@ final class GameRepository: GamePlaying, WordGuessPlaying, GemBlitzPlaying, Word
             case .wordGuess: self.init(chatId: chatId, kind: GameCard.wordGuessKind)
             case .gemBlitz: self.init(chatId: chatId, kind: GameCard.gemBlitzKind)
             case .wordHunt: self.init(chatId: chatId, kind: GameCard.wordHuntKind)
+            case .sprint2048: self.init(chatId: chatId, kind: GameCard.sprint2048Kind)
             }
         }
     }
@@ -82,6 +83,10 @@ final class GameRepository: GamePlaying, WordGuessPlaying, GemBlitzPlaying, Word
         let result: WordHuntResult
     }
 
+    struct SprintReply: Decodable, Sendable {
+        let result: SprintResult
+    }
+
     /// Starts a game, which posts its card. For every kind but Trivia it can be the one the chat already has today.
     func start(chatId: String, mode: GameMode) async throws -> StartReply {
         try await call("startGame", StartRequest(chatId: chatId, mode: mode))
@@ -124,6 +129,17 @@ final class GameRepository: GamePlaying, WordGuessPlaying, GemBlitzPlaying, Word
     func submitWordHunt(chatId: String, gameId: String, words: [String], score: Int) async throws -> WordHuntResult {
         let reply: WordsReply = try await call(
             "submitGame", WordsRequest(chatId: chatId, gameId: gameId, words: words, score: score)
+        )
+        return reply.result
+    }
+
+    func joinSprint(chatId: String, gameId: String) async throws -> SprintEntry {
+        try await call("joinGame", GameRequest(chatId: chatId, gameId: gameId))
+    }
+
+    func submitSprint(chatId: String, gameId: String, moves: [Int], score: Int) async throws -> SprintResult {
+        let reply: SprintReply = try await call(
+            "submitGame", MovesRequest(chatId: chatId, gameId: gameId, moves: moves, score: score)
         )
         return reply.result
     }

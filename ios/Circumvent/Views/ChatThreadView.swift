@@ -2795,12 +2795,13 @@ private struct GameSheetPresenter: ViewModifier {
                         name: name,
                         listenToCard: listenToCard
                     )
-                case .gemBlitz, .wordHunt:
+                case .gemBlitz, .wordHunt, .sprint2048:
                     EmptyView()
                 }
             }
             .fullScreenCover(item: opened(\.coversScreen)) { open in
-                if open.mode == .wordHunt {
+                switch open.mode {
+                case .wordHunt:
                     WordHuntCover(
                         play: .open(
                             chatId: chatId, gameId: open.id, server: gameRepository,
@@ -2811,7 +2812,19 @@ private struct GameSheetPresenter: ViewModifier {
                         name: name,
                         listenToCard: cardListener(open.id)
                     )
-                } else {
+                case .sprint2048:
+                    Sprint2048Cover(
+                        play: .open(
+                            chatId: chatId, gameId: open.id, server: gameRepository,
+                            saved: GemMoveStore(key: GemMoveStore.sprintKey, uid: feed.uid, gameId: open.id),
+                            today: open.today
+                        ),
+                        followed: follower.games[open.id],
+                        uid: feed.uid,
+                        name: name,
+                        listenToCard: cardListener(open.id)
+                    )
+                default:
                     GemBlitzCover(
                         play: GemBlitzPlay(
                             chatId: chatId, gameId: open.id, server: gameRepository,
