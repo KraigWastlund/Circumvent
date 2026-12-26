@@ -168,6 +168,7 @@
 		7D680000000000000000B001 /* MessagePins.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D680000000000000000B002 /* MessagePins.swift */; };
 		7D235000000000000000A001 /* MessageBookmarks.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D235000000000000000A002 /* MessageBookmarks.swift */; };
 		7D264000000000000000A001 /* PinnedChats.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D264000000000000000A002 /* PinnedChats.swift */; };
+		7D7A00000000000002740001 /* GameTones.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D7A00000000000002740002 /* GameTones.swift */; };
 		7D710000000000000000B001 /* MessageMentions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D710000000000000000B002 /* MessageMentions.swift */; };
 		7D1F000000000000000000C2 /* GifLogic.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1F000000000000000000C1 /* GifLogic.swift */; };
 		7D1E00000000000000070003 /* KeyboardDictation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1E00000000000000070004 /* KeyboardDictation.swift */; };
@@ -200,6 +201,7 @@
 		7D7A00000000000002530007 /* SudokuMiniTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D7A00000000000002530008 /* SudokuMiniTests.swift */; };
 		7D7A00000000000002660007 /* WordBombTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D7A00000000000002660008 /* WordBombTests.swift */; };
 		7D7A00000000000002680007 /* QuickDrawTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D7A00000000000002680008 /* QuickDrawTests.swift */; };
+		7D7A00000000000002740007 /* LiveGameSoundsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D7A00000000000002740008 /* LiveGameSoundsTests.swift */; };
 		7D680000000000000000B003 /* MessagePinsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D680000000000000000B004 /* MessagePinsTests.swift */; };
 		7D235000000000000000A003 /* MessageBookmarksTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D235000000000000000A004 /* MessageBookmarksTests.swift */; };
 		7D264000000000000000A003 /* PinnedChatsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D264000000000000000A004 /* PinnedChatsTests.swift */; };
@@ -233,6 +235,7 @@
 		7D1E00000000000000490001 /* MediaExporter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1E00000000000000490002 /* MediaExporter.swift */; };
 		7D7A00000000000002570001 /* MediaQuickSaver.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D7A00000000000002570002 /* MediaQuickSaver.swift */; };
 		7C1A00000000000000000204 /* VoicePlayer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A00000000000000000205 /* VoicePlayer.swift */; };
+		7D7A00000000000002740003 /* GameSounds.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D7A00000000000002740004 /* GameSounds.swift */; };
 		7C1A00000000000000000202 /* VoiceRecorder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1A00000000000000000203 /* VoiceRecorder.swift */; };
 		7D2010000000000000201005 /* VideoMessageRecorder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D2010000000000000201006 /* VideoMessageRecorder.swift */; };
 		7D2010000000000000201003 /* VideoMessageWriter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D2010000000000000201004 /* VideoMessageWriter.swift */; };
@@ -270,6 +273,7 @@
 		7D7A00000000000002530005 /* SudokuMiniViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D7A00000000000002530006 /* SudokuMiniViews.swift */; };
 		7D7A00000000000002660005 /* WordBombViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D7A00000000000002660006 /* WordBombViews.swift */; };
 		7D7A00000000000002680005 /* QuickDrawViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D7A00000000000002680006 /* QuickDrawViews.swift */; };
+		7D7A00000000000002740005 /* LiveGameSoundViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D7A00000000000002740006 /* LiveGameSoundViews.swift */; };
 		7D1E00000000000000300009 /* FormattedMessageText.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1E00000000000000300008 /* FormattedMessageText.swift */; };
 		7D1E00000000000000300007 /* AdvancedComposerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1E00000000000000300006 /* AdvancedComposerView.swift */; };
 		7D1E0000000000000187000A /* MessageEffectPicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1E00000000000001870009 /* MessageEffectPicker.swift */; };
@@ -592,6 +596,7 @@
 		7D680000000000000000B002 /* MessagePins.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessagePins.swift; sourceTree = "<group>"; };
 		7D235000000000000000A002 /* MessageBookmarks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessageBookmarks.swift; sourceTree = "<group>"; };
 		7D264000000000000000A002 /* PinnedChats.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PinnedChats.swift; sourceTree = "<group>"; };
+		7D7A00000000000002740002 /* GameTones.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameTones.swift; sourceTree = "<group>"; };
 		7D710000000000000000B002 /* MessageMentions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessageMentions.swift; sourceTree = "<group>"; };
 		7D1F000000000000000000C1 /* GifLogic.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GifLogic.swift; sourceTree = "<group>"; };
 		7D1E00000000000000070004 /* KeyboardDictation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeyboardDictation.swift; sourceTree = "<group>"; };
@@ -624,6 +629,7 @@
 		7D7A00000000000002530008 /* SudokuMiniTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SudokuMiniTests.swift; sourceTree = "<group>"; };
 		7D7A00000000000002660008 /* WordBombTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WordBombTests.swift; sourceTree = "<group>"; };
 		7D7A00000000000002680008 /* QuickDrawTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuickDrawTests.swift; sourceTree = "<group>"; };
+		7D7A00000000000002740008 /* LiveGameSoundsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveGameSoundsTests.swift; sourceTree = "<group>"; };
 		7D680000000000000000B004 /* MessagePinsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessagePinsTests.swift; sourceTree = "<group>"; };
 		7D235000000000000000A004 /* MessageBookmarksTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessageBookmarksTests.swift; sourceTree = "<group>"; };
 		7D264000000000000000A004 /* PinnedChatsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PinnedChatsTests.swift; sourceTree = "<group>"; };
@@ -657,6 +663,7 @@
 		7D1E00000000000000490002 /* MediaExporter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaExporter.swift; sourceTree = "<group>"; };
 		7D7A00000000000002570002 /* MediaQuickSaver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaQuickSaver.swift; sourceTree = "<group>"; };
 		7C1A00000000000000000205 /* VoicePlayer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoicePlayer.swift; sourceTree = "<group>"; };
+		7D7A00000000000002740004 /* GameSounds.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameSounds.swift; sourceTree = "<group>"; };
 		7C1A00000000000000000203 /* VoiceRecorder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceRecorder.swift; sourceTree = "<group>"; };
 		7D2010000000000000201006 /* VideoMessageRecorder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoMessageRecorder.swift; sourceTree = "<group>"; };
 		7D2010000000000000201004 /* VideoMessageWriter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoMessageWriter.swift; sourceTree = "<group>"; };
@@ -694,6 +701,7 @@
 		7D7A00000000000002530006 /* SudokuMiniViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SudokuMiniViews.swift; sourceTree = "<group>"; };
 		7D7A00000000000002660006 /* WordBombViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WordBombViews.swift; sourceTree = "<group>"; };
 		7D7A00000000000002680006 /* QuickDrawViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuickDrawViews.swift; sourceTree = "<group>"; };
+		7D7A00000000000002740006 /* LiveGameSoundViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveGameSoundViews.swift; sourceTree = "<group>"; };
 		7D1E00000000000000300008 /* FormattedMessageText.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FormattedMessageText.swift; sourceTree = "<group>"; };
 		7D1E00000000000000300006 /* AdvancedComposerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AdvancedComposerView.swift; sourceTree = "<group>"; };
 		7D1E00000000000001870009 /* MessageEffectPicker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessageEffectPicker.swift; sourceTree = "<group>"; };
@@ -897,6 +905,7 @@
 				7D7A00000000000002530008 /* SudokuMiniTests.swift */,
 				7D7A00000000000002660008 /* WordBombTests.swift */,
 				7D7A00000000000002680008 /* QuickDrawTests.swift */,
+				7D7A00000000000002740008 /* LiveGameSoundsTests.swift */,
 				7D680000000000000000B004 /* MessagePinsTests.swift */,
 				7D235000000000000000A004 /* MessageBookmarksTests.swift */,
 				7D264000000000000000A004 /* PinnedChatsTests.swift */,
@@ -1024,6 +1033,7 @@
 				7D7A00000000000002530006 /* SudokuMiniViews.swift */,
 				7D7A00000000000002660006 /* WordBombViews.swift */,
 				7D7A00000000000002680006 /* QuickDrawViews.swift */,
+				7D7A00000000000002740006 /* LiveGameSoundViews.swift */,
 				7D1E00000000000000300008 /* FormattedMessageText.swift */,
 				7D1E00000000000000300006 /* AdvancedComposerView.swift */,
 				7D1E00000000000001870009 /* MessageEffectPicker.swift */,
@@ -1082,6 +1092,7 @@
 				7D1E00000000000000490002 /* MediaExporter.swift */,
 				7D7A00000000000002570002 /* MediaQuickSaver.swift */,
 				7C1A00000000000000000205 /* VoicePlayer.swift */,
+				7D7A00000000000002740004 /* GameSounds.swift */,
 				7C1A00000000000000000203 /* VoiceRecorder.swift */,
 				7D2010000000000000201006 /* VideoMessageRecorder.swift */,
 				7D2010000000000000201004 /* VideoMessageWriter.swift */,
@@ -1162,6 +1173,7 @@
 				7D680000000000000000B002 /* MessagePins.swift */,
 				7D235000000000000000A002 /* MessageBookmarks.swift */,
 				7D264000000000000000A002 /* PinnedChats.swift */,
+				7D7A00000000000002740002 /* GameTones.swift */,
 				7D710000000000000000B002 /* MessageMentions.swift */,
 				7D1F000000000000000000C1 /* GifLogic.swift */,
 				7D1E00000000000000070004 /* KeyboardDictation.swift */,
@@ -1658,6 +1670,7 @@
 				7D680000000000000000B001 /* MessagePins.swift in Sources */,
 				7D235000000000000000A001 /* MessageBookmarks.swift in Sources */,
 				7D264000000000000000A001 /* PinnedChats.swift in Sources */,
+				7D7A00000000000002740001 /* GameTones.swift in Sources */,
 				7D710000000000000000B001 /* MessageMentions.swift in Sources */,
 				7D1F000000000000000000C2 /* GifLogic.swift in Sources */,
 				7D1E00000000000000070003 /* KeyboardDictation.swift in Sources */,
@@ -1684,6 +1697,7 @@
 				7D1E00000000000000490001 /* MediaExporter.swift in Sources */,
 				7D7A00000000000002570001 /* MediaQuickSaver.swift in Sources */,
 				7C1A00000000000000000204 /* VoicePlayer.swift in Sources */,
+				7D7A00000000000002740003 /* GameSounds.swift in Sources */,
 				7C1A00000000000000000202 /* VoiceRecorder.swift in Sources */,
 				7D2010000000000000201005 /* VideoMessageRecorder.swift in Sources */,
 				7D2010000000000000201003 /* VideoMessageWriter.swift in Sources */,
@@ -1723,6 +1737,7 @@
 				7D7A00000000000002530005 /* SudokuMiniViews.swift in Sources */,
 				7D7A00000000000002660005 /* WordBombViews.swift in Sources */,
 				7D7A00000000000002680005 /* QuickDrawViews.swift in Sources */,
+				7D7A00000000000002740005 /* LiveGameSoundViews.swift in Sources */,
 				7D1E00000000000000300009 /* FormattedMessageText.swift in Sources */,
 				7D1E00000000000000300007 /* AdvancedComposerView.swift in Sources */,
 				7D1E0000000000000187000A /* MessageEffectPicker.swift in Sources */,
@@ -1794,6 +1809,7 @@
 				7D7A00000000000002530007 /* SudokuMiniTests.swift in Sources */,
 				7D7A00000000000002660007 /* WordBombTests.swift in Sources */,
 				7D7A00000000000002680007 /* QuickDrawTests.swift in Sources */,
+				7D7A00000000000002740007 /* LiveGameSoundsTests.swift in Sources */,
 				7D680000000000000000B003 /* MessagePinsTests.swift in Sources */,
 				7D235000000000000000A003 /* MessageBookmarksTests.swift in Sources */,
 				7D264000000000000000A003 /* PinnedChatsTests.swift in Sources */,

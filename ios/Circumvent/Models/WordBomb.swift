@@ -10,6 +10,8 @@ enum WordBomb {
     static let minPlayers = 2
     /// The server refuses anything longer.
     static let maxWordLength = 40
+    /// The bomb trembles and ticks higher with less of the fuse left than this.
+    static let hurryShare = 0.35
 }
 
 // MARK: - What the server sends
