@@ -1,5 +1,11 @@
 [
   {
+    "build": 87,
+    "version": "1.1",
+    "date": "2026-12-25",
+    "notes": "The Game menu now has two sections. Live has the games everyone plays together at the same time: Word Bomb and Quick Draw. Daily has the games you play in your own time: Trivia, Word Guess, Gem Blitz, Word Hunt, Links, 2048 Sprint and Sudoku Mini. Tap +, then Game, to see them. The games themselves work as before."
+  },
+  {
     "build": 86,
     "version": "1.1",
     "date": "2026-12-25",
