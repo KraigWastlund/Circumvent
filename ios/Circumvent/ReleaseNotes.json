@@ -1,5 +1,11 @@
 [
   {
+    "build": 80,
+    "version": "1.1",
+    "date": "2026-12-25",
+    "notes": "Fixed: a chat could open with no messages showing until you touched the screen. Chats now open with the newest messages already in view, without scrolling down to them first."
+  },
+  {
     "build": 79,
     "version": "1.1",
     "date": "2026-12-25",
