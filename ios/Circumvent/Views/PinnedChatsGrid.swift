@@ -5,6 +5,7 @@ import UIKit
 struct PinnedTileMetrics: Equatable {
     static let labelSpacing: CGFloat = 6
     static let padding: CGFloat = 8
+    static let badgeRing: CGFloat = 2
 
     let avatarSize: CGFloat
     let textStyle: UIFont.TextStyle
@@ -14,6 +15,14 @@ struct PinnedTileMetrics: Equatable {
         avatarSize = min(columnWidth * 0.72, 96).rounded()
         textStyle = avatarSize >= 80 ? .subheadline : avatarSize >= 58 ? .caption1 : .caption2
     }
+
+    /// Of the unread badge with a number, without its ring.
+    var badgeHeight: CGFloat { min(max(avatarSize * 0.3, 18), 26).rounded() }
+    /// Of the unread badge without a number.
+    var dotSize: CGFloat { max(avatarSize * 0.22, 14).rounded() }
+    /// How far the badge sticks out of the avatar's square, ring included. Less than `padding`, so
+    /// it stays inside the tile.
+    var badgeOverhang: CGFloat { (badgeHeight * 0.2).rounded() + Self.badgeRing }
 
     /// Larger text would leave only a few letters of each name.
     static let largestText = DynamicTypeSize.xxxLarge
@@ -353,32 +362,33 @@ struct PinnedChatTile: View {
     var onMove: (Int) -> Void = { _ in }
 
     var body: some View {
+        // Read here, not in the GeometryReader, so every change to the chat updates the tile.
+        let chat = appSession.chatList.first { $0.id == chatId }
+        let badge = chat.flatMap { chat in
+            PinnedUnreadBadge(
+                isUnread: ReadReceiptLogic.isUnread(chat: chat, currentUid: appSession.auth.userId ?? ""),
+                count: appSession.pinnedUnread.counts[chatId]
+            )
+        }
         GeometryReader { geometry in
             // Gone from the list: the grid is about to drop the tile.
-            if let chat = appSession.chatList.first(where: { $0.id == chatId }) {
-                tile(chat, metrics: PinnedTileMetrics(columnWidth: geometry.size.width))
+            if let chat {
+                tile(chat, badge: badge, metrics: PinnedTileMetrics(columnWidth: geometry.size.width))
                     .frame(width: geometry.size.width, height: geometry.size.height, alignment: .top)
             }
         }
     }
 
-    private func tile(_ chat: Chat, metrics: PinnedTileMetrics) -> some View {
-        let isUnread = ReadReceiptLogic.isUnread(chat: chat, currentUid: appSession.auth.userId ?? "")
+    private func tile(_ chat: Chat, badge: PinnedUnreadBadge?, metrics: PinnedTileMetrics) -> some View {
         let title = appSession.title(for: chat)
         return VStack(spacing: PinnedTileMetrics.labelSpacing) {
             ChatAvatarView(chat: chat, size: metrics.avatarSize)
                 .overlay(alignment: .topTrailing) {
-                    if isUnread {
-                        Circle()
-                            .fill(Color.accentColor)
-                            .padding(2)
-                            .background(Color.appBackground, in: Circle())
-                            .frame(width: metrics.avatarSize * 0.27, height: metrics.avatarSize * 0.27)
-                    }
+                    if let badge { PinnedUnreadBadgeView(badge: badge, metrics: metrics) }
                 }
             Text(title)
                 .font(Font(metrics.font(dynamicTypeSize)))
-                .fontWeight(isUnread ? .bold : .regular)
+                .fontWeight(badge != nil ? .bold : .regular)
                 .multilineTextAlignment(.center)
                 .lineLimit(2)
         }
@@ -394,11 +404,41 @@ struct PinnedChatTile: View {
         .backgroundStyle(Color.appBackground)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(title)
-        .accessibilityValue(isUnread ? "Unread" : "")
+        .accessibilityValue(badge?.spokenText ?? "")
         .accessibilityAddTraits(isOpen ? [.isButton, .isSelected] : .isButton)
         .accessibilityAction { onOpen() }
         .accessibilityAction(named: "Move earlier") { onMove(-1) }
         .accessibilityAction(named: "Move later") { onMove(1) }
+    }
+}
+
+/// The number of new messages, or a dot, on the top right edge of a pinned chat's avatar.
+struct PinnedUnreadBadgeView: View {
+    let badge: PinnedUnreadBadge
+    let metrics: PinnedTileMetrics
+
+    var body: some View {
+        Group {
+            if let text = badge.text {
+                Text(verbatim: text)
+                    .font(.system(size: metrics.badgeHeight * 0.62, weight: .bold))
+                    .monospacedDigit()
+                    .foregroundStyle(Color.onAccentFill)
+                    .fixedSize()
+                    .padding(.horizontal, metrics.badgeHeight * 0.26)
+                    .frame(minWidth: metrics.badgeHeight)
+                    .frame(height: metrics.badgeHeight)
+                    .background(Color.accentFill, in: Capsule())
+            } else {
+                Circle()
+                    .fill(Color.accentColor)
+                    .frame(width: metrics.dotSize, height: metrics.dotSize)
+            }
+        }
+        // A ring, so it stands out on any photo.
+        .padding(PinnedTileMetrics.badgeRing)
+        .background(Color.appBackground, in: Capsule())
+        .offset(x: metrics.badgeOverhang, y: -metrics.badgeOverhang)
     }
 }
 

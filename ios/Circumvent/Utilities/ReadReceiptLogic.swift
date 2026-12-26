@@ -42,7 +42,17 @@ enum ReadReceiptLogic {
 
     /// "Kraig added Logan" doesn't make a chat unread.
     static func canBeUnread(_ message: Message, currentUid: String) -> Bool {
-        message.senderId != currentUid && !message.isSystem
+        canBeUnread(senderId: message.senderId, type: message.type, currentUid: currentUid)
+    }
+
+    static func canBeUnread(senderId: String, type: MessageType, currentUid: String) -> Bool {
+        senderId != currentUid && !type.isSystem
+    }
+
+    /// Messages after this are new to `currentUid`; nil when all of them are. A chat that came
+    /// back after they deleted it from their list starts there.
+    static func unreadStart(chat: Chat, currentUid: String) -> Date? {
+        [chat.lastReadAt[currentUid], chat.hiddenAt[currentUid]].compactMap { $0 }.max()
     }
 
     /// The app icon badge: unread chats, leaving out muted ones. Keep in step with
