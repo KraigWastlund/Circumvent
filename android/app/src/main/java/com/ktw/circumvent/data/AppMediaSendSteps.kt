@@ -11,6 +11,8 @@ import com.google.firebase.storage.UploadTask
 import com.ktw.circumvent.util.MediaException
 import com.ktw.circumvent.util.MediaKind
 import com.ktw.circumvent.util.MediaMessageDraft
+import com.ktw.circumvent.util.PendingMedia
+import com.ktw.circumvent.util.PendingText
 import com.ktw.circumvent.util.VideoQuality
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
@@ -69,6 +71,9 @@ class AppMediaSendSteps(
     }
 
     override suspend fun send(draft: MediaMessageDraft) = chats.sendMedia(draft)
+
+    override suspend fun sendText(item: PendingMedia, text: PendingText) =
+        chats.sendText(item.chatId, item.senderId, text.text, text.effect, text.mentions, id = item.id)
 
     override fun close(source: String, prepared: PreparedMedia?) {
         (prepared?.content as? PreparedMedia.Content.TempFile)?.file?.delete()
