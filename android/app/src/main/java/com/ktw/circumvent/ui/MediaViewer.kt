@@ -17,19 +17,29 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -60,6 +70,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.toSize
 import androidx.compose.ui.util.lerp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -75,21 +86,44 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import com.ktw.circumvent.data.ChatMedia
+import com.ktw.circumvent.util.MediaViewerPages
 import com.ktw.circumvent.util.MediaViewerTarget
 import com.ktw.circumvent.util.PhotoSwipeDismiss
 import com.ktw.circumvent.util.PhotoZoom
+import com.ktw.circumvent.util.ViewerItem
+import kotlin.math.abs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 /**
- * A photo or video over the whole screen. Drawn on top of the chat, which shows through again
- * while a photo is swiped away.
+ * A photo or video over the whole screen; swiping sideways goes to the others in [items]. Drawn on
+ * top of the chat, which shows through again while a photo is swiped away.
+ *
+ * @param items Oldest first. Older ones may be added while this is open.
+ * @param startId The message to open with.
+ * @param onShown Another message's photo or video came on screen.
  */
 @Composable
-fun MediaViewer(target: MediaViewerTarget, onClose: () -> Unit) {
+fun MediaViewer(items: List<ViewerItem>, startId: String, onShown: (String) -> Unit, onClose: () -> Unit) {
+    // The one that was tapped. Only that video starts by itself.
+    val openedId = rememberSaveable { startId }
+    val currentItems by rememberUpdatedState(items)
+    // Not saved: after the app was closed in the background, the same number can be another photo.
+    val pager = remember {
+        PagerState(currentPage = items.indexOfFirst { it.messageId == startId }.coerceAtLeast(0)) { currentItems.size }
+    }
+    // By key, because the page numbers change when older messages load.
+    val shownId by remember(pager) {
+        derivedStateOf { pager.layoutInfo.visiblePagesInfo.minByOrNull { abs(it.offset) }?.key as? String }
+    }
+    val index = items.indexOfFirst { it.messageId == (shownId ?: startId) }.coerceAtLeast(0)
+    val current = items[index]
+    val currentOnShown by rememberUpdatedState(onShown)
+    LaunchedEffect(shownId) { shownId?.let { currentOnShown(it) } }
+
     // How far a swipe down has pulled the photo from its resting place, in pixels.
-    var swipeOffset by remember(target.path) { mutableStateOf(Offset.Zero) }
+    var swipeOffset by remember(current.messageId) { mutableStateOf(Offset.Zero) }
     val density = LocalDensity.current
     val alpha = { PhotoSwipeDismiss.backgroundAlpha(swipeOffset.y / density.density) }
 
@@ -109,34 +143,61 @@ fun MediaViewer(target: MediaViewerTarget, onClose: () -> Unit) {
             .pointerInput(Unit) { detectTapGestures {} },
     ) {
         Box(Modifier.fillMaxSize().graphicsLayer { this.alpha = alpha() }.background(Color.Black))
-        when (target) {
-            is MediaViewerTarget.Photo -> ZoomablePhoto(
-                target,
-                swipeOffset = { swipeOffset },
-                onSwipe = { swipeOffset = it },
-                onSwipedAway = onClose,
-            )
-            is MediaViewerTarget.Video -> StorageVideo(target.path)
+        HorizontalPager(
+            state = pager,
+            // The photos on both sides load ahead.
+            beyondViewportPageCount = 1,
+            pageSpacing = 16.dp,
+            key = { currentItems[it].messageId },
+            modifier = Modifier.fillMaxSize(),
+        ) { page ->
+            val item = currentItems[page]
+            val isCurrent = item.messageId == current.messageId
+            when (val target = item.target) {
+                is MediaViewerTarget.Photo -> ZoomablePhoto(
+                    target,
+                    isCurrent = isCurrent,
+                    onSwipe = { if (isCurrent) swipeOffset = it },
+                    onSwipedAway = onClose,
+                )
+                is MediaViewerTarget.Video -> StorageVideo(
+                    target,
+                    isCurrent = isCurrent,
+                    startsByItself = item.messageId == openedId,
+                )
+            }
         }
-        MediaExportButtons(
-            target,
-            Modifier
-                .align(Alignment.TopStart)
-                .safeDrawingPadding()
-                .padding(8.dp)
-                .graphicsLayer { this.alpha = alpha() },
-        )
-        ViewerButton(
-            Icons.Filled.Close,
-            label = "Close",
-            onClick = onClose,
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
-                .align(Alignment.TopEnd)
+                .align(Alignment.TopCenter)
+                .fillMaxWidth()
                 .safeDrawingPadding()
                 .padding(8.dp)
                 .graphicsLayer { this.alpha = alpha() },
-        )
+        ) {
+            key(current.messageId) { MediaExportButtons(current.target) }
+            // The end padding makes up for the second button on the left, so this is in the middle.
+            Box(Modifier.weight(1f).padding(start = 8.dp, end = 64.dp), contentAlignment = Alignment.Center) {
+                if (items.size > 1) PositionLabel(MediaViewerPages.positionLabel(index, items.size))
+            }
+            ViewerButton(Icons.Filled.Close, label = "Close", onClick = onClose)
+        }
     }
+}
+
+/** Which photo this is, such as "3 of 12". Shrinks rather than running into the buttons. */
+@Composable
+private fun PositionLabel(text: String) {
+    Text(
+        text,
+        color = Color.White,
+        maxLines = 1,
+        autoSize = TextAutoSize.StepBased(minFontSize = 8.sp, maxFontSize = 14.sp),
+        modifier = Modifier
+            .background(Color(0x99404040), CircleShape)
+            .padding(horizontal = 10.dp, vertical = 4.dp),
+    )
 }
 
 /** White clock and battery icons over the black background, put back on close. */
@@ -173,7 +234,7 @@ private fun LoadProblem(text: String, onRetry: () -> Unit, modifier: Modifier = 
 @Composable
 private fun ZoomablePhoto(
     photo: MediaViewerTarget.Photo,
-    swipeOffset: () -> Offset,
+    isCurrent: Boolean,
     onSwipe: (Offset) -> Unit,
     onSwipedAway: () -> Unit,
 ) {
@@ -186,10 +247,15 @@ private fun ZoomablePhoto(
     }
     var failed by remember(photo) { mutableStateOf(false) }
     var attempt by remember(photo) { mutableIntStateOf(0) }
-    LaunchedEffect(photo, attempt) {
+    var isFull by remember(photo) { mutableStateOf(false) }
+    // Tries again when it comes on screen, in case loading it ahead failed.
+    LaunchedEffect(photo, attempt, isCurrent) {
+        if (isFull) return@LaunchedEffect
         failed = false
         val full = ChatMedia.photo(photo.path, ChatMedia.Quality.FULL)
-        if (full != null) image = full else failed = true
+        if (full != null) image = full
+        isFull = full != null
+        failed = full == null
     }
 
     val scope = rememberCoroutineScope()
@@ -198,6 +264,7 @@ private fun ZoomablePhoto(
     val gestures = remember(photo) {
         PhotoGestures(scope, image = { image }, onSwipe = { currentOnSwipe(it) }, onSwipedAway = { currentOnSwipedAway() })
     }
+    LaunchedEffect(gestures, isCurrent) { if (!isCurrent) gestures.resetZoom() }
 
     Box(
         contentAlignment = Alignment.Center,
@@ -219,7 +286,7 @@ private fun ZoomablePhoto(
                     .fillMaxSize()
                     .graphicsLayer {
                         val zoom = gestures.zoom
-                        val moved = zoom.offset + swipeOffset()
+                        val moved = zoom.offset + gestures.swipe
                         scaleX = zoom.scale
                         scaleY = zoom.scale
                         translationX = moved.x
@@ -246,16 +313,24 @@ private class PhotoGestures(
     private val onSwipedAway: () -> Unit,
 ) {
     /** What the current drag does. Chosen when it starts so it can't change meaning midway. */
-    private enum class Mode { TRANSFORM, SWIPE_AWAY, IGNORED }
+    private enum class Mode { TRANSFORM, SWIPE_AWAY, CHANGE_PAGE, IGNORED }
 
     var zoom by mutableStateOf(PhotoZoom())
         private set
-    private var swipe = Offset.Zero
+
+    /** How far a swipe down has pulled the photo from its resting place. */
+    var swipe by mutableStateOf(Offset.Zero)
+        private set
     private var isLeaving = false
     private var zoomAnimation: Job? = null
     private var swipeAnimation: Job? = null
 
     private fun photoSize(): Size? = image()?.let { Size(it.width.toFloat(), it.height.toFloat()) }
+
+    fun resetZoom() {
+        zoomAnimation?.cancel()
+        zoom = PhotoZoom()
+    }
 
     fun toggleZoom(tap: Offset, screen: Size) {
         val photo = photoSize() ?: return
@@ -293,7 +368,11 @@ private class PhotoGestures(
             } else if (mode == null) {
                 drag += event.changes.first { it.pressed }.positionChange()
                 if (drag.getDistance() > viewConfiguration.touchSlop) {
+                    val photo = photoSize()
+                    val isSideways = abs(drag.x) >= abs(drag.y)
                     mode = when {
+                        isSideways && (photo == null || !zoom.canPanSideways(drag.x, photo, size.toSize())) ->
+                            Mode.CHANGE_PAGE
                         zoom.scale > 1f -> Mode.TRANSFORM
                         PhotoSwipeDismiss.shouldBegin(drag, zoom.scale) -> Mode.SWIPE_AWAY
                         else -> Mode.IGNORED
@@ -312,10 +391,11 @@ private class PhotoGestures(
                     }
                 }
                 Mode.SWIPE_AWAY -> moveTo(Offset(drag.x, drag.y.coerceAtLeast(0f)))
-                Mode.IGNORED, null -> Unit
+                Mode.CHANGE_PAGE, Mode.IGNORED, null -> Unit
             }
             event.changes.firstOrNull { it.pressed }?.let(tracker::addPointerInputChange)
-            if (mode != null) event.changes.forEach { it.consume() }
+            // The pager around the photo handles what is left alone here.
+            if (mode != null && mode != Mode.CHANGE_PAGE) event.changes.forEach { it.consume() }
         }
         val velocity = tracker.calculateVelocity().y
         if (mode == Mode.SWIPE_AWAY && !cancelled &&
@@ -357,15 +437,26 @@ private class PhotoGestures(
     }
 }
 
+/** A video that isn't playing shows its thumbnail and a Play button. Swiping away from it stops it. */
 @Composable
-private fun StorageVideo(path: String) {
+private fun StorageVideo(video: MediaViewerTarget.Video, isCurrent: Boolean, startsByItself: Boolean) {
+    val path = video.path
     var uri by remember(path) { mutableStateOf<android.net.Uri?>(null) }
     var failed by remember(path) { mutableStateOf(false) }
     var attempt by remember(path) { mutableIntStateOf(0) }
     // Kept when the phone is turned.
+    var isStarted by rememberSaveable(path) { mutableStateOf(startsByItself) }
     var positionMs by rememberSaveable(path) { mutableLongStateOf(0L) }
     var isPlaying by rememberSaveable(path) { mutableStateOf(true) }
-    LaunchedEffect(path, attempt) {
+    LaunchedEffect(path, isCurrent) {
+        if (!isCurrent) {
+            isStarted = false
+            isPlaying = true
+            failed = false
+        }
+    }
+    LaunchedEffect(path, attempt, isStarted) {
+        if (!isStarted || uri != null) return@LaunchedEffect
         failed = false
         uri = ChatMedia.videoUri(path)
         failed = uri == null
@@ -378,7 +469,19 @@ private fun StorageVideo(path: String) {
                 uri = null
                 attempt++
             })
-            source == null -> CircularProgressIndicator(color = Color.White)
+            !isCurrent || !isStarted -> {
+                VideoThumbnail(video.previewPath)
+                ViewerButton(
+                    Icons.Filled.PlayArrow,
+                    label = "Play video",
+                    onClick = { isStarted = true },
+                    modifier = Modifier.size(64.dp),
+                )
+            }
+            source == null -> {
+                VideoThumbnail(video.previewPath)
+                CircularProgressIndicator(color = Color.White)
+            }
             else -> VideoPlayer(
                 source,
                 startMs = positionMs,
@@ -387,12 +490,32 @@ private fun StorageVideo(path: String) {
                     positionMs = position
                     isPlaying = playing
                 },
+                onReleased = { positionMs = it },
                 onError = { position ->
                     positionMs = position
                     failed = true
                 },
             )
         }
+    }
+}
+
+@Composable
+private fun VideoThumbnail(path: String?) {
+    var image by remember(path) {
+        mutableStateOf(path?.let { ChatMedia.cachedPhoto(it, ChatMedia.Quality.PREVIEW) })
+    }
+    LaunchedEffect(path) {
+        if (path != null && image == null) image = ChatMedia.photo(path, ChatMedia.Quality.PREVIEW)
+    }
+    image?.let {
+        Image(
+            it,
+            contentDescription = "Video",
+            contentScale = ContentScale.Fit,
+            // Where the player shows the video.
+            modifier = Modifier.fillMaxSize().safeDrawingPadding(),
+        )
     }
 }
 
@@ -404,10 +527,13 @@ private fun VideoPlayer(
     startPlaying: Boolean,
     /** The app is going to the background or the phone is being turned. */
     onPaused: (positionMs: Long, playing: Boolean) -> Unit,
+    /** The player is gone. Where to go on from; the start for a video that had ended. */
+    onReleased: (positionMs: Long) -> Unit,
     onError: (positionMs: Long) -> Unit,
 ) {
     val context = LocalContext.current
     val currentOnError by rememberUpdatedState(onError)
+    val currentOnReleased by rememberUpdatedState(onReleased)
     val player = remember(uri) {
         // Pauses other apps' sound, and pauses itself when headphones are unplugged.
         val audio = AudioAttributes.Builder()
@@ -434,7 +560,10 @@ private fun VideoPlayer(
         player.playWhenReady = startPlaying
         player.prepare()
         // Also stops the sound.
-        onDispose { player.release() }
+        onDispose {
+            currentOnReleased(if (player.playbackState == Player.STATE_ENDED) 0 else player.currentPosition)
+            player.release()
+        }
     }
     LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { onPaused(player.currentPosition, player.playWhenReady) }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { player.pause() }

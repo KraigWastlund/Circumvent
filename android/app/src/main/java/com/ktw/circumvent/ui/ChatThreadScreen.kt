@@ -88,7 +88,7 @@ import com.ktw.circumvent.push.ActiveChatTracker
 import com.ktw.circumvent.push.PushNotifications
 import com.ktw.circumvent.util.ChatIdentity
 import com.ktw.circumvent.util.MediaLimits
-import com.ktw.circumvent.util.MediaViewerTarget
+import com.ktw.circumvent.util.MediaViewerPages
 import com.ktw.circumvent.util.MessageDeletion
 import com.ktw.circumvent.util.MessageEditing
 import com.ktw.circumvent.util.MessagePager
@@ -102,6 +102,7 @@ import com.ktw.circumvent.util.TapbackLogic
 import com.ktw.circumvent.util.ThreadDays
 import com.ktw.circumvent.util.ThreadGrouping
 import com.ktw.circumvent.util.TypingPresence
+import com.ktw.circumvent.util.ViewerItem
 import com.ktw.circumvent.util.waitingIn
 import java.time.ZoneId
 
@@ -175,11 +176,15 @@ fun ChatThreadScreen(
     var selectableText by remember { mutableStateOf<String?>(null) }
     var emojiReactionTarget by remember { mutableStateOf<Message?>(null) }
     var inspector by remember { mutableStateOf<TapbackAggregate?>(null) }
-    // The message whose photo or video is open full screen. Kept when the phone is turned.
+    // The message whose photo or video is open full screen; swiping there changes it. Kept when the
+    // phone is turned.
     var viewedMessageId by rememberSaveable { mutableStateOf<String?>(null) }
-    val viewerTarget = viewedMessageId?.let { id ->
-        state.messages.firstOrNull { it.id == id }?.let(MediaViewerTarget::of)
+    val viewerItems = remember(state.messages, viewedMessageId != null) {
+        if (viewedMessageId != null) MediaViewerPages.of(state.messages) else emptyList()
     }
+    val viewedIndex = viewerItems.indexOfFirst { it.messageId == viewedMessageId }
+    // Closes when the message is deleted.
+    val isViewerOpen = viewedIndex >= 0
     val people = remember(state.chat, state.messages) { ChatIdentity.people(state.chat, state.messages) }
     val names = people.associateWith { uid -> session.profileFor(uid)?.displayName ?: "Family" }
 
@@ -237,7 +242,7 @@ fun ChatThreadScreen(
         state.messages,
         session.uid.orEmpty(),
         playNew = voice?.isLiveMode == true && !recorder.isActive && video?.recorder?.isActive != true &&
-            viewerTarget == null &&
+            !isViewerOpen &&
             state.info == null && state.report == null && state.editDrafts.isEmpty() && viewModel.gifPicker == null &&
             viewModel.formatEditor == null && viewModel.sharedLists == null,
         isRecording = recorder.phase == VoiceRecorder.Phase.Recording,
@@ -369,7 +374,7 @@ fun ChatThreadScreen(
 
     // Only down here, where the messages show: under another screen effects wait.
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
-    val canPlayEffects = lifecycle == Lifecycle.State.RESUMED && viewerTarget == null
+    val canPlayEffects = lifecycle == Lifecycle.State.RESUMED && !isViewerOpen
     LaunchedEffect(state.messages, state.chat != null, canPlayEffects) {
         if (canPlayEffects) effects.arrived(state.messages, animate = animationsAreOn())
     }
@@ -406,7 +411,7 @@ fun ChatThreadScreen(
         containerColor = if (background != null) Color.Transparent else MaterialTheme.colorScheme.background,
         contentColor = MaterialTheme.colorScheme.onBackground,
         // TalkBack shouldn't reach the chat behind a full-screen photo or video.
-        modifier = if (viewerTarget != null) {
+        modifier = if (isViewerOpen) {
             Modifier.clearAndSetSemantics {}
         } else {
             Modifier.behindMessageMenu(menuOpen = menuMessage != null)
@@ -813,8 +818,16 @@ fun ChatThreadScreen(
         GifPickerSheet(picker, onPicked = viewModel::sendGif, onClose = viewModel::closeGifs)
     }
 
-    viewerTarget?.let { target ->
-        CoveringBothPanes { MediaViewer(target, onClose = { viewedMessageId = null }) }
+    if (isViewerOpen) {
+        LoadOlderForViewer(viewerItems, viewedIndex, state.hasOlderMessages, state.olderPageCount, viewModel::loadOlderMessages)
+        CoveringBothPanes {
+            MediaViewer(
+                viewerItems,
+                startId = viewerItems[viewedIndex].messageId,
+                onShown = { if (viewedMessageId != null) viewedMessageId = it },
+                onClose = { viewedMessageId = null },
+            )
+        }
     }
     }
 }
@@ -887,6 +900,21 @@ private fun LoadOlderWhenNearTop(
                 isScrolledUp = !autoScroll.isAtBottom,
             )
         }.collect { if (it) onLoadOlder() }
+    }
+}
+
+/** Loads older messages when the viewer gets near the oldest loaded photo, so swiping can go on. */
+@Composable
+private fun LoadOlderForViewer(
+    items: List<ViewerItem>,
+    index: Int,
+    hasOlder: Boolean,
+    olderPageCount: Int,
+    onLoadOlder: () -> Unit,
+) {
+    val pagesAtStart = remember(items.first().messageId, items[index].messageId) { olderPageCount }
+    LaunchedEffect(index, pagesAtStart, hasOlder, olderPageCount) {
+        if (hasOlder && MediaViewerPages.shouldLoadOlder(index, olderPageCount - pagesAtStart)) onLoadOlder()
     }
 }
 

@@ -36,6 +36,30 @@ sealed interface MediaViewerTarget {
     }
 }
 
+/** One page of the full-screen viewer. */
+data class ViewerItem(val messageId: String, val target: MediaViewerTarget)
+
+/** Swiping through a chat's photos and videos in the full-screen viewer. */
+object MediaViewerPages {
+    /** Closer to the oldest loaded one than this, the messages before it are loaded. */
+    private const val LOAD_OLDER_WITHIN = 2
+
+    /** A chat can go on for years without a photo, so the search for the next one stops at some point. */
+    private const val MAX_PAGES_WITHOUT_MEDIA = 3
+
+    /** Everything the viewer can show, in the order of [messages]. */
+    fun of(messages: List<Message>): List<ViewerItem> = messages
+        .filterNot { it.isDeleted }
+        .mapNotNull { message -> MediaViewerTarget.of(message)?.let { ViewerItem(message.id, it) } }
+        .distinctBy { it.messageId }
+
+    /** @param pagesSearched Pages of older messages loaded since the last one with a photo or video. */
+    fun shouldLoadOlder(index: Int, pagesSearched: Int): Boolean =
+        index in 0 until LOAD_OLDER_WITHIN && pagesSearched < MAX_PAGES_WITHOUT_MEDIA
+
+    fun positionLabel(index: Int, count: Int): String = "${index + 1} of $count"
+}
+
 /** What can be sent. [type] is the message's type. */
 enum class MediaKind(val type: MessageType, val noun: String, val fileExtension: String, val contentType: String) {
     IMAGE(MessageType.IMAGE, "photo", "jpg", "image/jpeg"),

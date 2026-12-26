@@ -6,6 +6,7 @@ import com.ktw.circumvent.model.Message
 import com.ktw.circumvent.model.MessageType
 import com.ktw.circumvent.util.ImageSizing
 import com.ktw.circumvent.util.MediaDuration
+import com.ktw.circumvent.util.MediaViewerPages
 import com.ktw.circumvent.util.MediaViewerTarget
 import com.ktw.circumvent.util.PhotoSwipeDismiss
 import com.ktw.circumvent.util.PhotoZoom
@@ -102,5 +103,44 @@ class MediaViewingTest {
         val zoomed = PhotoZoom().toggled(center, photo, screen)
         assertEquals(PhotoZoom(2.5f), zoomed)
         assertEquals(PhotoZoom(), zoomed.toggled(center, photo, screen))
+    }
+
+    @Test
+    fun sidewaysDragPansUntilThePhotosEdge() {
+        assertFalse(PhotoZoom().canPanSideways(50f, photo, screen))
+        val middle = PhotoZoom(2.5f)
+        assertTrue(middle.canPanSideways(50f, photo, screen))
+        assertTrue(middle.canPanSideways(-50f, photo, screen))
+        val leftEdge = middle.transformed(1f, center, Offset(9000f, 0f), photo, screen)
+        assertFalse(leftEdge.canPanSideways(50f, photo, screen))
+        assertTrue(leftEdge.canPanSideways(-50f, photo, screen))
+        // Zoomed in, but still narrower than the screen.
+        assertFalse(PhotoZoom(1.5f).canPanSideways(50f, Size(500f, 2000f), screen))
+    }
+
+    @Test
+    fun viewerHasThePhotosAndVideosInChatOrder() {
+        val messages = listOf(
+            message(MessageType.IMAGE, "a.jpg").copy(id = "1"),
+            message(MessageType.TEXT, null).copy(id = "2"),
+            message(MessageType.VIDEO, "b.mp4", "b.jpg").copy(id = "3"),
+            message(MessageType.IMAGE, "c.jpg").copy(id = "4", isDeleted = true),
+            message(MessageType.AUDIO, "d.m4a").copy(id = "5"),
+            message(MessageType.IMAGE, "e.jpg").copy(id = "6"),
+            message(MessageType.IMAGE, "e.jpg").copy(id = "6"),
+        )
+        val items = MediaViewerPages.of(messages)
+        assertEquals(listOf("1", "3", "6"), items.map { it.messageId })
+        assertEquals(MediaViewerTarget.Video("b.mp4", "b.jpg"), items[1].target)
+        assertEquals("2 of 3", MediaViewerPages.positionLabel(1, items.size))
+    }
+
+    @Test
+    fun olderMessagesLoadNearTheOldestPhoto() {
+        assertTrue(MediaViewerPages.shouldLoadOlder(index = 0, pagesSearched = 0))
+        assertTrue(MediaViewerPages.shouldLoadOlder(index = 1, pagesSearched = 2))
+        assertFalse(MediaViewerPages.shouldLoadOlder(index = 2, pagesSearched = 0))
+        assertFalse(MediaViewerPages.shouldLoadOlder(index = 0, pagesSearched = 3))
+        assertFalse(MediaViewerPages.shouldLoadOlder(index = -1, pagesSearched = 0))
     }
 }

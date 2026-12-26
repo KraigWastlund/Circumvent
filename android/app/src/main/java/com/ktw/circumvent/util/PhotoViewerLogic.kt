@@ -39,6 +39,12 @@ data class PhotoZoom(val scale: Float = 1f, val offset: Offset = Offset.Zero) {
         return PhotoZoom(newScale, clamped(moved, newScale, photo, screen))
     }
 
+    /** Whether a sideways drag still moves the photo. At its edge the drag goes to the next photo instead. */
+    fun canPanSideways(dragX: Float, photo: Size, screen: Size): Boolean {
+        val panned = transformed(1f, Offset.Zero, Offset(dragX, 0f), photo, screen)
+        return abs(panned.offset.x - offset.x) >= 1f
+    }
+
     /** Double-tap: zooms in on the tapped point, or back out. */
     fun toggled(tap: Offset, photo: Size, screen: Size): PhotoZoom =
         if (scale > 1f) PhotoZoom() else transformed(DOUBLE_TAP_SCALE, tap, Offset.Zero, photo, screen)
