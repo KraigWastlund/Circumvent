@@ -100,6 +100,23 @@ final class MessageEffectPlayerTests: XCTestCase {
         XCTAssertNil(player.current)
     }
 
+    /// Sending doesn't mark the chat read, so the time it was read can be before own messages.
+    func testOwnMessagesFromAnEarlierVisitDontPlayAgain() {
+        func showOwn(_ id: String, at offset: TimeInterval) {
+            player.messageShown(id, effect: .confetti, createdAt: read.addingTimeInterval(offset), senderId: "me")
+        }
+        showOwn("loadedFirst", at: 5)
+        player.opened(readAt: read, currentUid: "me", now: read.addingTimeInterval(20))
+        showOwn("scrolledTo", at: 6)
+        XCTAssertNil(player.current)
+        // Sent now, and the server's time for it is a little earlier than this phone's.
+        player.isPaused = true
+        showOwn("sent", at: 21)
+        showOwn("sent", at: 19)
+        player.isPaused = false
+        XCTAssertEqual(player.current?.messageId, "sent")
+    }
+
     func testWaitsUntilItIsKnownWhatWasRead() {
         show("old", at: -5)
         show("new", at: 5)

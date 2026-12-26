@@ -11,6 +11,8 @@ struct ChatInfoView: View {
     let sharedThreadStyle: ThreadStyle?
     /// True from confirming Leave until it fails. Stays true once the user has left.
     @Binding var isLeaving: Bool
+    /// Called right before leaving, while the user still has access to the chat.
+    var onLeaving: () -> Void = {}
     /// The user left the group; whoever presented this screen closes it and the chat.
     var onLeft: () -> Void
     /// Saving the group name or background failed when this screen was already swiped away,
@@ -644,6 +646,7 @@ struct ChatInfoView: View {
         errorMessage = nil
         isLeaving = true
         nameSave.isLeaving = true
+        onLeaving()
         Task {
             do {
                 try await chats.leaveGroup(chatId: chat.id, uid: uid)

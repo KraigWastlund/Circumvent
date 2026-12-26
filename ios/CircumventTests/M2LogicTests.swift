@@ -7,7 +7,7 @@ final class M2LogicTests: XCTestCase {
         let now = Date(timeIntervalSince1970: 100)
         let typingAt = [
             "brenda": now.addingTimeInterval(-2),
-            "logan": now.addingTimeInterval(-7),
+            "logan": now.addingTimeInterval(-9),
             "me": now
         ]
         XCTAssertEqual(
@@ -18,7 +18,8 @@ final class M2LogicTests: XCTestCase {
         XCTAssertEqual(TypingPresence.indicatorText(names: ["Brenda", "Logan"]), "2 people are typing…")
         XCTAssertTrue(TypingPresence.shouldPublish(lastPublishedAt: nil, now: now))
         XCTAssertFalse(TypingPresence.shouldPublish(lastPublishedAt: now.addingTimeInterval(-1), now: now))
-        XCTAssertTrue(TypingPresence.shouldPublish(lastPublishedAt: now.addingTimeInterval(-3), now: now))
+        XCTAssertFalse(TypingPresence.shouldPublish(lastPublishedAt: now.addingTimeInterval(-4.9), now: now))
+        XCTAssertTrue(TypingPresence.shouldPublish(lastPublishedAt: now.addingTimeInterval(-5), now: now))
     }
 
     func testOpenChatOnlyUpdatesWhenTypingRunsOutOrTheDayChanges() throws {
@@ -38,14 +39,14 @@ final class M2LogicTests: XCTestCase {
         XCTAssertFalse(showsChange(after: 3600))
         XCTAssertTrue(showsChange(after: 12 * 3600))
 
-        XCTAssertFalse(showsChange(after: 6, typingAt: ["brenda": noon]))
-        XCTAssertTrue(showsChange(after: 7, typingAt: ["brenda": noon]))
-        XCTAssertFalse(showsChange(after: 7, typingAt: ["me": noon]))
+        XCTAssertFalse(showsChange(after: 8, typingAt: ["brenda": noon]))
+        XCTAssertTrue(showsChange(after: 9, typingAt: ["brenda": noon]))
+        XCTAssertFalse(showsChange(after: 9, typingAt: ["me": noon]))
         // Already over before, so nothing was shown.
-        XCTAssertFalse(showsChange(after: 7, typingAt: ["brenda": noon.addingTimeInterval(-10)]))
+        XCTAssertFalse(showsChange(after: 9, typingAt: ["brenda": noon.addingTimeInterval(-10)]))
         // Started after the thread last updated.
         XCTAssertFalse(showsChange(after: 101, typingAt: ["brenda": noon.addingTimeInterval(100)]))
-        XCTAssertTrue(showsChange(after: 107, typingAt: ["brenda": noon.addingTimeInterval(100)]))
+        XCTAssertTrue(showsChange(after: 109, typingAt: ["brenda": noon.addingTimeInterval(100)]))
     }
 
     func testUnreadAndReadReceiptCopy() {
@@ -698,5 +699,92 @@ final class ComposerTextFieldTests: XCTestCase {
         XCTAssertEqual(ComposerTextField.maxLines(isShortScreen: false, isAccessibilitySize: true), 4)
         XCTAssertEqual(ComposerTextField.maxLines(isShortScreen: true, isAccessibilitySize: false), 3)
         XCTAssertEqual(ComposerTextField.maxLines(isShortScreen: true, isAccessibilitySize: true), 1)
+    }
+}
+
+/// Typing and reading write only when there is something to tell (#259).
+final class FewerChatWritesTests: XCTestCase {
+    private func at(_ seconds: TimeInterval) -> Date { Date(timeIntervalSince1970: seconds) }
+
+    /// Bob wrote at 50, Alice last read at 40.
+    private func chat(
+        lastSender: String = "bob", lastAt: TimeInterval = 50, readAt: TimeInterval? = 40, markedAt: TimeInterval? = nil
+    ) -> Chat {
+        var chat = Chat(
+            id: "alice_bob", memberIds: ["alice", "bob"], createdBy: "alice", createdAt: at(1), updatedAt: at(lastAt),
+            lastMessageSenderId: lastSender, lastMessageAt: at(lastAt)
+        )
+        chat.lastReadAt["alice"] = readAt.map(at)
+        chat.markedUnreadAt["alice"] = markedAt.map(at)
+        return chat
+    }
+
+    private func message(_ sender: String, _ seconds: TimeInterval, type: MessageType = .text) -> Message {
+        Message(id: "m\(seconds)", chatId: "alice_bob", senderId: sender, type: type, text: "Hi", createdAt: at(seconds))
+    }
+
+    private func mark(_ chat: Chat, _ messages: Message...) -> ReadMarker.Mark? {
+        ReadMarker().next(chat: chat, messages: messages, currentUid: "alice")
+    }
+
+    func testTypingIsPublishedEveryFiveSecondsAndClearedOnce() {
+        let pulse = TypingPulse()
+        XCTAssertFalse(pulse.stopped(), "nothing was published")
+        XCTAssertTrue(pulse.typed(now: at(10)))
+        XCTAssertFalse(pulse.typed(now: at(14.9)))
+        XCTAssertTrue(pulse.typed(now: at(15)))
+        XCTAssertTrue(pulse.stopped())
+        XCTAssertFalse(pulse.stopped())
+        XCTAssertTrue(pulse.typed(now: at(15.1)), "typing again shows right away")
+    }
+
+    func testTypingStaysBetweenPulses() {
+        func typists(at now: TimeInterval) -> [String] {
+            TypingPresence.activeTypistIds(typingAt: ["bob": at(10)], excluding: "alice", now: at(now))
+        }
+        XCTAssertEqual(typists(at: 10 + TypingPresence.throttle + 3), ["bob"])
+        XCTAssertEqual(typists(at: 18.6), [])
+    }
+
+    func testOlderVersionsStillShowAsTyping() {
+        XCTAssertEqual(
+            TypingPresence.combined(["bob": at(9), "cara": at(4)], olderVersions: ["bob": at(2), "dan": at(5)]),
+            ["bob": at(9), "cara": at(4), "dan": at(5)]
+        )
+        XCTAssertEqual(FirestoreMapper.typingAt(["updatedAt": at(20)]), at(20))
+        XCTAssertNil(FirestoreMapper.typingAt([:]))
+    }
+
+    func testAReadChatIsNotMarkedAgain() {
+        XCTAssertNil(mark(chat(readAt: 50), message("bob", 50)))
+        XCTAssertNil(mark(chat(lastSender: "alice"), message("bob", 30), message("alice", 50)))
+        XCTAssertNil(mark(chat(readAt: 50), message("bob", 60, type: .memberAdded)))
+    }
+
+    func testWhatIsUnreadIsMarked() {
+        XCTAssertNotNil(mark(chat()))
+        XCTAssertNotNil(mark(chat(lastSender: "alice", readAt: nil)), "first visit")
+        XCTAssertNotNil(mark(chat(lastSender: "alice", readAt: 60, markedAt: 70)), "marked unread")
+        XCTAssertNil(mark(chat(lastSender: "alice", readAt: 60, markedAt: 55)), "read after that")
+        // Bob's message came in while Alice was sending hers.
+        XCTAssertNotNil(mark(chat(lastSender: "alice"), message("bob", 45), message("alice", 50)))
+    }
+
+    func testAMessageIsMarkedOnceHoweverItArrives() {
+        let marker = ReadMarker()
+        // The message shows before the chat's own document has changed.
+        let before = chat(lastSender: "alice", lastAt: 30)
+        XCTAssertNotNil(marker.next(chat: before, messages: [message("bob", 50)], currentUid: "alice"))
+        // The time of the write isn't known yet, or this phone's clock is behind.
+        XCTAssertNil(marker.next(chat: chat(), messages: [message("bob", 50)], currentUid: "alice"))
+        XCTAssertNotNil(marker.next(chat: chat(lastAt: 55), messages: [message("bob", 55)], currentUid: "alice"))
+    }
+
+    func testAFailedMarkIsTriedAgain() throws {
+        let marker = ReadMarker()
+        let mark = try XCTUnwrap(marker.next(chat: chat(), messages: [], currentUid: "alice"))
+        XCTAssertNil(marker.next(chat: chat(), messages: [], currentUid: "alice"))
+        marker.failed(mark)
+        XCTAssertEqual(marker.next(chat: chat(), messages: [], currentUid: "alice"), mark)
     }
 }

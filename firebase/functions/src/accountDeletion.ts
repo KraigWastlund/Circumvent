@@ -107,6 +107,7 @@ export async function leaveChats(db: Firestore, uid: string): Promise<void> {
   const writer = db.bulkWriter();
   const namedBefore = named.docs.filter((chat) => !current.has(chat.id));
   const writes = [...[...invites.docs, ...requests.docs].map((doc) => writer.delete(doc.ref)),
+    ...chats.docs.map((chat) => writer.delete(chat.ref.collection("typing").doc(uid))),
     ...namedBefore.map((chat) => writer.update(chat.ref, chatName, FieldValue.delete())), ...chats.docs.map((chat) => (
     chat.get("isGroup") === true
       ? writer.update(
