@@ -732,6 +732,116 @@ describe("2048 Sprint", () => {
   });
 });
 
+describe("Quick Draw", () => {
+  const draw = contract.quickDraw;
+  const startDraw = async (uid = "ann") => (await call("startGame", uid, {kind: "quickDraw"})).gameId;
+  const play = (uid, gameId, action, data = {}) => call("playQuickDraw", uid, {gameId, action, ...data});
+  const strokes = (gameId) => game(gameId).collection("strokes");
+  const guesses = (gameId) => game(gameId).collection("guesses");
+  const watching = (gameId) => game(gameId).collection("watching");
+  const timeUp = (gameId) => game(gameId).update({"live.endsAt": Timestamp.fromMillis(Date.now() - 5)});
+  /** The names of the fields: maps by person have no fixed ones. */
+  const fields = (document) => [Object.keys(document).sort(), Object.keys(document.live ?? {}).sort()];
+
+  it("runs from the card to the result, in the agreed shapes", async () => {
+    await setMembers(["ann", "ben"]);
+    const gameId = await startDraw();
+    const {createdAt: sentAt, ...cardFields} = await read(card(gameId));
+    assert.deepEqual(cardFields, {senderId: "ann", type: "text", text: draw.card.text, game: {id: gameId, kind: "quickDraw"}});
+    assert.equal((await read(chat)).lastMessageText, draw.chatPreview);
+    assert.deepEqual(shape(await read(game(gameId))), shape(draw.newGame));
+    assert.deepEqual(shape(await read(results(gameId))), shape(draw.newResults));
+    assert.deepEqual(shape(await read(secrets(gameId))), shape(draw.newSecrets));
+    await functions.onMessageCreated.run({params: {chatId: "family", messageId: gameId}, data: await card(gameId).get()});
+    assert.equal(sent.pop().notification.body, `Ann: ${draw.startedNotification}`);
+
+    await play("ann", gameId, "join");
+    assert.deepEqual(shape(await play("ben", gameId, "join")), shape(draw.join.reply));
+    assert.deepEqual(fields(await read(game(gameId))), fields(draw.drawingGame));
+    assert.equal(shape((await read(game(gameId))).live.endsAt), "time");
+    const forDrawer = await play("ann", gameId, "join");
+    assert.deepEqual(shape(forDrawer), shape(draw.join.replyToDrawer));
+    assert.equal((await read(secrets(gameId))).word, forDrawer.word);
+    assert.deepEqual(shape((await watching(gameId).doc("ann").get()).data()), shape(draw.watching));
+
+    await strokes(gameId).doc("1_0_0").set({...draw.stroke.data, round: 1, part: 0});
+    assert.deepEqual(shape(await play("ben", gameId, "guess", {round: 1, guess: "nonsense"})), shape(draw.guess.replyWhenWrong));
+    assert.deepEqual(shape((await guesses(gameId).get()).docs[0].data()), shape(draw.wrongGuess));
+    assert.deepEqual(shape(await play("ben", gameId, "guess", {round: 1, guess: forDrawer.word})), shape(draw.guess.replyWhenRight));
+    assert.deepEqual(shape(await play("ben", gameId, "guess", {round: 1, guess: forDrawer.word})), shape(draw.guess.replyWhenOver));
+    assert.deepEqual(fields(await read(game(gameId))), fields(draw.revealGame));
+
+    await timeUp(gameId);
+    await play("ann", gameId, "next");
+    assert.equal((await read(game(gameId))).live.round, 2);
+    assert.equal((await strokes(gameId).get()).size + (await guesses(gameId).get()).size, 0);
+    const {words, latest} = await read(db.doc("quickDrawHistory/family"));
+    assert.deepEqual([words.length, latest.gameId], [2, gameId]);
+
+    await strokes(gameId).doc("2_0_0").set({...draw.stroke.data, round: 2, part: 0});
+    await game(gameId).update({"live.round": 10, "live.phase": "reveal"});
+    // Ben closed the app a while ago.
+    await watching(gameId).doc("ben").set({at: Timestamp.fromMillis(Date.now() - 60_000)});
+    await timeUp(gameId);
+    await play("ann", gameId, "next");
+    assert.deepEqual(fields(await read(game(gameId))), fields(draw.finishedGame));
+    assert.deepEqual(Object.keys(await read(results(gameId))).sort(), Object.keys(draw.results).sort());
+    assert.equal((await strokes(gameId).get()).size + (await watching(gameId).get()).size, 0);
+    assert.deepEqual(sent.map(({token}) => token), ["token-ben"]);
+    assert.match(sent[0].notification.body, /^Ben won Quick Draw with \d+ points$/);
+  });
+
+  it("starts one game, begins each round once, and has one winner when calls meet", RACE, async () => {
+    const replies = await Promise.all(["ann", "ben"].map((uid) => call("startGame", uid, {kind: "quickDraw"})));
+    assert.deepEqual(replies.map(({already}) => already ?? "new").sort(), ["new", "started"]);
+    const [{gameId}] = replies;
+    await Promise.all(["ann", "ben", "cat"].map((uid) => play(uid, gameId, "join")));
+    let {live} = await read(game(gameId));
+    assert.deepEqual([live.round, live.phase], [1, "drawing"]);
+    const others = ["ann", "ben", "cat"].filter((uid) => uid !== live.drawerId);
+    const {word} = await read(secrets(gameId));
+    const judged = await Promise.all(others.map((uid) => play(uid, gameId, "guess", {round: 1, guess: word})));
+    assert.equal(judged.filter(({correct}) => correct).length, 1);
+    await timeUp(gameId);
+    await Promise.all(["ann", "ben", "cat"].map((uid) => play(uid, gameId, "next")));
+    ({live} = await read(game(gameId)));
+    assert.deepEqual([live.round, live.phase], [2, "drawing"]);
+  });
+
+  it("ends and cleans up a game everyone left", async () => {
+    const gameId = await startDraw();
+    await play("ann", gameId, "join");
+    await play("ben", gameId, "join");
+    await strokes(gameId).doc("1_0_0").set({...draw.stroke.data, round: 1, part: 0});
+    await makeDue(gameId);
+    await runJob();
+    assert.equal((await read(game(gameId))).status, "finished");
+    assert.equal((await strokes(gameId).get()).size, 0);
+  });
+
+  it("forgets everything of someone who deletes their account, and goes on without them", async () => {
+    const gameId = await startDraw();
+    for (const uid of ["ann", "ben", "cat"]) {
+      await play(uid, gameId, "join");
+    }
+    await play("ben", gameId, "guess", {round: 1, guess: "nonsense"});
+    await play("ben", gameId, "guess", {round: 1, guess: (await read(secrets(gameId))).word});
+    await timeUp(gameId);
+    await play("ann", gameId, "next");
+    assert.equal((await read(game(gameId))).live.drawerId, "ben");
+    await deleteAccount("ben");
+    const after = await Promise.all([game, results, secrets].map((ref) => read(ref(gameId))));
+    assert.doesNotMatch(JSON.stringify(after), /"ben"/);
+    assert.equal((await guesses(gameId).get()).size, 0);
+    assert.deepEqual((await watching(gameId).get()).docs.map(({id}) => id).sort(), ["ann", "cat"]);
+    await play("ann", gameId, "next");
+    await timeUp(gameId);
+    await play("ann", gameId, "next");
+    const {live} = await read(game(gameId));
+    assert.deepEqual([live.phase, live.drawerId], ["drawing", "cat"]);
+  });
+});
+
 describe("Sudoku Mini", () => {
   const sudoku = contract.sudokuMini;
   const startSudoku = async (uid = "ann") => (await call("startGame", uid, {kind: "sudokuMini"})).gameId;

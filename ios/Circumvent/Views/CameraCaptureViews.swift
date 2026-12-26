@@ -214,6 +214,9 @@ struct AttachmentMenu: View, Equatable {
                 Button { onGame(.wordBomb) } label: {
                     Label(GameMode.wordBomb.previewText, systemImage: GameMode.wordBomb.symbol)
                 }
+                Button { onGame(.quickDraw) } label: {
+                    Label(GameMode.quickDraw.previewText, systemImage: GameMode.quickDraw.symbol)
+                }
             } label: {
                 Label("Game", systemImage: "gamecontroller")
             }

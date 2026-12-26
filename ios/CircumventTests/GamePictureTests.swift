@@ -327,6 +327,70 @@ final class GamePictureTests: XCTestCase {
         }
     }
 
+    // MARK: Quick Draw
+
+    private static let house: [StrokePart] = [
+        (DrawColor.brown, [250, 500, 750, 500, 750, 850, 250, 850, 250, 500]), (.red, [200, 520, 500, 250, 800, 520]),
+        (.blue, [320, 600, 420, 600, 420, 700, 320, 700, 320, 600]), (.yellow, [850, 150]), (.green, [50, 860, 950, 860]),
+    ].enumerated().map { StrokePart(round: 3, stroke: $0, part: 0, color: $1.0, points: $1.1) }
+
+    private static func drawContent(
+        _ live: DrawLive, uid: String = "ann", isFinished: Bool = false, change: (inout QuickDrawSession) -> Void = { _ in }
+    ) -> QuickDrawContent {
+        var session = QuickDrawSession(isJoined: true, secondsLeft: 27)
+        session.canvas = DrawCanvas(round: 3, parts: house)
+        session.word = .init(round: 3, text: "gingerbread house")
+        session.guesses = ["barn", "a very long guess that is cut off here", "shed"].enumerated().map {
+            WrongGuess(id: "\($0)", uid: ["ben", "cat", "ann"][$0], text: $1)
+        }
+        change(&session)
+        let game = TriviaGame(isFinished: isFinished, playerIds: ["ann", "ben", "cat"], playedIds: ["ann", "ben", "cat"], live: live)
+        return QuickDrawContent(session: session, followed: FollowedGame(game: game), uid: uid) { names[$0] }
+    }
+
+    func testQuickDrawCard() async throws {
+        let live = DrawLive(phase: .drawing, round: 3, scores: ["ann": 230, "ben": 80], drawerId: "ben")
+        for look in Look.allCases {
+            try await keep(ThreadPreview {
+                ForEach([false, true], id: \.self) { isFinished in
+                    let game = TriviaGame(isFinished: isFinished, playerIds: ["ann", "ben"], playedIds: ["ann", "ben"], live: live)
+                    let state = GameCardState(FollowedGame(game: game), mode: .quickDraw, uid: "ann") { Self.names[$0] }
+                    self.row(.bubbles, id: "\(isFinished)", isOutgoing: isFinished,
+                             card: GameCardInfo(mode: .quickDraw, state: state, onOpen: {}))
+                }
+            }, name: "draw-card", look: look)
+        }
+    }
+
+    func testQuickDrawScreens() async throws {
+        let drawing = DrawLive(
+            phase: .drawing, round: 3, scores: ["ann": 230, "ben": 80], drawerId: "ben", lengths: [11, 5]
+        )
+        var own = drawing
+        own.drawerId = "ann"
+        var reveal = drawing
+        reveal.phase = .reveal
+        reveal.word = "gingerbread house"
+        reveal.winnerId = "ann"
+        reveal.points = ["ann": 92, "ben": 42]
+        let contents = [
+            ("draw-waiting", Self.drawContent(DrawLive())),
+            ("draw-drawer", Self.drawContent(own)),
+            ("draw-guesser", Self.drawContent(drawing) { $0.missed = "shed" }),
+            ("draw-reveal", Self.drawContent(reveal)),
+            ("draw-ended", Self.drawContent(reveal, isFinished: true)),
+        ]
+        for look in Look.allCases {
+            for (name, content) in contents {
+                try await keep(NavigationStack {
+                    QuickDrawScreen(content: content)
+                        .navigationTitle(QuickDraw.title)
+                        .navigationBarTitleDisplayMode(.inline)
+                }, name: name, look: look)
+            }
+        }
+    }
+
     // MARK: - Placeholder content
 
     private static let names = ["ann": "Ann", "ben": "Ben", "cat": "Catherine Placeholder-Longname"]
@@ -394,6 +458,7 @@ final class GamePictureTests: XCTestCase {
         case .sprint2048: return .sprint2048(gameId: id)
         case .sudokuMini: return .sudokuMini(gameId: id)
         case .wordBomb: return .wordBomb(gameId: id)
+        case .quickDraw: return .quickDraw(gameId: id)
         }
     }
 

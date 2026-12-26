@@ -1,0 +1,510 @@
+import SwiftUI
+import UIKit
+
+/// Quick Draw opened from the thread. Opening it is joining; closing it is leaving until the next time.
+struct QuickDrawCover: View {
+    let followed: FollowedGame?
+    let name: (String) -> String?
+    /// Starts listening to the game's card and returns how to stop.
+    let listenToCard: (@escaping (Message?) -> Void) -> () -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var play: QuickDrawPlay
+
+    init(
+        play: QuickDrawPlay, followed: FollowedGame?, name: @escaping (String) -> String?,
+        listenToCard: @escaping (@escaping (Message?) -> Void) -> () -> Void
+    ) {
+        _play = State(wrappedValue: play)
+        self.followed = followed
+        self.name = name
+        self.listenToCard = listenToCard
+    }
+
+    var body: some View {
+        NavigationStack {
+            QuickDrawScreen(
+                content: QuickDrawContent(session: play.session, followed: followed, uid: play.uid, name: name),
+                pen: { play.pen },
+                actions: QuickDrawActions(
+                    onPenDown: play.penDown, onPenMove: play.penMove, onPenUp: play.penUp, onColor: play.choose,
+                    onUndo: play.undo, onClear: play.clear, onType: play.type, onGuess: play.guess
+                )
+            )
+            .navigationTitle(QuickDraw.title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Close") { dismiss() }
+                }
+            }
+        }
+        .alert("This game was deleted", isPresented: .constant(play.session.isDeleted)) {
+            Button("OK") { dismiss() }
+        }
+        .onAppear {
+            play.followCard(listenToCard)
+            play.setHere(true)
+        }
+        .onDisappear {
+            play.stopFollowingCard()
+            play.setHere(false)
+        }
+        .onChange(of: followed?.game, initial: true) { _, game in play.changed(game) }
+        // Not while it's only inactive, such as under Control Center.
+        .onChange(of: scenePhase) { _, phase in
+            switch phase {
+            case .background: leaveInBackground()
+            case .active: play.setHere(true)
+            default: break
+            }
+        }
+    }
+
+    /// iOS stops the app soon, and the others would wait for someone who isn't there to draw.
+    private func leaveInBackground() {
+        let app = UIApplication.shared
+        var id = UIBackgroundTaskIdentifier.invalid
+        func end() {
+            guard id != .invalid else { return }
+            app.endBackgroundTask(id)
+            id = .invalid
+        }
+        id = app.beginBackgroundTask(withName: "Leave Quick Draw") { end() }
+        play.setHere(false) { end() }
+    }
+}
+
+/// What someone can do in a round.
+struct QuickDrawActions {
+    /// Where on the canvas, from 0 to `QuickDraw.canvasSize`.
+    var onPenDown: (Int, Int) -> Void = { _, _ in }
+    var onPenMove: (Int, Int) -> Void = { _, _ in }
+    var onPenUp: () -> Void = {}
+    var onColor: (DrawColor) -> Void = { _ in }
+    var onUndo: () -> Void = {}
+    var onClear: () -> Void = {}
+    var onType: (String) -> Void = { _ in }
+    var onGuess: () -> Void = {}
+}
+
+/// Every state of the game's screen, from plain values.
+struct QuickDrawScreen: View {
+    let content: QuickDrawContent
+    /// The line under the finger.
+    var pen: () -> StrokePart? = { nil }
+    var actions = QuickDrawActions()
+
+    var body: some View {
+        Group {
+            switch content {
+            case .loading:
+                ProgressView("Joining…")
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            case .message(let message):
+                ContentUnavailableView(message, systemImage: GameMode.quickDraw.symbol)
+            case .waiting(let waiting):
+                DrawWaitingView(waiting: waiting)
+            case .round(let round):
+                DrawRoundView(round: round, pen: pen, actions: actions)
+            case .ended(let status, let scores):
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 20) {
+                        Text(status)
+                            .font(.title2.bold())
+                            .accessibilityAddTraits(.isHeader)
+                        DrawScores(scores: scores)
+                    }
+                    .frame(maxWidth: 600, alignment: .leading)
+                    .frame(maxWidth: .infinity)
+                    .padding()
+                }
+            }
+        }
+        .appScreenBackground()
+    }
+}
+
+private struct DrawScores: View {
+    let scores: [PlayerScore]
+
+    var body: some View {
+        if !scores.isEmpty {
+            PlayerScoreList(scores: scores)
+                .modifier(GameResultPanel())
+        }
+    }
+}
+
+private struct DrawWaitingView: View {
+    let waiting: QuickDrawContent.Waiting
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 12) {
+                    ProgressView()
+                        .accessibilityHidden(true)
+                    Text(waiting.round == nil ? "Waiting for someone to join" : "Waiting for someone to come back")
+                        .font(.title2.bold())
+                        .accessibilityAddTraits(.isHeader)
+                }
+                if let round = waiting.round {
+                    Text("\(round) is over. The game goes on as soon as two people are here.")
+                } else {
+                    Text("The game starts as soon as someone else in the chat opens it.")
+                }
+                Text("One person gets a secret word and \(QuickDraw.drawSeconds) seconds to draw it. Everyone else watches and types guesses. The first right guess wins the round.")
+                Text("The faster the guess, the more points, for the one who draws too. Winning rounds in a row brings extra. Then it's the next person's turn to draw.")
+                if let problem = waiting.problem {
+                    Text(problem)
+                        .foregroundStyle(.red)
+                }
+                DrawScores(scores: waiting.scores)
+                    .padding(.top, 8)
+            }
+            .frame(maxWidth: 600, alignment: .leading)
+            .frame(maxWidth: .infinity)
+            .padding()
+        }
+        // Someone who waits doesn't touch the screen, and would lose their place when it locks.
+        .modifier(StaysAwake())
+    }
+}
+
+private struct StaysAwake: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .onAppear { UIApplication.shared.isIdleTimerDisabled = true }
+            .onDisappear { UIApplication.shared.isIdleTimerDisabled = false }
+    }
+}
+
+// MARK: - A round
+
+private struct DrawRoundView: View {
+    let round: QuickDrawContent.Round
+    let pen: () -> StrokePart?
+    let actions: QuickDrawActions
+
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+
+    var body: some View {
+        GeometryReader { geometry in
+            // A phone on its side has the rest beside the canvas. By the screen and not by the room
+            // left: another layout when the keyboard opens would close it again.
+            let isLow = verticalSizeClass == .compact
+            // With the keyboard up, the drawing matters more than what others guessed.
+            let isTight = !isLow && round.role == .guesser && geometry.size.height < 480
+            let layout = isLow
+                ? AnyLayout(HStackLayout(alignment: .top, spacing: 16))
+                : AnyLayout(VStackLayout(spacing: 8))
+            layout {
+                if !isLow { heading(isTight: isTight) }
+                DrawingCanvas(round: round, pen: pen, actions: actions)
+                    .aspectRatio(1, contentMode: .fit)
+                VStack(alignment: .leading, spacing: 8) {
+                    if isLow { heading(isTight: true) }
+                    below(isLow: isLow, isTight: isTight, height: geometry.size.height)
+                }
+                .frame(maxWidth: .infinity)
+            }
+            .frame(maxWidth: isLow ? 900 : 640, maxHeight: .infinity, alignment: .top)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .frame(maxWidth: .infinity)
+        }
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+        .sensoryFeedback(trigger: round.role) { _, role in
+            switch role {
+            case .drawer: return .impact(weight: .heavy)
+            case .reveal: return round.didWell ? .success : .impact(weight: .light)
+            case .guesser: return nil
+            }
+        }
+        .sensoryFeedback(.error, trigger: round.misses)
+        .onChange(of: round.title, initial: true) {
+            let detail = round.spokenDetail ?? round.detail
+            announce([round.title, detail].compactMap { $0 }.joined(separator: ". "))
+        }
+        .onChange(of: round.misses) { if let message = round.message { announce(message) } }
+        .onChange(of: round.problem) { _, problem in if let problem { announce(problem) } }
+        .modifier(StaysAwake())
+    }
+
+    private func announce(_ text: String) { AccessibilityNotification.Announcement(text).post() }
+
+    private func heading(isTight: Bool) -> some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                if !isTight {
+                    Text(round.round)
+                        .font(.subheadline)
+                        .foregroundStyle(Color.smallPrint)
+                }
+                // What became of the last guess has no other place then.
+                Text((isTight ? round.message : nil) ?? round.title)
+                    .font(isTight ? .headline : .title2.bold())
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+                    .accessibilityAddTraits(.isHeader)
+                if let detail = round.detail {
+                    Text(detail)
+                        .font(.headline)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.5)
+                        .accessibilityLabel(round.spokenDetail ?? detail)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if round.role != .reveal {
+                Text("\(round.secondsLeft)")
+                    .font(.title.bold())
+                    .monospacedDigit()
+                    .foregroundStyle(round.secondsLeft <= 10 ? .red : .primary)
+                    .accessibilityLabel("\(round.secondsLeft) seconds left")
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func below(isLow: Bool, isTight: Bool, height: CGFloat) -> some View {
+        if let problem = round.problem {
+            Text(problem)
+                .font(.footnote)
+                .foregroundStyle(.red)
+                .lineLimit(2)
+        }
+        switch round.role {
+        case .drawer:
+            DrawColors(selected: round.color, onColor: actions.onColor)
+            HStack(spacing: 24) {
+                Button(action: actions.onUndo) {
+                    Label("Undo", systemImage: "arrow.uturn.backward")
+                        .frame(minHeight: 44)
+                }
+                Button(action: actions.onClear) {
+                    Label("Clear", systemImage: "trash")
+                        .frame(minHeight: 44)
+                }
+            }
+            .disabled(!round.canErase)
+            DrawGuesses(guesses: round.guesses, room: QuickDrawContent.shownGuesses)
+        case .guesser:
+            // On a phone on its side the text field is above the keyboard, whatever else has room.
+            if !isLow { DrawGuesses(guesses: round.guesses, room: isTight ? 1 : QuickDrawContent.shownGuesses) }
+            DrawGuessField(round: round, actions: actions)
+            if !isLow, !isTight {
+                // Always there, so nothing moves when it fills.
+                Text(round.message ?? " ")
+                    .font(.footnote)
+                    .lineLimit(1)
+                    .accessibilityHidden(round.message == nil)
+            }
+            if isLow { DrawGuesses(guesses: round.guesses, room: 1) }
+        case .reveal:
+            ScrollView { DrawScores(scores: round.scores) }
+                .frame(maxHeight: isLow ? .infinity : height * 0.35)
+        }
+    }
+}
+
+/// The latest ones, with room for all of them from the start, so the canvas keeps its size.
+private struct DrawGuesses: View {
+    let guesses: [String]
+    let room: Int
+
+    var body: some View {
+        Text(verbatim: Array(repeating: " ", count: room).joined(separator: "\n"))
+            .frame(maxWidth: .infinity)
+            .hidden()
+            .overlay(alignment: .topLeading) {
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(Array(guesses.suffix(room).enumerated()), id: \.offset) { _, guess in
+                        Text(verbatim: guess)
+                            .lineLimit(1)
+                    }
+                }
+            }
+            .font(.subheadline)
+            .foregroundStyle(Color.smallPrint)
+    }
+}
+
+private struct DrawGuessField: View {
+    let round: QuickDrawContent.Round
+    let actions: QuickDrawActions
+
+    private var canSend: Bool { !round.typed.trimmingCharacters(in: .whitespaces).isEmpty }
+
+    var body: some View {
+        HStack(spacing: 8) {
+            GameTextField(
+                text: round.typed, placeholder: "What is it?", capitalization: .none,
+                onType: actions.onType, onSend: actions.onGuess
+            )
+            Button(action: actions.onGuess) {
+                Image(systemName: "arrow.up.circle.fill")
+                    .font(.system(size: 30))
+                    .frame(width: 44, height: 44)
+            }
+            .disabled(!canSend)
+            .accessibilityLabel("Guess")
+        }
+        .padding(.leading, 14)
+        .padding(.trailing, 4)
+        .frame(minHeight: 48)
+        .background(Color.appSurface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+    }
+}
+
+private struct DrawColors: View {
+    let selected: DrawColor
+    let onColor: (DrawColor) -> Void
+
+    var body: some View {
+        HStack(spacing: 0) {
+            ForEach(DrawColor.allCases, id: \.self) { color in
+                let isSelected = color == selected
+                Button { onColor(color) } label: {
+                    Circle()
+                        .fill(color.color)
+                        // Black on a dark screen.
+                        .overlay { Circle().strokeBorder(.primary.opacity(0.25), lineWidth: 1) }
+                        .frame(width: 28, height: 28)
+                        .padding(5)
+                        .overlay { Circle().strokeBorder(isSelected ? Color.accentColor : .clear, lineWidth: 3) }
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(color.name)
+                .accessibilityAddTraits(isSelected ? .isSelected : [])
+            }
+        }
+    }
+}
+
+// MARK: - The canvas
+
+private extension DrawColor {
+    var color: Color {
+        Color(
+            red: Double(hex >> 16 & 0xFF) / 255, green: Double(hex >> 8 & 0xFF) / 255, blue: Double(hex & 0xFF) / 255
+        )
+    }
+}
+
+private struct DrawingCanvas: View {
+    let round: QuickDrawContent.Round
+    let pen: () -> StrokePart?
+    let actions: QuickDrawActions
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
+        ZStack {
+            Color.white
+            StrokeLayer(parts: round.parts)
+            PenLayer(pen: pen)
+            if round.role == .drawer {
+                // Another view each round, so a finger that is still down doesn't go on drawing.
+                PenSurface(actions: actions).id(round.number)
+            }
+        }
+        .clipShape(shape)
+        .overlay { shape.strokeBorder(.primary.opacity(0.15), lineWidth: 1).allowsHitTesting(false) }
+        .accessibilityElement(children: round.role == .drawer ? .contain : .ignore)
+        .accessibilityLabel(round.role == .drawer ? "Canvas" : "The drawing")
+    }
+}
+
+/// The only view that changes while the finger moves.
+private struct PenLayer: View {
+    let pen: () -> StrokePart?
+
+    var body: some View { StrokeLayer(parts: pen().map { [$0] } ?? []) }
+}
+
+private struct StrokeLayer: View, Equatable {
+    let parts: [StrokePart]
+
+    var body: some View {
+        Canvas { context, size in
+            let scale = size.width / CGFloat(QuickDraw.canvasSize)
+            let width = size.width * QuickDraw.lineWidth
+            for part in parts {
+                let points = stride(from: 0, to: part.points.count - 1, by: 2).map {
+                    CGPoint(x: CGFloat(part.points[$0]) * scale, y: CGFloat(part.points[$0 + 1]) * scale)
+                }
+                let color = GraphicsContext.Shading.color(part.color.color)
+                if points.count == 1 {
+                    let dot = CGRect(x: points[0].x - width / 2, y: points[0].y - width / 2, width: width, height: width)
+                    context.fill(Path(ellipseIn: dot), with: color)
+                } else {
+                    var line = Path()
+                    line.addLines(points)
+                    context.stroke(line, with: color, style: StrokeStyle(lineWidth: width, lineCap: .round, lineJoin: .round))
+                }
+            }
+        }
+        .allowsHitTesting(false)
+    }
+}
+
+/// Follows the first finger; others do nothing. UIKit's touches also say when the system takes the
+/// finger away, and everything between two frames, so fast curves stay round.
+struct PenSurface: UIViewRepresentable {
+    let actions: QuickDrawActions
+
+    final class Surface: UIView {
+        var actions = QuickDrawActions()
+
+        override init(frame: CGRect) {
+            super.init(frame: frame)
+            backgroundColor = .clear
+            isMultipleTouchEnabled = false
+            isAccessibilityElement = true
+            // With VoiceOver the finger draws here as well.
+            accessibilityTraits = .allowsDirectInteraction
+            accessibilityLabel = "Canvas. Draw with one finger."
+        }
+
+        @available(*, unavailable)
+        required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+        /// From 0 to `QuickDraw.canvasSize`, also for a finger that has left the canvas.
+        static func place(_ point: CGPoint, in size: CGSize) -> (x: Int, y: Int) {
+            func along(_ at: CGFloat, _ side: CGFloat) -> Int {
+                let whole = CGFloat(QuickDraw.canvasSize)
+                return side > 0 ? Int(min(max(at / side * whole, 0), whole)) : 0
+            }
+            return (along(point.x, size.width), along(point.y, size.height))
+        }
+
+        private func report(_ touch: UITouch, to action: (Int, Int) -> Void) {
+            let (x, y) = Self.place(touch.preciseLocation(in: self), in: bounds.size)
+            action(x, y)
+        }
+
+        override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+            if let touch = touches.first { report(touch, to: actions.onPenDown) }
+        }
+
+        override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
+            guard let touch = touches.first else { return }
+            for step in event?.coalescedTouches(for: touch) ?? [touch] { report(step, to: actions.onPenMove) }
+        }
+
+        override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+            if let touch = touches.first { report(touch, to: actions.onPenMove) }
+            actions.onPenUp()
+        }
+
+        override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) { actions.onPenUp() }
+    }
+
+    func makeUIView(context: Context) -> Surface { Surface() }
+
+    func updateUIView(_ surface: Surface, context: Context) { surface.actions = actions }
+}

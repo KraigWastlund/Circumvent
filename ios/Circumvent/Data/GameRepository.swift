@@ -5,7 +5,7 @@ import FirebaseFunctions
 /// Games go through Cloud Functions, so nobody can see an answer before playing or change a
 /// score. The app only reads what the rules allow.
 final class GameRepository: GamePlaying, WordGuessPlaying, GemBlitzPlaying, WordHuntPlaying, LinksPlaying, SprintPlaying,
-    SudokuPlaying, WordBombPlaying {
+    SudokuPlaying, WordBombPlaying, QuickDrawPlaying {
     struct StartRequest: Encodable, Sendable {
         let chatId: String
         let kind: String
@@ -28,6 +28,7 @@ final class GameRepository: GamePlaying, WordGuessPlaying, GemBlitzPlaying, Word
             case .sprint2048: self.init(chatId: chatId, kind: GameCard.sprint2048Kind)
             case .sudokuMini: self.init(chatId: chatId, kind: GameCard.sudokuMiniKind)
             case .wordBomb: self.init(chatId: chatId, kind: GameCard.wordBombKind)
+            case .quickDraw: self.init(chatId: chatId, kind: GameCard.quickDrawKind)
             }
         }
     }
@@ -108,9 +109,30 @@ final class GameRepository: GamePlaying, WordGuessPlaying, GemBlitzPlaying, Word
         }
     }
 
+    struct DrawRequest: Encodable, Sendable {
+        let chatId: String
+        let gameId: String
+        let action: String
+        var round: Int?
+        var guess: String?
+
+        init(chatId: String, gameId: String, action: DrawAction) {
+            self.chatId = chatId
+            self.gameId = gameId
+            switch action {
+            case .join: self.action = "join"
+            case .next: self.action = "next"
+            case .guess(let round, let text):
+                self.action = "guess"
+                self.round = round
+                guess = text
+            }
+        }
+    }
+
     struct StartReply: Decodable, Sendable {
         let gameId: String
-        /// Only when the chat had its one game of that kind today, or is playing Word Bomb right now:
+        /// Only when the chat had its one game of that kind today, or is playing Word Bomb or Quick Draw right now:
         /// `gameId` is that game, not a new one.
         var already: String?
 
@@ -218,6 +240,65 @@ final class GameRepository: GamePlaying, WordGuessPlaying, GemBlitzPlaying, Word
 
     func playWordBomb(chatId: String, gameId: String, action: BombAction) async throws -> BombReply {
         try await call("playWordBomb", BombRequest(chatId: chatId, gameId: gameId, action: action))
+    }
+
+    func playQuickDraw(chatId: String, gameId: String, action: DrawAction) async throws -> DrawReply {
+        try await call("playQuickDraw", DrawRequest(chatId: chatId, gameId: gameId, action: action))
+    }
+
+    func strokes(chatId: String, gameId: String, round: Int) -> AsyncStream<[StrokePart]> {
+        ofRound(round, in: gameRef(chatId: chatId, gameId: gameId).collection("strokes")) { StrokePart(data: $0.data()) }
+            sortedBy: { StrokePart.isEarlier($0, $1) }
+    }
+
+    func wrongGuesses(chatId: String, gameId: String, round: Int) -> AsyncStream<[WrongGuess]> {
+        ofRound(round, in: gameRef(chatId: chatId, gameId: gameId).collection("guesses")) {
+            WrongGuess(id: $0.documentID, data: $0.data())
+        } sortedBy: { WrongGuess.isEarlier($0, $1) }
+    }
+
+    /// Ends when it can't be read.
+    private func ofRound<Value: Sendable>(
+        _ round: Int, in collection: CollectionReference, map: @escaping (QueryDocumentSnapshot) -> Value?,
+        sortedBy isEarlier: @escaping (Value, Value) -> Bool
+    ) -> AsyncStream<[Value]> {
+        AsyncStream { continuation in
+            // Metadata changes too, so "nothing on this phone" is followed by what the server says.
+            let listener = collection.whereField("round", isEqualTo: round)
+                .addSnapshotListener(includeMetadataChanges: true) { snapshot, _ in
+                    guard let snapshot else { return continuation.finish() }
+                    if snapshot.isEmpty, snapshot.metadata.isFromCache { return }
+                    continuation.yield(snapshot.documents.compactMap(map).sorted(by: isEarlier))
+                }
+            continuation.onTermination = { _ in listener.remove() }
+        }
+    }
+
+    func sendStroke(chatId: String, gameId: String, part: StrokePart) {
+        gameRef(chatId: chatId, gameId: gameId).collection("strokes").document(part.id).setData(part.data)
+    }
+
+    func eraseStrokes(chatId: String, gameId: String, parts: [StrokePart]) {
+        let strokes = gameRef(chatId: chatId, gameId: gameId).collection("strokes")
+        // Firestore takes 500 changes in one batch.
+        for start in stride(from: 0, to: parts.count, by: 400) {
+            let batch = Firestore.firestore().batch()
+            parts[start..<min(start + 400, parts.count)].forEach { batch.deleteDocument(strokes.document($0.id)) }
+            batch.commit()
+        }
+    }
+
+    func setWatching(
+        chatId: String, gameId: String, uid: String, isWatching: Bool, done: @escaping @MainActor @Sendable () -> Void
+    ) {
+        let watching = gameRef(chatId: chatId, gameId: gameId).collection("watching").document(uid)
+        // Firestore calls this on the main thread.
+        let completion: (Error?) -> Void = { _ in MainActor.assumeIsolated { done() } }
+        if isWatching {
+            watching.setData(["at": FieldValue.serverTimestamp()], completion: completion)
+        } else {
+            watching.delete(completion: completion)
+        }
     }
 
     private func call<Request: Encodable & Sendable, Reply: Decodable & Sendable>(
