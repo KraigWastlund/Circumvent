@@ -1,5 +1,11 @@
 [
   {
+    "build": 85,
+    "version": "1.1",
+    "date": "2026-12-25",
+    "notes": "Pinned chats now show how many new messages they have. The number is on the corner of the picture, up to 99+, and goes away when you open the chat. A chat you marked as unread, without new messages, shows a dot."
+  },
+  {
     "build": 84,
     "version": "1.1",
     "date": "2026-12-25",
