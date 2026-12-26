@@ -1,5 +1,11 @@
 [
   {
+    "build": 83,
+    "version": "1.1",
+    "date": "2026-12-25",
+    "notes": "New: Yak Yak on Apple Watch. The watch app installs along with the iPhone app and uses your iPhone's sign-in, so there is nothing to set up. See your recent chats, read messages with photos and reactions, reply by voice, Scribble, emoji or a quick reply, and tap a message to react. Message notifications now have a heart, a thumbs up and a laugh next to Reply, on your watch and on your iPhone. You can also add Unread Chats to your watch face or Smart Stack to see how many chats are unread. Your iPhone needs to be nearby. Needs watchOS 10 or later. If the app does not show up on your watch, open the Watch app on your iPhone and install Yak Yak from the list."
+  },
+  {
     "build": 82,
     "version": "1.1",
     "date": "2026-12-25",
