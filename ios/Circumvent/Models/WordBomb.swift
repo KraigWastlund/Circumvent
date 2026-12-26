@@ -7,7 +7,6 @@ import Observation
 enum WordBomb {
     static let title = "Word Fuse"
     static let lives = 3
-    static let minPlayers = 2
     /// The server refuses anything longer.
     static let maxWordLength = 40
     /// The bomb trembles and ticks higher with less of the fuse left than this.
@@ -61,6 +60,8 @@ struct BombState: Equatable, Sendable {
     var winner: String?
     /// How many rounds everyone has won.
     var wins: [String: Int] = [:]
+    /// Who starts the first round. Nil after that, and when anyone may.
+    var host: String?
 
     func isAlive(_ uid: String) -> Bool { lives[uid, default: 0] > 0 }
 
@@ -87,7 +88,8 @@ extension BombState {
         }
         self.init(
             round: round, circle: circle, players: players, lives: lives, turn: turn, current: current,
-            usedWords: usedWords, last: BombEvent(data: data["last"]), winner: data["winner"] as? String, wins: wins
+            usedWords: usedWords, last: BombEvent(data: data["last"]), winner: data["winner"] as? String, wins: wins,
+            host: data["host"] as? String
         )
     }
 }
@@ -112,7 +114,7 @@ enum BombProblem: String, CaseIterable, Sendable {
 
 /// What the app tells `playWordBomb`.
 enum BombAction: Equatable, Sendable {
-    /// Has the game open, so is in from the next round on.
+    /// Has the game open, so is in from the next round on. Said again while waiting for the host.
     case join
     case leave
     case start
@@ -214,6 +216,8 @@ final class WordBombPlay {
         /// Between one device and the next saying so, so mostly one asks.
         var nextDevice = 300
         var retry = 1_500
+        /// How often the app says someone is in the lobby; the server forgets them after 40 seconds.
+        var seen = 15_000
         /// A reply this slow tells the time badly.
         var slow = 600
     }
@@ -237,6 +241,10 @@ final class WordBombPlay {
     @ObservationIgnored private var isOnlyWatching = false
     /// Joining and leaving, one after the other, so they reach the server in order.
     @ObservationIgnored private(set) var presence: Task<Void, Never>?
+    /// Until the first round.
+    @ObservationIgnored private var lobby: Task<Void, Never>?
+    /// The server hasn't heard from this device in a while.
+    @ObservationIgnored private var mustBeSeen = false
     @ObservationIgnored private var fuse: (turn: Int, endsAt: Int, task: Task<Void, Never>)?
 
     init(
@@ -280,6 +288,7 @@ final class WordBombPlay {
         }
         bomb = next
         settlePresence()
+        watchLobby()
         watchFuse()
     }
 
@@ -290,6 +299,7 @@ final class WordBombPlay {
         mustLeave = !here
         if here { isOnlyWatching = false }
         settlePresence()
+        watchLobby()
         watchFuse()
     }
 
@@ -303,11 +313,15 @@ final class WordBombPlay {
 
     private func settlePresence() {
         // One that is running looks again before it ends.
-        guard presence == nil, isHere ? isMissing : mustLeave else { return }
+        guard presence == nil, isHere ? isMissing || mustBeSeen : mustLeave else { return }
         presence = Task {
             while true {
                 if isHere, isMissing {
+                    mustBeSeen = false
                     await join()
+                } else if isHere, mustBeSeen {
+                    mustBeSeen = false
+                    await quietly(.join)
                 } else if !isHere, mustLeave {
                     mustLeave = false
                     await quietly(.leave)
@@ -317,6 +331,26 @@ final class WordBombPlay {
                 }
             }
             presence = nil
+        }
+    }
+
+    /// Nobody should wait for a host who is gone, so the server wants to hear who is still there.
+    private func watchLobby() {
+        guard isHere, bomb?.round == 0 else {
+            lobby?.cancel()
+            lobby = nil
+            mustBeSeen = false
+            return
+        }
+        guard lobby == nil else { return }
+        lobby = Task {
+            while true {
+                await pause(timing.seen)
+                if Task.isCancelled { return }
+                guard !isOnlyWatching, !session.isDeleted else { continue }
+                mustBeSeen = true
+                settlePresence()
+            }
         }
     }
 
@@ -575,12 +609,12 @@ enum WordBombContent: Equatable, Sendable {
         /// Who won the last round; nil before the first one.
         var headline: String?
         /// Who is in the next round.
-        var players: [BombPlayer]
+        var players: [LobbyPerson]
         var scores: [PlayerScore]
-        /// "Start Round 1".
-        var action: String
+        /// "Play" or "Start Round 2". Nil for those who wait for the host.
+        var action: String?
         var canStart: Bool
-        /// Why nobody can start yet.
+        /// What everyone waits for.
         var hint: String?
         var isStarting: Bool
         var problem: String?
@@ -637,14 +671,16 @@ enum WordBombContent: Equatable, Sendable {
         } else if let turn = bomb.current {
             self = .round(Self.round(session, bomb, turn, moment, uid: uid, name: name))
         } else {
-            let isEnough = bomb.circle.count >= WordBomb.minPlayers
+            let isEnough = bomb.circle.count >= GameLobby.minPlayers
+            let mayStart = bomb.host == nil || bomb.host == uid
             self = .waiting(Waiting(
                 headline: WordBombText.roundWinner(bomb, uid: uid, name: name),
-                players: bomb.circle.map { BombPlayer(id: $0, name: WordBombText.person($0, uid: uid, name: name)) },
+                players: GameLobby.people(bomb.circle, uid: uid, name: name),
                 scores: bomb.wins.isEmpty ? [] : scores,
-                action: "Start Round \(bomb.round + 1)",
-                canStart: bomb.circle.contains(uid) && isEnough && !session.isStarting,
-                hint: isEnough ? nil : "Waiting for someone else to open the game…",
+                action: !mayStart ? nil : bomb.host == nil ? "Start Round \(bomb.round + 1)" : GameLobby.play,
+                canStart: mayStart && bomb.circle.contains(uid) && isEnough && !session.isStarting,
+                hint: bomb.host.map { GameLobby.hint(host: $0, uid: uid, count: bomb.circle.count, name: name) }
+                    ?? (isEnough ? nil : GameLobby.needsPlayers),
                 isStarting: session.isStarting,
                 problem: session.problem,
                 isFirst: bomb.round == 0,

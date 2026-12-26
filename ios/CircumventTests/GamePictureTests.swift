@@ -309,6 +309,8 @@ final class GamePictureTests: XCTestCase {
         let refused = WordBombSession(typed: "STATIONS", problem: "STATIONS was already used this round", refusals: 1)
         let contents = [
             ("bomb-first", Self.bombContent(BombState(circle: ["ann"]))),
+            ("bomb-host", Self.bombContent(BombState(circle: ["ann", "ben", "cat"], host: "ann"))),
+            ("bomb-guest", Self.bombContent(BombState(circle: ["ben", "ann"], host: "ben"))),
             ("bomb-turn", Self.bombContent(Self.bomb(last: .found(uid: "ben", word: "station")), session: refused)),
             ("bomb-watching", Self.bombContent(watching)),
             ("bomb-between", Self.bombContent(over)),
@@ -375,6 +377,8 @@ final class GamePictureTests: XCTestCase {
         reveal.points = ["ann": 92, "ben": 42]
         let contents = [
             ("draw-waiting", Self.drawContent(DrawLive())),
+            ("draw-host", Self.drawContent(DrawLive(lobby: DrawLobby(host: "ann", here: ["ann", "ben", "cat"])))),
+            ("draw-guest", Self.drawContent(DrawLive(lobby: DrawLobby(host: "ben", here: ["ben", "ann"])))),
             ("draw-drawer", Self.drawContent(own)),
             ("draw-guesser", Self.drawContent(drawing) { $0.missed = "shed" }),
             ("draw-reveal", Self.drawContent(reveal)),

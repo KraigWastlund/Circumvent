@@ -37,10 +37,11 @@ struct QuickDrawCover: View {
                 }
                 QuickDrawScreen(
                     content: QuickDrawContent(session: play.session, followed: followed, uid: play.uid, name: name),
+                    avatar: avatar,
                     pen: { play.pen },
                     actions: QuickDrawActions(
                         onPenDown: play.penDown, onPenMove: play.penMove, onPenUp: play.penUp, onColor: play.choose,
-                        onUndo: play.undo, onClear: play.clear, onType: play.type, onGuess: play.guess
+                        onUndo: play.undo, onClear: play.clear, onType: play.type, onGuess: play.guess, onStart: play.start
                     )
                 )
             }
@@ -71,6 +72,8 @@ struct QuickDrawCover: View {
             play.setHere(false)
         }
         .modifier(GameVoicePermissionAlert(voice: voice))
+        // Also longer than the lobby does by itself: people are talking.
+        .modifier(StaysAwake(isOn: isWaiting && voice.phase == .on))
         .onChange(of: followed?.game, initial: true) { _, game in
             play.changed(game)
             voice.changed(game, isPlaying: play.session.isJoined)
@@ -115,7 +118,7 @@ struct QuickDrawCover: View {
     }
 }
 
-/// What someone can do in a round.
+/// What someone can do in the lobby and in a round.
 struct QuickDrawActions {
     /// Where on the canvas, from 0 to `QuickDraw.canvasSize`.
     var onPenDown: (Int, Int) -> Void = { _, _ in }
@@ -126,11 +129,16 @@ struct QuickDrawActions {
     var onClear: () -> Void = {}
     var onType: (String) -> Void = { _ in }
     var onGuess: () -> Void = {}
+    /// The host begins the game.
+    var onStart: () -> Void = {}
 }
 
 /// Every state of the game's screen, from plain values.
 struct QuickDrawScreen: View {
     let content: QuickDrawContent
+    var avatar: (String) -> MessageSenderAvatar = {
+        MessageSenderAvatar(name: $0, colorHex: AvatarPalette.colors[0], photoURL: nil)
+    }
     /// The line under the finger.
     var pen: () -> StrokePart? = { nil }
     var actions = QuickDrawActions()
@@ -144,7 +152,7 @@ struct QuickDrawScreen: View {
             case .message(let message):
                 ContentUnavailableView(message, systemImage: GameMode.quickDraw.symbol)
             case .waiting(let waiting):
-                DrawWaitingView(waiting: waiting)
+                DrawWaitingView(waiting: waiting, avatar: avatar, onStart: actions.onStart)
             case .round(let round):
                 DrawRoundView(round: round, pen: pen, actions: actions)
             case .ended(let status, let scores):
@@ -175,8 +183,32 @@ private struct DrawScores: View {
 
 private struct DrawWaitingView: View {
     let waiting: QuickDrawContent.Waiting
+    let avatar: (String) -> MessageSenderAvatar
+    let onStart: () -> Void
 
     var body: some View {
+        if let hint = waiting.hint {
+            GamePage {
+                VStack(alignment: .leading, spacing: 12) {
+                    people
+                    rules
+                }
+            } footer: {
+                LobbyFooter(
+                    problem: waiting.problem, hint: hint, action: waiting.isHost ? GameLobby.play : nil,
+                    canStart: waiting.canStart, isStarting: waiting.isStarting, onStart: onStart
+                )
+            }
+            .modifier(LobbyStaysAwake(people: waiting.people))
+        } else {
+            forSomeone
+                // Someone who waits doesn't touch the screen, and would lose their place when it locks.
+                .modifier(StaysAwake())
+        }
+    }
+
+    /// Nobody is the host, or the game waits after its first round. It goes on by itself.
+    private var forSomeone: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 HStack(spacing: 12) {
@@ -191,8 +223,8 @@ private struct DrawWaitingView: View {
                 } else {
                     Text("The game starts as soon as someone else in the chat opens it.")
                 }
-                Text("One person gets a secret word and \(QuickDraw.drawSeconds) seconds to draw it. Everyone else watches and types guesses. The first right guess wins the round.")
-                Text("The faster the guess, the more points, for the one who draws too. Winning rounds in a row brings extra. Then it's the next person's turn to draw.")
+                if !waiting.people.isEmpty { people }
+                rules
                 if let problem = waiting.problem {
                     Text(problem)
                         .foregroundStyle(.red)
@@ -204,16 +236,17 @@ private struct DrawWaitingView: View {
             .frame(maxWidth: .infinity)
             .padding()
         }
-        // Someone who waits doesn't touch the screen, and would lose their place when it locks.
-        .modifier(StaysAwake())
     }
-}
 
-private struct StaysAwake: ViewModifier {
-    func body(content: Content) -> some View {
-        content
-            .onAppear { UIApplication.shared.isIdleTimerDisabled = true }
-            .onDisappear { UIApplication.shared.isIdleTimerDisabled = false }
+    private var people: some View {
+        LobbyPeople(title: "Ready to play", people: waiting.people, avatar: avatar)
+            .padding(.bottom, 8)
+    }
+
+    @ViewBuilder
+    private var rules: some View {
+        Text("One person gets a secret word and \(QuickDraw.drawSeconds) seconds to draw it. Everyone else watches and types guesses. The first right guess wins the round.")
+        Text("The faster the guess, the more points, for the one who draws too. Winning rounds in a row brings extra. Then it's the next person's turn to draw.")
     }
 }
 

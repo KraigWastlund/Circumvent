@@ -44,7 +44,7 @@ final class QuickDrawTests: XCTestCase {
             try example("startGame", "request") as NSDictionary
         )
         let actions: [(String, DrawAction)] = [
-            ("join", .join), ("next", .next), ("guess", .guess(round: 3, text: "Hotdog")),
+            ("join", .join), ("next", .next), ("start", .start), ("leave", .leave), ("guess", .guess(round: 3, text: "Hotdog")),
         ]
         for (name, action) in actions {
             XCTAssertEqual(
@@ -74,7 +74,18 @@ final class QuickDrawTests: XCTestCase {
         broken["live"] = nil
         XCTAssertNil(TriviaGame(data: broken))
 
+        let lobby = try XCTUnwrap(game("lobbyGame").live)
+        XCTAssertEqual(lobby, DrawLive(lobby: DrawLobby(host: "ann", here: ["ann", "ben"])))
+        XCTAssertTrue(lobby.isLobby)
+        var nobody = try example("newGame")
+        nobody["live"] = [
+            "phase": "waiting", "round": 0, "rounds": 10, "scores": [String: Int](),
+            "lobby": ["host": NSNull(), "here": ["ann"], "hosts": [String]()] as [String: Any],
+        ] as [String: Any]
+        XCTAssertEqual(TriviaGame(data: nobody)?.live?.lobby, DrawLobby(host: nil, here: ["ann"]))
+
         let drawing = try XCTUnwrap(game("drawingGame").live)
+        XCTAssertFalse(drawing.isLobby)
         XCTAssertEqual(drawing, DrawLive(
             phase: .drawing, round: 3, rounds: 10, scores: ["ann": 130, "ben": 80], drawerId: "ben",
             endsAt: 1_000_000, lengths: [3, 3]
@@ -203,6 +214,40 @@ final class QuickDrawTests: XCTestCase {
         }
         XCTAssertEqual(status, try example("resultTexts")["one"] as? String)
         XCTAssertEqual(scores.map(\.isWinner), [true, false])
+    }
+
+    func testTheHostStartsTheGame() throws {
+        func waiting(
+            _ live: DrawLive, uid: String = "ann", session: QuickDrawSession = QuickDrawSession(isJoined: true)
+        ) throws -> QuickDrawContent.Waiting {
+            guard case .waiting(let waiting) = content(TriviaGame(live: live), uid: uid, session: session) else {
+                throw NotShown()
+            }
+            return waiting
+        }
+        let alone = try waiting(DrawLive(lobby: DrawLobby(host: "ann", here: ["ann"])))
+        XCTAssertTrue(alone.isHost)
+        XCTAssertFalse(alone.canStart)
+        XCTAssertEqual(alone.hint, "Waiting for someone else to open the game…")
+
+        let both = DrawLive(lobby: DrawLobby(host: "ann", here: ["ann", "ben"]))
+        let host = try waiting(both)
+        XCTAssertTrue(host.canStart)
+        XCTAssertEqual(host.hint, "Tap Play when everyone is here.")
+        XCTAssertEqual(host.people.map(\.name), ["You", "Ben"])
+        let starting = try waiting(both, session: QuickDrawSession(isJoined: true, isStarting: true))
+        XCTAssertFalse(starting.canStart)
+        XCTAssertTrue(starting.isStarting)
+        let other = try waiting(both, uid: "ben")
+        XCTAssertFalse(other.isHost)
+        XCTAssertFalse(other.canStart)
+        XCTAssertEqual(other.hint, "Waiting for Ann to start…")
+
+        // With only older apps it begins by itself, as it does after a break.
+        let old = try waiting(DrawLive(lobby: DrawLobby(host: nil, here: ["ann"])))
+        XCTAssertNil(old.hint)
+        XCTAssertFalse(old.isHost)
+        XCTAssertNil(try waiting(DrawLive(round: 2)).hint)
     }
 
     func testResultsUseTheWordsOfTheNotification() throws {
@@ -360,13 +405,67 @@ final class QuickDrawPlayTests: XCTestCase {
         XCTAssertEqual(server.said, [true])
         var isDone = false
         play.setHere(false) { isDone = true }
-        XCTAssertTrue(isDone)
         XCTAssertEqual(server.said, [true, false])
         XCTAssertFalse(play.session.isJoined)
+        await wait { isDone }
         play.setHere(true)
         await wait { play.session.isJoined }
-        XCTAssertEqual(server.asked, [.join, .join])
+        XCTAssertEqual(server.asked, [.join, .leave, .join])
+        server.draw("ben")
+        isDone = false
+        play.setHere(false) { isDone = true }
+        // Once it has begun there is no lobby to leave.
+        XCTAssertTrue(isDone)
+        await settle(20)
+        XCTAssertEqual(server.count(.leave), 1)
+    }
+
+    func testComingBackWaitsUntilLeavingIsDone() async {
+        let play = open()
+        play.setHere(true)
+        await wait { play.session.isJoined }
+        server.delay = 60
         play.setHere(false)
+        play.setHere(true)
+        await settle(20)
+        XCTAssertEqual(server.asked, [.join, .leave])
+        await wait { play.session.isJoined }
+        XCTAssertEqual(server.asked, [.join, .leave, .join])
+        play.setHere(false)
+    }
+
+    func testTheHostStartsOnce() async {
+        let play = open()
+        play.start()
+        play.setHere(true)
+        await wait { play.session.isJoined }
+        server.delay = 20
+        play.start()
+        play.start()
+        XCTAssertTrue(play.session.isStarting)
+        await wait { !play.session.isStarting }
+        XCTAssertEqual(server.count(.start), 1)
+        server.failure = .refused(.notHost)
+        play.start()
+        await wait { !play.session.isStarting }
+        XCTAssertEqual(play.session.problem, "Only the host can start the game.")
+        server.failure = nil
+        server.draw("ben")
+        play.start()
+        XCTAssertFalse(play.session.isStarting)
+        XCTAssertEqual(server.count(.start), 2)
+        play.setHere(false)
+    }
+
+    func testSaysItIsStillInTheLobby() async {
+        let play = open(.init(watching: 30, part: 60_000, retry: 40, nextDevice: 5))
+        play.setHere(true)
+        await wait { self.server.count(.next) >= 2 }
+        play.setHere(false)
+        await settle()
+        let count = server.count(.next)
+        await settle(100)
+        XCTAssertEqual(server.count(.next), count)
     }
 
     func testClosingWhileJoiningLeaves() async {
@@ -375,7 +474,7 @@ final class QuickDrawPlayTests: XCTestCase {
         play.setHere(true)
         await settle(5)
         play.setHere(false)
-        await wait { self.server.said == [false] }
+        await wait { self.server.said == [false] && self.server.count(.leave) == 1 }
         XCTAssertFalse(play.session.isJoined)
     }
 

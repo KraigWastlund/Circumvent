@@ -93,12 +93,16 @@ final class GameRepository: GamePlaying, WordGuessPlaying, GemBlitzPlaying, Word
         let action: String
         var turn: Int?
         var word: String?
+        /// This app has the button for the host of a live game.
+        var lobby: Bool?
 
         init(chatId: String, gameId: String, action: BombAction) {
             self.chatId = chatId
             self.gameId = gameId
             switch action {
-            case .join: self.action = "join"
+            case .join:
+                self.action = "join"
+                lobby = true
             case .leave: self.action = "leave"
             case .start: self.action = "start"
             case .word(let turn, let word):
@@ -118,13 +122,23 @@ final class GameRepository: GamePlaying, WordGuessPlaying, GemBlitzPlaying, Word
         let action: String
         var round: Int?
         var guess: String?
+        /// As in `BombRequest`.
+        var lobby: Bool?
 
         init(chatId: String, gameId: String, action: DrawAction) {
             self.chatId = chatId
             self.gameId = gameId
             switch action {
-            case .join: self.action = "join"
-            case .next: self.action = "next"
+            case .join:
+                self.action = "join"
+                lobby = true
+            case .start:
+                self.action = "start"
+                lobby = true
+            case .next:
+                self.action = "next"
+                lobby = true
+            case .leave: self.action = "leave"
             case .guess(let round, let text):
                 self.action = "guess"
                 self.round = round
