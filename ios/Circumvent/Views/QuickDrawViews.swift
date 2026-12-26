@@ -112,16 +112,13 @@ struct QuickDrawScreen: View {
             case .round(let round):
                 DrawRoundView(round: round, pen: pen, actions: actions)
             case .ended(let status, let scores):
-                ScrollView {
+                GameResultsPage {
                     VStack(alignment: .leading, spacing: 20) {
                         Text(status)
                             .font(.title2.bold())
                             .accessibilityAddTraits(.isHeader)
                         DrawScores(scores: scores)
                     }
-                    .frame(maxWidth: 600, alignment: .leading)
-                    .frame(maxWidth: .infinity)
-                    .padding()
                 }
             }
         }

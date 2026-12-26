@@ -554,7 +554,7 @@ enum GemBlitzContent: Equatable {
         if !isFinished { for index in scores.indices { scores[index].isWinner = false } }
         return .results(Results(
             // Not after playing it just now.
-            notice: play.notice ?? (play.today == .played ? play.today?.message(for: GemBlitz.title) : nil),
+            notice: play.notice ?? (play.today == .played ? play.today?.message(for: GemBlitz.title, canPlayAgain: true) : nil),
             own: (play.own?.score ?? allScores[uid]).map { "You scored \(GemBlitzText.points($0))" },
             status: status,
             scores: scores

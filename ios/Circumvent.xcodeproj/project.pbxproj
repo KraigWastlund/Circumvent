@@ -198,6 +198,7 @@
 		7D22000000000000000A0007 /* ChatSurpriseWatchTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D22000000000000000A0008 /* ChatSurpriseWatchTests.swift */; };
 		7D22000000000000000A0009 /* ChatSurprisePictureTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D22000000000000000A0010 /* ChatSurprisePictureTests.swift */; };
 		7D7A000000000000000A0009 /* ChatGameTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D7A000000000000000A000A /* ChatGameTests.swift */; };
+		7D28000000000000000A0003 /* PlayAgainTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D28000000000000000A0004 /* PlayAgainTests.swift */; };
 		7D7A000000000000000A0025 /* WordGuessTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D7A000000000000000A0026 /* WordGuessTests.swift */; };
 		7D7A000000000000000A002D /* GemBlitzTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D7A000000000000000A002E /* GemBlitzTests.swift */; };
 		7D7A00000000000002470005 /* WordHuntTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D7A00000000000002470006 /* WordHuntTests.swift */; };
@@ -269,6 +270,7 @@
 		7D1F000000000000000000C4 /* GifViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1F000000000000000000C3 /* GifViews.swift */; };
 		7D670000000000000000B005 /* PollViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D670000000000000000B006 /* PollViews.swift */; };
 		7D7A000000000000000A0007 /* GameViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D7A000000000000000A0008 /* GameViews.swift */; };
+		7D28000000000000000A0001 /* PlayAgain.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D28000000000000000A0002 /* PlayAgain.swift */; };
 		7D7A000000000000000A0023 /* WordGuessViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D7A000000000000000A0024 /* WordGuessViews.swift */; };
 		7D7A000000000000000A002B /* GemBlitzViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D7A000000000000000A002C /* GemBlitzViews.swift */; };
 		7D7A00000000000002470003 /* WordHuntViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D7A00000000000002470004 /* WordHuntViews.swift */; };
@@ -631,6 +633,7 @@
 		7D22000000000000000A0008 /* ChatSurpriseWatchTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatSurpriseWatchTests.swift; sourceTree = "<group>"; };
 		7D22000000000000000A0010 /* ChatSurprisePictureTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatSurprisePictureTests.swift; sourceTree = "<group>"; };
 		7D7A000000000000000A000A /* ChatGameTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatGameTests.swift; sourceTree = "<group>"; };
+		7D28000000000000000A0004 /* PlayAgainTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayAgainTests.swift; sourceTree = "<group>"; };
 		7D7A000000000000000A0026 /* WordGuessTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WordGuessTests.swift; sourceTree = "<group>"; };
 		7D7A000000000000000A002E /* GemBlitzTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GemBlitzTests.swift; sourceTree = "<group>"; };
 		7D7A00000000000002470006 /* WordHuntTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WordHuntTests.swift; sourceTree = "<group>"; };
@@ -702,6 +705,7 @@
 		7D1F000000000000000000C3 /* GifViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GifViews.swift; sourceTree = "<group>"; };
 		7D670000000000000000B006 /* PollViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PollViews.swift; sourceTree = "<group>"; };
 		7D7A000000000000000A0008 /* GameViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameViews.swift; sourceTree = "<group>"; };
+		7D28000000000000000A0002 /* PlayAgain.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayAgain.swift; sourceTree = "<group>"; };
 		7D7A000000000000000A0024 /* WordGuessViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WordGuessViews.swift; sourceTree = "<group>"; };
 		7D7A000000000000000A002C /* GemBlitzViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GemBlitzViews.swift; sourceTree = "<group>"; };
 		7D7A00000000000002470004 /* WordHuntViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WordHuntViews.swift; sourceTree = "<group>"; };
@@ -910,6 +914,7 @@
 				7D22000000000000000A0008 /* ChatSurpriseWatchTests.swift */,
 				7D22000000000000000A0010 /* ChatSurprisePictureTests.swift */,
 				7D7A000000000000000A000A /* ChatGameTests.swift */,
+				7D28000000000000000A0004 /* PlayAgainTests.swift */,
 				7D7A000000000000000A0026 /* WordGuessTests.swift */,
 				7D7A000000000000000A002E /* GemBlitzTests.swift */,
 				7D7A00000000000002470006 /* WordHuntTests.swift */,
@@ -1038,6 +1043,7 @@
 				7D1F000000000000000000C3 /* GifViews.swift */,
 				7D670000000000000000B006 /* PollViews.swift */,
 				7D7A000000000000000A0008 /* GameViews.swift */,
+				7D28000000000000000A0002 /* PlayAgain.swift */,
 				7D7A000000000000000A0024 /* WordGuessViews.swift */,
 				7D7A000000000000000A002C /* GemBlitzViews.swift */,
 				7D7A00000000000002470004 /* WordHuntViews.swift */,
@@ -1745,6 +1751,7 @@
 				7D1F000000000000000000C4 /* GifViews.swift in Sources */,
 				7D670000000000000000B005 /* PollViews.swift in Sources */,
 				7D7A000000000000000A0007 /* GameViews.swift in Sources */,
+				7D28000000000000000A0001 /* PlayAgain.swift in Sources */,
 				7D7A000000000000000A0023 /* WordGuessViews.swift in Sources */,
 				7D7A000000000000000A002B /* GemBlitzViews.swift in Sources */,
 				7D7A00000000000002470003 /* WordHuntViews.swift in Sources */,
@@ -1821,6 +1828,7 @@
 				7D22000000000000000A0007 /* ChatSurpriseWatchTests.swift in Sources */,
 				7D22000000000000000A0009 /* ChatSurprisePictureTests.swift in Sources */,
 				7D7A000000000000000A0009 /* ChatGameTests.swift in Sources */,
+				7D28000000000000000A0003 /* PlayAgainTests.swift in Sources */,
 				7D7A000000000000000A0025 /* WordGuessTests.swift in Sources */,
 				7D7A000000000000000A002D /* GemBlitzTests.swift in Sources */,
 				7D7A00000000000002470005 /* WordHuntTests.swift in Sources */,

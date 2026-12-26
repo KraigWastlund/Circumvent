@@ -5,12 +5,14 @@ import FirebaseFunctions
 /// Games go through Cloud Functions, so nobody can see an answer before playing or change a
 /// score. The app only reads what the rules allow.
 final class GameRepository: GamePlaying, WordGuessPlaying, GemBlitzPlaying, WordHuntPlaying, LinksPlaying, SprintPlaying,
-    SudokuPlaying, WordBombPlaying, QuickDrawPlaying {
+    SudokuPlaying, WordBombPlaying, QuickDrawPlaying, GameRematching {
     struct StartRequest: Encodable, Sendable {
         let chatId: String
         let kind: String
         /// Only for Trivia.
         var level: TriviaLevel?
+        /// Only for Play Again: the game that is over.
+        var rematchOf: String?
 
         init(chatId: String, kind: String, level: TriviaLevel? = nil) {
             self.chatId = chatId
@@ -18,7 +20,7 @@ final class GameRepository: GamePlaying, WordGuessPlaying, GemBlitzPlaying, Word
             self.level = level
         }
 
-        init(chatId: String, mode: GameMode) {
+        init(chatId: String, mode: GameMode, rematchOf: String? = nil) {
             switch mode {
             case .trivia(let level): self.init(chatId: chatId, kind: GameCard.triviaKind, level: level)
             case .wordGuess: self.init(chatId: chatId, kind: GameCard.wordGuessKind)
@@ -30,6 +32,7 @@ final class GameRepository: GamePlaying, WordGuessPlaying, GemBlitzPlaying, Word
             case .wordBomb: self.init(chatId: chatId, kind: GameCard.wordBombKind)
             case .quickDraw: self.init(chatId: chatId, kind: GameCard.quickDrawKind)
             }
+            self.rematchOf = rematchOf
         }
     }
 
@@ -162,6 +165,10 @@ final class GameRepository: GamePlaying, WordGuessPlaying, GemBlitzPlaying, Word
     /// Starts a game, which posts its card. For every kind but Trivia it can be one the chat already has.
     func start(chatId: String, mode: GameMode) async throws -> StartReply {
         try await call("startGame", StartRequest(chatId: chatId, mode: mode))
+    }
+
+    func playAgain(chatId: String, mode: GameMode, after gameId: String) async throws -> StartReply {
+        try await call("startGame", StartRequest(chatId: chatId, mode: mode, rematchOf: gameId))
     }
 
     func join(chatId: String, gameId: String) async throws -> GameEntry {

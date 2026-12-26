@@ -404,7 +404,7 @@ final class WordHuntTests: XCTestCase {
         guard case .results(let results) = content(open(FakeHuntServer(msLeft: 0), today: .played), followed) else {
             return XCTFail("Not results")
         }
-        XCTAssertEqual(results.notice, "Today's Word Rush is already played — come back tomorrow.")
+        XCTAssertEqual(results.notice, "Today's Word Rush is already played.")
         XCTAssertEqual(results.own, "You scored 100 points")
     }
 

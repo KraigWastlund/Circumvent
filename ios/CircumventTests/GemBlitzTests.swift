@@ -385,7 +385,7 @@ final class GemBlitzTests: XCTestCase {
         guard case .results(let results) = content(open(FakeGemServer(), today: .played), followed) else {
             return XCTFail("Not results")
         }
-        XCTAssertEqual(results.notice, "Today's Gem Blitz is already played — come back tomorrow.")
+        XCTAssertEqual(results.notice, "Today's Gem Blitz is already played.")
         XCTAssertEqual(results.own, "You scored 60 points")
     }
 

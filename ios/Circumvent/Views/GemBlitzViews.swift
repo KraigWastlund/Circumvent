@@ -504,7 +504,7 @@ struct GemBlitzResultsView: View {
     var scoresNote: String?
 
     var body: some View {
-        ScrollView {
+        GameResultsPage {
             VStack(alignment: .leading, spacing: 20) {
                 VStack(alignment: .leading, spacing: 8) {
                     if let notice = results.notice {
@@ -532,9 +532,6 @@ struct GemBlitzResultsView: View {
                     }
                 }
             }
-            .frame(maxWidth: 600, alignment: .leading)
-            .frame(maxWidth: .infinity)
-            .padding()
         }
     }
 }

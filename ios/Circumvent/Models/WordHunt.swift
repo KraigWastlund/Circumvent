@@ -653,7 +653,7 @@ enum WordHuntContent: Equatable {
         let count = play.own.map { " with \(WordHuntText.words($0.words.count))" } ?? ""
         return .results(Results(
             // Not after playing it just now.
-            notice: play.notice ?? (play.today == .played ? play.today?.message(for: WordHunt.title) : nil),
+            notice: play.notice ?? (play.today == .played ? play.today?.message(for: WordHunt.title, canPlayAgain: true) : nil),
             own: (play.own?.score ?? all.scores[uid]).map { "You scored \(GemBlitzText.points($0))\(count)" },
             status: status,
             scores: scores,
