@@ -471,8 +471,6 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/blocks/$(request.auth.uid)).data.uids.hasAny(uids);
     }
 
-    // Groups are always open. A 1:1 chat is open while neither person blocked the other.
-    // (Nobody can block themselves, so the caller's own uid in memberIds never matches.)
     function gameData(chatId, gameId) {
       return get(/databases/$(database)/documents/chats/$(chatId)/games/$(gameId)).data;
     }
@@ -502,6 +500,8 @@ service cloud.firestore {
         && data.points is list && data.points.size() >= 2 && data.points.size() <= 200;
     }
 
+    // Groups are always open. A 1:1 chat is open while neither person blocked the other.
+    // (Nobody can block themselves, so the caller's own uid in memberIds never matches.)
     function isOpenChat(chat) {
       return chat.isGroup == true
         || !(isBlockedByAny(chat.memberIds) || hasBlockedAny(chat.memberIds));
