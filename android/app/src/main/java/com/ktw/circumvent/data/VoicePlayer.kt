@@ -56,6 +56,8 @@ class VoicePlayer(
     private val settings: VoiceSettings,
     private val scope: CoroutineScope,
     private val now: () -> Long = System::currentTimeMillis,
+    /** Tells the sender that this person played their message. */
+    private val savePlayed: suspend (Message, String) -> Unit = { _, _ -> },
 ) : VoiceSound.Listener {
     /** The message that is playing, paused or loading. */
     var currentId by mutableStateOf<String?>(null)
@@ -89,6 +91,9 @@ class VoicePlayer(
         }
 
     private var current: Message? = null
+
+    /** Told their senders since the app started, so that playing again doesn't do it again. */
+    private val reportedIds = mutableSetOf<String>()
 
     /** Reached the end while paused, by dragging. */
     private var isAtEnd = false
@@ -227,6 +232,7 @@ class VoicePlayer(
         }
         if (!sound.play(rate)) return
         isPlaying = true
+        reportPlayed()
         progressJob = scope.launch {
             while (isActive) {
                 delay(50)
@@ -254,6 +260,27 @@ class VoicePlayer(
         val ids = (playedIds + id).toList().takeLast(MAX_PLAYED)
         playedIds = ids.toSet()
         settings.savePlayedIds(uid, ids)
+    }
+
+    /** Only once there is sound: a download that failed was not heard. */
+    private fun reportPlayed() {
+        val reader = uid
+        val id = currentId ?: return
+        // The open chat's copy is newer than the one that was tapped.
+        val message = threadMessages.firstOrNull { it.id == id } ?: current ?: return
+        if (reader.isEmpty() || message.senderId == reader || reader in message.playedAtEpochMs) return
+        val key = "$reader/$id"
+        if (!reportedIds.add(key)) return
+        scope.launch {
+            try {
+                savePlayed(message, reader)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                // The next time it plays tries again.
+                reportedIds.remove(key)
+            }
+        }
     }
 
     override fun onReady(durationSeconds: Double) {
@@ -284,11 +311,13 @@ class VoicePlayer(
 
         val shared by lazy {
             val context = FirebaseApp.getInstance().applicationContext
+            val chats = ChatRepository()
             VoicePlayer(
                 PhoneVoiceSound(context),
                 VoiceFiles.of(context),
                 SavedVoiceSettings(context),
                 CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
+                savePlayed = { message, uid -> chats.markPlayed(message.chatId, message.id, uid) },
             )
         }
     }

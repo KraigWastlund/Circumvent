@@ -555,6 +555,13 @@ class ChatRepository(
         messageRef.update(update).await()
     }
 
+    /** [uid] listened to someone else's voice message. The rules accept only the first time. */
+    suspend fun markPlayed(chatId: String, messageId: String, uid: String) {
+        db.collection("chats").document(chatId).collection("messages").document(messageId)
+            .update(mapOf("playedBy.$uid" to FieldValue.serverTimestamp()))
+            .await()
+    }
+
     /**
      * Replaces the text and effect of the user's own message and marks it edited; when it was the chat's
      * latest message, the same batch replaces the chat list preview. No push is sent.

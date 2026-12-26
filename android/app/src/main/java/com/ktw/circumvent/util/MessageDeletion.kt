@@ -26,7 +26,7 @@ object MessageDeletion {
         "text", "formatting", "celebration", "editedAt", "mediaPath", "thumbnailPath", "contentType",
         "width", "height", "durationSeconds", "sizeBytes", "waveform", "gif", "replyTo",
         "poll", "votes", "mentions", "game",
-        "reactions", "tapbacks", "readBy",
+        "reactions", "tapbacks", "readBy", "playedBy",
     )
 
     /** People can delete only their own messages, once. */

@@ -2,6 +2,7 @@ package com.ktw.circumvent.util
 
 import com.ktw.circumvent.model.Chat
 import com.ktw.circumvent.model.Message
+import com.ktw.circumvent.model.MessageType
 
 enum class DeliveryStatus {
     /** The server doesn't have it yet. */
@@ -108,6 +109,22 @@ object ReadReceiptLogic {
         }
     }
 
+    /** The members who played the voice message [message], in the same order as the readers. */
+    fun playersOf(message: Message, chat: Chat): List<String> =
+        chat.memberIds.filter { it != message.senderId && it in message.playedAtEpochMs }
+
+    /**
+     * [messages] without who played them, except where that shows: on the latest outgoing one.
+     * For telling whether something visible changed.
+     */
+    fun withVisiblePlays(messages: List<Message>, currentUid: String): List<Message> {
+        if (messages.all { it.playedAtEpochMs.isEmpty() }) return messages
+        val latestId = latestOutgoing(messages, currentUid)?.id
+        return messages.map {
+            if (it.id == latestId || it.playedAtEpochMs.isEmpty()) it else it.copy(playedAtEpochMs = emptyMap())
+        }
+    }
+
     fun deliveryStatus(
         message: Message,
         messages: List<Message>,
@@ -123,6 +140,10 @@ object ReadReceiptLogic {
         }
     }
 
+    /**
+     * "Read by Brenda", or for a voice message "Played by Brenda" once someone listened to it and
+     * "Seen by Brenda" until then: having the chat open says nothing about hearing it.
+     */
     fun statusText(
         message: Message,
         messages: List<Message>,
@@ -132,10 +153,17 @@ object ReadReceiptLogic {
     ): String? {
         val status = deliveryStatus(message, messages, chat, currentUid) ?: return null
         if (status == DeliveryStatus.SENDING) return "Sending…"
+        val players = if (message.type == MessageType.AUDIO) playersOf(message, chat) else emptyList()
+        // Before "Delivered": the read marker can arrive after the play, or not at all.
+        if (players.isNotEmpty()) return receiptText("Played", players, chat, names)
         if (status == DeliveryStatus.DELIVERED) return "Delivered"
-        if (!chat.isGroup) return "Read"
-        val readerNames = readersOfLatestOutgoing(messages, chat, currentUid)
-            .mapNotNull { names[it]?.trim()?.takeIf(String::isNotEmpty) }
-        return if (readerNames.isEmpty()) "Read" else "Read by ${readerNames.joinToString(", ")}"
+        val verb = if (message.type == MessageType.AUDIO) "Seen" else "Read"
+        return receiptText(verb, readersOfLatestOutgoing(messages, chat, currentUid), chat, names)
+    }
+
+    private fun receiptText(verb: String, uids: List<String>, chat: Chat, names: Map<String, String>): String {
+        if (!chat.isGroup) return verb
+        val known = uids.mapNotNull { names[it]?.trim()?.takeIf(String::isNotEmpty) }
+        return if (known.isEmpty()) verb else "$verb by ${known.joinToString(", ")}"
     }
 }

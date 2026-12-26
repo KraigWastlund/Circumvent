@@ -205,6 +205,7 @@ object FirestoreMapper {
             createdAtEpochMs = createdAt,
             tapbacks = tapbacks,
             readReceipts = readReceipts,
+            playedAtEpochMs = if (type == MessageType.AUDIO) epochMap(data["playedBy"]) else emptyMap(),
             isSending = isSending,
         )
     }

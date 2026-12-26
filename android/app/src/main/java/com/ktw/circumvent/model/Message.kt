@@ -33,6 +33,8 @@ data class Message(
     val createdAtEpochMs: Long,
     val tapbacks: Map<String, Tapback> = emptyMap(),
     val readReceipts: List<ReadReceipt> = emptyList(),
+    /** When each person first played a voice message; never its sender. Older app versions don't save it. */
+    val playedAtEpochMs: Map<String, Long> = emptyMap(),
     /** Written on this device but not confirmed by the server yet (offline or on its way). */
     val isSending: Boolean = false,
     /** Deleted for everyone. Its content is gone; only who deleted it and when is left. */

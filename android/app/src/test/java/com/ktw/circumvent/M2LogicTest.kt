@@ -85,6 +85,64 @@ class M2LogicTest {
     }
 
     @Test
+    fun voiceMessagesAreSeenAndPlayedButNeverRead() {
+        val voice = Message(
+            id = "v1",
+            chatId = "chat",
+            senderId = "alice",
+            type = MessageType.AUDIO,
+            mediaPath = "v1.m4a",
+            createdAtEpochMs = 40L,
+        )
+        val single = Chat(
+            id = "chat",
+            memberIds = listOf("alice", "bob"),
+            createdBy = "alice",
+            createdAtEpochMs = 1L,
+            updatedAtEpochMs = 40L,
+        )
+        val group = single.copy(isGroup = true, memberIds = listOf("alice", "bob", "cara"))
+        val names = mapOf("bob" to "Brenda", "cara" to "Belle", "gone" to "Gone")
+        fun text(chat: Chat, message: Message = voice, readBy: List<String> = emptyList(), names: Map<String, String>) =
+            ReadReceiptLogic.statusText(
+                message, listOf(message), chat.copy(lastReadAtEpochMs = readBy.associateWith { 50L }), "alice", names,
+            )
+        fun playedBy(vararg uids: String) = voice.copy(playedAtEpochMs = uids.associateWith { 60L })
+
+        assertEquals("Delivered", text(single, names = names))
+        assertEquals("Seen", text(single, readBy = listOf("bob"), names = names))
+        assertEquals("Played", text(single, playedBy("bob"), listOf("bob"), names))
+        // The read marker isn't here yet.
+        assertEquals("Played", text(single, playedBy("bob"), names = names))
+
+        val both = listOf("bob", "cara")
+        assertEquals("Seen by Brenda, Belle", text(group, readBy = both, names = names))
+        assertEquals("Played by Belle", text(group, playedBy("cara"), both, names))
+        assertEquals("Played by Brenda, Belle", text(group, playedBy("cara", "bob"), both, names))
+        assertEquals("Played", text(group, playedBy("bob"), both, emptyMap()))
+        // Someone who left the group, and the sender, don't count.
+        assertEquals("Seen by Brenda", text(group, playedBy("gone", "alice"), listOf("bob"), names))
+        assertEquals("Sending…", text(group, playedBy("bob").copy(isSending = true), both, names))
+    }
+
+    @Test
+    fun playsCountAsAChangeOnlyWhereTheyShow() {
+        fun voice(id: String, sender: String, at: Long) = Message(
+            id = id,
+            chatId = "chat",
+            senderId = sender,
+            type = MessageType.AUDIO,
+            mediaPath = "$id.m4a",
+            createdAtEpochMs = at,
+        )
+        val before = listOf(voice("old", "alice", 1), voice("latest", "alice", 2), voice("theirs", "bob", 3))
+        val after = before.map { it.copy(playedAtEpochMs = mapOf("cara" to 9L)) }
+        val shown = ReadReceiptLogic.withVisiblePlays(after, "alice")
+        assertEquals(listOf(before[0], after[1], before[2]), shown)
+        assertEquals(before, ReadReceiptLogic.withVisiblePlays(before, "alice"))
+    }
+
+    @Test
     fun backButtonCountsOtherUnreadChats() {
         fun chat(id: String, readAt: Long? = null, sender: String = "bob", muted: Boolean = false) = Chat(
             id = id,

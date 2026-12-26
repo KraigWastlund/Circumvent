@@ -183,7 +183,11 @@ class ChatAutoScrollController(
         scope: CoroutineScope,
     ) {
         val newPendingRows = newPendingMedia.map(::PendingRow)
-        val changed = ChatAutoScroll.changedIds(messages, newMessages, Message::id) +
+        val changed = ChatAutoScroll.changedIds(
+            ReadReceiptLogic.withVisiblePlays(messages, currentUid),
+            ReadReceiptLogic.withVisiblePlays(newMessages, currentUid),
+            Message::id,
+        ) +
             ChatAutoScroll.changedIds(pendingRows, newPendingRows, PendingRow::id) +
             statusChangedIds(newMessages, chat, newChat, currentUid, names)
         val oldNewestRowId = newestRowId

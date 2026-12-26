@@ -150,10 +150,16 @@ class VoicePlaybackTest {
             onDownload()
             file.writeText("sound")
         }
-        return VoicePlayer(sound, files, settings, backgroundScope, now = { now }).apply {
+        return VoicePlayer(sound, files, settings, backgroundScope, now = { now }, savePlayed = { message, uid ->
+            reported += "$uid ${message.id}"
+            onReport()
+        }).apply {
             setThread("chat", messages.toList(), "me")
         }
     }
+
+    private val reported = mutableListOf<String>()
+    private var onReport: suspend () -> Unit = {}
 
     private fun TestScope.becomeReady(seconds: Double = 10.0) {
         runCurrent()
@@ -181,6 +187,66 @@ class VoicePlaybackTest {
         player.togglePlay(a)
         assertTrue(sound.isPlaying)
         assertEquals("a", player.currentId)
+    }
+
+    @Test
+    fun tellsTheSenderOnceItPlays() = runTest {
+        val a = voice("a")
+        val mine = voice("mine", "me")
+        val known = voice("known").copy(playedAtEpochMs = mapOf("me" to 5L))
+        val player = player(a, mine, known)
+        player.togglePlay(a)
+        runCurrent()
+        // Still loading.
+        assertEquals(emptyList<String>(), reported)
+        becomeReady()
+        assertEquals(listOf("me a"), reported)
+        player.togglePlay(a)
+        player.togglePlay(a)
+        player.stop()
+        player.togglePlay(a)
+        becomeReady()
+        for (other in listOf(mine, known)) {
+            player.togglePlay(other)
+            becomeReady()
+            assertTrue(player.isPlaying)
+        }
+        assertEquals(listOf("me a"), reported)
+    }
+
+    @Test
+    fun tellsTheSenderLaterWhenItFailed() = runTest {
+        val a = voice("a")
+        val player = player(a)
+        sound.isAllowed = false
+        player.togglePlay(a)
+        becomeReady()
+        assertEquals(emptyList<String>(), reported)
+
+        sound.isAllowed = true
+        onReport = { throw IOException("refused") }
+        player.togglePlay(a)
+        becomeReady()
+        assertTrue(player.isPlaying)
+        onReport = {}
+        player.stop()
+        player.togglePlay(a)
+        becomeReady()
+        assertEquals(listOf("me a", "me a"), reported)
+    }
+
+    @Test
+    fun mapsWhoPlayedIt() {
+        val data = mapOf(
+            "senderId" to "bob",
+            "type" to "audio",
+            "mediaPath" to "chats/chat/media/bob/m.m4a",
+            "playedBy" to mapOf("me" to Timestamp(2, 0)),
+            "createdAt" to Timestamp(1, 0),
+        )
+        assertEquals(mapOf("me" to 2_000L), FirestoreMapper.message("m", "chat", data)!!.playedAtEpochMs)
+        val text = data - "mediaPath" + mapOf("type" to "text", "text" to "Hi")
+        assertTrue(FirestoreMapper.message("m", "chat", text)!!.playedAtEpochMs.isEmpty())
     }
 
     @Test
