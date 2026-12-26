@@ -68,6 +68,10 @@ final class GameSounds {
         later = nil
         player.stop()
     }
+
+    /// While a voice chat runs, the sounds play along with it and leave the device's audio as it is:
+    /// changing it would silence everyone. Returns once no sound is about to change it.
+    static func shareAudio(_ isShared: Bool) async { await GameSoundPlayer.shareAudio(isShared) }
 }
 
 /// Keeps every sound ready in a player of its own, so it plays at once and over the others.
@@ -91,11 +95,24 @@ private final class GameSoundPlayer: GameSoundPlaying {
 
     func stop() { tracks.stop() }
 
+    static func shareAudio(_ isShared: Bool) async {
+        await withCheckedContinuation { continuation in
+            Tracks.queue.async {
+                Tracks.isShared = isShared
+                continuation.resume()
+            }
+        }
+    }
+
     /// Away from the main thread, where starting a sound could hold up a frame.
     private final class Tracks: @unchecked Sendable {
         private static let log = Logger(subsystem: "com.ktw.circumvent", category: "GameSounds")
 
-        private let queue = DispatchQueue(label: "com.ktw.circumvent.game-sounds", qos: .userInteractive)
+        /// The same for every game, so a voice chat can wait for it.
+        static let queue = DispatchQueue(label: "com.ktw.circumvent.game-sounds", qos: .userInteractive)
+        /// Only on `queue`.
+        nonisolated(unsafe) static var isShared = false
+        private var queue: DispatchQueue { Self.queue }
         /// Only on `queue`.
         private var players: [GameSound: AVAudioPlayer] = [:]
 
@@ -131,6 +148,7 @@ private final class GameSoundPlayer: GameSoundPlaying {
         /// Follows the silent switch and leaves other apps' music alone. Voice messages and videos
         /// set what they need when they play.
         private func useAmbientAudio() throws {
+            guard !Self.isShared else { return }
             let session = AVAudioSession.sharedInstance()
             if session.category != .ambient { try session.setCategory(.ambient) }
         }

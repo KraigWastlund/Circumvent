@@ -5,7 +5,7 @@ import FirebaseFunctions
 /// Games go through Cloud Functions, so nobody can see an answer before playing or change a
 /// score. The app only reads what the rules allow.
 final class GameRepository: GamePlaying, WordGuessPlaying, GemBlitzPlaying, WordHuntPlaying, LinksPlaying, SprintPlaying,
-    SudokuPlaying, WordBombPlaying, QuickDrawPlaying, GameRematching {
+    SudokuPlaying, WordBombPlaying, QuickDrawPlaying, GameRematching, VoiceSignaling {
     struct StartRequest: Encodable, Sendable {
         let chatId: String
         let kind: String
@@ -306,6 +306,62 @@ final class GameRepository: GamePlaying, WordGuessPlaying, GemBlitzPlaying, Word
         } else {
             watching.delete(completion: completion)
         }
+    }
+
+    // MARK: Voice chat
+
+    func voiceMembers(chatId: String, gameId: String) -> AsyncStream<[VoiceMember]> {
+        AsyncStream { continuation in
+            let listener = gameRef(chatId: chatId, gameId: gameId).collection("voice").addSnapshotListener { snapshot, _ in
+                guard let snapshot else { return continuation.finish() }
+                continuation.yield(snapshot.documents.compactMap { VoiceMember(uid: $0.documentID, data: $0.data()) })
+            }
+            continuation.onTermination = { _ in listener.remove() }
+        }
+    }
+
+    func voiceSignals(chatId: String, gameId: String, to uid: String) -> AsyncStream<[VoiceSignal]> {
+        AsyncStream { continuation in
+            let listener = gameRef(chatId: chatId, gameId: gameId).collection("voiceSignals").whereField("to", isEqualTo: uid)
+                .addSnapshotListener { snapshot, _ in
+                    guard let snapshot else { return continuation.finish() }
+                    let new = snapshot.documentChanges.filter { $0.type == .added }.map(\.document)
+                    guard !new.isEmpty else { return }
+                    func time(_ document: QueryDocumentSnapshot) -> Date {
+                        (document.get("createdAt") as? Timestamp)?.dateValue() ?? .distantFuture
+                    }
+                    continuation.yield(new.sorted { time($0) < time($1) }.compactMap { VoiceSignal(data: $0.data()) })
+                    new.forEach { $0.reference.delete() }
+                }
+            continuation.onTermination = { _ in listener.remove() }
+        }
+    }
+
+    private func voiceRef(chatId: String, gameId: String, uid: String) -> DocumentReference {
+        gameRef(chatId: chatId, gameId: gameId).collection("voice").document(uid)
+    }
+
+    func joinVoice(chatId: String, gameId: String, uid: String, session: String, isMuted: Bool) {
+        voiceRef(chatId: chatId, gameId: gameId, uid: uid).setData([
+            "session": session, "muted": isMuted,
+            "joinedAt": FieldValue.serverTimestamp(), "at": FieldValue.serverTimestamp(),
+        ])
+    }
+
+    func stayInVoice(chatId: String, gameId: String, uid: String, isMuted: Bool) {
+        voiceRef(chatId: chatId, gameId: gameId, uid: uid)
+            .updateData(["muted": isMuted, "at": FieldValue.serverTimestamp()])
+    }
+
+    func leaveVoice(chatId: String, gameId: String, uid: String, done: @escaping @MainActor @Sendable () -> Void) {
+        // Firestore calls this on the main thread.
+        voiceRef(chatId: chatId, gameId: gameId, uid: uid).delete { _ in MainActor.assumeIsolated { done() } }
+    }
+
+    func sendVoiceSignal(chatId: String, gameId: String, signal: VoiceSignal) {
+        var data = signal.data
+        data["createdAt"] = FieldValue.serverTimestamp()
+        gameRef(chatId: chatId, gameId: gameId).collection("voiceSignals").addDocument(data: data)
     }
 
     private func call<Request: Encodable & Sendable, Reply: Decodable & Sendable>(

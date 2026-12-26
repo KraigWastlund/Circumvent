@@ -1180,6 +1180,43 @@
     "watching": {
       "at": "2026-01-01T12:00:00Z"
     },
+    "voice": {
+      "session": "5f0c8a52-6f0e-4a63-9d53-0c8f6c1f7b11",
+      "joinedAt": "2026-01-01T12:00:00Z",
+      "at": "2026-01-01T12:00:15Z",
+      "muted": false
+    },
+    "voiceSignals": {
+      "offer": {
+        "from": "ann",
+        "to": "ben",
+        "fromSession": "5f0c8a52-6f0e-4a63-9d53-0c8f6c1f7b11",
+        "toSession": "b7d1f3a4-20c5-4a7e-8d1c-3f5a9e6b2c40",
+        "kind": "offer",
+        "sdp": "v=0",
+        "createdAt": "2026-01-01T12:00:00Z"
+      },
+      "answer": {
+        "from": "ben",
+        "to": "ann",
+        "fromSession": "b7d1f3a4-20c5-4a7e-8d1c-3f5a9e6b2c40",
+        "toSession": "5f0c8a52-6f0e-4a63-9d53-0c8f6c1f7b11",
+        "kind": "answer",
+        "sdp": "v=0",
+        "createdAt": "2026-01-01T12:00:00Z"
+      },
+      "candidate": {
+        "from": "ann",
+        "to": "ben",
+        "fromSession": "5f0c8a52-6f0e-4a63-9d53-0c8f6c1f7b11",
+        "toSession": "b7d1f3a4-20c5-4a7e-8d1c-3f5a9e6b2c40",
+        "kind": "candidate",
+        "candidate": "candidate:1 1 udp 2122260223 192.0.2.1 5000 typ host",
+        "sdpMid": "0",
+        "sdpMLineIndex": 0,
+        "createdAt": "2026-01-01T12:00:00Z"
+      }
+    },
     "newResults": {
       "scores": {},
       "rounds": 0

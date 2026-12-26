@@ -3449,6 +3449,71 @@ describe("games", () => {
       await assertFails(setDoc(watching(IDLE), {at: serverTimestamp()}));
     });
 
+    describe("voice chat", () => {
+      const voice = (uid, of = uid) => at(as(uid), "games", "g1", "voice", of);
+      const joining = (extra = {}) => ({session: "s1", joinedAt: serverTimestamp(), at: serverTimestamp(), muted: false, ...extra});
+      const signals = (uid) => collection(as(uid), "chats", "games", "games", "g1", "voiceSignals");
+      const signal = (uid, id = "x1") => at(as(uid), "games", "g1", "voiceSignals", id);
+      const between = {from: STARTER, to: IDLE, fromSession: "s1", toSession: "s2", createdAt: serverTimestamp()};
+      const offer = {...between, kind: "offer", sdp: "v=0"};
+      const candidate = {...between, kind: "candidate", candidate: "candidate:1 1 udp 1 10.0.0.2 5000 typ host", sdpMid: "0", sdpMLineIndex: 0};
+
+      it("lets people come in, stay, mute, come in again and leave, only for themselves", async () => {
+        await assertSucceeds(setDoc(voice(IDLE), joining()));
+        await assertSucceeds(updateDoc(voice(IDLE), {at: serverTimestamp()}));
+        await assertSucceeds(updateDoc(voice(IDLE), {at: serverTimestamp(), muted: true}));
+        await assertFails(updateDoc(voice(IDLE), {at: serverTimestamp(), session: "s2"}));
+        await assertFails(updateDoc(voice(IDLE), {at: serverTimestamp(), joinedAt: new Date(0)}));
+        await assertFails(updateDoc(voice(IDLE), {muted: false}));
+        await assertSucceeds(setDoc(voice(IDLE), joining({session: "s2"})));
+        await assertSucceeds(getDocs(collection(as(STARTER), "chats", "games", "games", "g1", "voice")));
+        await assertFails(getDocs(collection(as("outsider"), "chats", "games", "games", "g1", "voice")));
+        await assertFails(setDoc(voice(STARTER, IDLE), joining()));
+        await assertFails(deleteDoc(voice(STARTER, IDLE)));
+        await assertFails(setDoc(voice("outsider"), joining()));
+        await assertSucceeds(deleteDoc(voice(IDLE)));
+        for (const wrong of [{session: ""}, {session: "s".repeat(65)}, {session: 1}, {muted: "no"}, {at: new Date(0)}, {joinedAt: new Date(0)}, {more: 1}]) {
+          await assertFails(setDoc(voice(IDLE), joining(wrong)));
+        }
+      });
+
+      it("lets two people connect, and nobody else see how", async () => {
+        await assertSucceeds(setDoc(signal(STARTER), offer));
+        await assertSucceeds(setDoc(signal(STARTER, "x2"), candidate));
+        await assertSucceeds(getDocs(query(signals(IDLE), where("to", "==", IDLE))));
+        await assertSucceeds(getDoc(signal(STARTER)));
+        await assertFails(getDocs(signals(IDLE)));
+        await assertFails(getDoc(signal(PLAYED)));
+        await assertFails(getDocs(query(signals(PLAYED), where("to", "==", IDLE))));
+        await assertFails(updateDoc(signal(STARTER), {sdp: "v=1"}));
+        await assertFails(deleteDoc(signal(PLAYED)));
+        await assertSucceeds(deleteDoc(signal(IDLE)));
+        await assertSucceeds(deleteDoc(signal(STARTER, "x2")));
+      });
+
+      it("takes only signals of the agreed shape, to someone in the chat", async () => {
+        for (const wrong of [
+          {from: PLAYED}, {to: STARTER}, {to: "outsider"}, {to: LEFT}, {fromSession: ""}, {toSession: 2}, {kind: "bye"}, {sdp: "v".repeat(20_001)},
+          {sdp: null}, {createdAt: new Date(0)}, {candidate: "x"}, {kind: "candidate"},
+        ]) {
+          await assertFails(setDoc(signal(STARTER), {...offer, ...wrong}));
+        }
+        for (const wrong of [{candidate: "c".repeat(2001)}, {sdpMid: null}, {sdpMLineIndex: -1}, {sdpMLineIndex: "0"}, {sdp: "v=0"}, {kind: "answer"}]) {
+          await assertFails(setDoc(signal(STARTER), {...candidate, ...wrong}));
+        }
+        await assertSucceeds(setDoc(signal(STARTER), {...offer, kind: "answer"}));
+      });
+
+      it("goes on once the game has ended, but only in this kind of game", async () => {
+        await live({status: "finished"});
+        await assertSucceeds(setDoc(voice(IDLE), joining()));
+        await assertSucceeds(setDoc(signal(STARTER), offer));
+        await live({kind: "wordBomb"});
+        await assertFails(setDoc(voice(IDLE), joining()));
+        await assertFails(setDoc(signal(STARTER), offer));
+      });
+    });
+
     it("shows wrong guesses to members, and only the server writes them", async () => {
       const guess = (uid) => at(as(uid), "games", "g1", "guesses", "x1");
       await seeded((db) => setDoc(at(db, "games", "g1", "guesses", "x1"), {round: 3, uid: IDLE, text: "house"}));
